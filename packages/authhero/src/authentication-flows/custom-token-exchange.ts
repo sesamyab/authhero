@@ -44,6 +44,7 @@ import {
   TOKEN_EXCHANGE_GRANT_TYPE,
   authorizeOrganizationAccess,
 } from "./token-exchange";
+import { createRefreshToken } from "./common";
 
 /**
  * Custom Token Exchange (Auth0-compatible, issue #1417).
@@ -208,15 +209,41 @@ export async function customTokenExchangeGrant(
     organization: organization?.id,
   };
 
+  // The identity the exchange selected, not the primary it resolved to: a
+  // linked secondary keeps its own connection and strategy on the log.
+  const authConnection = resolved.connection ?? resolved.user.connection;
+  const authStrategy = authStrategyFor(
+    resolved.strategy ?? resolved.user.provider,
+  );
+
+  // As on Auth0, `offline_access` asks for a refresh token. The exchange has
+  // no browser session and no login session, so the token carries the
+  // auth-event facts itself and is not tied to either. It is also what lets
+  // the application hand the user a browser session later, by exchanging it
+  // for a session_transfer_token.
+  let refresh_token: string | undefined;
+  if (params.scope?.split(" ").includes("offline_access")) {
+    const created = await createRefreshToken(ctx, {
+      user,
+      client,
+      login_id: "",
+      organization: organization?.id,
+      auth_connection: authConnection,
+      auth_strategy: authStrategy,
+      scope: params.scope,
+      audience: params.audience,
+    });
+    refresh_token = created.wireToken;
+  }
+
   return {
     user,
     client,
     authParams,
     organization,
-    // The identity the exchange selected, not the primary it resolved to: a
-    // linked secondary keeps its own connection and strategy on the log.
-    authConnection: resolved.connection ?? resolved.user.connection,
-    authStrategy: authStrategyFor(resolved.strategy ?? resolved.user.provider),
+    refresh_token,
+    authConnection,
+    authStrategy,
   };
 }
 

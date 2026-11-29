@@ -5,10 +5,10 @@ Custom Token Exchange lets a trusted backend trade a token it signed for AuthHer
 A typical case: your application already has a session for a user (for example via better-auth or your own login) and needs an AuthHero access token for that user to call an API.
 
 ```
-your backend ── signs JWT ──▶ POST /oauth/token ──▶ AuthHero access token (+ id_token)
+your backend ── signs JWT ──▶ POST /oauth/token ──▶ AuthHero access token (+ id_token, refresh_token)
 ```
 
-The result is tokens only. No AuthHero browser session is created, and no refresh token is issued. Exchange again when the access token expires.
+The result is tokens only: an access token, an ID token when you ask for `openid`, and a [refresh token](#refresh-tokens) when you ask for `offline_access`. No AuthHero browser session is created. To give the user one, see [From tokens to a browser session](#from-tokens-to-a-browser-session).
 
 ## How it fits together
 
@@ -113,6 +113,52 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 
 The response is a normal token response. `audience`, `scope` and `organization` behave as on other user grants: scopes are narrowed to what the user is granted for the audience, and `organization` requires membership.
 
+### Refresh tokens
+
+Add `offline_access` to `scope` to get a refresh token with the exchange, as on Auth0:
+
+```http
+POST /oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&client_id=CLIENT_ID
+&client_secret=CLIENT_SECRET
+&subject_token=eyJhbGciOi...
+&subject_token_type=urn:acme:session-token
+&audience=https://api.acme.com
+&scope=openid offline_access read:orders
+```
+
+```json
+{
+  "access_token": "eyJ…",
+  "id_token": "eyJ…",
+  "refresh_token": "rt_…",
+  "token_type": "Bearer",
+  "expires_in": 86400
+}
+```
+
+Use it like any other refresh token, with the [refresh token grant](./authentication-flows#refresh-token-flow). Without `offline_access` no refresh token is issued, and you exchange a new subject token when the access token expires.
+
+- The refresh token keeps the audience, scope and organization of the exchange.
+- Lifetime and rotation follow the application's refresh token settings, as for any refresh token.
+- It is not tied to a browser session, because the exchange doesn't create one, so ending a session does not revoke it. Revoke it at `/oauth/revoke` or through the Management API. A blocked user can't use it.
+- If the application restricts `grant_types`, the list must also include `refresh_token`, or the token can't be used.
+
+A subject token is short-lived and works once. A refresh token lasts as long as the application's settings allow, so ask for one only where the application can store it safely.
+
+### From tokens to a browser session
+
+The exchange happens between your backend and AuthHero, so it can't set a cookie in the user's browser. To log the browser in without showing a login page, hand the user over with [session transfer](./session-transfer):
+
+1. Exchange the subject token with `offline_access`, as above.
+2. Exchange the refresh token for a session transfer token, with the audience `urn:{your domain}:session_transfer`.
+3. Redirect the browser to the receiving application, which passes the token to `/authorize`. AuthHero creates the session and sets its cookie.
+
+The application that performs the exchange needs `session_transfer.can_create_session_transfer_token`, and the receiving application needs `session_transfer.allowed_authentication_methods` and must have the user's connection enabled. It can be the same application. A receiving application that should get its own refresh token from that login also needs `session_transfer.allow_refresh_token`. When your backend makes these calls, read [Exchanging from a backend](./session-transfer#exchanging-from-a-backend): the transfer token is bound to an IP address.
+
 ## Action profiles
 
 For anything the declarative mode can't express, point the profile at an action instead of `jwt_verification`:
@@ -177,5 +223,5 @@ Public applications (`token_endpoint_auth_method: none`) may exchange without a 
 ## Differences from Auth0
 
 - The declarative **Verify JWT** mode is an AuthHero extension.
-- No refresh tokens are issued for this grant.
+- Not implemented: `actor_token` and `api.authentication.setActor()`, and with them Session Delegation, where the exchange itself returns a session transfer token for a support agent acting as the user.
 - `jwks_uri` is fetched on every exchange, so keep the endpoint fast and cacheable.
