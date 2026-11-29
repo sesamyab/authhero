@@ -27,7 +27,7 @@ The token is opaque, valid for 60 seconds, and works once. AuthHero stores only 
 
 Two things have to be in place:
 
-1. **The sending application may create tokens.** It sets `session_transfer.can_create_session_transfer_token`, and it holds a refresh token for the user, so the user logged in with the `offline_access` scope.
+1. **The sending application may create tokens.** It sets `session_transfer.can_create_session_transfer_token`, and it holds a refresh token for the user, so the user logged in with the `offline_access` scope. A refresh token from a [Custom Token Exchange](./custom-token-exchange#refresh-tokens) works too, which gives a user who never saw the AuthHero login page a browser session.
 2. **The receiving application accepts tokens.** It lists at least one method in `session_transfer.allowed_authentication_methods`: `query`, `cookie` or both.
 
 Both applications belong to the same tenant, and the user's connection must be enabled on the receiving application. One application can do both jobs. For users of a database connection that only [Custom Token Exchange](./custom-token-exchange) writes to, enable that connection on the receiving application next to its login connection.

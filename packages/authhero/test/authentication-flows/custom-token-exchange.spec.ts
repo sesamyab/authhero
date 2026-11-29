@@ -24,6 +24,8 @@ type OauthApp = Awaited<ReturnType<typeof getTestServer>>["oauthApp"];
 interface TokenBody {
   access_token?: string;
   id_token?: string;
+  refresh_token?: string;
+  issued_token_type?: string;
   error?: string;
   error_description?: string;
 }
@@ -1148,6 +1150,236 @@ describe("custom token exchange with an action profile", () => {
     expect(body.error_description).toBe(
       "The token exchange action did not set a user",
     );
+  });
+});
+
+describe("custom token exchange refresh tokens", () => {
+  const RECEIVER = "receiver-client";
+  const RECEIVER_CALLBACK = "https://receiver.example/callback";
+
+  async function tokenRequest(
+    oauthApp: OauthApp,
+    env: Env,
+    form: Record<string, string>,
+  ): Promise<{ status: number; body: TokenBody }> {
+    const response = await oauthApp.request(
+      "/oauth/token",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "tenant-id": TENANT_ID,
+          "x-real-ip": "1.2.3.4",
+        },
+        body: new URLSearchParams(form).toString(),
+      },
+      env,
+    );
+    const body: TokenBody = await response.json();
+    return { status: response.status, body };
+  }
+
+  async function refreshTokenRows(env: Env) {
+    const { refresh_tokens } = await env.data.refreshTokens.list(TENANT_ID);
+    return refresh_tokens.filter((row) => row.client_id === CLIENT_ID);
+  }
+
+  it("issues no refresh token unless offline_access is requested", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const keypair = await generateKeypair();
+    await seedClient(env);
+    await seedJwtProfile(env, keypair);
+
+    const { status, body } = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair),
+      scope: "openid",
+    });
+
+    expect(status).toBe(200);
+    expect(body.refresh_token).toBeUndefined();
+    expect(await refreshTokenRows(env)).toEqual([]);
+  });
+
+  it("issues a refresh token for offline_access, tied to no session", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const keypair = await generateKeypair();
+    await seedClient(env);
+    await seedExchangeConnection(env);
+    await seedJwtProfile(env, keypair, {
+      user_mapping: { type: "connection", connection: EXCHANGE_CONNECTION },
+    });
+
+    const { status, body } = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair, { sub: "4812" }),
+      scope: "openid offline_access",
+      audience: "https://example.com",
+    });
+
+    expect(status).toBe(200);
+    expect(body.refresh_token).toBeTruthy();
+    const rows = await refreshTokenRows(env);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      user_id: "auth0|4812",
+      client_id: CLIENT_ID,
+      auth_connection: EXCHANGE_CONNECTION,
+      auth_strategy: { strategy: "auth0", strategy_type: "database" },
+      resource_servers: [
+        { audience: "https://example.com", scopes: "openid offline_access" },
+      ],
+    });
+    // The exchange has no browser session and no login session behind it.
+    expect(rows[0]?.session_id).toBeFalsy();
+    expect(rows[0]?.login_id).toBe("");
+    const sessions = await env.data.sessions.list(TENANT_ID);
+    expect(sessions.sessions).toEqual([]);
+  });
+
+  it("refreshes the access token for the exchanged user", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const keypair = await generateKeypair();
+    await seedClient(env);
+    await seedJwtProfile(env, keypair);
+
+    const exchanged = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair),
+      scope: "openid offline_access",
+    });
+    expect(exchanged.status).toBe(200);
+
+    const { status, body } = await tokenRequest(oauthApp, env, {
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+      refresh_token: exchanged.body.refresh_token ?? "",
+    });
+
+    expect(status).toBe(200);
+    expect(parseJWT(body.access_token ?? "")?.payload).toMatchObject({
+      sub: "email|userId",
+    });
+    expect(parseJWT(body.id_token ?? "")?.payload).toMatchObject({
+      sub: "email|userId",
+      aud: CLIENT_ID,
+    });
+    // A refresh is logged as a refresh, not as a second exchange.
+    const types = await logTypes(env);
+    expect(types).toContain(
+      LogTypes.SUCCESS_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
+    );
+    expect(
+      types.filter((type) => type === LogTypes.SUCCESS_EXCHANGE_CUSTOM_TOKEN),
+    ).toHaveLength(1);
+  });
+
+  it("stops refreshing once the user is blocked", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const keypair = await generateKeypair();
+    await seedClient(env);
+    await seedJwtProfile(env, keypair);
+
+    const exchanged = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair),
+      scope: "openid offline_access",
+    });
+    expect(exchanged.body.refresh_token).toBeTruthy();
+    await env.data.users.update(TENANT_ID, "email|userId", { blocked: true });
+
+    const { status, body } = await tokenRequest(oauthApp, env, {
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+      refresh_token: exchanged.body.refresh_token ?? "",
+    });
+
+    expect(status).toBe(403);
+    expect(body.error).toBe("invalid_grant");
+    expect(body.error_description).toBe("User is blocked");
+  });
+
+  it("gives the exchanged user a browser session through session transfer", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const keypair = await generateKeypair();
+    await seedClient(env);
+    await seedJwtProfile(env, keypair);
+    await env.data.clients.update(TENANT_ID, CLIENT_ID, {
+      session_transfer: { can_create_session_transfer_token: true },
+    });
+    await env.data.clients.create(TENANT_ID, {
+      client_id: RECEIVER,
+      client_secret: "receiver-secret",
+      name: "Receiver",
+      callbacks: [RECEIVER_CALLBACK],
+      allowed_logout_urls: [],
+      web_origins: ["https://receiver.example"],
+      session_transfer: {
+        allowed_authentication_methods: ["query"],
+        allow_refresh_token: true,
+      },
+    });
+
+    const exchanged = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair),
+      scope: "openid offline_access",
+    });
+    expect(exchanged.status).toBe(200);
+
+    const transfer = await tokenRequest(oauthApp, env, {
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+      refresh_token: exchanged.body.refresh_token ?? "",
+      audience: "urn:localhost:session_transfer",
+    });
+    expect(transfer.status).toBe(200);
+    expect(transfer.body.issued_token_type).toBe(
+      "urn:auth0:params:oauth:token-type:session_transfer_token",
+    );
+
+    const authorizeResponse = await oauthApp.request(
+      `/authorize?${new URLSearchParams({
+        client_id: RECEIVER,
+        redirect_uri: RECEIVER_CALLBACK,
+        state: "state",
+        scope: "openid offline_access",
+        response_type: "code",
+        session_transfer_token: transfer.body.access_token ?? "",
+      }).toString()}`,
+      { headers: { "x-real-ip": "1.2.3.4" } },
+      env,
+    );
+
+    // Logged in without a login page, and the browser holds the session.
+    const location = authorizeResponse.headers.get("location") ?? "";
+    expect(authorizeResponse.status).toBe(302);
+    expect(location.startsWith(`${RECEIVER_CALLBACK}?`), location).toBe(true);
+    const sessionCookie = authorizeResponse.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith(`${TENANT_ID}-auth-token=`));
+    const sessionId = sessionCookie?.split(";")[0]?.split("=")[1];
+    expect(sessionId).toBeTruthy();
+    const session = await env.data.sessions.get(TENANT_ID, sessionId ?? "");
+    expect(session).toMatchObject({
+      user_id: "email|userId",
+      clients: [RECEIVER],
+      session_transfer: { client_id: CLIENT_ID },
+    });
+
+    const code = new URL(location).searchParams.get("code") ?? "";
+    const tokens = await tokenRequest(oauthApp, env, {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: RECEIVER_CALLBACK,
+      client_id: RECEIVER,
+      client_secret: "receiver-secret",
+    });
+    expect(tokens.status).toBe(200);
+    expect(parseJWT(tokens.body.id_token ?? "")?.payload).toMatchObject({
+      sub: "email|userId",
+      aud: RECEIVER,
+      sid: sessionId,
+    });
+    expect(tokens.body.refresh_token).toBeTruthy();
   });
 });
 
