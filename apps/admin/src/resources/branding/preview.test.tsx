@@ -197,6 +197,40 @@ describe("WidgetPreview widget loading", () => {
   });
 });
 
+describe("WidgetPreview when the widget fails to load", () => {
+  afterEach(cleanup);
+
+  it("creates no element, shows an error, and retries", async () => {
+    // Fresh module so the cached registration from earlier tests is not reused.
+    vi.resetModules();
+    const fresh = await import("./preview");
+    defineCustomElement.mockImplementationOnce(() => {
+      throw new Error("chunk failed");
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const { container, findByRole, queryByRole } = render(
+      <fresh.WidgetPreview
+        screen={screenConfigs.login}
+        branding={fresh.buildPreviewBranding({})}
+      />,
+    );
+
+    await findByRole("alert");
+    expect(container.querySelector("authhero-widget")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(await findByRole("button", { name: "Retry" }));
+      await fresh.ensureWidget();
+    });
+    expect(queryByRole("alert")).toBeNull();
+    expect(container.querySelector("authhero-widget")).not.toBeNull();
+    consoleError.mockRestore();
+  });
+});
+
 describe("WidgetPreview with hostile values", () => {
   afterEach(cleanup);
 

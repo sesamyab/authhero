@@ -31,15 +31,16 @@ let widgetDefined: Promise<void> | undefined;
  * (Cloudflare assets, CloudFront) does not send. Uses Stencil's
  * custom-elements build, which Vite can bundle (the lazy `loader` build
  * imports its component chunks at runtime by a path Vite cannot follow). The
- * dynamic import keeps the widget out of the initial bundle. Runs once per page.
+ * dynamic import keeps the widget out of the initial bundle. Runs once per page;
+ * a failed load rejects and is retried on the next call.
  */
 export function ensureWidget(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   widgetDefined ??= import("@authhero/widget/components/authhero-widget")
     .then(({ defineCustomElement }) => defineCustomElement())
-    .catch((err) => {
+    .catch((err: unknown) => {
       widgetDefined = undefined;
-      console.error("Failed to load the widget preview", err);
+      throw err;
     });
   return widgetDefined;
 }
@@ -522,6 +523,8 @@ export function WidgetPreview({
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const getBackgroundStyle = (): React.CSSProperties => {
     if (theme?.page_background?.background_color) {
@@ -548,25 +551,35 @@ export function WidgetPreview({
   // Create the element and hand it its data as properties. Nothing is ever
   // serialised into HTML, so no value can break out of an attribute. Wait for
   // the element to be defined first: properties set on a not-yet-upgraded
-  // element shadow the component's setters and are lost on upgrade.
+  // element shadow the component's setters and are lost on upgrade. If the
+  // widget fails to load, create nothing and offer a retry.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     let cancelled = false;
     let widget: WidgetElement | undefined;
-    void ensureWidget().then(() => {
-      if (cancelled) return;
-      widget = document.createElement("authhero-widget") as WidgetElement;
-      widget.screen = screen;
-      widget.branding = branding;
-      if (theme) widget.theme = theme;
-      container.replaceChildren(widget);
-    });
+    setLoadFailed(false);
+    ensureWidget().then(
+      () => {
+        if (cancelled) return;
+        widget = document.createElement("authhero-widget") as WidgetElement;
+        widget.screen = screen;
+        widget.branding = branding;
+        if (theme) widget.theme = theme;
+        container.replaceChildren(widget);
+      },
+      (err: unknown) => {
+        if (cancelled) return;
+        console.error("Failed to load the widget preview", err);
+        container.replaceChildren();
+        setLoadFailed(true);
+      },
+    );
     return () => {
       cancelled = true;
       widget?.remove();
     };
-  }, [branding, theme, screen]);
+  }, [branding, theme, screen, attempt]);
 
   return (
     <div
@@ -574,6 +587,22 @@ export function WidgetPreview({
       style={getBackgroundStyle()}
     >
       <div ref={containerRef} />
+      {loadFailed && (
+        <div
+          role="alert"
+          className="flex flex-col items-center gap-2 rounded-md bg-background/90 p-4 text-sm"
+        >
+          <span>Could not load the preview.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAttempt((n) => n + 1)}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
