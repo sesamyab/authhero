@@ -524,7 +524,6 @@ export function WidgetPreview({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
 
   const getBackgroundStyle = (): React.CSSProperties => {
     if (theme?.page_background?.background_color) {
@@ -552,7 +551,9 @@ export function WidgetPreview({
   // serialised into HTML, so no value can break out of an attribute. Wait for
   // the element to be defined first: properties set on a not-yet-upgraded
   // element shadow the component's setters and are lost on upgrade. If the
-  // widget fails to load, create nothing and offer a retry.
+  // widget fails to load, create nothing and offer a page reload: browsers may
+  // cache a failed module fetch, so importing the same chunk again can fail
+  // without a new request, and a stale chunk after a deploy needs a reload.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -579,7 +580,7 @@ export function WidgetPreview({
       cancelled = true;
       widget?.remove();
     };
-  }, [branding, theme, screen, attempt]);
+  }, [branding, theme, screen]);
 
   return (
     <div
@@ -597,9 +598,9 @@ export function WidgetPreview({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setAttempt((n) => n + 1)}
+            onClick={() => window.location.reload()}
           >
-            Retry
+            Reload
           </Button>
         </div>
       )}

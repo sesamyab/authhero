@@ -200,7 +200,7 @@ describe("WidgetPreview widget loading", () => {
 describe("WidgetPreview when the widget fails to load", () => {
   afterEach(cleanup);
 
-  it("creates no element, shows an error, and retries", async () => {
+  it("creates no element, shows an error, and offers a reload", async () => {
     // Fresh module so the cached registration from earlier tests is not reused.
     vi.resetModules();
     const fresh = await import("./preview");
@@ -211,7 +211,7 @@ describe("WidgetPreview when the widget fails to load", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    const { container, findByRole, queryByRole } = render(
+    const { container, findByRole } = render(
       <fresh.WidgetPreview
         screen={screenConfigs.login}
         branding={fresh.buildPreviewBranding({})}
@@ -221,13 +221,22 @@ describe("WidgetPreview when the widget fails to load", () => {
     await findByRole("alert");
     expect(container.querySelector("authhero-widget")).toBeNull();
 
-    await act(async () => {
-      fireEvent.click(await findByRole("button", { name: "Retry" }));
-      await fresh.ensureWidget();
+    const reload = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...originalLocation, reload },
     });
-    expect(queryByRole("alert")).toBeNull();
-    expect(container.querySelector("authhero-widget")).not.toBeNull();
-    consoleError.mockRestore();
+    try {
+      fireEvent.click(await findByRole("button", { name: "Reload" }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation,
+      });
+      consoleError.mockRestore();
+    }
   });
 });
 
