@@ -47,6 +47,10 @@ vi.mock("@/components/ui/select", () => ({
     children: React.ReactNode;
   }) => <option value={value}>{children}</option>,
 }));
+const defineCustomElement = vi.fn();
+vi.mock("@authhero/widget/components/authhero-widget", () => ({
+  defineCustomElement: () => defineCustomElement(),
+}));
 vi.mock("ra-core", () => ({ useNotify: () => vi.fn() }));
 vi.mock("@/TenantContext", () => ({ useTenantId: () => "t1" }));
 
@@ -54,6 +58,7 @@ import {
   BrandingPreview,
   WidgetPreview,
   buildPreviewBranding,
+  ensureWidget,
   screenConfigs,
 } from "./preview";
 
@@ -153,6 +158,22 @@ describe("BrandingPreview", () => {
     expect(iframe.getAttribute("srcdoc")).toContain(
       '<base href="http://api.test/">',
     );
+  });
+});
+
+describe("WidgetPreview widget loading", () => {
+  afterEach(cleanup);
+
+  it("registers the bundled widget once and never loads it from the auth server", async () => {
+    const branding = buildPreviewBranding({});
+    render(<WidgetPreview screen={screenConfigs.login} branding={branding} />);
+    render(<WidgetPreview screen={screenConfigs.signup} branding={branding} />);
+    await act(async () => {
+      await ensureWidget();
+    });
+
+    expect(defineCustomElement).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('script[src*="/widget/"]')).toBeNull();
   });
 });
 

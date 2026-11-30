@@ -23,21 +23,25 @@ import {
   type PreviewScreenId,
 } from "./previewClient";
 
-const WIDGET_SCRIPT_ATTR = "data-authhero-widget";
+let widgetDefined: Promise<void> | undefined;
 
 /**
- * Load the widget from the auth server the admin is pointed at (the same
- * `/u/widget` build the login pages use), so the preview cannot drift from the
- * server. Added once per page.
+ * Register `<authhero-widget>` from the admin's own bundle. Loading it from the
+ * auth server needs CORS headers on its widget assets, which static hosting
+ * (Cloudflare assets, CloudFront) does not send. Uses Stencil's
+ * custom-elements build, which Vite can bundle (the lazy `loader` build
+ * imports its component chunks at runtime by a path Vite cannot follow). The
+ * dynamic import keeps the widget out of the initial bundle. Runs once per page.
  */
-function ensureWidgetScript(): void {
-  if (typeof document === "undefined") return;
-  if (document.querySelector(`script[${WIDGET_SCRIPT_ATTR}]`)) return;
-  const s = document.createElement("script");
-  s.type = "module";
-  s.src = `${getApiUrl()}/u/widget/authhero-widget.esm.js`;
-  s.setAttribute(WIDGET_SCRIPT_ATTR, "true");
-  document.head.appendChild(s);
+export function ensureWidget(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  widgetDefined ??= import("@authhero/widget/components/authhero-widget")
+    .then(({ defineCustomElement }) => defineCustomElement())
+    .catch((err) => {
+      widgetDefined = undefined;
+      console.error("Failed to load the widget preview", err);
+    });
+  return widgetDefined;
 }
 
 interface FormComponent {
@@ -546,7 +550,7 @@ export function WidgetPreview({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    ensureWidgetScript();
+    void ensureWidget();
     const widget = document.createElement("authhero-widget") as WidgetElement;
     widget.screen = screen;
     widget.branding = branding;
