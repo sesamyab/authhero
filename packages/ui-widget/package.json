@@ -26,6 +26,10 @@
       "require": "./hydrate/index.js"
     },
     "./loader": "./loader/index.js",
+    "./components/authhero-widget": {
+      "types": "./dist/components/authhero-widget.d.ts",
+      "import": "./dist/components/authhero-widget.js"
+    },
     "./page-chrome": {
       "import": "./dist/collection/page-chrome/index.js",
       "types": "./dist/types/page-chrome/index.d.ts"

@@ -47,6 +47,10 @@ vi.mock("@/components/ui/select", () => ({
     children: React.ReactNode;
   }) => <option value={value}>{children}</option>,
 }));
+const defineCustomElement = vi.fn();
+vi.mock("@authhero/widget/components/authhero-widget", () => ({
+  defineCustomElement: () => defineCustomElement(),
+}));
 vi.mock("ra-core", () => ({ useNotify: () => vi.fn() }));
 vi.mock("@/TenantContext", () => ({ useTenantId: () => "t1" }));
 
@@ -54,6 +58,7 @@ import {
   BrandingPreview,
   WidgetPreview,
   buildPreviewBranding,
+  ensureWidget,
   screenConfigs,
 } from "./preview";
 
@@ -156,10 +161,89 @@ describe("BrandingPreview", () => {
   });
 });
 
+describe("WidgetPreview widget loading", () => {
+  afterEach(cleanup);
+
+  it("registers the bundled widget once and never loads it from the auth server", async () => {
+    const branding = buildPreviewBranding({});
+    render(<WidgetPreview screen={screenConfigs.login} branding={branding} />);
+    render(<WidgetPreview screen={screenConfigs.signup} branding={branding} />);
+    await act(async () => {
+      await ensureWidget();
+    });
+
+    expect(defineCustomElement).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('script[src*="/widget/"]')).toBeNull();
+  });
+
+  // Properties set on an element before its definition loads shadow the
+  // component's setters, and the widget renders "No screen configuration".
+  it("creates the element only after the widget is defined", async () => {
+    const { container } = render(
+      <WidgetPreview
+        screen={screenConfigs.login}
+        branding={buildPreviewBranding({})}
+      />,
+    );
+    expect(container.querySelector("authhero-widget")).toBeNull();
+
+    await act(async () => {
+      await ensureWidget();
+    });
+    const widget = container.querySelector("authhero-widget") as
+      | (HTMLElement & { screen?: unknown })
+      | null;
+    expect(widget?.screen).toEqual(screenConfigs.login);
+  });
+});
+
+describe("WidgetPreview when the widget fails to load", () => {
+  afterEach(cleanup);
+
+  it("creates no element, shows an error, and offers a reload", async () => {
+    // Fresh module so the cached registration from earlier tests is not reused.
+    vi.resetModules();
+    const fresh = await import("./preview");
+    defineCustomElement.mockImplementationOnce(() => {
+      throw new Error("chunk failed");
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const { container, findByRole } = render(
+      <fresh.WidgetPreview
+        screen={screenConfigs.login}
+        branding={fresh.buildPreviewBranding({})}
+      />,
+    );
+
+    await findByRole("alert");
+    expect(container.querySelector("authhero-widget")).toBeNull();
+
+    const reload = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...originalLocation, reload },
+    });
+    try {
+      fireEvent.click(await findByRole("button", { name: "Reload" }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation,
+      });
+      consoleError.mockRestore();
+    }
+  });
+});
+
 describe("WidgetPreview with hostile values", () => {
   afterEach(cleanup);
 
-  it("passes values as properties and never as markup", () => {
+  it("passes values as properties and never as markup", async () => {
     const hostile = `'></authhero-widget><img src=x onerror="window.__pwned=1"><authhero-widget x='`;
     const screen = {
       ...screenConfigs.login,
@@ -173,6 +257,9 @@ describe("WidgetPreview with hostile values", () => {
     const { container } = render(
       <WidgetPreview screen={screen} branding={branding} theme={{}} />,
     );
+    await act(async () => {
+      await ensureWidget();
+    });
 
     // Exactly one widget, no injected elements.
     expect(container.querySelectorAll("authhero-widget")).toHaveLength(1);

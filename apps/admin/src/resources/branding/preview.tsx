@@ -23,21 +23,26 @@ import {
   type PreviewScreenId,
 } from "./previewClient";
 
-const WIDGET_SCRIPT_ATTR = "data-authhero-widget";
+let widgetDefined: Promise<void> | undefined;
 
 /**
- * Load the widget from the auth server the admin is pointed at (the same
- * `/u/widget` build the login pages use), so the preview cannot drift from the
- * server. Added once per page.
+ * Register `<authhero-widget>` from the admin's own bundle. Loading it from the
+ * auth server needs CORS headers on its widget assets, which static hosting
+ * (Cloudflare assets, CloudFront) does not send. Uses Stencil's
+ * custom-elements build, which Vite can bundle (the lazy `loader` build
+ * imports its component chunks at runtime by a path Vite cannot follow). The
+ * dynamic import keeps the widget out of the initial bundle. Runs once per page;
+ * a failed load rejects and is retried on the next call.
  */
-function ensureWidgetScript(): void {
-  if (typeof document === "undefined") return;
-  if (document.querySelector(`script[${WIDGET_SCRIPT_ATTR}]`)) return;
-  const s = document.createElement("script");
-  s.type = "module";
-  s.src = `${getApiUrl()}/u/widget/authhero-widget.esm.js`;
-  s.setAttribute(WIDGET_SCRIPT_ATTR, "true");
-  document.head.appendChild(s);
+export function ensureWidget(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  widgetDefined ??= import("@authhero/widget/components/authhero-widget")
+    .then(({ defineCustomElement }) => defineCustomElement())
+    .catch((err: unknown) => {
+      widgetDefined = undefined;
+      throw err;
+    });
+  return widgetDefined;
 }
 
 interface FormComponent {
@@ -518,6 +523,7 @@ export function WidgetPreview({
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const getBackgroundStyle = (): React.CSSProperties => {
     if (theme?.page_background?.background_color) {
@@ -542,18 +548,37 @@ export function WidgetPreview({
   };
 
   // Create the element and hand it its data as properties. Nothing is ever
-  // serialised into HTML, so no value can break out of an attribute.
+  // serialised into HTML, so no value can break out of an attribute. Wait for
+  // the element to be defined first: properties set on a not-yet-upgraded
+  // element shadow the component's setters and are lost on upgrade. If the
+  // widget fails to load, create nothing and offer a page reload: browsers may
+  // cache a failed module fetch, so importing the same chunk again can fail
+  // without a new request, and a stale chunk after a deploy needs a reload.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    ensureWidgetScript();
-    const widget = document.createElement("authhero-widget") as WidgetElement;
-    widget.screen = screen;
-    widget.branding = branding;
-    if (theme) widget.theme = theme;
-    container.replaceChildren(widget);
+    let cancelled = false;
+    let widget: WidgetElement | undefined;
+    setLoadFailed(false);
+    ensureWidget().then(
+      () => {
+        if (cancelled) return;
+        widget = document.createElement("authhero-widget") as WidgetElement;
+        widget.screen = screen;
+        widget.branding = branding;
+        if (theme) widget.theme = theme;
+        container.replaceChildren(widget);
+      },
+      (err: unknown) => {
+        if (cancelled) return;
+        console.error("Failed to load the widget preview", err);
+        container.replaceChildren();
+        setLoadFailed(true);
+      },
+    );
     return () => {
-      widget.remove();
+      cancelled = true;
+      widget?.remove();
     };
   }, [branding, theme, screen]);
 
@@ -563,6 +588,22 @@ export function WidgetPreview({
       style={getBackgroundStyle()}
     >
       <div ref={containerRef} />
+      {loadFailed && (
+        <div
+          role="alert"
+          className="flex flex-col items-center gap-2 rounded-md bg-background/90 p-4 text-sm"
+        >
+          <span>Could not load the preview.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => window.location.reload()}
+          >
+            Reload
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

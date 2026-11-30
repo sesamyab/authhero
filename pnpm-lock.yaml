@@ -60,6 +60,9 @@ importers:
       '@authhero/adapter-interfaces':
         specifier: workspace:*
         version: link:../../packages/adapter-interfaces
+      '@authhero/widget':
+        specifier: workspace:*
+        version: link:../../packages/ui-widget
       '@fontsource-variable/familjen-grotesk':
         specifier: ^5.3.0
         version: 5.3.0
