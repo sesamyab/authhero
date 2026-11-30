@@ -1,5 +1,13 @@
 # @authhero/admin
 
+## 0.36.1
+
+### Patch Changes
+
+- 7d01103: Bundle `@authhero/widget` into the admin instead of loading it from the auth server, so the prompt partials preview works when the server serves widget assets without CORS headers (Cloudflare static assets, CloudFront). The widget now exports its custom-elements build as `@authhero/widget/components/authhero-widget`.
+- Updated dependencies [7d01103]
+  - @authhero/widget@0.43.3
+
 ## 0.36.0
 
 ### Minor Changes
