@@ -175,12 +175,32 @@ describe("WidgetPreview widget loading", () => {
     expect(defineCustomElement).toHaveBeenCalledTimes(1);
     expect(document.querySelector('script[src*="/widget/"]')).toBeNull();
   });
+
+  // Properties set on an element before its definition loads shadow the
+  // component's setters, and the widget renders "No screen configuration".
+  it("creates the element only after the widget is defined", async () => {
+    const { container } = render(
+      <WidgetPreview
+        screen={screenConfigs.login}
+        branding={buildPreviewBranding({})}
+      />,
+    );
+    expect(container.querySelector("authhero-widget")).toBeNull();
+
+    await act(async () => {
+      await ensureWidget();
+    });
+    const widget = container.querySelector("authhero-widget") as
+      | (HTMLElement & { screen?: unknown })
+      | null;
+    expect(widget?.screen).toEqual(screenConfigs.login);
+  });
 });
 
 describe("WidgetPreview with hostile values", () => {
   afterEach(cleanup);
 
-  it("passes values as properties and never as markup", () => {
+  it("passes values as properties and never as markup", async () => {
     const hostile = `'></authhero-widget><img src=x onerror="window.__pwned=1"><authhero-widget x='`;
     const screen = {
       ...screenConfigs.login,
@@ -194,6 +214,9 @@ describe("WidgetPreview with hostile values", () => {
     const { container } = render(
       <WidgetPreview screen={screen} branding={branding} theme={{}} />,
     );
+    await act(async () => {
+      await ensureWidget();
+    });
 
     // Exactly one widget, no injected elements.
     expect(container.querySelectorAll("authhero-widget")).toHaveLength(1);

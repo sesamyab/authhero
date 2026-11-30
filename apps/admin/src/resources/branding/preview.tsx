@@ -546,18 +546,25 @@ export function WidgetPreview({
   };
 
   // Create the element and hand it its data as properties. Nothing is ever
-  // serialised into HTML, so no value can break out of an attribute.
+  // serialised into HTML, so no value can break out of an attribute. Wait for
+  // the element to be defined first: properties set on a not-yet-upgraded
+  // element shadow the component's setters and are lost on upgrade.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    void ensureWidget();
-    const widget = document.createElement("authhero-widget") as WidgetElement;
-    widget.screen = screen;
-    widget.branding = branding;
-    if (theme) widget.theme = theme;
-    container.replaceChildren(widget);
+    let cancelled = false;
+    let widget: WidgetElement | undefined;
+    void ensureWidget().then(() => {
+      if (cancelled) return;
+      widget = document.createElement("authhero-widget") as WidgetElement;
+      widget.screen = screen;
+      widget.branding = branding;
+      if (theme) widget.theme = theme;
+      container.replaceChildren(widget);
+    });
     return () => {
-      widget.remove();
+      cancelled = true;
+      widget?.remove();
     };
   }, [branding, theme, screen]);
 
