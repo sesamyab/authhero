@@ -264,6 +264,10 @@ describe("themes", () => {
     // ----------------------------------------
     const updateData = {
       displayName: "Updated Test Theme",
+      page_background: {
+        ...themeData.page_background,
+        logo_placement: "chip" as const,
+      },
       colors: {
         ...themeData.colors,
         primary_button: "#28a745",
@@ -277,6 +281,7 @@ describe("themes", () => {
     expect(updatedTheme).toMatchObject({
       themeId,
       displayName: "Updated Test Theme",
+      page_background: { ...themeData.page_background, logo_placement: "chip" },
       colors: expect.objectContaining({
         primary_button: "#28a745",
         primary_button_label: "#ffffff",
