@@ -23,10 +23,12 @@ This is a tenant-level, application-aware export — it walks the adapter interf
 
 Both routes live under the management API at `/api/v2/tenant-data`. The tenant is resolved the same way as every other management-API call — via the authenticated token, the `tenant-id` header, a tenant subdomain, or a custom domain (see [Multi-Tenancy](/architecture/multi-tenancy)).
 
-| Method & path | Scope | Purpose |
-| --- | --- | --- |
-| `GET /api/v2/tenant-data/export` | `read:users` | Stream the tenant's durable data as JSON-lines |
-| `POST /api/v2/tenant-data/import` | `create:users` | Load a JSON-lines export into the tenant |
+| Method & path                     | Scope                | Purpose                                        |
+| --------------------------------- | -------------------- | ---------------------------------------------- |
+| `GET /api/v2/tenant-data/export`  | `read:tenant_data`   | Stream the tenant's durable data as JSON-lines |
+| `POST /api/v2/tenant-data/import` | `create:tenant_data` | Load a JSON-lines export into the tenant       |
+
+Existing tenants must register the new scopes on the Management API resource server, grant the appropriate scopes to backup and restore operators or client grants, and obtain new tokens. The restore scope authorizes writes across the tenant, including role assignments and authentication configuration.
 
 ### Export
 
@@ -40,10 +42,11 @@ curl -fL "https://auth.example.com/api/v2/tenant-data/export" \
 
 **Query parameters:**
 
-| Parameter | Values | Default | Notes |
-| --- | --- | --- | --- |
-| `gzip` | `true` / `false` | `true` | When `false`, the response is uncompressed `application/x-ndjson` |
-| `include_password_hashes` | `true` / `false` | `false` | Requires the additional `read:user_password_hashes` scope |
+| Parameter                 | Values           | Default | Notes                                                             |
+| ------------------------- | ---------------- | ------- | ----------------------------------------------------------------- |
+| `gzip`                    | `true` / `false` | `true`  | When `false`, the response is uncompressed `application/x-ndjson` |
+| `include_password_hashes` | `true` / `false` | `false` | Requires the additional `read:user_password_hashes` scope         |
+| `include_credentials`     | `true` / `false` | `false` | Requires the additional `read:tenant_data_credentials` scope      |
 
 The response is streamed — the server never buffers the whole tenant dump in memory, so large tenants export without spiking memory. Each line is a single record:
 
@@ -67,8 +70,8 @@ curl -f "https://auth.example.com/api/v2/tenant-data/import" \
 
 **Query parameters:**
 
-| Parameter | Values | Default | Notes |
-| --- | --- | --- | --- |
+| Parameter                 | Values           | Default | Notes                                                       |
+| ------------------------- | ---------------- | ------- | ----------------------------------------------------------- |
 | `include_password_hashes` | `true` / `false` | `false` | Requires the additional `create:user_password_hashes` scope |
 
 The import always targets the tenant resolved from the request — **not** the tenant ID baked into the export. This is what lets you export `acme` and import it into `acme-staging`.
@@ -119,14 +122,18 @@ Import is **additive and idempotent on primary keys**:
 
 This means re-importing the same file is safe (already-present rows are skipped), and importing into a populated tenant merges rather than clobbers.
 
+## Credential Export
+
+By default, the export strips stored credentials such as client secrets, upstream identity tokens, and action and hook secret values. It omits TOTP enrollments, email providers, migration sources, log streams, proxy routes, and invitations. Connection options are omitted because they can contain provider-specific credentials. Use `include_credentials=true` to preserve this configuration for an authorized restore. Store credential-bearing backups securely.
+
 ## Password Hashes
 
 Password hashes are treated as secrets and gated behind dedicated scopes on **both** ends:
 
-- Export: `include_password_hashes=true` requires `read:user_password_hashes` in addition to `read:users`.
-- Import: `include_password_hashes=true` requires `create:user_password_hashes` in addition to `create:users`.
+- Export: `include_password_hashes=true` requires `read:user_password_hashes` in addition to `read:tenant_data`.
+- Import: `include_password_hashes=true` requires `create:user_password_hashes` in addition to `create:tenant_data`.
 
-Without these scopes the password-hash records are omitted from the export / skipped on import. A token that requests `include_password_hashes=true` without the corresponding scope receives a `403`. This keeps everyday exports free of credential material unless an operator explicitly opts in with a sufficiently privileged token.
+Without these scopes the password-hash records are omitted from the export / skipped on import. A token that requests `include_password_hashes=true` without the corresponding scope receives a `403`. Password-hash permissions and tenant credential export permissions are checked independently.
 
 ## Safety Limits
 
@@ -141,7 +148,7 @@ Exceeding either limit returns `413 Payload Too Large`; inflation is aborted the
 
 The admin app exposes this under **Settings → Tenant Data**. The page has two sections:
 
-- **Export** — an optional "include password hashes" checkbox, and a button that downloads the gzipped `.jsonl` file.
+- **Export** — optional checkboxes for password hashes and tenant credentials, and a button that downloads the gzipped `.jsonl` file.
 - **Import** — a file picker (accepts `.jsonl`, `.json`, `.gz`, `.ndjson`), an optional "import password hashes" checkbox, and a results panel showing per-entity counts and the first errors if any rows failed.
 
 The page carries the same caveat inline: sessions, refresh tokens, and logs are not included, and signing keys are regenerated on import.
@@ -150,7 +157,7 @@ The page carries the same caveat inline: sessions, refresh tokens, and logs are 
 
 **Promote staging → production**
 
-1. Export the staging tenant (`include_password_hashes=true` if you're migrating real credentials).
+1. Export the staging tenant (enable `include_credentials=true` to preserve tenant credentials and `include_password_hashes=true` to preserve passwords).
 2. Import the file into the production tenant.
 3. Point clients at the production issuer — remember tokens must be re-minted, since signing keys differ.
 

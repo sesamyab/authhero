@@ -23,6 +23,12 @@ export const MANAGEMENT_API_SCOPES = [
   { description: "Update Users", value: "update:users" },
   { description: "Delete Users", value: "delete:users" },
   { description: "Create Users", value: "create:users" },
+  { description: "Export Tenant Data", value: "read:tenant_data" },
+  { description: "Restore Tenant Data", value: "create:tenant_data" },
+  {
+    description: "Export Tenant Credentials",
+    value: "read:tenant_data_credentials",
+  },
   { description: "Read Users App Metadata", value: "read:users_app_metadata" },
   {
     description: "Update Users App Metadata",

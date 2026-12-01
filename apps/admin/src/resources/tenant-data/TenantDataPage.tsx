@@ -25,6 +25,7 @@ export function TenantDataPage() {
   const notify = useNotify();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [exportCredentials, setExportCredentials] = useState(false);
   const [exportHashes, setExportHashes] = useState(false);
   const [importHashes, setImportHashes] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -37,7 +38,10 @@ export function TenantDataPage() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const blob = await dataProvider.exportTenantData(exportHashes);
+      const blob = await dataProvider.exportTenantData(
+        exportHashes,
+        exportCredentials,
+      );
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -130,6 +134,17 @@ export function TenantDataPage() {
             />
             <Label htmlFor="export-hashes">
               Include password hashes (requires elevated permission)
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="export-credentials"
+              checked={exportCredentials}
+              onCheckedChange={(v) => setExportCredentials(v === true)}
+              disabled={busy}
+            />
+            <Label htmlFor="export-credentials">
+              Include tenant credentials (requires elevated permission)
             </Label>
           </div>
           <Button onClick={handleExport} disabled={busy}>

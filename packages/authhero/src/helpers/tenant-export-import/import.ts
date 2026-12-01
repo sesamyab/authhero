@@ -155,6 +155,8 @@ export async function importTenant(
           );
           break;
         case "users":
+          // User inserts can carry a hash inline as well as in a passwords row.
+          if (!opts.includePasswordHashes) delete clean.password;
           await data.users.create(
             tenant_id,
             userInsertSchema.parse(clean),
