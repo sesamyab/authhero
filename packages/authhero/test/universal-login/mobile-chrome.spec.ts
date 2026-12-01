@@ -55,14 +55,18 @@ function pageCss(html: string): string {
 async function render(
   opts: {
     termsAndConditionsUrl?: string;
-    poweredByLogo?: typeof POWERED_BY;
+    poweredByLogo?: typeof POWERED_BY & { darkUrl?: string };
     availableLanguages?: string[];
+    customTemplateBody?: string;
+    themeWidget?: Record<string, unknown>;
   } = {},
 ) {
+  const { themeWidget, ...rest } = opts;
   const screen = buildPreviewScreen("login");
   const theme = {
     colors: { primary_button: "#6366f1", widget_background: "#ffffff" },
     page_background: { background_color: "#0f172a", page_layout: "center" },
+    ...(themeWidget ? { widget: themeWidget } : {}),
   };
   const ctx = {
     html: (doc: unknown) => doc,
@@ -80,10 +84,99 @@ async function render(
     branding: branding as never,
     theme: theme as never,
     clientName: "Acme Inc",
-    ...opts,
+    ...rest,
   });
   return typeof rendered === "string" ? rendered : String(rendered);
 }
+
+describe("u2 page — powered-by logo", () => {
+  const DARK = "https://authhero.com/trust-dark.svg";
+
+  it("renders a single image when no dark variant is configured", async () => {
+    const html = await render({ poweredByLogo: POWERED_BY });
+    expect(html).not.toContain(`class="ah-trust-img ah-trust-img--dark"`);
+    expect(html).not.toContain(DARK);
+  });
+
+  it("emits light and dark images in both the chip and the footer", async () => {
+    const html = await render({
+      termsAndConditionsUrl: TERMS,
+      poweredByLogo: { ...POWERED_BY, darkUrl: DARK },
+    });
+    const chip = html.slice(
+      html.indexOf('<div class="ah-chip ah-chip-trust'),
+      html.indexOf("</div>", html.indexOf('<div class="ah-chip ah-chip-trust')),
+    );
+    const footer = html.slice(
+      html.indexOf('<footer class="ah-footer"'),
+      html.indexOf("</footer>"),
+    );
+    for (const part of [chip, footer]) {
+      expect(part).toContain(
+        `class="ah-trust-img ah-trust-img--light" src="${POWERED_BY.url}"`,
+      );
+      expect(part).toContain(
+        `class="ah-trust-img ah-trust-img--dark" src="${DARK}"`,
+      );
+    }
+  });
+
+  it("hides the dark image by default and swaps under the dark scheme", async () => {
+    const css = pageCss(
+      await render({ poweredByLogo: { ...POWERED_BY, darkUrl: DARK } }),
+    );
+    expect(css).toMatch(
+      /\.ah-chip-trust \.ah-trust-img--dark,\s*\.ah-footer-trust \.ah-trust-img--dark \{ display: none; \}/,
+    );
+    expect(css).toContain(
+      "html.ah-dark-mode .ah-trust-img--light { display: none; }",
+    );
+    expect(css).toContain(
+      "html:not(.ah-light-mode) .ah-chip-trust .ah-trust-img--dark",
+    );
+  });
+
+  it("falls back to the light image when darkUrl is unsafe", async () => {
+    const html = await render({
+      poweredByLogo: { ...POWERED_BY, darkUrl: "javascript:alert(1)" },
+    });
+    expect(html).not.toContain(`class="ah-trust-img ah-trust-img--dark"`);
+    expect(html).not.toContain("javascript:alert");
+    expect(html).toContain(POWERED_BY.url);
+  });
+});
+
+describe("u2 page — custom template logo slot", () => {
+  const TEMPLATE = "{%- auth0:widget -%}{%- authhero:logo -%}";
+  const THEME_LOGO = "https://authhero.com/theme-logo.png";
+  const THEME_LOGO_DARK = "https://authhero.com/theme-logo-dark.png";
+
+  function logoChip(html: string): string {
+    const start = html.indexOf('<div class="ah-chip ah-chip-logo');
+    return html.slice(start, html.indexOf("</div>", start));
+  }
+
+  it("uses the theme logo and its dark variant, like the default layout", async () => {
+    const html = await render({
+      customTemplateBody: TEMPLATE,
+      themeWidget: { logo_url: THEME_LOGO, logo_url_dark: THEME_LOGO_DARK },
+    });
+    const chip = logoChip(html);
+    expect(chip).toContain(
+      `class="ah-logo-img ah-logo-img--light" src="${THEME_LOGO}"`,
+    );
+    expect(chip).toContain(
+      `class="ah-logo-img ah-logo-img--dark" src="${THEME_LOGO_DARK}"`,
+    );
+    expect(chip).not.toContain(branding.logo_url);
+  });
+
+  it("falls back to the branding logo without a dark variant", async () => {
+    const chip = logoChip(await render({ customTemplateBody: TEMPLATE }));
+    expect(chip).toContain(`<img src="${branding.logo_url}"`);
+    expect(chip).not.toContain("ah-logo-img--dark");
+  });
+});
 
 describe("u2 page — phone chrome", () => {
   it("renders a footer carrying terms, trust mark and controls", async () => {

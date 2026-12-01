@@ -91,6 +91,8 @@ export const DEFAULT_UNIVERSAL_LOGIN_TEMPLATE = `<div class="ah-widget-stack">
 export type TemplateSlotOptions = {
   widgetHtml: string;
   logoUrl?: string | null;
+  /** Dark-scheme logo; page CSS swaps it in under the dark scheme. */
+  logoUrlDark?: string | null;
   clientName: string;
   darkMode: DarkModePreference;
   /**
@@ -102,6 +104,7 @@ export type TemplateSlotOptions = {
   availableLanguages?: string[];
   poweredBy?: {
     url: string;
+    darkUrl?: string;
     href?: string;
     alt?: string;
     height?: number;
@@ -219,6 +222,7 @@ function buildSlotFragments(
     "authhero:logo": (style) =>
       renderLogoChip({
         logoUrl: opts.logoUrl,
+        logoUrlDark: opts.logoUrlDark,
         clientName: opts.clientName,
         variant: style,
       }),
