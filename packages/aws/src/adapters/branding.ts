@@ -21,6 +21,8 @@ interface BrandingItem extends DynamoDBBaseItem {
   font?: string; // JSON string
   terms_url?: string;
   privacy_url?: string;
+  dark_mode?: "dark" | "light" | "auto";
+  dark_mode_toggle?: boolean;
 }
 
 function toBranding(item: BrandingItem): Branding {
@@ -59,6 +61,8 @@ export function createBrandingAdapter(ctx: DynamoDBContext): BrandingAdapter {
         font: branding.font ? JSON.stringify(branding.font) : undefined,
         terms_url: branding.terms_url,
         privacy_url: branding.privacy_url,
+        dark_mode: branding.dark_mode,
+        dark_mode_toggle: branding.dark_mode_toggle,
         created_at: existing?.created_at || now,
         updated_at: now,
       };

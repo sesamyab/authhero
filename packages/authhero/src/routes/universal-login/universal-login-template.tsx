@@ -93,6 +93,11 @@ export type TemplateSlotOptions = {
   logoUrl?: string | null;
   clientName: string;
   darkMode: DarkModePreference;
+  /**
+   * Whether the user-facing dark-mode toggle renders. Defaults to true; false
+   * when the tenant locked the scheme (`branding.dark_mode_toggle`).
+   */
+  darkModeToggle?: boolean;
   language?: string;
   availableLanguages?: string[];
   poweredBy?: {
@@ -220,12 +225,15 @@ function buildSlotFragments(
     "authhero:settings": (style) =>
       renderSettingsChip({
         darkMode: opts.darkMode,
+        darkModeToggle: opts.darkModeToggle,
         language: opts.language,
         languages: languageOptions(opts.availableLanguages),
         variant: style,
       }),
     "authhero:dark-mode-toggle": () =>
-      renderDarkModeToggle({ darkMode: opts.darkMode }),
+      opts.darkModeToggle === false
+        ? ""
+        : renderDarkModeToggle({ darkMode: opts.darkMode }),
     "authhero:language-picker": () => {
       const languages = languageOptions(opts.availableLanguages);
       return languages
@@ -249,6 +257,7 @@ function buildSlotFragments(
     "authhero:footer": () =>
       renderMobileFooter({
         darkMode: opts.darkMode,
+        darkModeToggle: opts.darkModeToggle,
         language: opts.language,
         languages: languageOptions(opts.availableLanguages),
         termsAndConditionsUrl: opts.termsAndConditionsUrl,
@@ -344,6 +353,7 @@ export async function applyUniversalLoginTemplate(
     page: {
       has_background_image: Boolean(pageBackground?.background_image_url),
       dark_mode: opts.darkMode,
+      dark_mode_toggle: opts.darkModeToggle !== false,
       logo_position: pageBackground?.logo_placement ?? "widget",
       layout: pageBackground?.page_layout ?? "center",
     },

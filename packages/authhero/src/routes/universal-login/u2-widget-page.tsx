@@ -90,19 +90,33 @@ import { detectEmbeddedBrowser } from "../../utils/embedded-browser";
 // ---------------------------------------------------------------------------
 
 /**
+ * Whether users may switch light/dark mode. Unset means yes, so existing
+ * tenants keep the toggle.
+ */
+export function isDarkModeToggleEnabled(
+  branding: Pick<Branding, "dark_mode_toggle"> | null | undefined,
+): boolean {
+  return branding?.dark_mode_toggle !== false;
+}
+
+/**
  * Resolve the dark-mode preference for the current request.
  *
  * Priority: per-user `ah-dark-mode` cookie > tenant `branding.dark_mode` > "auto".
- * The cookie lets a user override the tenant default for the rest of their session.
+ * The cookie lets a user override the tenant default for the rest of their
+ * session. When the tenant turned the toggle off (`dark_mode_toggle: false`)
+ * the cookie is ignored, so the tenant's scheme always applies.
  */
 export function resolveDarkMode(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ctx: any,
   branding: Branding | null | undefined,
 ): DarkModePreference {
-  const cookie = getCookie(ctx, "ah-dark-mode");
-  if (cookie === "dark" || cookie === "light" || cookie === "auto") {
-    return cookie;
+  if (isDarkModeToggleEnabled(branding)) {
+    const cookie = getCookie(ctx, "ah-dark-mode");
+    if (cookie === "dark" || cookie === "light" || cookie === "auto") {
+      return cookie;
+    }
   }
   const fromBranding = branding?.dark_mode;
   if (
@@ -150,6 +164,11 @@ export type WidgetPageProps = {
   termsAndConditionsUrl?: string;
   privacyUrl?: string;
   darkMode?: DarkModePreference;
+  /**
+   * Whether to render the user-facing dark-mode toggle. Defaults to true;
+   * false when the tenant locked the scheme (`branding.dark_mode_toggle`).
+   */
+  darkModeToggle?: boolean;
   /**
    * Where to render the tenant logo on the page.
    * - "widget" (default): inside the widget card, via the widget's own header.
@@ -420,6 +439,7 @@ export function WidgetPage({
   termsAndConditionsUrl,
   privacyUrl,
   darkMode = "auto",
+  darkModeToggle = true,
   logoPosition,
   extraScript,
   customBodyHtml,
@@ -508,7 +528,7 @@ export function WidgetPage({
         logoUrlDark: dark.logoUrlDark,
         clientName,
       }) +
-      renderSettingsChip({ darkMode, language, languages }) +
+      renderSettingsChip({ darkMode, darkModeToggle, language, languages }) +
       (poweredByLogo
         ? renderPoweredByChip({
             url: poweredByLogo.url,
@@ -527,6 +547,7 @@ export function WidgetPage({
       // the corner chips are hidden because they'd overlap the full-screen card.
       renderMobileFooter({
         darkMode,
+        darkModeToggle,
         language,
         languages,
         termsAndConditionsUrl,
@@ -866,6 +887,7 @@ export async function renderWidgetPageResponse(
     },
     opts.branding,
   );
+  const darkModeToggle = isDarkModeToggleEnabled(opts.branding);
   const widgetHtml = await renderWidgetSSR({
     screenId: opts.screenId,
     screenJson: opts.screenJson,
@@ -893,6 +915,7 @@ export async function renderWidgetPageResponse(
         logoUrl: opts.branding?.logo_url,
         clientName: opts.clientName,
         darkMode: opts.darkMode ?? ("auto" as DarkModePreference),
+        darkModeToggle,
         language: opts.language,
         availableLanguages: opts.availableLanguages,
         poweredBy: opts.poweredByLogo,
@@ -956,6 +979,7 @@ export async function renderWidgetPageResponse(
       termsAndConditionsUrl={legal.termsAndConditionsUrl}
       privacyUrl={legal.privacyUrl}
       darkMode={opts.darkMode}
+      darkModeToggle={darkModeToggle}
       logoPosition={opts.logoPosition ?? derivedPosition}
       extraScript={opts.extraScript}
       customBodyHtml={customBodyHtml}

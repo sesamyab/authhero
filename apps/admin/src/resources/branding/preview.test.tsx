@@ -277,3 +277,15 @@ describe("WidgetPreview with hostile values", () => {
     ).toEqual([]);
   });
 });
+
+describe("buildPreviewBranding dark_mode_toggle", () => {
+  it("sends the switch state, treating unset as enabled", () => {
+    expect(buildPreviewBranding({}).dark_mode_toggle).toBe(true);
+    expect(
+      buildPreviewBranding({ darkModeToggle: false }).dark_mode_toggle,
+    ).toBe(false);
+    expect(
+      buildPreviewBranding({ darkModeToggle: true }).dark_mode_toggle,
+    ).toBe(true);
+  });
+});

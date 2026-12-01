@@ -218,6 +218,7 @@ export interface WidgetBranding {
   logo_url?: string;
   favicon_url?: string;
   font?: { url?: string };
+  dark_mode_toggle?: boolean;
 }
 
 export interface WidgetTheme {
@@ -286,9 +287,19 @@ export function BrandingPreview({
   const logoUrl = useWatch({ name: "logo_url" }) as string | undefined;
   const faviconUrl = useWatch({ name: "favicon_url" }) as string | undefined;
   const font = useWatch({ name: "font" }) as { url?: string } | undefined;
+  const darkModeToggle = useWatch({ name: "dark_mode_toggle" }) as
+    | boolean
+    | null
+    | undefined;
   const themes = useWatch({ name: "themes" }) as WidgetTheme | undefined;
 
-  const branding = buildPreviewBranding({ colors, logoUrl, faviconUrl, font });
+  const branding = buildPreviewBranding({
+    colors,
+    logoUrl,
+    faviconUrl,
+    font,
+    darkModeToggle,
+  });
   const theme = buildPreviewTheme(themes);
 
   const handleOpenFull = async () => {
@@ -386,8 +397,9 @@ export function buildPreviewBranding(input: {
   logoUrl?: string;
   faviconUrl?: string;
   font?: { url?: string };
+  darkModeToggle?: boolean | null;
 }): WidgetBranding {
-  const { colors, logoUrl, faviconUrl, font } = input;
+  const { colors, logoUrl, faviconUrl, font, darkModeToggle } = input;
   return {
     colors: {
       primary: colors?.primary,
@@ -399,6 +411,8 @@ export function buildPreviewBranding(input: {
     logo_url: logoUrl,
     favicon_url: faviconUrl,
     font,
+    // Always sent, so turning the switch back on overrides a stored `false`.
+    dark_mode_toggle: darkModeToggle !== false,
   };
 }
 

@@ -108,9 +108,14 @@ export function renderLogoChip(opts: {
   return `<div class="ah-chip ah-chip-logo${chipVariantClass(opts.variant)}" data-ah-slot="top-left">${inner}</div>`;
 }
 
-/** Top-right settings chip: dark-mode toggle plus the language picker. */
+/**
+ * Top-right settings chip: dark-mode toggle plus the language picker.
+ * `darkModeToggle: false` (tenant locked the scheme) drops the toggle; the
+ * chip is omitted entirely when that leaves it empty.
+ */
 export function renderSettingsChip(opts: {
   darkMode: DarkModePreference;
+  darkModeToggle?: boolean;
   language?: string;
   languages?: LanguageOption[];
   variant?: ChipStyle;
@@ -121,9 +126,14 @@ export function renderSettingsChip(opts: {
         languages: opts.languages,
       })
     : "";
+  const toggle =
+    opts.darkModeToggle === false
+      ? ""
+      : renderDarkModeToggle({ darkMode: opts.darkMode });
+  if (!toggle && !picker) return "";
   return (
     `<div class="ah-chip ah-chip-settings${chipVariantClass(opts.variant)}" data-ah-slot="top-right">` +
-    renderDarkModeToggle({ darkMode: opts.darkMode }) +
+    toggle +
     picker +
     `</div>`
   );
@@ -209,6 +219,8 @@ function legalLinks(
  */
 export function renderMobileFooter(opts: {
   darkMode: DarkModePreference;
+  /** false hides the dark-mode toggle (tenant locked the scheme). */
+  darkModeToggle?: boolean;
   language?: string;
   languages?: LanguageOption[];
   termsAndConditionsUrl?: string;
@@ -246,13 +258,17 @@ export function renderMobileFooter(opts: {
         size: 14,
       })
     : "";
-  const controls =
-    renderDarkModeToggle({ darkMode: opts.darkMode, size: 14 }) + picker;
+  const toggle =
+    opts.darkModeToggle === false
+      ? ""
+      : renderDarkModeToggle({ darkMode: opts.darkMode, size: 14 });
+  const controls = toggle + picker;
 
   // Nothing to show — don't emit an empty bar taking up 48px of a phone.
   // `controls` counts towards "something to show": it carries the dark-mode
-  // toggle, and the phone layout hides the corner settings chip, so dropping
-  // the footer here would leave the device with no way to switch theme.
+  // toggle (when enabled), and the phone layout hides the corner settings
+  // chip, so dropping the footer here would leave the device with no way to
+  // switch theme.
   if (!terms && !poweredBy && !controls) return "";
 
   return (

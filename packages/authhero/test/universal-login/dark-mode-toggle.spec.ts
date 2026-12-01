@@ -1,0 +1,138 @@
+/**
+ * Tenant switch for the user-facing dark-mode toggle (#1841).
+ *
+ * With `branding.dark_mode_toggle: false` the toggle disappears from every
+ * chrome slot, and the per-user `ah-dark-mode` cookie no longer overrides the
+ * tenant's `dark_mode`. Unset keeps today's behaviour.
+ */
+import { describe, expect, it } from "vitest";
+import type { Branding } from "@authhero/adapter-interfaces";
+import {
+  renderWidgetPageResponse,
+  resolveDarkMode,
+} from "../../src/routes/universal-login/u2-widget-page";
+import {
+  applyUniversalLoginTemplate,
+  DEFAULT_UNIVERSAL_LOGIN_TEMPLATE,
+} from "../../src/routes/universal-login/universal-login-template";
+import { buildPreviewScreen } from "../../src/routes/management-api/branding-preview";
+
+function ctxWithCookie(cookie?: string) {
+  const headers = new Headers();
+  if (cookie) headers.set("Cookie", cookie);
+  return {
+    html: (doc: unknown) => doc,
+    req: {
+      header: (name?: string) =>
+        name?.toLowerCase() === "cookie" ? (cookie ?? undefined) : undefined,
+      raw: { headers },
+    },
+    env: {},
+    var: {},
+  };
+}
+
+async function render(branding: Branding, cookie?: string) {
+  const screen = buildPreviewScreen("login");
+  const ctx = ctxWithCookie(cookie);
+  const rendered: unknown = await renderWidgetPageResponse(ctx as never, {
+    screenId: screen.name,
+    screenJson: JSON.stringify(screen),
+    brandingJson: JSON.stringify(branding),
+    state: "preview",
+    authParamsJson: JSON.stringify({ client_id: "preview" }),
+    branding,
+    theme: undefined,
+    clientName: "Acme Inc",
+    availableLanguages: ["en", "sv"],
+    darkMode: resolveDarkMode(ctx, branding),
+  });
+  return typeof rendered === "string" ? rendered : String(rendered);
+}
+
+/** Number of dark-mode toggle buttons in the page. */
+const toggleCount = (html: string) =>
+  html.split('<button type="button" data-ah-dm').length - 1;
+
+describe("resolveDarkMode with dark_mode_toggle", () => {
+  it("lets the cookie win while the toggle is enabled (default)", () => {
+    const ctx = ctxWithCookie("ah-dark-mode=dark");
+    expect(resolveDarkMode(ctx, { dark_mode: "light" })).toBe("dark");
+    expect(
+      resolveDarkMode(ctx, { dark_mode: "light", dark_mode_toggle: true }),
+    ).toBe("dark");
+  });
+
+  it("ignores the cookie when the toggle is disabled", () => {
+    const ctx = ctxWithCookie("ah-dark-mode=dark");
+    expect(
+      resolveDarkMode(ctx, { dark_mode: "light", dark_mode_toggle: false }),
+    ).toBe("light");
+    expect(
+      resolveDarkMode(ctx, { dark_mode: "auto", dark_mode_toggle: false }),
+    ).toBe("auto");
+    expect(resolveDarkMode(ctx, { dark_mode_toggle: false })).toBe("auto");
+  });
+});
+
+describe("u2 page chrome with dark_mode_toggle", () => {
+  it("renders the toggle in the settings chip and the footer by default", async () => {
+    expect(toggleCount(await render({}))).toBe(2);
+  });
+
+  it("renders no toggle anywhere when disabled, but keeps the language picker", async () => {
+    const html = await render({ dark_mode_toggle: false });
+    expect(toggleCount(html)).toBe(0);
+    expect(html).toContain("ah-chip-settings");
+    expect(html).toContain('<select aria-label="Language"');
+  });
+
+  it("renders light despite a dark cookie when locked to light", async () => {
+    const html = await render(
+      { dark_mode: "light", dark_mode_toggle: false },
+      "ah-dark-mode=dark",
+    );
+    expect(html).toContain('class="ah-light-mode"');
+    expect(html).not.toContain('class="ah-dark-mode"');
+  });
+
+  it("follows the OS when locked to auto", async () => {
+    const html = await render(
+      { dark_mode: "auto", dark_mode_toggle: false },
+      "ah-dark-mode=dark",
+    );
+    expect(html).not.toContain('class="ah-dark-mode"');
+    expect(html).not.toContain('class="ah-light-mode"');
+    expect(html).toContain("prefers-color-scheme: dark");
+  });
+});
+
+describe("universal login template with dark_mode_toggle", () => {
+  const base = {
+    widgetHtml: "<!--WIDGET-->",
+    screenId: "login-id",
+    clientName: "Acme",
+    darkMode: "auto" as const,
+    language: "en",
+  };
+
+  it("drops the toggle slots and collapses an empty settings chip", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `${DEFAULT_UNIVERSAL_LOGIN_TEMPLATE}{%- authhero:dark-mode-toggle -%}{%- authhero:footer -%}`,
+      { ...base, darkModeToggle: false },
+    );
+    expect(toggleCount(html)).toBe(0);
+    expect(html).not.toContain("ah-chip-settings");
+  });
+
+  it("exposes page.dark_mode_toggle", async () => {
+    const tpl = "{%- auth0:widget -%}[{{ page.dark_mode_toggle }}]";
+    expect(
+      await applyUniversalLoginTemplate(tpl, {
+        ...base,
+        darkModeToggle: false,
+      }),
+    ).toContain("[false]");
+    expect(await applyUniversalLoginTemplate(tpl, base)).toContain("[true]");
+  });
+});

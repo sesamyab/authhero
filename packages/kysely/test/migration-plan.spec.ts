@@ -66,12 +66,13 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last three migrations are rolled back together: a pending migration
+    // The last four migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
       "2026-11-24T12:00:00_theme_dark",
       "2026-11-24T13:00:00_branding_legal_links",
+      "2026-12-01T12:00:00_branding_dark_mode_toggle",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -171,6 +172,23 @@ describe("2026-11-24T13:00:00_branding_legal_links", () => {
     await migrations[name].up(db);
     await expect(migrations[name].up(db)).resolves.toBeUndefined();
     expect(await columnNames(db, "branding")).toContain("privacy_url");
+    await db.destroy();
+  });
+});
+
+describe("2026-12-01T12:00:00_branding_dark_mode_toggle", () => {
+  it("adds the dark_mode_toggle column, and can be rolled back and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const name = "2026-12-01T12:00:00_branding_dark_mode_toggle";
+    expect(await columnNames(db, "branding")).toContain("dark_mode_toggle");
+
+    await migrations[name].down(db);
+    expect(await columnNames(db, "branding")).not.toContain("dark_mode_toggle");
+
+    await migrations[name].up(db);
+    await expect(migrations[name].up(db)).resolves.toBeUndefined();
+    expect(await columnNames(db, "branding")).toContain("dark_mode_toggle");
     await db.destroy();
   });
 });

@@ -102,16 +102,16 @@ Slot tags are real Liquid tags, so they can live inside `{% if %}` blocks and lo
 
 ## Slots
 
-| Slot tag                            | Position     | Renders when                                                                |
-| ----------------------------------- | ------------ | --------------------------------------------------------------------------- |
-| `{%- auth0:widget -%}`              | center       | **required** — the login widget mount                                       |
-| `{%- auth0:head -%}`                | `<head>`     | full-document templates only — injects the head essentials (see below)      |
-| `{%- authhero:logo -%}`             | top-left     | logo placement is set to `chip` (otherwise the logo sits inside the widget) |
-| `{%- authhero:settings -%}`         | top-right    | always — wraps the dark-mode toggle **and** language picker                 |
-| `{%- authhero:dark-mode-toggle -%}` | —            | always — just the toggle                                                    |
-| `{%- authhero:language-picker -%}`  | —            | two or more languages are available                                         |
-| `{%- authhero:powered-by -%}`       | bottom-left  | a "powered by" logo is configured                                           |
-| `{%- authhero:legal -%}`            | bottom-right | a terms & conditions URL is configured                                      |
+| Slot tag                            | Position     | Renders when                                                                           |
+| ----------------------------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `{%- auth0:widget -%}`              | center       | **required** — the login widget mount                                                  |
+| `{%- auth0:head -%}`                | `<head>`     | full-document templates only — injects the head essentials (see below)                 |
+| `{%- authhero:logo -%}`             | top-left     | logo placement is set to `chip` (otherwise the logo sits inside the widget)            |
+| `{%- authhero:settings -%}`         | top-right    | the toggle or the picker is shown — wraps the dark-mode toggle **and** language picker |
+| `{%- authhero:dark-mode-toggle -%}` | —            | `branding.dark_mode_toggle` isn't `false` — just the toggle                            |
+| `{%- authhero:language-picker -%}`  | —            | two or more languages are available                                                    |
+| `{%- authhero:powered-by -%}`       | bottom-left  | a "powered by" logo is configured                                                      |
+| `{%- authhero:legal -%}`            | bottom-right | a terms & conditions URL is configured                                                 |
 
 A slot whose condition isn't met renders nothing — so you can list every slot in your template and they'll appear only when relevant. An **unknown** slot (a typo like `authhero:lego`) also renders empty rather than erroring.
 
@@ -129,6 +129,22 @@ This is what's served when a tenant hasn't uploaded a custom template — copy i
 {%- authhero:settings -%}
 {%- authhero:powered-by -%}
 {%- authhero:legal -%}
+```
+
+## Locking the color scheme
+
+`branding.dark_mode` sets the default scheme (`auto`, `light` or `dark`), and by default users can still switch it with the toggle. Their choice is kept in an `ah-dark-mode` cookie and wins over the tenant default.
+
+Set `branding.dark_mode_toggle` to `false` (in the admin: **Branding → Let users switch light/dark mode**) to take that choice away:
+
+- the toggle is not rendered in the settings chip, the phone footer or the `{%- authhero:dark-mode-toggle -%}` slot. The language picker stays, and the settings chip disappears when it would be empty.
+- the `ah-dark-mode` cookie is ignored, so `dark_mode` always applies: `light` is always light, `dark` is always dark, and `auto` follows the visitor's OS setting.
+
+This is useful when moving a tenant from `/u` to `/u2` before a dark variant of its branding has been checked: set `dark_mode: "light"` and `dark_mode_toggle: false`, then turn the toggle on later.
+
+```http
+PATCH /api/v2/branding
+{ "dark_mode": "light", "dark_mode_toggle": false }
 ```
 
 ## Examples
@@ -224,6 +240,7 @@ These are available in the Liquid scope:
 
 {{ page.has_background_image }}  <!-- true / false -->
 {{ page.dark_mode }}             <!-- "auto" | "light" | "dark" -->
+{{ page.dark_mode_toggle }}      <!-- false when users can't switch scheme -->
 {{ page.logo_position }}         <!-- "widget" | "chip" | "none" -->
 {{ page.layout }}                <!-- "center" | "left" | "right" -->
 ```
