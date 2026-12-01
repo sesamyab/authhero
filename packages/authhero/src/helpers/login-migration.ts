@@ -329,12 +329,6 @@ export async function setTenantLoginVersion(
   { dryRun = false }: { dryRun?: boolean } = {},
 ): Promise<SetTenantVersionResult> {
   const clients = await listAllClients(data, tenantId);
-  // Read the tenant after the (paged) client listing and right before the
-  // write, so the window for a concurrent change to another flag is one
-  // request. Adapters replace `flags` as a whole, so the other flags are
-  // written back as read.
-  const tenant = await getTenant(data, tenantId);
-  const { universal_login_version: from, ...otherFlags } = tenant.flags ?? {};
 
   const brandingChange =
     version === "2"
@@ -347,17 +341,28 @@ export async function setTenantLoginVersion(
         }))
       : undefined;
 
+  // Lock the branding before switching the routing flag: if this write
+  // fails the tenant stays on /u, which ignores both settings, instead of
+  // landing on /u2 with the toggle shown. Adapters treat `set` as a partial
+  // update, so other branding fields are kept.
+  if (brandingChange && !dryRun) {
+    // Fail on an unknown tenant before writing anything.
+    await getTenant(data, tenantId);
+    await data.branding.set(tenantId, { ...MIGRATED_TENANT_BRANDING });
+  }
+
+  // Read the tenant right before the write, so the window for a concurrent
+  // change to another flag is one request. Adapters replace `flags` as a
+  // whole, so the other flags are written back as read.
+  const tenant = await getTenant(data, tenantId);
+  const { universal_login_version: from, ...otherFlags } = tenant.flags ?? {};
+
   if (!dryRun) {
     await data.tenants.update(tenantId, {
       flags: version
         ? { ...otherFlags, universal_login_version: version }
         : otherFlags,
     });
-    // Adapters treat `set` as a partial update, so other branding fields
-    // are kept.
-    if (brandingChange) {
-      await data.branding.set(tenantId, { ...MIGRATED_TENANT_BRANDING });
-    }
   }
 
   return {
