@@ -78,6 +78,30 @@ describe("branding", () => {
     expect(brandingResponseBody).toEqual(brandingData);
   });
 
+  it("round-trips dark_mode_toggle through PATCH and GET", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+    const headers = { authorization: `Bearer ${token}` };
+
+    const patch = await managementClient.branding.$patch(
+      {
+        header: { "tenant-id": "tenantId" },
+        json: { dark_mode: "light", dark_mode_toggle: false },
+      },
+      { headers },
+    );
+    expect(patch.status).toBe(200);
+
+    const get = await managementClient.branding.$get(
+      { header: { "tenant-id": "tenantId" } },
+      { headers },
+    );
+    const body = await get.json();
+    expect(body.dark_mode).toBe("light");
+    expect(body.dark_mode_toggle).toBe(false);
+  });
+
   describe("universal login templates", () => {
     it("should return the AuthHero default template when no custom template exists", async () => {
       const { managementApp, env } = await getTestServer();
@@ -347,6 +371,31 @@ describe("branding", () => {
 
       expect(await render("dark")).toContain("ah-dark-mode");
       expect(await render("light")).toContain("ah-light-mode");
+    });
+
+    it("hides the toggle and ignores the cookie when dark_mode_toggle is false", async () => {
+      const { managementApp, env } = await getTestServer();
+      const managementClient = testClient(managementApp, env);
+      const token = await getAdminToken();
+
+      const response = await managementClient.branding.templates[
+        "universal-login"
+      ].preview.$post(
+        {
+          header: { "tenant-id": "tenantId" },
+          json: { screen: "login", branding: { dark_mode_toggle: false } },
+        },
+        {
+          headers: {
+            authorization: `Bearer ${token}`,
+            cookie: "ah-dark-mode=dark",
+          },
+        },
+      );
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).not.toContain("data-ah-dm");
+      expect(html).not.toContain('class="ah-dark-mode"');
     });
 
     it("renders a full-document (Auth0-style) template as the whole page", async () => {

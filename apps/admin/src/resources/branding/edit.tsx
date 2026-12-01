@@ -2,7 +2,13 @@ import { useState } from "react";
 import { useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Edit, SelectInput, SimpleForm, TextInput } from "@/components/admin";
+import {
+  BooleanInput,
+  Edit,
+  SelectInput,
+  SimpleForm,
+  TextInput,
+} from "@/components/admin";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
@@ -111,17 +117,28 @@ function StyleTab() {
           parse={keepEmptyString}
         />
       </div>
-      <SelectInput
-        source="dark_mode"
-        label="Dark mode"
-        emptyText="Auto (follow system)"
-        helperText="Default color scheme for the universal login page. When unset the server uses Auto. The per-user ah-dark-mode cookie still overrides this at runtime."
-        choices={[
-          { id: "auto", name: "Auto (follow system)" },
-          { id: "light", name: "Light" },
-          { id: "dark", name: "Dark" },
-        ]}
-      />
+      <div className="flex flex-col gap-4 rounded-md border p-3">
+        <div className="text-sm font-medium">Color scheme</div>
+        <SelectInput
+          source="dark_mode"
+          label="Dark mode"
+          emptyText="Auto (follow system)"
+          helperText="Default color scheme for the universal login page. When unset the server uses Auto."
+          choices={[
+            { id: "auto", name: "Auto (follow system)" },
+            { id: "light", name: "Light" },
+            { id: "dark", name: "Dark" },
+          ]}
+        />
+        <BooleanInput
+          source="dark_mode_toggle"
+          label="Let users switch light/dark mode"
+          // Unset means enabled, matching the server default. BooleanInput
+          // otherwise defaults a missing value to false.
+          defaultValue={true}
+          helperText="When off, the toggle is hidden and the scheme above always applies, even for users who switched before. Use it to keep the page light until a dark variant of your branding is ready."
+        />
+      </div>
     </div>
   );
 }

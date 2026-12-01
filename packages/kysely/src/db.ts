@@ -88,6 +88,8 @@ const sqlBrandingSchema = flattenSchema(brandingSchema).extend({
   tenant_id: z.string(),
   // Config inheritance: boolean stored as integer; NULL reads as false.
   enforce: z.number().nullish(),
+  // Boolean stored as integer; NULL means unset (the toggle is shown).
+  dark_mode_toggle: z.number().nullish(),
 });
 
 const sqlUniversalLoginTemplateSchema = z.object({

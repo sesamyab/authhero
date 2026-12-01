@@ -34,8 +34,12 @@ export const brandingSchema = z.object({
     .optional(),
   // AuthHero-specific: default color scheme for the universal login page.
   // Auth0 has no equivalent. Per-user toggle (ah-dark-mode cookie) still
-  // overrides this at runtime.
+  // overrides this at runtime, unless `dark_mode_toggle` is false.
   dark_mode: z.enum(["dark", "light", "auto"]).optional(),
+  // AuthHero-specific: whether users may switch light/dark mode on the
+  // universal login page. Unset means true. When false the toggle is hidden,
+  // the ah-dark-mode cookie is ignored and `dark_mode` applies as set.
+  dark_mode_toggle: z.boolean().optional(),
   // AuthHero-specific: tenant-wide default terms-of-service and privacy-policy
   // URLs shown on the universal login page. A client's `tos_uri` /
   // `policy_uri` client_metadata overrides them. Auth0 has no equivalent.

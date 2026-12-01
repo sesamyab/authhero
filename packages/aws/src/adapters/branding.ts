@@ -5,12 +5,8 @@ import {
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { brandingKeys } from "../keys";
-import {
-  getItem,
-  putItem,
-  stripDynamoDBFields,
-  removeNullProperties,
-} from "../utils";
+import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { getItem, stripDynamoDBFields, removeNullProperties } from "../utils";
 
 interface BrandingItem extends DynamoDBBaseItem {
   tenant_id: string;
@@ -21,6 +17,8 @@ interface BrandingItem extends DynamoDBBaseItem {
   font?: string; // JSON string
   terms_url?: string;
   privacy_url?: string;
+  dark_mode?: "dark" | "light" | "auto";
+  dark_mode_toggle?: boolean;
 }
 
 function toBranding(item: BrandingItem): Branding {
@@ -40,18 +38,12 @@ export function createBrandingAdapter(ctx: DynamoDBContext): BrandingAdapter {
     async set(tenantId: string, branding: Branding): Promise<void> {
       const now = new Date().toISOString();
 
-      // Fetch existing item to preserve created_at
-      const existing = await getItem<BrandingItem>(
-        ctx,
-        brandingKeys.pk(tenantId),
-        brandingKeys.sk(),
-      );
-
-      const item: BrandingItem = {
-        PK: brandingKeys.pk(tenantId),
-        SK: brandingKeys.sk(),
-        entityType: "BRANDING",
-        tenant_id: tenantId,
+      // `set` receives a partial update (PATCH passes only the fields that
+      // were sent), matching the SQL adapters. Write only the supplied
+      // attributes in one UpdateItem, so omitted fields keep their stored
+      // values and two overlapping saves can't overwrite each other's fields.
+      // It upserts: the item is created when missing.
+      const fields = Object.entries({
         colors: branding.colors ? JSON.stringify(branding.colors) : undefined,
         favicon_url: branding.favicon_url,
         logo_url: branding.logo_url,
@@ -59,11 +51,31 @@ export function createBrandingAdapter(ctx: DynamoDBContext): BrandingAdapter {
         font: branding.font ? JSON.stringify(branding.font) : undefined,
         terms_url: branding.terms_url,
         privacy_url: branding.privacy_url,
-        created_at: existing?.created_at || now,
+        dark_mode: branding.dark_mode,
+        dark_mode_toggle: branding.dark_mode_toggle,
+        entityType: "BRANDING",
+        tenant_id: tenantId,
         updated_at: now,
-      };
+      }).filter(([, value]) => value !== undefined);
 
-      await putItem(ctx, item);
+      const names: Record<string, string> = { "#created_at": "created_at" };
+      const values: Record<string, unknown> = { ":created_at": now };
+      const sets = fields.map(([key, value], index) => {
+        names[`#f${index}`] = key;
+        values[`:v${index}`] = value;
+        return `#f${index} = :v${index}`;
+      });
+      sets.push("#created_at = if_not_exists(#created_at, :created_at)");
+
+      await ctx.client.send(
+        new UpdateCommand({
+          TableName: ctx.tableName,
+          Key: { PK: brandingKeys.pk(tenantId), SK: brandingKeys.sk() },
+          UpdateExpression: `SET ${sets.join(", ")}`,
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        }),
+      );
     },
 
     async get(tenantId: string): Promise<Branding | null> {

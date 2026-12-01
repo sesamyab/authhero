@@ -5,7 +5,11 @@ import { enforceToSql } from "../utils/configInheritance";
 
 export function set(db: Kysely<Database>) {
   return async (tenant_id: string, branding: Branding) => {
-    const { colors, font, enforce, ...rest } = branding;
+    const { colors, font, enforce, dark_mode_toggle, ...rest } = branding;
+    // SQLite/MySQL have no boolean type: store 0/1, and leave it untouched
+    // when the caller didn't send it.
+    const darkModeToggle =
+      dark_mode_toggle === undefined ? undefined : dark_mode_toggle ? 1 : 0;
 
     // Auth0 allows page_background to be either a hex string or a gradient
     // object. Persist gradient fields only when an object is provided.
@@ -27,6 +31,7 @@ export function set(db: Kysely<Database>) {
           colors_page_background_angle_dev: gradient?.angle_deg,
           font_url: branding.font?.url,
           enforce: enforceToSql(enforce),
+          dark_mode_toggle: darkModeToggle,
           tenant_id,
         })
         .execute();
@@ -42,6 +47,7 @@ export function set(db: Kysely<Database>) {
           colors_page_background_angle_dev: gradient?.angle_deg,
           font_url: branding.font?.url,
           enforce: enforceToSql(enforce),
+          dark_mode_toggle: darkModeToggle,
         })
         .where("tenant_id", "=", tenant_id)
         .execute();

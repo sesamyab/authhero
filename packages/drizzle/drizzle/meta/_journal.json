@@ -183,6 +183,13 @@
       "when": 1795539911374,
       "tag": "0025_branding_legal_links",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796106650740,
+      "tag": "0026_branding_dark_mode_toggle",
+      "breakpoints": true
     }
   ]
 }

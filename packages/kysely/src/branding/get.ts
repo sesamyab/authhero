@@ -25,6 +25,7 @@ export function get(db: Kysely<Database>) {
       colors_page_background_angle_dev,
       font_url,
       enforce,
+      dark_mode_toggle,
       ...rest
     } = branding;
 
@@ -41,6 +42,10 @@ export function get(db: Kysely<Database>) {
       },
       font: font_url ? { url: font_url } : undefined,
       enforce: enforceFromSql(enforce as number | null | undefined),
+      dark_mode_toggle:
+        dark_mode_toggle === null || dark_mode_toggle === undefined
+          ? undefined
+          : Boolean(dark_mode_toggle),
     });
   };
 }
