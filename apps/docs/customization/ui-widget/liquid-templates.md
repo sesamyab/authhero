@@ -149,6 +149,12 @@ Want the absolute minimum — just the widget, nothing else? That's a valid temp
 {%- auth0:widget -%}
 ```
 
+### Page container and `page_layout`
+
+The body fragment is rendered inside a centred `.ah-page` column — at most 1295px wide (`--ah-page-max-width`), with 4rem of page on either side from 640px, the same box the classic `/u` login uses. The theme's `page_background.page_layout` (`left` / `center` / `right`) aligns your content inside that column, and the corner chips sit at the column's corners on wide screens. Below 768px everything centres.
+
+Because the fragment is no longer a direct child of `<body>`, selectors like `body > .my-wrapper` need to become `.ah-page > .my-wrapper`. Full-document templates own `<body>` and are not wrapped; add `<div class="ah-page">…</div>` around your content to opt in to the same layout.
+
 ### Content above and below the widget
 
 The widget sits in an optional `.ah-widget-stack` that centers a column and shares the widget's width. Drop your own markup into the `.ah-above-widget` / `.ah-below-widget` regions — empty regions collapse, so they only take space when used:

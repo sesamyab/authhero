@@ -1569,8 +1569,10 @@ function renderMobilePreviewPage(options: {
 </head>
 <body>
   <div class="ah-bg-tint" aria-hidden="true"></div>
-  <div class="widget-container">
-    <authhero-widget id="widget" auto-submit="true" auto-navigate="true"></authhero-widget>
+  <div class="ah-page">
+    <div class="widget-container">
+      <authhero-widget id="widget" auto-submit="true" auto-navigate="true"></authhero-widget>
+    </div>
   </div>
   <div id="chrome" style="display:contents"></div>
   <script>
