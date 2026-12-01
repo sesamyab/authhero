@@ -1,5 +1,27 @@
 # authhero
 
+## 9.44.0
+
+### Minor Changes
+
+- e99329d: `login-migration flip` now locks a tenant moved to `/u2` to light mode: it sets `branding.dark_mode` to `"light"` and `branding.dark_mode_toggle` to `false`, and reports the previous values. `rollback` leaves the branding unchanged.
+- 6949904: Render the `/u2` login widget inside a centred page container, matching `/u`. The widget now sits in a `.ah-page` column (max 1295px, 4rem gutters from 640px) and `page_layout` only aligns the card inside it, so `left`/`right` no longer glue the card to the viewport edge on wide screens (the 80px body offset is gone). The corner chips follow the column's corners once the viewport is wider than it. `center` and the mobile layouts are unchanged.
+
+  Custom body-fragment templates are now wrapped in `.ah-page` instead of being direct children of `<body>`: tenant CSS using `body > …` selectors should target `.ah-page > …` instead. Full-document templates are not wrapped and can opt in by using the `ah-page` class.
+
+- 9e7fb96: Let tenants turn off the light/dark toggle on /u2 with the new `branding.dark_mode_toggle` setting (#1841). When it is `false`, the toggle is hidden in the settings chip, the phone footer and the `authhero:dark-mode-toggle` slot, and the `ah-dark-mode` cookie is ignored so `branding.dark_mode` always applies. Liquid templates get `page.dark_mode_toggle`, and full-document templates apply a fixed light/dark scheme too. Adds kysely and drizzle migrations, DynamoDB fields (which now also store `dark_mode`; partial branding updates now keep fields they omit, like the SQL adapters) and an admin switch. Unset keeps the current behaviour.
+
+### Patch Changes
+
+- 25d0611: Remove the white background square from the built-in Apple logo so it renders as a plain apple in dark mode instead of a black square. The `@authhero/widget` peer minimum is raised to 0.42.0, the first version that inverts the Apple icon on dark cards.
+- 4cdc2a2: Use a default dark page background (`#111827`) on the login page in dark mode when the tenant has no dark background configured and the light background is a plain light colour, so the dark-mode toggle and language picker stay visible. Explicit dark backgrounds, pages with a background image, and tenants with an already dark background are unchanged.
+- Updated dependencies [6949904]
+- Updated dependencies [9e7fb96]
+  - @authhero/widget@0.44.0
+  - @authhero/adapter-interfaces@4.38.0
+  - @authhero/proxy@0.11.25
+  - @authhero/saml@0.7.1
+
 ## 9.43.0
 
 ### Minor Changes
