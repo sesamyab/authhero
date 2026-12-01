@@ -131,6 +131,7 @@ describe("themes dark fields", () => {
     expect(theme!.colors_dark).toBeUndefined();
     expect(theme!.widget).not.toHaveProperty("logo_url_dark");
     expect(theme!.page_background).not.toHaveProperty("background_color_dark");
+    expect(theme!.page_background).not.toHaveProperty("logo_placement");
   });
 });
 
@@ -164,6 +165,38 @@ describe("themes fonts", () => {
     expect(updated!.fonts).toEqual({
       ...baseTheme.fonts,
       title: { bold: false, size: 30 },
+    });
+  });
+});
+
+describe("theme logo placement", () => {
+  it("persists logo placement on create and update", async () => {
+    const { data } = getTestServer();
+    const tenantId = "tenantId";
+    await data.tenants.create({
+      id: tenantId,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+
+    const pageBackground = baseTheme.page_background;
+    const { themeId } = await data.themes.create(tenantId, {
+      ...baseTheme,
+      page_background: { ...pageBackground, logo_placement: "chip" },
+    });
+    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual({
+      ...pageBackground,
+      logo_placement: "chip",
+    });
+
+    await data.themes.update(tenantId, themeId, {
+      page_background: { ...pageBackground, logo_placement: "none" },
+    });
+    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual({
+      ...pageBackground,
+      logo_placement: "none",
     });
   });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `themes` ADD `page_background_logo_placement` text(24);
