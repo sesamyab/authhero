@@ -27,8 +27,11 @@ export type BodyLayout = {
  * and branding, so an Auth0-style template centers on the page background just
  * like the default chrome does.
  *
- * The "left"/"right" offsets below are the wide-viewport values; the mobile
- * block in `buildPageCss` collapses them back to centered under 768px.
+ * `justifyContent` positions the card inside the centred `.ah-page`
+ * container (and, for full-document templates without that container,
+ * directly in `<body>`). There is no viewport-relative offset any more: on a
+ * wide screen "left" means the left edge of a 1295px column, like v1 (`/u`).
+ * The mobile block in `buildPageCss` collapses it back to centered under 768px.
  */
 export function buildBodyLayout(opts: {
   themePageBackground?: ThemePageBackground;
@@ -42,12 +45,7 @@ export function buildBodyLayout(opts: {
       : pageLayout === "right"
         ? "flex-end"
         : "center";
-  const padding =
-    pageLayout === "left"
-      ? "20px 20px 20px 80px"
-      : pageLayout === "right"
-        ? "20px 80px 20px 20px"
-        : "20px";
+  const padding = "20px";
   return {
     background: buildThemePageBackground(
       opts.themePageBackground,
@@ -148,10 +146,40 @@ export function buildPageCss(opts: {
       background: ${bodyLayout.background};
       font-family: ${bodyLayout.fontFamily};
       padding: ${bodyLayout.padding};
-    }`
+    }
+    .ah-page { justify-content: ${bodyLayout.justifyContent}; }`
     : "";
   return `
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ============= PAGE CONTAINER =============
+       The widget (or a custom template's body fragment) sits in a centred,
+       max-width column, the same box v1 (/u) uses: max 1295px, and from
+       640px 4rem of page on either side. \`page_layout\` only aligns the card
+       inside this column, so "left" on a 2560px screen is the column's left
+       edge rather than the viewport's. The width is relative to body's
+       content box, which has 20px of padding on each side, hence
+       8rem - 40px = 88px. */
+    :root { --ah-page-max-width: 1295px; }
+    .ah-page {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: var(--ah-page-max-width);
+      margin: 0 auto;
+    }
+    @media (min-width: 640px) {
+      .ah-page { width: calc(100% - 88px); }
+    }
+    /* Corner chips follow the container's edges instead of the viewport's.
+       The gutter is 0 until the viewport outgrows the container, so on
+       narrower screens the chips stay exactly where they always were. Only
+       set when the page actually has the container: a full-document
+       template that doesn't use it keeps viewport-corner chips. */
+    html:has(.ah-page) {
+      --ah-page-gutter: max(0px, calc((100vw - var(--ah-page-max-width)) / 2));
+    }
     ${bodyRule}
 
     /* ============= STEP TRANSITIONS =============
@@ -362,7 +390,7 @@ export function buildPageCss(opts: {
     }
 
     .ah-chip-logo {
-      top: 24px; left: 24px;
+      top: 24px; left: calc(var(--ah-page-gutter, 0px) + 24px);
       padding: 6px 14px 6px 8px;
       background: var(--ah-chip-logo-bg);
     }
@@ -376,7 +404,7 @@ export function buildPageCss(opts: {
     }
 
     .ah-chip-settings {
-      top: 24px; right: 24px;
+      top: 24px; right: calc(var(--ah-page-gutter, 0px) + 24px);
       padding: 4px;
       gap: 0;
     }
@@ -399,7 +427,7 @@ export function buildPageCss(opts: {
     }
 
     .ah-chip-trust {
-      bottom: 24px; left: 24px;
+      bottom: 24px; left: calc(var(--ah-page-gutter, 0px) + 24px);
       padding: 7px 14px 7px 10px;
       color: var(--ah-chip-fg-mid);
     }
@@ -410,7 +438,7 @@ export function buildPageCss(opts: {
     /* Legal — chip when there's a bg image, plain text on solid bg */
     .ah-chip-legal {
       position: fixed;
-      bottom: 24px; right: 24px;
+      bottom: 24px; right: calc(var(--ah-page-gutter, 0px) + 24px);
       z-index: 10;
       background: var(--ah-chip-bg);
       backdrop-filter: blur(20px);
@@ -424,7 +452,7 @@ export function buildPageCss(opts: {
       display: inline-flex; align-items: center; gap: 10px;
       transition: background 200ms ease, color 200ms ease, border-color 200ms ease;
     }
-    html[data-bg="none"] .ah-chip-legal { padding: 4px 0; bottom: 28px; right: 28px; }
+    html[data-bg="none"] .ah-chip-legal { padding: 4px 0; bottom: 28px; right: calc(var(--ah-page-gutter, 0px) + 28px); }
     .ah-chip-legal a {
       color: inherit; text-decoration: none;
       transition: color 140ms;
@@ -535,7 +563,7 @@ export function buildPageCss(opts: {
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
     }
-    .ah-chip-legal.ah-chip--pill { padding: 7px 14px; bottom: 24px; right: 24px; }
+    .ah-chip-legal.ah-chip--pill { padding: 7px 14px; bottom: 24px; right: calc(var(--ah-page-gutter, 0px) + 24px); }
 
     .ah-chip--plain {
       --ah-chip-bg:        transparent;
@@ -545,7 +573,7 @@ export function buildPageCss(opts: {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }
-    .ah-chip-legal.ah-chip--plain { padding: 4px 0; bottom: 28px; right: 28px; }
+    .ah-chip-legal.ah-chip--plain { padding: 4px 0; bottom: 28px; right: calc(var(--ah-page-gutter, 0px) + 28px); }
 
     /* ============= EXPLICIT DARK MODE FOR WIDGET =============
        The page-level dark/light is controlled by data-mode (above).
@@ -569,12 +597,12 @@ export function buildPageCss(opts: {
        rule here would need !important to be heard.
 
        Below this width a page_layout of "left"/"right" collapses to
-       centered: the 80px offset only reads as a deliberate composition when
+       centered: the alignment only reads as a deliberate composition when
        there's page background left over beside the widget. On a phone or a
-       narrow window the offset just pushes a 400px card off-centre (and, at
-       the low end, off-screen). */
+       narrow window it just pushes a 400px card off-centre. */
     @media (max-width: 767px) {
       body { justify-content: center; padding: 20px; }
+      .ah-page { justify-content: center; }
     }
     @media (max-width: 480px) {
       /* Column, so stretch runs horizontally and every in-flow wrapper
@@ -585,6 +613,9 @@ export function buildPageCss(opts: {
          shrink-to-fits to min-content (243px on a 375px phone). Vertical
          centering carries over from the <=767px rule's justify-content. */
       body { flex-direction: column; align-items: stretch; }
+      /* Same reasoning one level down: the container is a column too, so
+         the card (or a template's own wrapper) gets a definite width. */
+      .ah-page { flex-direction: column; align-items: stretch; }
       /* Full width in both variants: overrides the base
          clamp(320px, 100%, 400px), which would otherwise hold the card at
          400px with stray gutters on a 400-480px phone. */

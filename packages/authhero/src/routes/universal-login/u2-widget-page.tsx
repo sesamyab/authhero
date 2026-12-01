@@ -208,6 +208,7 @@ export { detectEmbeddedBrowser } from "../../utils/embedded-browser";
 const EMBED_PAGE_CSS = `
     html, body { background: transparent !important; }
     body { min-height: 0; display: block; padding: 0; }
+    .ah-page { display: block; width: 100%; max-width: none; margin: 0; }
     .widget-container { width: 100%; }
     .ah-bg-tint, .ah-chip, .ah-chip-legal, .ah-footer { display: none; }
     authhero-widget { padding-bottom: 0; }
@@ -625,27 +626,31 @@ export function WidgetPage({
              chips. The shell still wraps it for the page CSS, runtime, and
              bg tint.
 
-             `display: contents` keeps this wrapper out of the layout: its
-             children participate directly in the body's flex layout, exactly
-             as on the default path. Without it the wrapper is a shrink-to-fit
-             flex item, which collapses the widget container's
-             `width: clamp(320px, 100%, 400px)` to its 320px floor and pins it
-             off-centre on narrow (mobile) viewports. */
+             The fragment goes into the same centred `.ah-page` column as the
+             default path, so `page_layout` aligns it within a max-width
+             container rather than against the viewport edge. The column has
+             an explicit width, so the widget container's
+             `width: clamp(320px, 100%, 400px)` resolves against it instead of
+             collapsing to its 320px floor. */
             <div
-              style={{ display: "contents" }}
+              class="ah-page"
               dangerouslySetInnerHTML={{ __html: customBodyHtml }}
             />
           ) : (
             <>
               {/* Widget container — the widget's own shadow DOM renders the
-                logo in its header for the default "widget" position. */}
-              <div
-                class="widget-container"
-                data-authhero-widget-container
-                data-screen={screenId}
-                style={widgetContainerStyle}
-                dangerouslySetInnerHTML={{ __html: widgetHtml }}
-              />
+                logo in its header for the default "widget" position. It sits
+                in the centred `.ah-page` column (v1 parity); `page_layout`
+                aligns it inside that column. */}
+              <div class="ah-page">
+                <div
+                  class="widget-container"
+                  data-authhero-widget-container
+                  data-screen={screenId}
+                  style={widgetContainerStyle}
+                  dangerouslySetInnerHTML={{ __html: widgetHtml }}
+                />
+              </div>
 
               {/* Corner chips + the phone footer. The logo chip is hidden by
                 CSS when data-logo-position="widget" (the default), and the
