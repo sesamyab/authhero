@@ -181,7 +181,7 @@ describe("GET /tenant-data/export", () => {
   it("allows include_password_hashes with the elevated scope", async () => {
     const { managementApp, env } = await getTestServer();
     const token = await createToken({
-      permissions: ["read:users", "read:user_password_hashes"],
+      permissions: ["read:tenant_data", "read:user_password_hashes"],
     });
 
     const res = await managementApp.request(

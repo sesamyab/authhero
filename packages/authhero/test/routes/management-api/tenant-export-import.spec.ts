@@ -59,6 +59,108 @@ describe("management-api tenant export/import", () => {
     lines.filter((l) => l.entity === "clients").map((l) => l.data.client_id);
 
   describe("GET /tenant-data/export", () => {
+    it("requires the tenant export permission", async () => {
+      const { request } = await setup();
+      const token = await getAdminToken({
+        permissions: [
+          "read:users",
+          "read:tenant_data_credentials",
+          "read:user_password_hashes",
+        ],
+      });
+
+      const res = await request("/tenant-data/export", { token });
+      expect(res.status).toBe(403);
+    });
+
+    it("requires a separate permission to include credentials", async () => {
+      const { request } = await setup();
+      const token = await getAdminToken({
+        permissions: ["read:tenant_data", "read:user_password_hashes"],
+      });
+
+      const res = await request(
+        "/tenant-data/export?include_credentials=true",
+        { token },
+      );
+      expect(res.status).toBe(403);
+    });
+
+    it("redacts stored credentials by default and preserves them in an authorized backup", async () => {
+      const { env, request } = await setup();
+      await env.data.clients.create(TENANT, {
+        client_id: "confidential-client",
+        name: "Confidential Client",
+        client_secret: "test-client-secret",
+      });
+      const action = await env.data.actions.create(TENANT, {
+        name: "action-with-secret",
+        code: "export function onExecutePostLogin() {}",
+        secrets: [{ name: "API_KEY", value: "test-action-secret" }],
+      });
+      await env.data.actionVersions.create(TENANT, {
+        action_id: action.id,
+        code: action.code,
+        deployed: false,
+        secrets: [{ name: "API_KEY", value: "test-version-secret" }],
+      });
+      const user = await env.data.users.create(TENANT, {
+        user_id: "auth2|totp-user",
+        email: "totp@example.com",
+        email_verified: true,
+        provider: "auth2",
+        connection: "Username-Password-Authentication",
+        is_social: false,
+      });
+      await env.data.authenticationMethods.create(TENANT, {
+        user_id: user.user_id,
+        type: "totp",
+        totp_secret: "TESTTOTPSECRET",
+      });
+      const token = await getAdminToken({
+        permissions: ["read:tenant_data", "read:tenant_data_credentials"],
+      });
+
+      const redacted = await request("/tenant-data/export?gzip=false", {
+        token,
+      });
+      expect(redacted.status).toBe(200);
+      const redactedText = await redacted.text();
+      const rows = parseNdjson(redactedText);
+      const credentials = [
+        "test-client-secret",
+        "test-action-secret",
+        "test-version-secret",
+        "TESTTOTPSECRET",
+        "apiKey",
+      ];
+      for (const value of credentials) {
+        expect(redactedText).not.toContain(value);
+      }
+      expect(clientIds(rows)).toContain("confidential-client");
+      expect(
+        rows.find((row) => row.entity === "actions")?.data.secrets,
+      ).toEqual([{ name: "API_KEY" }]);
+      expect(
+        rows.find((row) => row.entity === "action_versions")?.data.secrets,
+      ).toEqual([{ name: "API_KEY" }]);
+      expect(rows.some((row) => row.entity === "email_providers")).toBe(false);
+      expect(rows.some((row) => row.entity === "authentication_methods")).toBe(
+        false,
+      );
+
+      const full = await request(
+        "/tenant-data/export?gzip=false&include_credentials=true",
+        { token },
+      );
+      expect(full.status).toBe(200);
+      expect(full.headers.get("cache-control")).toBe("no-store");
+      const fullText = await full.text();
+      for (const value of credentials) {
+        expect(fullText).toContain(value);
+      }
+    });
+
     it("returns gzipped NDJSON by default", async () => {
       const { env, request } = await setup();
       await env.data.clients.create(TENANT, {
@@ -151,7 +253,7 @@ describe("management-api tenant export/import", () => {
         algorithm: "bcrypt",
       });
       const token = await getAdminToken({
-        permissions: ["read:users", "read:user_password_hashes"],
+        permissions: ["read:tenant_data", "read:user_password_hashes"],
       });
 
       const res = await request(
@@ -214,6 +316,26 @@ describe("management-api tenant export/import", () => {
       },
     ];
 
+    it("rejects user provisioning tokens before writing any rows", async () => {
+      const { env, request } = await setup();
+      const token = await getAdminToken({
+        permissions: [
+          "create:users",
+          "create:user_password_hashes",
+          "read:tenant_data",
+        ],
+      });
+
+      const res = await request("/tenant-data/import", {
+        method: "POST",
+        body: toNdjson(sourceLines),
+        token,
+      });
+
+      expect(res.status).toBe(403);
+      expect(await env.data.clients.get(TENANT, "imported-client")).toBeFalsy();
+    });
+
     it("imports plain NDJSON and reports per-entity counts", async () => {
       const { env, request } = await setup();
 
@@ -252,25 +374,40 @@ describe("management-api tenant export/import", () => {
       ).toBeTruthy();
     });
 
-    it("round-trips an export back into another tenant", async () => {
+    it("round-trips an authorized credential backup into another tenant", async () => {
       const { env, request } = await setup();
       await env.data.clients.create(TENANT, {
         client_id: "roundtrip",
         name: "Round Trip",
+        client_secret: "roundtrip-test-secret",
         callbacks: [],
       });
       await seedTenant(env.data, "targetTenant");
 
-      const exported = await request("/tenant-data/export");
+      const exportToken = await getAdminToken({
+        permissions: ["read:tenant_data", "read:tenant_data_credentials"],
+      });
+      const restoreToken = await getAdminToken({
+        permissions: ["create:tenant_data"],
+      });
+      const exported = await request(
+        "/tenant-data/export?include_credentials=true",
+        {
+          token: exportToken,
+        },
+      );
+      expect(exported.status).toBe(200);
       const res = await request("/tenant-data/import", {
         method: "POST",
         body: Buffer.from(await exported.arrayBuffer()),
         tenant: "targetTenant",
+        token: restoreToken,
       });
 
       expect(res.status).toBe(200);
       const client = await env.data.clients.get("targetTenant", "roundtrip");
       expect(client?.name).toBe("Round Trip");
+      expect(client?.client_secret).toBe("roundtrip-test-secret");
     });
 
     it("reports per-row failures without failing the request", async () => {
@@ -342,10 +479,35 @@ describe("management-api tenant export/import", () => {
       expect(await env.data.clients.get(TENANT, "imported-client")).toBeFalsy();
     });
 
+    it("restores user records without inline hashes unless hashes are enabled", async () => {
+      const { env, request } = await setup();
+      const userId = "auth2|restore-user";
+      const res = await request("/tenant-data/import", {
+        method: "POST",
+        body: toNdjson([
+          {
+            entity: "users",
+            data: {
+              user_id: userId,
+              email: "restore@example.com",
+              provider: "auth2",
+              connection: "Username-Password-Authentication",
+              is_social: false,
+              password: { hash: "test-backup-hash", algorithm: "bcrypt" },
+            },
+          },
+        ]),
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ counts: { users: 1 }, errors: [] });
+      expect(await env.data.passwords.list(TENANT, userId)).toEqual([]);
+    });
+
     it("imports password hashes with the create:user_password_hashes permission", async () => {
       const { env, request } = await setup();
       const token = await getAdminToken({
-        permissions: ["create:users", "create:user_password_hashes"],
+        permissions: ["create:tenant_data", "create:user_password_hashes"],
       });
       const lines: Line[] = [
         {

@@ -19,6 +19,11 @@ export interface ExportLine {
 
 export interface ExportOptions {
   /**
+   * Preserve stored credentials other than password hashes. Defaults to true
+   * for internal backups. HTTP callers must explicitly opt in and be authorized.
+   */
+  includeCredentials?: boolean;
+  /**
    * When false, the `passwords` entity is skipped entirely on export so the
    * stream never carries password hashes. Defaults to false at the call sites
    * that want a redacted export.

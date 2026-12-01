@@ -1,6 +1,7 @@
 import { DataAdapters, ListParams } from "@authhero/adapter-interfaces";
 import { ExportLine, ExportOptions } from "./types";
 import { asRecord, getString } from "./row-access";
+import { redactCredentials } from "./redact";
 import { withoutSelfService } from "../self-service-connections";
 
 const PAGE_SIZE = 100;
@@ -64,6 +65,18 @@ function line(entity: string, data: unknown): ExportLine {
  * Ephemeral/audit entities and the global key pool are never emitted.
  */
 export async function* exportTenantLines(
+  data: DataAdapters,
+  tenant_id: string,
+  opts: ExportOptions,
+): AsyncGenerator<ExportLine> {
+  for await (const row of readTenantLines(data, tenant_id, opts)) {
+    const exported =
+      opts.includeCredentials === false ? redactCredentials(row) : row;
+    if (exported) yield exported;
+  }
+}
+
+async function* readTenantLines(
   data: DataAdapters,
   tenant_id: string,
   opts: ExportOptions,

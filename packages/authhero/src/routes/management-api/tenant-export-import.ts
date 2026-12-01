@@ -13,7 +13,8 @@ import {
   importTenant,
 } from "../../helpers/tenant-export-import";
 
-// Scope a token must additionally carry to include/import password hashes.
+const EXPORT_CREDENTIALS_SCOPE = "read:tenant_data_credentials";
+// Password hash permissions are independent of other backup credentials.
 const EXPORT_SECRETS_SCOPE = "read:user_password_hashes";
 const IMPORT_SECRETS_SCOPE = "create:user_password_hashes";
 
@@ -41,10 +42,10 @@ function tokenGrants(ctx: RouteContext): string[] {
   return [...scopes, ...permissions];
 }
 
-function requireScope(ctx: RouteContext, scope: string) {
+function requireScope(ctx: RouteContext, scope: string, operation: string) {
   if (!tokenGrants(ctx).includes(scope)) {
     throw new HTTPException(403, {
-      message: `Including password hashes requires the "${scope}" scope`,
+      message: `${operation} requires the "${scope}" scope`,
     });
   }
 }
@@ -215,6 +216,12 @@ const exportRoute = defineRoute({
               "Include password hashes in the export. Requires the " +
               `"${EXPORT_SECRETS_SCOPE}" scope.`,
           }),
+        include_credentials: z
+          .enum(["true", "false"])
+          .optional()
+          .openapi({
+            description: `Include tenant credentials other than password hashes. Requires the "${EXPORT_CREDENTIALS_SCOPE}" scope.`,
+          }),
         gzip: z
           .enum(["true", "false"])
           .optional()
@@ -226,7 +233,7 @@ const exportRoute = defineRoute({
       }),
       headers: z.object({ "tenant-id": z.string().optional() }),
     },
-    security: [{ Bearer: ["read:users"] }],
+    security: [{ Bearer: ["read:tenant_data"] }],
     responses: {
       200: {
         content: {
@@ -259,10 +266,18 @@ const exportRoute = defineRoute({
   }),
   handler: async (ctx) => {
     const tenant_id = requireTenantId(ctx);
+    const includeCredentials = ctx.req.query("include_credentials") === "true";
+    if (includeCredentials) {
+      requireScope(
+        ctx,
+        EXPORT_CREDENTIALS_SCOPE,
+        "Including tenant credentials",
+      );
+    }
     const includePasswordHashes =
       ctx.req.query("include_password_hashes") === "true";
     if (includePasswordHashes) {
-      requireScope(ctx, EXPORT_SECRETS_SCOPE);
+      requireScope(ctx, EXPORT_SECRETS_SCOPE, "Including password hashes");
     }
     const compress = ctx.req.query("gzip") !== "false";
 
@@ -271,6 +286,7 @@ const exportRoute = defineRoute({
     const encoder = new TextEncoder();
     const iterator = exportTenantLines(ctx.env.data, tenant_id, {
       includePasswordHashes,
+      includeCredentials,
     })[Symbol.asyncIterator]();
     let rowCount = 0;
     let logged = false;
@@ -308,7 +324,7 @@ const exportRoute = defineRoute({
     } catch (err) {
       await logMessage(ctx, tenant_id, {
         type: LogTypes.FAILED_API_OPERATION,
-        description: `Tenant export failed after ${rowCount} rows (password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}: ${err instanceof Error ? err.message : String(err)}`,
+        description: `Tenant export failed after ${rowCount} rows (credentials=${includeCredentials}, password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}: ${err instanceof Error ? err.message : String(err)}`,
         targetType: "tenant",
         targetId: tenant_id,
       }).catch(() => {});
@@ -335,7 +351,7 @@ const exportRoute = defineRoute({
               // write must not error the stream and corrupt a complete export.
               await logMessage(ctx, tenant_id, {
                 type: LogTypes.SUCCESS_API_OPERATION,
-                description: `Tenant export (${rowCount} rows, password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}`,
+                description: `Tenant export (${rowCount} rows, credentials=${includeCredentials}, password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}`,
                 targetType: "tenant",
                 targetId: tenant_id,
                 waitForCompletion: true,
@@ -356,7 +372,7 @@ const exportRoute = defineRoute({
             logged = true;
             await logMessage(ctx, tenant_id, {
               type: LogTypes.FAILED_API_OPERATION,
-              description: `Tenant export failed after ${rowCount} rows (password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}: ${err instanceof Error ? err.message : String(err)}`,
+              description: `Tenant export failed after ${rowCount} rows (credentials=${includeCredentials}, password_hashes=${includePasswordHashes}) by ${ctx.var.user?.sub ?? "unknown"}: ${err instanceof Error ? err.message : String(err)}`,
               targetType: "tenant",
               targetId: tenant_id,
               waitForCompletion: true,
@@ -375,6 +391,7 @@ const exportRoute = defineRoute({
         status: 200,
         headers: {
           "content-type": "application/x-ndjson",
+          "cache-control": "no-store",
           "content-disposition": `attachment; filename="${tenant_id}-export.jsonl"`,
         },
       });
@@ -385,6 +402,7 @@ const exportRoute = defineRoute({
       status: 200,
       headers: {
         "content-type": "application/gzip",
+        "cache-control": "no-store",
         "content-disposition": `attachment; filename="${tenant_id}-export.jsonl.gz"`,
       },
     });
@@ -409,7 +427,7 @@ const importRoute = defineRoute({
       }),
       headers: z.object({ "tenant-id": z.string().optional() }),
     },
-    security: [{ Bearer: ["create:users"] }],
+    security: [{ Bearer: ["create:tenant_data"] }],
     responses: {
       200: {
         content: { "application/json": { schema: importResultSchema } },
@@ -422,7 +440,7 @@ const importRoute = defineRoute({
     const includePasswordHashes =
       ctx.req.query("include_password_hashes") === "true";
     if (includePasswordHashes) {
-      requireScope(ctx, IMPORT_SECRETS_SCOPE);
+      requireScope(ctx, IMPORT_SECRETS_SCOPE, "Importing password hashes");
     }
 
     // Reading the body can fail during gzip decompression (corrupt payload) as

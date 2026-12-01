@@ -505,7 +505,10 @@ export interface AuthHeroDataProvider extends DataProvider {
    * `Blob` the caller can hand straight to the browser download API, so the
    * compressed payload is never buffered as a JS string.
    */
-  exportTenantData: (includePasswordHashes?: boolean) => Promise<Blob>;
+  exportTenantData: (
+    includePasswordHashes?: boolean,
+    includeCredentials?: boolean,
+  ) => Promise<Blob>;
   /**
    * Replay a previously exported file into the current tenant. Accepts the raw
    * `Blob`/`File` (plain or gzipped) and streams it straight to the server, so
@@ -3685,13 +3688,16 @@ export default (
       );
       return json;
     },
-    exportTenantData: async (includePasswordHashes) => {
+    exportTenantData: async (includePasswordHashes, includeCredentials) => {
       // Request the gzipped stream (server default) and read it as a Blob via a
       // raw authorized fetch — the text-based httpClient would both corrupt the
       // binary payload and force the whole export into a JS string.
       const params = new URLSearchParams();
       if (includePasswordHashes) {
         params.set("include_password_hashes", "true");
+      }
+      if (includeCredentials) {
+        params.set("include_credentials", "true");
       }
       const query = params.toString();
       const token = await resolveAccessToken(apiUrl, tenantId, domain);

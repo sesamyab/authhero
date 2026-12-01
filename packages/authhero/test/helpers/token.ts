@@ -176,6 +176,8 @@ const ADMIN_PERMISSIONS = [
   "read:stats",
   "read:tenant_operations",
   "create:tenant_operations",
+  "read:tenant_data",
+  "create:tenant_data",
   "read:tenants",
   "read:token_exchange_profiles",
   "read:self_service_profiles",
