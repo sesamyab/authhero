@@ -356,7 +356,7 @@ export function UniversalLoginTab() {
           </li>
           <li>
             <code>{"{{ page.dark_mode_toggle }}"}</code> — false when users
-            can't switch light/dark mode
+            can&apos;t switch light/dark mode
           </li>
           <li>
             <code>{"{{ page.logo_position }}"}</code> /{" "}

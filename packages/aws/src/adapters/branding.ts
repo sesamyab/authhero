@@ -49,20 +49,30 @@ export function createBrandingAdapter(ctx: DynamoDBContext): BrandingAdapter {
         brandingKeys.sk(),
       );
 
+      // `set` receives a partial update (PATCH passes only the fields that
+      // were sent), matching the SQL adapters: keep stored values for every
+      // field the input omits instead of overwriting the whole item.
+      const updates: Partial<BrandingItem> = Object.fromEntries(
+        Object.entries({
+          colors: branding.colors ? JSON.stringify(branding.colors) : undefined,
+          favicon_url: branding.favicon_url,
+          logo_url: branding.logo_url,
+          powered_by_logo_url: branding.powered_by_logo_url,
+          font: branding.font ? JSON.stringify(branding.font) : undefined,
+          terms_url: branding.terms_url,
+          privacy_url: branding.privacy_url,
+          dark_mode: branding.dark_mode,
+          dark_mode_toggle: branding.dark_mode_toggle,
+        }).filter(([, value]) => value !== undefined),
+      );
+
       const item: BrandingItem = {
+        ...existing,
+        ...updates,
         PK: brandingKeys.pk(tenantId),
         SK: brandingKeys.sk(),
         entityType: "BRANDING",
         tenant_id: tenantId,
-        colors: branding.colors ? JSON.stringify(branding.colors) : undefined,
-        favicon_url: branding.favicon_url,
-        logo_url: branding.logo_url,
-        powered_by_logo_url: branding.powered_by_logo_url,
-        font: branding.font ? JSON.stringify(branding.font) : undefined,
-        terms_url: branding.terms_url,
-        privacy_url: branding.privacy_url,
-        dark_mode: branding.dark_mode,
-        dark_mode_toggle: branding.dark_mode_toggle,
         created_at: existing?.created_at || now,
         updated_at: now,
       };

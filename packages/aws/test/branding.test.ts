@@ -110,4 +110,32 @@ describe("branding", () => {
     // logo_url should be updated
     expect(secondItem.Item?.logo_url).toBe("https://example.com/logo2.png");
   });
+
+  it("keeps omitted fields, including dark_mode_toggle, on a partial update", async () => {
+    const { data } = await getTestServer();
+
+    await data.tenants.create({
+      id: "tenantId",
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+
+    await data.branding.set("tenantId", {
+      logo_url: "https://example.com/logo.png",
+      dark_mode: "light",
+      dark_mode_toggle: false,
+    });
+    // A PATCH that only touches another field.
+    await data.branding.set("tenantId", {
+      terms_url: "https://example.com/terms",
+    });
+
+    const fetched = await data.branding.get("tenantId");
+    expect(fetched?.terms_url).toBe("https://example.com/terms");
+    expect(fetched?.logo_url).toBe("https://example.com/logo.png");
+    expect(fetched?.dark_mode).toBe("light");
+    expect(fetched?.dark_mode_toggle).toBe(false);
+  });
 });

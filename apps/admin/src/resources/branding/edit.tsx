@@ -133,8 +133,9 @@ function StyleTab() {
         <BooleanInput
           source="dark_mode_toggle"
           label="Let users switch light/dark mode"
-          // Unset means enabled, matching the server default.
-          format={(v: unknown) => v !== false}
+          // Unset means enabled, matching the server default. BooleanInput
+          // otherwise defaults a missing value to false.
+          defaultValue={true}
           helperText="When off, the toggle is hidden and the scheme above always applies, even for users who switched before. Use it to keep the page light until a dark variant of your branding is ready."
         />
       </div>

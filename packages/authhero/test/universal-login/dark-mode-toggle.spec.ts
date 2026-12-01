@@ -32,7 +32,11 @@ function ctxWithCookie(cookie?: string) {
   };
 }
 
-async function render(branding: Branding, cookie?: string) {
+async function render(
+  branding: Branding,
+  cookie?: string,
+  customTemplateBody?: string,
+) {
   const screen = buildPreviewScreen("login");
   const ctx = ctxWithCookie(cookie);
   const rendered: unknown = await renderWidgetPageResponse(ctx as never, {
@@ -46,6 +50,7 @@ async function render(branding: Branding, cookie?: string) {
     clientName: "Acme Inc",
     availableLanguages: ["en", "sv"],
     darkMode: resolveDarkMode(ctx, branding),
+    customTemplateBody,
   });
   return typeof rendered === "string" ? rendered : String(rendered);
 }
@@ -134,5 +139,40 @@ describe("universal login template with dark_mode_toggle", () => {
       }),
     ).toContain("[false]");
     expect(await applyUniversalLoginTemplate(tpl, base)).toContain("[true]");
+  });
+});
+
+describe("full-document template with dark_mode_toggle", () => {
+  const FULL_DOC =
+    "<!DOCTYPE html><html><head>{%- auth0:head -%}</head><body>{%- auth0:widget -%}</body></html>";
+  const FIXED = "h.setAttribute('data-mode'";
+
+  it("applies a locked light scheme even with a dark cookie", async () => {
+    const html = await render(
+      { dark_mode: "light", dark_mode_toggle: false },
+      "ah-dark-mode=dark",
+      FULL_DOC,
+    );
+    expect(html).toContain(FIXED);
+    expect(html).toContain(`h.classList.add("ah-light-mode")`);
+    expect(html).not.toContain(`h.classList.add("ah-dark-mode")`);
+  });
+
+  it("applies a locked dark scheme", async () => {
+    const html = await render(
+      { dark_mode: "dark", dark_mode_toggle: false },
+      undefined,
+      FULL_DOC,
+    );
+    expect(html).toContain(`h.classList.add("ah-dark-mode")`);
+  });
+
+  it("leaves auto to the OS", async () => {
+    const html = await render(
+      { dark_mode: "auto", dark_mode_toggle: false },
+      "ah-dark-mode=dark",
+      FULL_DOC,
+    );
+    expect(html).not.toContain(FIXED);
   });
 });

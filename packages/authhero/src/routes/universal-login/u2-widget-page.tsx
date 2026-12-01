@@ -325,6 +325,14 @@ function buildDarkVarsJson(
   return JSON.stringify(buildDarkVars(effectivePrimary, opts));
 }
 
+/**
+ * Inline JS that puts a fixed scheme on `<html>`, mirroring the class and
+ * `data-mode` attribute the default page shell renders server-side.
+ */
+function buildFixedModeScript(mode: "light" | "dark"): string {
+  return `(function(){var h=document.documentElement;h.classList.remove('ah-dark-mode','ah-light-mode');h.classList.add(${JSON.stringify(`ah-${mode}-mode`)});h.setAttribute('data-mode',${JSON.stringify(mode)})})();`;
+}
+
 /** Inline JS that applies dark-mode CSS vars to the widget's shadow DOM. */
 function buildDarkModeRuntimeScript(darkVarsJson: string): string {
   return `(function(){
@@ -366,6 +374,12 @@ export function buildHeadEssentials(opts: {
   branding?: WidgetPageProps["branding"];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   theme?: any;
+  /**
+   * The resolved scheme. The tenant's template owns `<html>`, so a fixed
+   * "light"/"dark" is applied by a script that sets the mode class before
+   * the dark-mode runtime reads it. "auto" (or unset) follows the OS.
+   */
+  darkMode?: DarkModePreference;
 }): string {
   const faviconUrl = sanitizeUrl(opts.branding?.favicon_url);
   const faviconUrlDark = sanitizeUrl(opts.branding?.favicon_url_dark);
@@ -416,6 +430,9 @@ export function buildHeadEssentials(opts: {
     renderFontHead(customFontUrl),
     `<style>${pageCss}</style>`,
     `<script type="module" src="/widget/authhero-widget.esm.js?v=${buildHash}"></script>`,
+    opts.darkMode === "dark" || opts.darkMode === "light"
+      ? `<script>${buildFixedModeScript(opts.darkMode)}</script>`
+      : "",
     `<script>${buildDarkModeRuntimeScript(darkVarsJson)}</script>`,
   ]
     .filter(Boolean)
@@ -949,6 +966,7 @@ export async function renderWidgetPageResponse(
         clientName: opts.clientName,
         branding: extractBrandingProps(opts.branding),
         theme: opts.theme,
+        darkMode: opts.darkMode,
       }),
     });
     const doc = /^\s*<!doctype/i.test(rendered)
