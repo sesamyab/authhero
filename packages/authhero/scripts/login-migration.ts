@@ -12,8 +12,9 @@
  *   pnpm authhero login-migration flip --tenant <id> [--dry-run]
  *   pnpm authhero login-migration rollback --tenant <id> [--dry-run]
  *
- * `flip` sets the tenant flag `flags.universal_login_version` to "2";
- * `rollback` removes it again. Client overrides are never changed, so a
+ * `flip` sets the tenant flag `flags.universal_login_version` to "2" and
+ * locks the tenant's branding to light mode with the dark mode toggle hidden;
+ * `rollback` removes the flag again and leaves the branding as is. Client overrides are never changed, so a
  * rollback restores the earlier routing when the tenant had no flag or "1"
  * before; `flip` prints the previous value as `from`.
  */

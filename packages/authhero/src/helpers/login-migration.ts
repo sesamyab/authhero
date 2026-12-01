@@ -1,4 +1,9 @@
-import { Client, DataAdapters, Tenant } from "@authhero/adapter-interfaces";
+import {
+  Branding,
+  Client,
+  DataAdapters,
+  Tenant,
+} from "@authhero/adapter-interfaces";
 import { LoginRoutePrefix, resolveLoginRoutePrefix } from "./login-version";
 import {
   clientLegalUrls,
@@ -287,25 +292,68 @@ export interface SetTenantVersionResult {
   to?: string;
   /** Clients pinned to /u by a "1" override, which stay on /u. */
   pinned: string[];
+  /**
+   * Set when moving to /u2: the branding dark mode settings before the flip.
+   * The flip locks the tenant to light mode, since /u has no dark variant.
+   */
+  branding?: {
+    from: Pick<Branding, "dark_mode" | "dark_mode_toggle">;
+    to: Pick<Branding, "dark_mode" | "dark_mode_toggle">;
+  };
 }
+
+/**
+ * Branding a tenant gets when it moves to /u2: light mode with the toggle
+ * hidden, so the login looks like it did on /u until someone checks a dark
+ * variant and turns the toggle on.
+ */
+export const MIGRATED_TENANT_BRANDING = {
+  dark_mode: "light",
+  dark_mode_toggle: false,
+} as const satisfies Pick<Branding, "dark_mode" | "dark_mode_toggle">;
 
 /**
  * Sets (or with `undefined`, removes) the tenant flag
  * `flags.universal_login_version`. Client overrides are left untouched.
  * Removing the flag restores the earlier routing only if the tenant had no
  * flag or "1" before; `from` in the result reports the previous value.
+ *
+ * Setting "2" also locks the tenant's branding to light mode and hides the
+ * dark mode toggle (`MIGRATED_TENANT_BRANDING`). Rolling back leaves the
+ * branding as is: /u ignores both settings.
  */
 export async function setTenantLoginVersion(
-  data: Pick<LoginMigrationData, "tenants" | "clients">,
+  data: Pick<LoginMigrationData, "tenants" | "clients" | "branding">,
   tenantId: string,
   version: "1" | "2" | undefined,
   { dryRun = false }: { dryRun?: boolean } = {},
 ): Promise<SetTenantVersionResult> {
   const clients = await listAllClients(data, tenantId);
-  // Read the tenant after the (paged) client listing and right before the
-  // write, so the window for a concurrent change to another flag is one
-  // request. Adapters replace `flags` as a whole, so the other flags are
-  // written back as read.
+
+  const brandingChange =
+    version === "2"
+      ? await data.branding.get(tenantId).then((current) => ({
+          from: {
+            dark_mode: current?.dark_mode,
+            dark_mode_toggle: current?.dark_mode_toggle,
+          },
+          to: { ...MIGRATED_TENANT_BRANDING },
+        }))
+      : undefined;
+
+  // Lock the branding before switching the routing flag: if this write
+  // fails the tenant stays on /u, which ignores both settings, instead of
+  // landing on /u2 with the toggle shown. Adapters treat `set` as a partial
+  // update, so other branding fields are kept.
+  if (brandingChange && !dryRun) {
+    // Fail on an unknown tenant before writing anything.
+    await getTenant(data, tenantId);
+    await data.branding.set(tenantId, { ...MIGRATED_TENANT_BRANDING });
+  }
+
+  // Read the tenant right before the write, so the window for a concurrent
+  // change to another flag is one request. Adapters replace `flags` as a
+  // whole, so the other flags are written back as read.
   const tenant = await getTenant(data, tenantId);
   const { universal_login_version: from, ...otherFlags } = tenant.flags ?? {};
 
@@ -322,5 +370,6 @@ export async function setTenantLoginVersion(
     from,
     to: version,
     pinned: clients.filter((c) => override(c) === "1").map((c) => c.client_id),
+    ...(brandingChange && { branding: brandingChange }),
   };
 }
