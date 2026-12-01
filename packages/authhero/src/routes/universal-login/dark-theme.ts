@@ -12,8 +12,14 @@
  * then the derived dark value, then the light value. All dark fields are an
  * AuthHero extension of the Auth0 theme format and optional.
  */
-import { buildThemePageBackground } from "@authhero/widget/page-chrome";
-import type { ColorsDark } from "@authhero/widget/page-chrome";
+import {
+  buildThemePageBackground,
+  isLightColor,
+} from "@authhero/widget/page-chrome";
+import type {
+  BrandingPageBackground,
+  ColorsDark,
+} from "@authhero/widget/page-chrome";
 import { sanitizeCssColor } from "./sanitization-utils";
 
 // Values end up inside a <style> block; keep anything that could close a
@@ -40,6 +46,37 @@ function safeLogoUrl(url: unknown): string | null {
   }
 }
 
+/**
+ * Page background for the dark scheme when the tenant configured none and the
+ * light page is light. Matches the error page.
+ */
+export const DEFAULT_DARK_PAGE_BACKGROUND = "#111827";
+
+/**
+ * The colours the light page background is painted with, following the same
+ * order as `buildThemePageBackground`: theme colour, then the branding
+ * background (a colour or both gradient stops), then the stock `#f5f5f5`.
+ */
+function lightBackgroundColors(
+  themeColor: unknown,
+  brandingBackground: BrandingPageBackground | undefined,
+): string[] {
+  const color = safeColor(themeColor);
+  if (color) return [color];
+  if (typeof brandingBackground === "string") {
+    return [safeColor(brandingBackground) || "#f5f5f5"];
+  }
+  if (brandingBackground && typeof brandingBackground === "object") {
+    const start = safeColor(brandingBackground.start);
+    const end = safeColor(brandingBackground.end);
+    if (brandingBackground.type === "linear-gradient" && start && end) {
+      return [start, end];
+    }
+    if (start) return [start];
+  }
+  return ["#f5f5f5"];
+}
+
 export function sanitizeColorsDark(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   colorsDark: any,
@@ -58,7 +95,11 @@ export type DarkPageInputs = {
   colorsDark?: ColorsDark;
   /** Light brand link colour, so derived dark keeps it. */
   linkColor?: string;
-  /** CSS `background` for the dark scheme; undefined = same as light. */
+  /**
+   * CSS `background` for the dark scheme: the tenant's dark colour/image, or
+   * a default dark colour when the light page is a plain light colour.
+   * Undefined = same as light.
+   */
   darkBackground?: string;
   /** Logo for the light scheme (theme wins over branding). */
   logoUrl: string | null;
@@ -72,7 +113,13 @@ export type DarkPageInputs = {
 export function resolveDarkPageInputs(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   theme: any,
-  branding: { logo_url?: string } | null | undefined,
+  branding:
+    | {
+        logo_url?: string;
+        colors?: { page_background?: BrandingPageBackground };
+      }
+    | null
+    | undefined,
   themePageBackground?: {
     background_color?: string;
     background_image_url?: string;
@@ -100,6 +147,19 @@ export function resolveDarkPageInputs(
       },
       undefined,
     );
+  } else if (
+    !pb?.background_image_url &&
+    lightBackgroundColors(
+      pb?.background_color,
+      branding?.colors?.page_background,
+    ).every((c) => isLightColor(c))
+  ) {
+    // Without a dark background the light page would stay light behind the
+    // dark card, and the chips (white text in dark, no surface without an
+    // image) would vanish on it. A page with an image keeps it: the chips
+    // get a pill surface there. A light background that is already dark
+    // stays as it is in both schemes.
+    darkBackground = DEFAULT_DARK_PAGE_BACKGROUND;
   }
 
   return {

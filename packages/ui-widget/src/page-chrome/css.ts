@@ -83,9 +83,10 @@ export function buildPageCss(opts: {
   /** Light brand link colour, kept (contrast-adjusted) in the derived dark palette. */
   linkColor?: string;
   /**
-   * CSS `background` value for the page in the dark scheme, set only when the
-   * tenant configured a dark background colour or image. Absent: the page
-   * background is the same in both schemes (the pre-existing behaviour).
+   * CSS `background` value for the page in the dark scheme: the tenant's dark
+   * background colour or image, or a default dark colour the caller picks for
+   * a plain light page. Absent: the page background is the same in both
+   * schemes.
    */
   darkBackground?: string;
   /** A dark logo variant exists: swap the widget and chip logo in dark. */

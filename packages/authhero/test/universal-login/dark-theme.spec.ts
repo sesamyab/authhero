@@ -143,10 +143,43 @@ describe("dark scheme fallback chain", () => {
 });
 
 describe("dark page background", () => {
-  it("emits no dark body rule when the tenant set none (same as light)", async () => {
-    expect(pageCss(await render(light))).not.toContain(
-      "html:not(.ah-light-mode) body { background",
+  it("uses the default dark background for a light page without a dark one", async () => {
+    const css = pageCss(await render(light));
+    expect(css).toContain("html.ah-dark-mode body { background: #111827; }");
+    expect(css).toContain(
+      "html:not(.ah-light-mode) body { background: #111827; }",
     );
+  });
+
+  it("leaves the light scheme unchanged", async () => {
+    const css = pageCss(await render(light));
+    expect(css).toMatch(/body \{[^}]*background: #F8F9FB;/);
+  });
+
+  it("emits no dark body rule when the light background is already dark", async () => {
+    const css = pageCss(
+      await render({
+        ...light,
+        page_background: {
+          ...light.page_background,
+          background_color: "#0a0a0a",
+        },
+      }),
+    );
+    expect(css).not.toContain("html:not(.ah-light-mode) body { background");
+  });
+
+  it("emits no dark body rule when the page has a background image", async () => {
+    const css = pageCss(
+      await render({
+        ...light,
+        page_background: {
+          ...light.page_background,
+          background_image_url: "https://example.com/bg.jpg",
+        },
+      }),
+    );
+    expect(css).not.toContain("html:not(.ah-light-mode) body { background");
   });
 
   it("uses the explicit dark colour and image under both dark selectors", async () => {
@@ -182,6 +215,73 @@ describe("dark page background", () => {
     expect(css).toContain(
       `html.ah-dark-mode body { background: #0b0f19 url("https://example.com/bg.jpg") center / cover no-repeat; }`,
     );
+  });
+});
+
+describe("resolveDarkPageInputs dark background", () => {
+  const resolve = (
+    pb: Record<string, string> | undefined,
+    pageBackground?: unknown,
+  ) =>
+    resolveDarkPageInputs(
+      { page_background: pb },
+      { colors: { page_background: pageBackground as never } },
+    ).darkBackground;
+
+  it("defaults to #111827 for the default light theme", () => {
+    expect(resolve(DEFAULT_THEME.page_background)).toBe("#111827");
+  });
+
+  it("defaults to #111827 when nothing is configured (stock #f5f5f5)", () => {
+    expect(resolve(undefined)).toBe("#111827");
+  });
+
+  it("keeps an explicit dark colour", () => {
+    expect(
+      resolve({
+        background_color: "#ffffff",
+        background_color_dark: "#0b0f19",
+      }),
+    ).toBe("#0b0f19");
+  });
+
+  it("keeps an explicit dark image", () => {
+    expect(
+      resolve({
+        background_color: "#ffffff",
+        background_image_url_dark: "https://example.com/d.jpg",
+      }),
+    ).toBe(`#ffffff url("https://example.com/d.jpg") center / cover no-repeat`);
+  });
+
+  it("leaves a page with a light image alone", () => {
+    expect(
+      resolve({
+        background_color: "#ffffff",
+        background_image_url: "https://example.com/bg.jpg",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("leaves a dark light-mode background alone", () => {
+    expect(resolve({ background_color: "#1e1e1e" })).toBeUndefined();
+  });
+
+  it("follows the branding background when the theme sets no colour", () => {
+    expect(resolve({}, "#222222")).toBeUndefined();
+    expect(resolve({}, "#fafafa")).toBe("#111827");
+    expect(
+      resolve(
+        {},
+        { type: "linear-gradient", start: "#ffffff", end: "#000000" },
+      ),
+    ).toBeUndefined();
+    expect(
+      resolve(
+        {},
+        { type: "linear-gradient", start: "#ffffff", end: "#eeeeee" },
+      ),
+    ).toBe("#111827");
   });
 });
 
