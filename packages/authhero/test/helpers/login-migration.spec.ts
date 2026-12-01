@@ -58,6 +58,57 @@ describe("login migration tooling", () => {
     expect(tenant?.flags?.universal_login_version).toBeUndefined();
     expect(tenant?.flags?.enable_sso).toBe(true);
   });
+
+  it("locks the branding to light mode with the toggle hidden on flip", async () => {
+    const { env } = await getTestServer();
+    await env.data.branding.set("tenantId", {
+      dark_mode: "auto",
+      colors: { primary: "#ff0000" },
+      logo_url: "https://example.com/logo.png",
+    });
+
+    const dry = await setTenantLoginVersion(env.data, "tenantId", "2", {
+      dryRun: true,
+    });
+    expect(dry.branding).toEqual({
+      from: { dark_mode: "auto", dark_mode_toggle: undefined },
+      to: { dark_mode: "light", dark_mode_toggle: false },
+    });
+    expect((await env.data.branding.get("tenantId"))?.dark_mode).toBe("auto");
+
+    await setTenantLoginVersion(env.data, "tenantId", "2");
+    let branding = await env.data.branding.get("tenantId");
+    expect(branding).toMatchObject({
+      dark_mode: "light",
+      dark_mode_toggle: false,
+      colors: { primary: "#ff0000" },
+      logo_url: "https://example.com/logo.png",
+    });
+
+    // Rollback leaves the branding alone.
+    const rollback = await setTenantLoginVersion(
+      env.data,
+      "tenantId",
+      undefined,
+    );
+    expect(rollback.branding).toBeUndefined();
+    branding = await env.data.branding.get("tenantId");
+    expect(branding).toMatchObject({
+      dark_mode: "light",
+      dark_mode_toggle: false,
+    });
+  });
+
+  it("creates the branding on flip when the tenant has none", async () => {
+    const { env } = await getTestServer();
+    expect(await env.data.branding.get("tenantId")).toBeNull();
+
+    await setTenantLoginVersion(env.data, "tenantId", "2");
+    expect(await env.data.branding.get("tenantId")).toMatchObject({
+      dark_mode: "light",
+      dark_mode_toggle: false,
+    });
+  });
 });
 
 describe("checkWidgetServed", () => {
