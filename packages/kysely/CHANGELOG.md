@@ -1,5 +1,11 @@
 # @authhero/kysely-adapter
 
+## 12.26.1
+
+### Patch Changes
+
+- d052812: Add the missing nullable theme logo placement column so theme updates can save `page_background.logo_placement` on SQL databases.
+
 ## 12.26.0
 
 ### Minor Changes
