@@ -140,20 +140,42 @@ export function renderSettingsChip(opts: {
 }
 
 /** Bottom-left "powered by" trust mark. */
-export function renderPoweredByChip(opts: {
+/** "Powered by" logo as passed by callers. */
+export interface PoweredByLogo {
   url: string;
+  /** Dark-scheme variant. Both images are emitted; page CSS shows one per scheme. */
+  darkUrl?: string;
   href?: string;
   alt?: string;
   height?: number;
-  variant?: ChipStyle;
-}): string {
+}
+
+/**
+ * The trust-mark image(s), optionally wrapped in a link. Returns "" when the
+ * light URL doesn't survive sanitizing. An unsafe `darkUrl` is dropped and
+ * the light image is used for both schemes.
+ */
+function poweredByInner(opts: PoweredByLogo, defaultHeight: number): string {
   const safeUrl = sanitizeUrl(opts.url);
   if (!safeUrl) return "";
+  const safeDark = opts.darkUrl ? sanitizeUrl(opts.darkUrl) : "";
+  const alt = escapeHtml(opts.alt || "");
+  const height = opts.height || defaultHeight;
+  const img = safeDark
+    ? `<img class="ah-trust-img ah-trust-img--light" src="${safeUrl}" alt="${alt}" height="${height}">` +
+      `<img class="ah-trust-img ah-trust-img--dark" src="${safeDark}" alt="${alt}" height="${height}">`
+    : `<img src="${safeUrl}" alt="${alt}" height="${height}">`;
   const safeHref = opts.href ? sanitizeUrl(opts.href) : "";
-  const img = `<img src="${safeUrl}" alt="${escapeHtml(opts.alt || "")}" height="${opts.height || 18}">`;
-  const inner = safeHref
+  return safeHref
     ? `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${img}</a>`
     : img;
+}
+
+export function renderPoweredByChip(
+  opts: PoweredByLogo & { variant?: ChipStyle },
+): string {
+  const inner = poweredByInner(opts, 18);
+  if (!inner) return "";
   return `<div class="ah-chip ah-chip-trust${chipVariantClass(opts.variant)}" data-ah-slot="bottom-left">${inner}</div>`;
 }
 
@@ -227,7 +249,7 @@ export function renderMobileFooter(opts: {
   termsLabel: string;
   privacyUrl?: string;
   privacyLabel?: string;
-  poweredBy?: { url: string; href?: string; alt?: string; height?: number };
+  poweredBy?: PoweredByLogo;
 }): string {
   const terms = legalLinks(
     opts,
@@ -235,21 +257,10 @@ export function renderMobileFooter(opts: {
       `<a class="ah-footer-terms" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`,
   ).join("");
 
-  let poweredBy = "";
-  if (opts.poweredBy) {
-    const safeUrl = sanitizeUrl(opts.poweredBy.url);
-    if (safeUrl) {
-      const img = `<img src="${safeUrl}" alt="${escapeHtml(opts.poweredBy.alt || "")}" height="${opts.poweredBy.height || 14}">`;
-      const safeHref = opts.poweredBy.href
-        ? sanitizeUrl(opts.poweredBy.href)
-        : "";
-      poweredBy = `<span class="ah-footer-trust">${
-        safeHref
-          ? `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${img}</a>`
-          : img
-      }</span>`;
-    }
-  }
+  const trustInner = opts.poweredBy ? poweredByInner(opts.poweredBy, 14) : "";
+  const poweredBy = trustInner
+    ? `<span class="ah-footer-trust">${trustInner}</span>`
+    : "";
 
   const picker = opts.languages
     ? renderLanguagePicker({

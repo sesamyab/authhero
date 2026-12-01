@@ -550,6 +550,7 @@ export function WidgetPage({
       (poweredByLogo
         ? renderPoweredByChip({
             url: poweredByLogo.url,
+            darkUrl: poweredByLogo.darkUrl,
             href: poweredByLogo.href,
             alt: poweredByLogo.alt,
             height: poweredByLogo.height,
@@ -910,6 +911,10 @@ export async function renderWidgetPageResponse(
     opts.branding,
   );
   const darkModeToggle = isDarkModeToggleEnabled(opts.branding);
+  // Theme wins over branding for the logo, and the dark variant rides along —
+  // the same resolution the default layout uses, so the custom-template
+  // `authhero:logo` slot shows the same images.
+  const darkInputs = resolveDarkPageInputs(opts.theme, opts.branding);
   const widgetHtml = await renderWidgetSSR({
     screenId: opts.screenId,
     screenJson: opts.screenJson,
@@ -925,8 +930,7 @@ export async function renderWidgetPageResponse(
     // block and the widget stylesheet's `[floating]` variant. An embedded
     // page is a card inside the application's modal at any width, so it
     // always floats.
-    floating:
-      !!embed || resolveDarkPageInputs(opts.theme, opts.branding).hasBgImage,
+    floating: !!embed || darkInputs.hasBgImage,
   });
 
   // Shared slot inputs for both the body-fragment and full-document paths.
@@ -934,7 +938,8 @@ export async function renderWidgetPageResponse(
     ? {
         widgetHtml,
         screenId: opts.screenId,
-        logoUrl: opts.branding?.logo_url,
+        logoUrl: darkInputs.logoUrl,
+        logoUrlDark: darkInputs.logoUrlDark,
         clientName: opts.clientName,
         darkMode: opts.darkMode ?? ("auto" as DarkModePreference),
         darkModeToggle,

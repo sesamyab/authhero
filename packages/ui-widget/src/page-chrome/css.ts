@@ -126,6 +126,15 @@ export function buildPageCss(opts: {
     )}`
         : ""
     }
+    /* Powered-by logo: light/dark pair is only emitted when a dark variant
+       is configured, so these rules are inert otherwise. */
+    .ah-chip-trust .ah-trust-img--dark,
+    .ah-footer-trust .ah-trust-img--dark { display: none; }
+    ${darkScheme(
+      (h) => `${h} .ah-trust-img--light { display: none; }
+    ${h} .ah-chip-trust .ah-trust-img--dark,
+    ${h} .ah-footer-trust .ah-trust-img--dark { display: block; }`,
+    )}
     /* Provider icons are images, so they cannot use currentColor. The ones
        drawn in black (Apple, GitHub) vanish on the dark card; invert them,
        unless the tenant set a light card for dark, where black reads fine. */
