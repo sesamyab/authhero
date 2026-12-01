@@ -156,6 +156,9 @@ export const themes = sqliteTable(
     page_background_page_layout: text("page_background_page_layout", {
       length: 24,
     }).notNull(),
+    page_background_logo_placement: text("page_background_logo_placement", {
+      length: 24,
+    }),
     widget_header_text_alignment: text("widget_header_text_alignment", {
       length: 24,
     }).notNull(),

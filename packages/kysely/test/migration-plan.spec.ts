@@ -66,13 +66,14 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last four migrations are rolled back together: a pending migration
+    // The last five migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
       "2026-11-24T12:00:00_theme_dark",
       "2026-11-24T13:00:00_branding_legal_links",
       "2026-12-01T12:00:00_branding_dark_mode_toggle",
+      "2026-12-01T13:00:00_theme_logo_placement",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -189,6 +190,27 @@ describe("2026-12-01T12:00:00_branding_dark_mode_toggle", () => {
     await migrations[name].up(db);
     await expect(migrations[name].up(db)).resolves.toBeUndefined();
     expect(await columnNames(db, "branding")).toContain("dark_mode_toggle");
+    await db.destroy();
+  });
+});
+
+describe("2026-12-01T13:00:00_theme_logo_placement", () => {
+  it("adds the nullable logo placement column and supports rollback and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const migration = migrations["2026-12-01T13:00:00_theme_logo_placement"];
+    const column = "page_background_logo_placement";
+    const columnInfo = async () =>
+      (await sql<{ notnull: number }>`
+        SELECT "notnull" FROM pragma_table_info('themes') WHERE name = ${column}
+      `.execute(db)).rows;
+
+    expect(await columnInfo()).toEqual([{ notnull: 0 }]);
+    await migration.down(db);
+    expect(await columnInfo()).toEqual([]);
+    await migration.up(db);
+    await expect(migration.up(db)).resolves.toBeUndefined();
+    expect(await columnInfo()).toEqual([{ notnull: 0 }]);
     await db.destroy();
   });
 });
