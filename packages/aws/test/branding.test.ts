@@ -138,4 +138,25 @@ describe("branding", () => {
     expect(fetched?.dark_mode).toBe("light");
     expect(fetched?.dark_mode_toggle).toBe(false);
   });
+
+  it("keeps both fields when two partial updates overlap", async () => {
+    const { data } = await getTestServer();
+
+    await data.tenants.create({
+      id: "tenantId",
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+
+    await Promise.all([
+      data.branding.set("tenantId", { dark_mode_toggle: false }),
+      data.branding.set("tenantId", { terms_url: "https://example.com/terms" }),
+    ]);
+
+    const fetched = await data.branding.get("tenantId");
+    expect(fetched?.dark_mode_toggle).toBe(false);
+    expect(fetched?.terms_url).toBe("https://example.com/terms");
+  });
 });
