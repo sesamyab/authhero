@@ -55,7 +55,13 @@ describe("extractCandidateUsernames", () => {
       email: "jdoe@example.com",
       phone_number: "+15551234567",
     });
-    expect(candidates).toEqual(["johnny", "john-doe", "jdoe", "15551234567"]);
+    expect(candidates).toEqual([
+      "johnny",
+      "john-doe",
+      "jdoe",
+      "15551234567",
+      "jdoe-example",
+    ]);
   });
 
   it("deduplicates candidates", () => {
@@ -64,7 +70,7 @@ describe("extractCandidateUsernames", () => {
       name: "John",
       email: "john@example.com",
     });
-    expect(candidates).toEqual(["john"]);
+    expect(candidates).toEqual(["john", "john-example"]);
   });
 
   it("returns empty array when no fields are set", () => {
@@ -76,7 +82,7 @@ describe("extractCandidateUsernames", () => {
       nickname: "@@@",
       email: "valid@example.com",
     });
-    expect(candidates).toEqual(["valid"]);
+    expect(candidates).toEqual(["valid", "valid-example"]);
   });
 
   it("strips email domain from name/nickname when they look like emails", () => {
@@ -85,7 +91,21 @@ describe("extractCandidateUsernames", () => {
       name: "john.doe@hotmail.com",
       email: "john.doe@hotmail.com",
     });
-    expect(candidates).toEqual(["john-doe"]);
+    expect(candidates).toEqual(["john-doe", "john-doe-hotmail"]);
+  });
+
+  it("adds the email domain without its top-level domain as a last candidate", () => {
+    const candidates = extractCandidateUsernames({
+      name: "info@example-shop.com",
+      email: "info@example-shop.com",
+    });
+    expect(candidates).toEqual(["info", "info-example-shop"]);
+  });
+
+  it("skips the domain candidate when the domain has no name part", () => {
+    expect(extractCandidateUsernames({ email: "root@localhost" })).toEqual([
+      "root",
+    ]);
   });
 });
 
@@ -386,6 +406,69 @@ describe("ensureUsername", () => {
         username: "john-smith",
       }),
     );
+  });
+
+  it("falls back to local part plus email domain when shared mailbox names are taken", async () => {
+    // "info" through "info11" are taken (maxRetries=10), as on a tenant
+    // with many shop accounts registered with info@ addresses.
+    const taken = [{ username: "info", provider: USERNAME_PASSWORD_PROVIDER }];
+    for (let i = 2; i <= 11; i++) {
+      taken.push({
+        username: `info${i}`,
+        provider: USERNAME_PASSWORD_PROVIDER,
+      });
+    }
+    const adapter = createMockUserAdapter(taken);
+    const { event, api } = createMockEvent(
+      {
+        user_id: "smy|123",
+        provider: "smy",
+        name: "info@example-shop.com",
+        email: "info@example-shop.com",
+        connection: "smy",
+      },
+      adapter,
+    );
+
+    await hook(event, api);
+
+    expect(adapter.create).toHaveBeenCalledWith(
+      "test-tenant",
+      expect.objectContaining({
+        username: "info-example-shop",
+        linked_to: "smy|123",
+      }),
+    );
+  });
+
+  it("falls back to a random suffix when every candidate is taken", async () => {
+    const taken: Array<{ username: string; provider: string }> = [];
+    for (const base of ["info", "info-example-shop"]) {
+      taken.push({ username: base, provider: USERNAME_PASSWORD_PROVIDER });
+      for (let i = 2; i <= 11; i++) {
+        taken.push({
+          username: `${base}${i}`,
+          provider: USERNAME_PASSWORD_PROVIDER,
+        });
+      }
+    }
+    const adapter = createMockUserAdapter(taken);
+    const { event, api } = createMockEvent(
+      {
+        user_id: "email|123",
+        provider: "email",
+        email: "info@example-shop.com",
+        connection: "email",
+      },
+      adapter,
+    );
+
+    await hook(event, api);
+
+    expect(adapter.create).toHaveBeenCalledTimes(1);
+    const created = adapter.create.mock.calls[0]![1];
+    expect(created.username).toMatch(/^info-[0-9a-f]{6}$/);
+    expect(created.linked_to).toBe("email|123");
   });
 
   it("uses phone number as candidate", async () => {

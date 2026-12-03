@@ -1,7 +1,12 @@
 import { OnExecutePostLogin } from "../../types/Hooks";
 import { userIdGenerate } from "../../utils/user-id";
 import { USERNAME_PASSWORD_PROVIDER } from "../../constants";
-import { Strategy, escapeLuceneValue } from "@authhero/adapter-interfaces";
+import {
+  LogTypes,
+  Strategy,
+  escapeLuceneValue,
+} from "@authhero/adapter-interfaces";
+import { logMessage } from "../../helpers/logging";
 import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
 import {
   USERNAME_PASSWORD_PROVIDERS,
@@ -57,6 +62,9 @@ export function slugify(input: string): string | undefined {
  * 2. name
  * 3. Local part of email (before @)
  * 4. phone_number
+ * 5. Local part of email plus the email domain without its top-level domain
+ *    (`info@example-shop.com` → `info-example-shop`). Last, because it is only
+ *    needed when shared mailbox names such as `info` or `kontakt` are taken.
  *
  * Each value is slugified. Duplicates are removed while preserving order.
  */
@@ -81,6 +89,15 @@ export function extractCandidateUsernames(user: {
     if (localPart) raw.push(slugify(localPart));
   }
   if (user.phone_number) raw.push(slugify(user.phone_number));
+  if (user.email) {
+    const [localPart, domain] = user.email.split("@");
+    const domainLabels = domain?.split(".").filter(Boolean) ?? [];
+    // Drop the top-level domain: "example-shop.com" → "example-shop".
+    const domainName = domainLabels.slice(0, -1).join("-");
+    if (localPart && domainName) {
+      raw.push(slugify(`${localPart}-${domainName}`));
+    }
+  }
 
   // Deduplicate while preserving order
   const seen = new Set<string>();
@@ -119,6 +136,9 @@ async function isUsernameTaken(
   return false;
 }
 
+const RANDOM_SUFFIX_ATTEMPTS = 5;
+const RANDOM_SUFFIX_LENGTH = 6;
+
 /**
  * Find a unique username by appending numeric suffixes if needed.
  *
@@ -126,8 +146,11 @@ async function isUsernameTaken(
  * - john → john2 → john3 → ...
  * - john-doe → john-doe2 → john-doe3 → ...
  *
- * Returns the first available username, or undefined if none could be found
- * within the retry limit.
+ * If every numbered variant is taken (common for shared mailbox names such
+ * as `info`), it falls back to the first candidate with a random suffix
+ * (`john-3fa9c1`).
+ *
+ * Returns the first available username, or undefined if none could be found.
  */
 async function findUniqueUsername(
   userAdapter: { list: (tenant_id: string, params?: any) => Promise<any> },
@@ -145,6 +168,18 @@ async function findUniqueUsername(
     // Try numbered suffixes
     for (let i = 2; i <= maxRetries + 1; i++) {
       const candidate = `${base}${i}`;
+      if (
+        !(await isUsernameTaken(userAdapter, tenantId, candidate, providers))
+      ) {
+        return candidate;
+      }
+    }
+  }
+
+  const fallbackBase = candidates[0];
+  if (fallbackBase) {
+    for (let i = 0; i < RANDOM_SUFFIX_ATTEMPTS; i++) {
+      const candidate = `${fallbackBase}-${userIdGenerate().slice(0, RANDOM_SUFFIX_LENGTH)}`;
       if (
         !(await isUsernameTaken(userAdapter, tenantId, candidate, providers))
       ) {
@@ -185,6 +220,30 @@ function userHasUsername(
   }
 
   return false;
+}
+
+/**
+ * Report a username that could not be allocated. A tenant log makes the gap
+ * visible in the admin UI; the hook still returns normally so login is never
+ * blocked by it.
+ */
+async function reportFailure(
+  event: Parameters<OnExecutePostLogin>[0],
+  tenantId: string,
+  userId: string,
+  description: string,
+): Promise<void> {
+  console.warn(description);
+  try {
+    await logMessage(event.ctx, tenantId, {
+      type: LogTypes.FAILED_HOOK,
+      description,
+      userId,
+      details: { template_id: "ensure-username" },
+    });
+  } catch {
+    // Logging is best effort; the console warning above is the fallback.
+  }
 }
 
 /**
@@ -278,7 +337,10 @@ export function ensureUsername(
     // Extract candidate usernames from profile
     const candidates = extractCandidateUsernames(user);
     if (candidates.length === 0) {
-      console.warn(
+      await reportFailure(
+        event,
+        tenantId,
+        user.user_id,
         `[ensureUsername] No username candidates found for user ${user.user_id}`,
       );
       return;
@@ -298,7 +360,10 @@ export function ensureUsername(
       );
 
       if (!username) {
-        console.warn(
+        await reportFailure(
+          event,
+          tenantId,
+          user.user_id,
           `[ensureUsername] Could not find a unique username for user ${user.user_id} after ${maxRetries} retries`,
         );
         return;
@@ -338,7 +403,10 @@ export function ensureUsername(
       }
     }
 
-    console.warn(
+    await reportFailure(
+      event,
+      tenantId,
+      user.user_id,
       `[ensureUsername] Could not allocate a username for user ${user.user_id} after ${maxRetries} conflict retries`,
     );
   };
