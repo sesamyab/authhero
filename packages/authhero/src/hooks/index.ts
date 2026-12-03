@@ -15,7 +15,10 @@
  */
 export { addDataHooks } from "./addDataHooks";
 export { validateSignupEmail, preUserSignupHook } from "./validate-signup";
-export { postUserLoginHook } from "./post-user-login";
+export {
+  postUserLoginHook,
+  postLoginActionsForSilentAuth,
+} from "./post-user-login";
 
 // Backwards compatibility aliases
 export { validateSignupEmail as validateRegistrationUsername } from "./validate-signup";

@@ -24,6 +24,7 @@ import {
 import { getMissingConsentScopes } from "../helpers/consent";
 import { resolvePrimaryUser } from "../helpers/users";
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
+import { postLoginActionsForSilentAuth } from "../hooks/index";
 
 // OAuth 2.0 Multiple Response Type Encoding Practices §3: the default
 // response_mode is `query` only for `response_type=code`; every other
@@ -142,12 +143,13 @@ export async function silentAuth({
     return new Response(null, { status: 302, headers });
   }
 
-  // OIDC Core 3.1.2.6: emit consent_required / interaction_required in the
-  // same response mode the client requested. Does not clear the session
-  // cookie — the session itself is still valid; the user only has to finish
-  // an interactive step (consent, MFA) that prompt=none can't show.
+  // OIDC Core 3.1.2.6: emit consent_required / interaction_required /
+  // access_denied in the same response mode the client requested. Does not
+  // clear the session cookie — the session itself is still valid; the user
+  // only has to finish an interactive step (consent, MFA) that prompt=none
+  // can't show, or a post-login action refused this request.
   function handleInteractionRequired(
-    error: "consent_required" | "interaction_required",
+    error: "consent_required" | "interaction_required" | "access_denied",
     description: string,
   ) {
     if (useIframeResponse) {
@@ -217,7 +219,7 @@ export async function silentAuth({
 
   // Resolve to the cluster *root*, not one hop: a token whose `sub` names a
   // mid-chain identity reads downstream as a different person (issue #1250).
-  const user = await resolvePrimaryUser(
+  let user = await resolvePrimaryUser(
     env.data.users,
     client.tenant.id,
     sessionUser,
@@ -240,8 +242,8 @@ export async function silentAuth({
   const { isBrowserRememberedForMfa } = await import("./remember-browser");
   const mfaCheck = await checkMfaRequired(ctx, client.tenant.id, user.user_id);
   // A browser remembered after an earlier MFA counts too, when the tenant
-  // allows remembering (#1670). Silent auth runs no post-login actions, so
-  // only the tenant policy can require MFA here.
+  // allows remembering (#1670). This is the tenant policy only: MFA required
+  // by a post-login action is checked when the actions run, further down.
   if (
     mfaCheck.required &&
     !sessionSatisfiesMfa(session, user.user_id) &&
@@ -380,6 +382,8 @@ export async function silentAuth({
       redirect_uri,
       organization,
       max_age,
+      // What post-login actions see as `event.transaction.prompt`.
+      prompt: "none",
     },
     expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(), // 5 minutes
     session_id: session.id,
@@ -401,20 +405,52 @@ export async function silentAuth({
       ? Math.floor(new Date(session.authenticated_at).getTime() / 1000)
       : undefined;
 
+  const tokenAuthParams = {
+    client_id: client.client_id,
+    audience,
+    code_challenge_method,
+    code_challenge,
+    scope: calculatedScopes,
+    state,
+    nonce,
+    response_type,
+    redirect_uri,
+    max_age,
+  };
+
+  // Post-login actions run for a silent authentication as they do for an
+  // interactive login, so a rule an action enforces (deny, require MFA, add
+  // claims) holds for every way of getting tokens. Nothing can be shown here:
+  // what would need the user is answered with an error instead, and the
+  // session itself is left as it is.
+  const actions = await postLoginActionsForSilentAuth(
+    ctx,
+    env.data,
+    client.tenant.id,
+    user,
+    loginSession,
+    {
+      client,
+      authParams: tokenAuthParams,
+      authStrategy: loginSession.auth_strategy,
+      authConnection: auth_connection,
+    },
+  );
+  if (actions.status !== "ok") {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_SILENT_AUTH,
+      description: actions.description,
+      ...(ctx.var.action_execution_id
+        ? { execution_id: ctx.var.action_execution_id }
+        : {}),
+    });
+    return handleInteractionRequired(actions.status, actions.description);
+  }
+  user = actions.user;
+
   const tokenResponseOptions = {
     client,
-    authParams: {
-      client_id: client.client_id,
-      audience,
-      code_challenge_method,
-      code_challenge,
-      scope: calculatedScopes,
-      state,
-      nonce,
-      response_type,
-      redirect_uri,
-      max_age,
-    },
+    authParams: tokenAuthParams,
     user,
     session_id: session.id,
     auth_time,
@@ -498,6 +534,9 @@ export async function silentAuth({
   logMessage(ctx, client.tenant.id, {
     type: LogTypes.SUCCESS_SILENT_AUTH,
     description: "Successful silent authentication",
+    ...(ctx.var.action_execution_id
+      ? { execution_id: ctx.var.action_execution_id }
+      : {}),
   });
 
   // Set response headers
