@@ -901,6 +901,60 @@ describe("remember browser for MFA (#1670)", () => {
         "https://example.com/callback",
       );
     });
+
+    it("applies the action's choice to silent auth", async () => {
+      const silent = async (allowRememberBrowser: boolean) => {
+        const server = await setup({
+          policy: "never",
+          apiCalls: [
+            {
+              method: "multifactor.enable",
+              args: ["any", { allowRememberBrowser }],
+            },
+          ],
+        });
+        const session = await server.env.data.sessions.create("tenantId", {
+          id: "silentSession",
+          user_id: USER_ID,
+          login_session_id: "oldLoginSession",
+          device,
+          clients: ["clientId"],
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+          idle_expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        });
+        await storeToken(server.env, tok("token"));
+        const response = await testClient(
+          server.oauthApp,
+          server.env,
+        ).authorize.$get(
+          {
+            query: {
+              client_id: "clientId",
+              redirect_uri: "https://example.com/callback",
+              state: "state",
+              prompt: "none",
+              response_type: AuthorizationResponseType.CODE,
+              response_mode: AuthorizationResponseMode.WEB_MESSAGE,
+            },
+          },
+          {
+            headers: {
+              origin: "https://example.com",
+              cookie: `tenantId-auth-token=${session.id}; ${COOKIE_NAME}=${tok("token")}`,
+            },
+          },
+        );
+        return response.text();
+      };
+
+      const allowed = await silent(true);
+      expect(allowed).toContain('"code"');
+      expect(allowed).not.toContain("interaction_required");
+
+      const refused = await silent(false);
+      expect(refused).toContain("interaction_required");
+      expect(refused).not.toContain('"code"');
+    });
   });
 });
 

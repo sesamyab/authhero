@@ -1327,7 +1327,28 @@ Runs after user creation for post-registration tasks.
 
 Modifies authentication flow, tokens, or redirects users.
 
-**When it runs**: After user authentication, before token issuance
+**When it runs**: After user authentication, before token issuance. It also
+runs for silent authentication (`prompt=none`), with `event.transaction.prompt`
+set to `"none"`. Nothing can be shown to the user there, so:
+
+- `api.multifactor.enable(...)` answers the application with
+  `interaction_required` unless the browser session already completed MFA;
+- `api.redirect.sendUserTo(...)` answers `interaction_required`;
+- throwing an `HTTPException` with a 4xx status answers `access_denied`, with
+  the exception's message as the description. Any other error fails the request.
+
+Check `event.transaction.prompt` to skip work that should only happen on an
+interactive login, such as recording a login in another system or redirecting
+to a page:
+
+```typescript
+onExecutePostLogin: async (event, api) => {
+  if (event.transaction?.prompt === "none") {
+    return; // silent authentication: nothing can be shown
+  }
+  api.redirect.sendUserTo("/u/impersonate");
+},
+```
 
 **Synchronous**: Yes - can modify flow
 

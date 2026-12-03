@@ -348,6 +348,43 @@ async function storeActionClaims(
 }
 
 /**
+ * Whether the MFA a post-login action required is already met for `user`, so
+ * no challenge is owed for this login.
+ */
+async function actionMfaAlreadySatisfied(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  sessionId: string | undefined,
+  request: MfaRequiredByAction,
+  user: User,
+): Promise<boolean> {
+  // The browser session already completed MFA for this same user (#1668):
+  // the action's requirement is met, so don't send the user round again.
+  if (sessionId) {
+    const session = await ctx.env.data.sessions.get(tenantId, sessionId);
+    if (session && sessionSatisfiesMfa(session, user.user_id)) {
+      return true;
+    }
+  }
+  // A remembered browser satisfies the action when it allowed that (#1670).
+  const tenant = await ctx.env.data.tenants.get(tenantId);
+  if (tenant) {
+    const { isBrowserRememberedForMfa } =
+      await import("../authentication-flows/remember-browser");
+    if (
+      await isBrowserRememberedForMfa(ctx, {
+        tenant,
+        userId: user.user_id,
+        actionRequest: request,
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Record an action's MFA request on the login session and, when the login is
  * otherwise ready to complete, send the browser through `/u/continue` so the
  * MFA check in `createFrontChannelAuthResponse` (which runs before post-login
@@ -396,31 +433,16 @@ async function requireMfaFromAction(
   ) {
     return undefined;
   }
-  // The browser session already completed MFA for this same user (#1668):
-  // the action's requirement is met, so don't send the user round again.
-  if (current.session_id) {
-    const session = await ctx.env.data.sessions.get(
+  if (
+    await actionMfaAlreadySatisfied(
+      ctx,
       tenantId,
       current.session_id,
-    );
-    if (session && sessionSatisfiesMfa(session, user.user_id)) {
-      return undefined;
-    }
-  }
-  // A remembered browser satisfies the action when it allowed that (#1670).
-  const tenant = await ctx.env.data.tenants.get(tenantId);
-  if (tenant) {
-    const { isBrowserRememberedForMfa } =
-      await import("../authentication-flows/remember-browser");
-    if (
-      await isBrowserRememberedForMfa(ctx, {
-        tenant,
-        userId: user.user_id,
-        actionRequest: request,
-      })
-    ) {
-      return undefined;
-    }
+      request,
+      user,
+    )
+  ) {
+    return undefined;
   }
   const continueUrl = `/u2/continue?state=${encodeURIComponent(loginSession.id)}`;
   await startLoginSessionContinuation(ctx, tenantId, current, [], continueUrl);
@@ -428,6 +450,34 @@ async function requireMfaFromAction(
     status: 302,
     headers: { location: continueUrl },
   });
+}
+
+interface PostUserLoginParams {
+  client?: EnrichedClient;
+  authParams?: any;
+  authStrategy?: { strategy: string; strategy_type: string };
+  /** The connection name actually used to authenticate. */
+  authConnection?: string;
+  /**
+   * True when the login completed by reusing an existing SSO session
+   * rather than fresh credentials. Page hooks (e.g. impersonate) only
+   * interrupt fresh logins.
+   */
+  sessionReused?: boolean;
+}
+
+/**
+ * What the post-login actions asked for when they ran for silent
+ * authentication (`prompt=none`), where no page can be shown and nothing can
+ * be redirected. Filled in by `runPostUserLoginHooks` instead of acting on it.
+ */
+interface SilentPostLoginRun {
+  /** `api.multifactor.enable(...)` calls, merged. */
+  mfaRequest?: MfaRequiredByAction;
+  /** Set when an action asked for a step that needs the browser. */
+  interactionRequired?: string;
+  /** Set when an action refused the login. */
+  deniedReason?: string;
 }
 
 /**
@@ -450,19 +500,135 @@ export async function postUserLoginHook(
   tenant_id: string,
   user: User,
   loginSession?: LoginSession,
-  params?: {
-    client?: EnrichedClient;
-    authParams?: any;
-    authStrategy?: { strategy: string; strategy_type: string };
-    /** The connection name actually used to authenticate. */
-    authConnection?: string;
-    /**
-     * True when the login completed by reusing an existing SSO session
-     * rather than fresh credentials. Page hooks (e.g. impersonate) only
-     * interrupt fresh logins.
-     */
-    sessionReused?: boolean;
-  },
+  params?: PostUserLoginParams,
+): Promise<User | Response> {
+  return runPostUserLoginHooks(
+    ctx,
+    data,
+    tenant_id,
+    user,
+    loginSession,
+    params,
+  );
+}
+
+export type SilentPostLoginResult =
+  | { status: "ok"; user: User }
+  | { status: "interaction_required" | "access_denied"; description: string };
+
+/**
+ * Runs the post-login actions for silent authentication (`prompt=none`): the
+ * `ctx.env.hooks.onExecutePostLogin` hook and the tenant's code hooks, with
+ * the same event and API an interactive login gives them
+ * (`event.transaction.prompt` is `"none"`).
+ *
+ * Nothing can be shown to the user here, so what an action asks for is
+ * reported back instead of acted on:
+ *  - `api.access.deny(...)`, a failing `fail_closed` action, or a client
+ *    error (4xx `HTTPException`) thrown by `onExecutePostLogin` is
+ *    `access_denied`;
+ *  - `api.multifactor.enable(...)` is `interaction_required` unless the browser
+ *    session already completed MFA for this user, or the browser is remembered
+ *    and the action allows that;
+ *  - a redirect requested by `onExecutePostLogin` is `interaction_required`.
+ *
+ * A silent authentication is not a new login: `login_count` and `last_login`
+ * stay as they are, no login is logged, and the template, form, page and
+ * webhook hooks of the trigger do not run.
+ */
+export async function postLoginActionsForSilentAuth(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  data: DataAdapters,
+  tenant_id: string,
+  user: User,
+  loginSession: LoginSession,
+  params: PostUserLoginParams & { client: EnrichedClient },
+): Promise<SilentPostLoginResult> {
+  // Silent authentication is a hot path: with no action to run, skip building
+  // the event (roles, connection and organization lookups).
+  if (!ctx.env.hooks?.onExecutePostLogin) {
+    const { hooks } = await data.hooks.list(tenant_id);
+    const hasCodeHook = hooks.some(
+      (h) => h.trigger_id === "post-user-login" && h.enabled && isCodeHook(h),
+    );
+    if (!hasCodeHook) {
+      return { status: "ok", user };
+    }
+  }
+
+  const run: SilentPostLoginRun = {};
+  let result: User | Response;
+  try {
+    result = await runPostUserLoginHooks(
+      ctx,
+      data,
+      tenant_id,
+      user,
+      loginSession,
+      params,
+      run,
+    );
+  } catch (err) {
+    // Only a refusal by an action is an answer for the client. Anything else
+    // (e.g. `onExecutePostLogin` throwing a plain error) fails the request as
+    // it does for an interactive login.
+    if (run.deniedReason !== undefined) {
+      return { status: "access_denied", description: run.deniedReason };
+    }
+    throw err;
+  }
+
+  if (run.interactionRequired !== undefined) {
+    return {
+      status: "interaction_required",
+      description: run.interactionRequired,
+    };
+  }
+  if (result instanceof Response) {
+    // No hook that answers with a response runs in a silent pass. Should one
+    // ever do, the response can't be shown: fail closed.
+    return {
+      status: "interaction_required",
+      description: "Interaction required",
+    };
+  }
+
+  if (run.mfaRequest) {
+    // The identity the hooks settled on, resolved again as in
+    // `requireMfaFromAction`: a session's MFA only counts for its own user.
+    const mfaUser = await resolvePrimaryUser(
+      data.users,
+      tenant_id,
+      (await data.users.get(tenant_id, result.user_id)) ?? result,
+    );
+    if (
+      !(await actionMfaAlreadySatisfied(
+        ctx,
+        tenant_id,
+        loginSession.session_id,
+        run.mfaRequest,
+        mfaUser,
+      ))
+    ) {
+      return {
+        status: "interaction_required",
+        description: "Multi-factor authentication required",
+      };
+    }
+  }
+
+  return { status: "ok", user: result };
+}
+
+async function runPostUserLoginHooks(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  data: DataAdapters,
+  tenant_id: string,
+  user: User,
+  loginSession?: LoginSession,
+  params?: PostUserLoginParams,
+  /** Set for silent authentication, see `postLoginActionsForSilentAuth`. */
+  silent?: SilentPostLoginRun,
 ): Promise<User | Response> {
   // Determine strategy_type based on explicit auth strategy or user's is_social flag
   // Use authStrategy if provided (actual authentication method), otherwise infer from user
@@ -517,7 +683,9 @@ export async function postUserLoginHook(
     // store for these counters. The users.update fallback only exists for
     // third-party adapters without a userActivity implementation (all
     // in-repo adapters ship one), which keep the legacy columns on users.
-    if (data.userActivity) {
+    if (silent) {
+      // A silent authentication is not a new login: the counters stay.
+    } else if (data.userActivity) {
       waitUntil(
         ctx,
         data.userActivity.upsert(tenant_id, user.user_id, {
@@ -638,13 +806,25 @@ export async function postUserLoginHook(
       });
 
       if (thrown) {
+        // The env hook has no `api.access.deny`: it refuses a login by
+        // throwing a client error. A silent authentication reports that as
+        // `access_denied`, since the request may come from a hidden frame that
+        // can only read an authorization response.
+        if (
+          silent &&
+          thrown instanceof HTTPException &&
+          thrown.status >= 400 &&
+          thrown.status < 500
+        ) {
+          silent.deniedReason = httpExceptionReason(thrown);
+        }
         throw thrown;
       }
 
       // Persist an MFA request before any redirect below: the resume after a
       // hook redirect skips post-login hooks, so this is the only chance to
       // record it. The MFA check on resume then enforces it.
-      if (mfaRequest) {
+      if (mfaRequest && !silent) {
         await updateLoginSessionData(
           data.loginSessions,
           tenant_id,
@@ -654,6 +834,15 @@ export async function postUserLoginHook(
             data: { mfa_required_by_action: mfaRequest },
           },
         );
+      }
+
+      // A silent authentication can't send the browser anywhere: the caller
+      // answers `interaction_required` and no further hooks run, as on the
+      // redirect below.
+      if (redirectUrl && silent) {
+        silent.interactionRequired =
+          "A post-login action requires a redirect to complete the login";
+        return user;
       }
 
       // If a redirect was requested, mark session as awaiting hook and return redirect
@@ -682,9 +871,11 @@ export async function postUserLoginHook(
     // its router conditions against — and stamp submitted values onto — the
     // primary identity. Running them after meant a form hook's early return
     // skipped linking entirely on the very login where it should happen.
-    const templateHooks = postLoginHooks.filter(
-      (h: any) => h.enabled && isTemplateHook(h),
-    );
+    // Silent authentication runs the actions (code hooks) only: the template,
+    // form, page and webhook hooks below belong to an interactive login.
+    const templateHooks = silent
+      ? []
+      : postLoginHooks.filter((h: any) => h.enabled && isTemplateHook(h));
     for (const hook of templateHooks) {
       if (!isTemplateHook(hook)) continue;
       try {
@@ -713,7 +904,7 @@ export async function postUserLoginHook(
     user = await resolvePrimaryUser(data.users, tenant_id, user);
 
     // Handle form hook (redirect) if we have a login session
-    if (loginSession) {
+    if (loginSession && !silent) {
       const formHook = postLoginHooks.find(
         (h: any) => h.enabled && isFormHook(h),
       );
@@ -859,6 +1050,7 @@ export async function postUserLoginHook(
         err: unknown,
       ): Promise<never> => {
         deniedReason = reason;
+        if (silent) silent.deniedReason = reason;
         if (loginSession) {
           try {
             await failLoginSession(
@@ -967,9 +1159,9 @@ export async function postUserLoginHook(
     }
 
     // Handle webhook hooks (invoke all enabled webhooks)
-    const webHooks = postLoginHooks.filter(
-      (h: any) => h.enabled && isWebHook(h),
-    );
+    const webHooks = silent
+      ? []
+      : postLoginHooks.filter((h: any) => h.enabled && isWebHook(h));
     await invokeHooks(ctx, webHooks, {
       tenant_id,
       user,
@@ -984,7 +1176,10 @@ export async function postUserLoginHook(
     // An action required MFA (issue #1670): challenge the user before tokens
     // are issued. Hooks have run in full by now, and the resume after MFA
     // does not run them again (see `mfa_required_by_action`).
-    if (mfaRequest && loginSession) {
+    if (mfaRequest && silent) {
+      // No challenge can be shown: the caller decides whether MFA is owed.
+      silent.mfaRequest = mfaRequest;
+    } else if (mfaRequest && loginSession) {
       const mfaRedirect = await requireMfaFromAction(
         ctx,
         tenant_id,
@@ -1031,24 +1226,27 @@ export async function postUserLoginHook(
         ? { private_browsing: privateBrowsing }
         : {}),
     };
-    logMessage(ctx, tenant_id, {
-      type: deniedReason ? LogTypes.FAILED_LOGIN : LogTypes.SUCCESS_LOGIN,
-      description: deniedReason
-        ? `Login for ${user.user_id} denied by a post-login action: ${deniedReason}`
-        : `Successful login for ${user.user_id}`,
-      userId: user.user_id,
-      username: user.email || user.phone_number || user.name,
-      client_name: params?.client?.name,
-      strategy_type,
-      strategy,
-      connection,
-      audience: params?.authParams?.audience,
-      scope: params?.authParams?.scope,
-      redirect_uri: params?.authParams?.redirect_uri,
-      authorization_url: loginSession?.authorization_url,
-      login_session_id: loginSession?.id,
-      ...(executionId ? { execution_id: executionId } : {}),
-      ...(Object.keys(diagnostics).length ? { diagnostics } : {}),
-    });
+    // A silent authentication is not a login: its caller logs the outcome.
+    if (!silent) {
+      logMessage(ctx, tenant_id, {
+        type: deniedReason ? LogTypes.FAILED_LOGIN : LogTypes.SUCCESS_LOGIN,
+        description: deniedReason
+          ? `Login for ${user.user_id} denied by a post-login action: ${deniedReason}`
+          : `Successful login for ${user.user_id}`,
+        userId: user.user_id,
+        username: user.email || user.phone_number || user.name,
+        client_name: params?.client?.name,
+        strategy_type,
+        strategy,
+        connection,
+        audience: params?.authParams?.audience,
+        scope: params?.authParams?.scope,
+        redirect_uri: params?.authParams?.redirect_uri,
+        authorization_url: loginSession?.authorization_url,
+        login_session_id: loginSession?.id,
+        ...(executionId ? { execution_id: executionId } : {}),
+        ...(Object.keys(diagnostics).length ? { diagnostics } : {}),
+      });
+    }
   }
 }

@@ -99,7 +99,7 @@ How the sandbox works:
 
 | Trigger (Auth0 ID)                  | Handler export                          | Runs                                                       | Auth0 |
 | ----------------------------------- | --------------------------------------- | ---------------------------------------------------------- | ----- |
-| `post-login`                        | `onExecutePostLogin`                    | After the user authenticates, before tokens are issued      | ✅    |
+| `post-login`                        | `onExecutePostLogin`                    | After the user authenticates, before tokens are issued. Also on [silent authentication](#post-login-actions-and-silent-authentication) | ✅    |
 | `credentials-exchange`              | `onExecuteCredentialsExchange`          | On every token issuance, for every grant (including refresh) | ✅¹   |
 | `pre-user-registration`             | `onExecutePreUserRegistration`          | Just before a user is created                               | ✅    |
 | `post-user-registration`            | `onExecutePostUserRegistration`         | After the user is created (via the outbox)                  | ✅    |
@@ -155,6 +155,33 @@ guide: [registration validation](./hooks.md#registration-validation-actions),
   a [`pre-screen`](./hooks.md#screen-action-pre-screen) Action before login.
 :::
 
+### Post-login Actions and silent authentication
+
+Post-login Actions also run when an application asks for tokens silently with
+`prompt=none`, so what an Action enforces holds for every way of getting tokens
+from a browser session. `event.transaction.prompt` is `"none"` for these runs,
+which lets an Action skip work that only belongs to an interactive login.
+
+No page can be shown during silent authentication, so the result of an Action is
+returned to the application as an authorization response:
+
+| The Action                                                        | Silent authentication answers |
+| ----------------------------------------------------------------- | ----------------------------- |
+| sets claims                                                       | Tokens, with the claims       |
+| calls `api.access.deny(reason)`, or fails with `metadata.fail_closed` | `error=access_denied`, with the reason as `error_description` |
+| calls `api.multifactor.enable(...)` and the browser session has not completed MFA | `error=interaction_required` |
+
+The browser session and its cookie are kept in all three cases. On
+`interaction_required` the application should start an interactive login, where
+the user can complete the missing step. [MFA](./mfa.md#requiring-mfa-from-a-post-login-action)
+describes when a session or a remembered browser already satisfies the Action.
+
+A silent authentication is not counted as a login: `login_count` and
+`last_login` don't change, the log event is a silent-authentication event (`ssa`
+or `fsa`) instead of a login event, and the template, form, page and webhook
+hooks on the trigger don't run. Each run is stored as an
+[execution](#executions) like any other.
+
 The exact TypeScript declarations for each trigger are generated from
 `CodeHookApiByTrigger` in `@authhero/adapter-interfaces`. The admin editor and the
 [Action generator](#generating-and-verifying-code) use them. These guides cover
@@ -182,7 +209,7 @@ trigger:
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `validate-registration-username`, `pre-user-update`, `pre-user-deletion`   | **Fails closed**: the operation is refused. A missing executor also refuses it.    | Refused with HTTP 400                                                        |
 | `credentials-exchange`                                                     | Fails open, unless the binding sets `metadata.fail_closed`                         | `api.access.deny(code, reason)`: 400, no tokens are signed, for every grant  |
-| `post-login`                                                               | Fails open, unless the binding sets `metadata.fail_closed`                         | `api.access.deny(reason)`: 403 `access_denied`, the login session fails and a failed-login log (`f`) is written |
+| `post-login`                                                               | Fails open, unless the binding sets `metadata.fail_closed`                         | `api.access.deny(reason)`: 403 `access_denied`, the login session fails and a failed-login log (`f`) is written. On [silent authentication](#post-login-actions-and-silent-authentication) the application gets `error=access_denied` instead |
 | `pre-user-registration`                                                    | Fails open, unless the binding sets `metadata.fail_closed`                         | `api.access.deny(code, reason)`: 400, the user is not created                |
 | `pre-screen`                                                               | Showing a screen fails open unless the binding sets `metadata.fail_closed`; submitting always fails closed | `api.access.deny(reason)` stops the screen and shows the reason |
 | `post-user-registration`, `post-user-update`, `post-user-deletion`         | Retried through the outbox, then dead-lettered; see [delivery](./hooks.md#delivery-for-post-registration-post-update-and-post-deletion-code-hooks) | No denial API                     |
@@ -335,7 +362,7 @@ Actions, their versions and their bindings are included in
 | `credentials-exchange`     | Client credentials grant only                             | Every grant, including refresh tokens                                                              |
 | `post-login` API           | Full API                                                   | Claims, deny, account linking and MFA. No `api.redirect`, `api.prompt`, `api.authentication`, `api.session`, `api.refreshToken`, `api.cache`, `api.samlResponse`, `api.user.setUserMetadata`/`setAppMetadata` or `api.accessToken.addScope` |
 | Post-login on refresh      | Runs again on refresh-token exchanges                      | Doesn't run; claims from the login aren't re-applied on refresh                                    |
-| Post-login deny            | Redirects to the client with `error=access_denied`          | Returns 403 `access_denied`                                                                        |
+| Post-login deny            | Redirects to the client with `error=access_denied`          | Returns 403 `access_denied`. Silent authentication answers the client with `error=access_denied`   |
 | `onContinuePostLogin`      | Supported                                                  | Not supported                                                                                      |
 | Failing closed             | —                                                          | Opt-in per binding with `metadata.fail_closed`                                                     |
 | `GET /actions/triggers`    | Lists the available triggers                               | Not implemented; see the [trigger table](#triggers)                                                |

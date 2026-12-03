@@ -254,7 +254,7 @@ How AuthHero applies it:
 - Post-login actions run once per login. The MFA challenge happens after all actions have run and before tokens are issued.
 - `allowRememberBrowser: true` lets the user tick "Remember this device" on the challenge, and lets a browser remembered earlier skip this action's MFA. With `false` (the default) a remembered browser is still challenged. See [Remember This Device](#remember-this-device).
 - At least one MFA factor must be enabled on the tenant, otherwise the login fails.
-- Silent authentication (`prompt=none`) does not run post-login actions, so action-required MFA does not apply there.
+- Silent authentication (`prompt=none`) runs post-login actions too. When an action requires MFA and the browser session has not completed it, the response is `interaction_required` instead of tokens, and the application has to send the user through an interactive login. A session that completed MFA, or a remembered browser the action allows, passes silently.
 
 The tenant setting `customize_mfa_in_postlogin_action` is stored for Auth0 parity but has no effect. In Auth0 it enables `api.authentication.challengeWith` / `enrollWith`, which AuthHero does not implement. `api.multifactor.enable` works whatever its value.
 
@@ -283,7 +283,7 @@ How it works:
 - `mfa.remember_browser_lifetime_in_days` sets the period (1 to 365, default 30). Lowering it also shortens browsers remembered earlier.
 - A remembered browser satisfies MFA but is not MFA: the ID token gets **no** `amr` claim, and the browser session is not marked as having completed MFA. Relying parties that check `amr` for step-up still see the difference.
 - It never skips enrollment: a user with no confirmed MFA enrollment (for example after an admin removed all of their authentication methods) has to enroll again.
-- Silent authentication (`prompt=none`) accepts a remembered browser when the tenant policy allows remembering.
+- Silent authentication (`prompt=none`) accepts a remembered browser under the same rule: everything that requires MFA for the request has to allow remembering.
 - The option is shown on the TOTP and SMS challenge screens (including the challenge that completes a new enrollment). Passkey challenges don't offer it.
 
 To make every browser remembered for a user complete MFA again, for example after a lost device, call Auth0's endpoint:
