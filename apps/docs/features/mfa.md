@@ -234,6 +234,68 @@ Share the `ticket_url` with the user. When they open it, they are redirected to 
 
 Any other value is rejected with `400`.
 
+## Optional MFA
+
+To offer MFA without requiring it, enable the factors and leave the policy on `never`:
+
+```bash
+curl -X PUT /api/v2/guardian/factors/otp \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": true}'
+
+curl -X PUT /api/v2/guardian/policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[]'
+```
+
+In the Admin UI this is **Security** > **MFA** with **MFA policy** set to "Never" and the factor toggles on.
+
+Users can then set up a factor in two ways:
+
+- On the account security screen at `/u2/account/security`, where a logged-in user can add and remove their own factors.
+- With an [enrollment ticket](#enrollment-tickets) that you create for them.
+
+::: warning Enrolling does not turn the challenge on
+With the policy on `never`, nobody is challenged at login, including users who have set up a factor. The policy is checked before enrollment is looked at. There is no built-in policy that challenges only the users who enrolled.
+:::
+
+### Challenging Only Users Who Enrolled
+
+To make MFA opt-in per user, require it from the `onExecutePostLogin` config hook when the user has a confirmed factor:
+
+```typescript
+// The authentication method types that count as an MFA factor here. Match
+// them to the factors you enabled: "totp" for OTP, "phone" for SMS.
+const MFA_TYPES = ["totp", "phone"];
+
+init({
+  // ...
+  hooks: {
+    onExecutePostLogin: async (event, api) => {
+      if (!event.user || !event.tenant) return;
+
+      const methods = await event.ctx.env.data.authenticationMethods.list(
+        event.tenant.id,
+        event.user.user_id,
+      );
+      if (methods.some((m) => m.confirmed && MFA_TYPES.includes(m.type))) {
+        api.multifactor.enable("any");
+      }
+    },
+  },
+});
+```
+
+A user with a confirmed factor is challenged at login, unless their browser session already completed MFA. A user without one logs in as before. See [Requiring MFA From a Post-Login Action](#requiring-mfa-from-a-post-login-action) for how the request is applied.
+
+Things to know:
+
+- Filter on the method types, as above. A passkey used for passwordless login is also stored as an authentication method. Counting it would require MFA for a user who has no MFA factor, and send them to enrollment.
+- A user who removes their last factor on the account security screen is no longer challenged. If that should not be possible, require MFA by policy or from an action instead.
+- This needs the config hook. A stored [Action](./actions.md) cannot do it: the Action `event` does not include the user's enrolled factors, so calling `api.multifactor.enable` there requires MFA from every user the Action applies to.
+
 ## Requiring MFA From a Post-Login Action
 
 A post-login action can require MFA for the current login, for example only for one application, a role or an organization. This is the most flexible way to roll MFA out gradually: leave the policy on `never` and require MFA where you need it.
