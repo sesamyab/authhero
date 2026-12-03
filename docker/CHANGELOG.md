@@ -1,5 +1,12 @@
 # @authhero/docker
 
+## 1.4.157
+
+### Patch Changes
+
+- Updated dependencies [4911ad9]
+  - authhero@9.44.4
+
 ## 1.4.156
 
 ### Patch Changes
