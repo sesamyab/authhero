@@ -10,6 +10,7 @@ import {
   REFRESH_TOKEN_PREFIX,
 } from "../../../src/utils/refresh-token-format";
 import { ulid } from "../../../src/utils/ulid";
+import { parseJWT } from "../../../src/utils/jwt";
 
 interface TokenResponse {
   access_token?: string;
@@ -397,6 +398,66 @@ describe("refresh token rotation", () => {
       strategy: "google",
       strategy_type: "social",
     });
+  });
+
+  it("does not rebind the family to an organization requested on one exchange", async () => {
+    // The admin UI shares one refresh token across tenants: it asks for an
+    // org-scoped token on tenant pages and an unscoped one for the tenant
+    // list. Stamping the requested org onto the rotated child pinned every
+    // later unscoped exchange to the last org visited.
+    const { oauthApp, env } = await getTestServer();
+    await setRotating(env, "rotating");
+    const org = await env.data.organizations.create("tenantId", {
+      id: "org_switch",
+      name: "org-switch",
+      display_name: "Org Switch",
+    });
+    await env.data.userOrganizations.create("tenantId", {
+      user_id: "email|userId",
+      organization_id: org.id,
+    });
+    const seeded = await seedNewFormatToken(env, { rotating: true });
+    const client = testClient(oauthApp, env);
+
+    const orgIdOf = (accessToken: string | undefined) => {
+      const payload = accessToken ? parseJWT(accessToken)?.payload : undefined;
+      return payload && "org_id" in payload ? payload.org_id : undefined;
+    };
+
+    const scoped = await client.oauth.token.$post(
+      // @ts-expect-error - testClient type requires both form and json
+      {
+        form: {
+          grant_type: "refresh_token",
+          refresh_token: seeded.wire,
+          client_id: "clientId",
+          organization: "org_switch",
+        },
+      },
+      { headers: { "tenant-id": "tenantId" } },
+    );
+    expect(scoped.status).toBe(200);
+    const scopedBody = (await scoped.json()) as TokenResponse;
+    expect(orgIdOf(scopedBody.access_token)).toBe("org_switch");
+
+    const childParsed = parseRefreshToken(scopedBody.refresh_token!);
+    if (childParsed.kind !== "new") {
+      throw new Error("expected new-format wire token");
+    }
+    const child = await env.data.refreshTokens.getByLookup(
+      "tenantId",
+      childParsed.lookup,
+    );
+    expect(child!.organization).toBeUndefined();
+
+    const unscoped = await client_oauthToken(
+      oauthApp,
+      env,
+      scopedBody.refresh_token!,
+    );
+    expect(unscoped.status).toBe(200);
+    const unscopedBody = (await unscoped.json()) as TokenResponse;
+    expect(orgIdOf(unscopedBody.access_token)).toBeUndefined();
   });
 
   it("heals a legacy token on rotation while its login session survives", async () => {

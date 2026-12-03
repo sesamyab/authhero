@@ -303,12 +303,17 @@ export async function refreshTokenGrant(
   const sessionId: string | undefined =
     refreshToken.session_id ?? loginSession?.session_id;
 
-  // Resolve organization: explicit param takes priority, then the token's own
-  // column, then the login session.
-  const effectiveOrganization =
-    params.organization ??
-    refreshToken.organization ??
-    loginSession?.authParams.organization;
+  // The organization the refresh token itself is bound to: its own column, or
+  // the login session for rows minted before the column existed.
+  const boundOrganization =
+    refreshToken.organization ?? loginSession?.authParams.organization;
+
+  // The organization for the tokens issued now: an explicit param takes
+  // priority over the binding. It scopes this exchange only — rotation keeps
+  // the binding (see the child below), so an org-scoped exchange does not
+  // rebind the family and a later exchange without `organization` still gets
+  // an unscoped token.
+  const effectiveOrganization = params.organization ?? boundOrganization;
 
   let organization: { id: string; name: string } | undefined;
   if (effectiveOrganization) {
@@ -488,7 +493,11 @@ export async function refreshTokenGrant(
       // leaving the family permanently unreachable by a session-keyed revoke.
       // Rotating a legacy token while its parent survives heals it instead.
       session_id: sessionId,
-      organization: effectiveOrganization,
+      // The binding, not this exchange's `organization` param: a client that
+      // shares one refresh token across organizations (e.g. the admin UI)
+      // would otherwise get every later unscoped exchange pinned to whichever
+      // organization it asked for last.
+      organization: boundOrganization,
       auth_connection:
         refreshToken.auth_connection ?? loginSession?.auth_connection,
       auth_strategy: refreshToken.auth_strategy ?? loginSession?.auth_strategy,
