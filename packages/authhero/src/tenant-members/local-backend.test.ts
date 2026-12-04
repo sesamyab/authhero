@@ -7,6 +7,7 @@ import { unquoteLuceneValue } from "@authhero/adapter-interfaces";
 import {
   TenantInvitation,
   TenantInvitationNotFoundError,
+  TenantInvitationsNotConfiguredError,
   TenantOrganizationNotFoundError,
 } from "./types";
 
@@ -122,12 +123,23 @@ function makeData() {
       },
     },
     invites: {
-      async list() {
+      // Like the real adapters' offset path: `organization_id:` in `q` filters
+      // in the query, and a page is cut from the matching rows (oldest first,
+      // as drizzle returns them without a sort).
+      async list(_t: string, params: any = {}) {
+        const q: string = params.q ?? "";
+        let rows = [...invites.values()];
+        if (q.startsWith("organization_id:")) {
+          const id = unquoteLuceneValue(q.slice("organization_id:".length));
+          rows = rows.filter((r) => r.organization_id === id);
+        }
+        const page = params.page ?? 0;
+        const perPage = params.per_page ?? 50;
         return {
-          invites: [...invites.values()],
-          start: 0,
-          limit: 100,
-          length: invites.size,
+          invites: rows.slice(page * perPage, (page + 1) * perPage),
+          start: page * perPage,
+          limit: perPage,
+          length: rows.length,
         };
       },
       async get(_t: string, id: string) {
@@ -271,11 +283,38 @@ describe("local tenant-members backend", () => {
     expect(list.map((i) => i.id)).toEqual([invite.id]);
   });
 
-  it("refuses to create an invitation without a configured client id", async () => {
-    const { backend } = makeBackend({ invitationClientId: undefined });
-    await expect(
-      backend.createInvitation(TENANT, { invitee: { email: "x@acme.com" } }),
-    ).rejects.toThrow(/invitation client id/i);
+  it("lists its own invitations when the control plane holds more than a page of other teams' invites", async () => {
+    // Issue #1861: the control-plane tenant holds every team's invitations.
+    // Reading one page of all of them and filtering afterwards lost this
+    // team's invite once there were more than 100.
+    fx.seed.addOrg({ id: "org_other", name: "other" });
+    for (let i = 0; i < 150; i++) {
+      await fx.data.invites.create(CP, {
+        id: `inv_other_${i}`,
+        organization_id: "org_other",
+        invitee: { email: `x${i}@other.com` },
+      });
+    }
+
+    const invite = await fx.backend.createInvitation(TENANT, {
+      invitee: { email: "new@acme.com" },
+      send_invitation_email: false,
+    });
+
+    const list = await fx.backend.listInvitations(TENANT);
+    expect(list.map((i) => i.id)).toEqual([invite.id]);
+  });
+
+  it("refuses to create an invitation without a configured client id, saying what is missing", async () => {
+    const { backend, peek } = makeBackend({ invitationClientId: undefined });
+    const attempt = backend.createInvitation(TENANT, {
+      invitee: { email: "x@acme.com" },
+    });
+    await expect(attempt).rejects.toBeInstanceOf(
+      TenantInvitationsNotConfiguredError,
+    );
+    await expect(attempt).rejects.toThrow(/invitation client id/i);
+    expect(peek.invites.size).toBe(0);
   });
 
   it("revoking an invitation from another org is a not-found, not a delete", async () => {

@@ -17,6 +17,7 @@ import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
 import {
   TenantInvitationNotFoundError,
+  TenantInvitationsNotConfiguredError,
   TenantMembersBackend,
   TenantMembersNotFoundError,
   tenantInvitationInputSchema,
@@ -54,11 +55,17 @@ function pinnedTenantId(ctx: Ctx): string {
   return tenantId;
 }
 
-/** Map the backend's "not there" signal to Auth0's 404. */
+/**
+ * Map the backend's "not there" signal to Auth0's 404, and a deployment that
+ * cannot send invitations to a 501 that says what is missing.
+ */
 async function orNotFound<T>(op: () => Promise<T>): Promise<T> {
   try {
     return await op();
   } catch (err) {
+    if (err instanceof TenantInvitationsNotConfiguredError) {
+      throw new HTTPException(501, { message: err.message });
+    }
     if (err instanceof TenantInvitationNotFoundError) {
       throw notFound.invitation();
     }

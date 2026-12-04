@@ -106,6 +106,54 @@ describe("executeTenantMemberRequest", () => {
     expect(b[method]).toHaveBeenCalledWith(...args);
   });
 
+  it("finds a pending invitation for the same address beyond the first page", async () => {
+    const others = Array.from(
+      { length: 100 },
+      (_, i) =>
+        ({ id: `inv_${i}`, invitee: { email: `x${i}@example.com` } }) as never,
+    );
+    const listInvitations = vi.fn(
+      async (_tenantId: string, params?: { page?: number }) =>
+        params?.page === 0
+          ? others
+          : params?.page === 1
+            ? [
+                {
+                  id: "inv_old",
+                  invitee: { email: "new@example.com" },
+                } as never,
+              ]
+            : [],
+    );
+    const b = backend({ listInvitations });
+
+    const result = await executeTenantMemberRequest(
+      b,
+      TENANT,
+      request("invite", { invitee: { email: "new@example.com" } }),
+    );
+
+    expect(b.createInvitation).not.toHaveBeenCalled();
+    expect(result).toEqual({ invitation_id: "inv_old" });
+    expect(listInvitations).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops looking for a pending invitation after a short page", async () => {
+    const listInvitations = vi.fn(async () => [
+      { id: "inv_a", invitee: { email: "a@example.com" } } as never,
+    ]);
+    const b = backend({ listInvitations });
+
+    await executeTenantMemberRequest(
+      b,
+      TENANT,
+      request("invite", { invitee: { email: "new@example.com" } }),
+    );
+
+    expect(listInvitations).toHaveBeenCalledTimes(1);
+    expect(b.createInvitation).toHaveBeenCalled();
+  });
+
   it("refuses a request for another tenant than the one the caller speaks for", async () => {
     const b = backend();
     await expect(

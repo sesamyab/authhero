@@ -63,6 +63,12 @@ export function list(db: Kysely<Database>) {
       .where("tenant_id", "=", tenantId)
       .orderBy("created_at", "desc");
 
+    // `q` (e.g. organization_id:<id>) applies to offset paging too, so a page
+    // is a page of the matching invites, not of the whole tenant's.
+    if (params?.q) {
+      query = luceneFilter(db, query, params.q, ["invitee", "inviter"]);
+    }
+
     if (params?.per_page) {
       query = query.limit(params.per_page);
     }

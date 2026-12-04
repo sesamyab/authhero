@@ -173,11 +173,16 @@ export function createInvitesAdapter(db: DrizzleDb) {
         };
       }
 
-      let query = db
-        .select()
-        .from(invites)
-        .where(eq(invites.tenant_id, tenantId))
-        .$dynamic();
+      // `q` (e.g. organization_id:<id>) applies to offset paging too, so a
+      // page is a page of the matching invites, not of the whole tenant's.
+      const where = and(
+        eq(invites.tenant_id, tenantId),
+        params?.q
+          ? buildLuceneFilter(invites, params.q, ["invitee", "inviter"])
+          : undefined,
+      );
+
+      let query = db.select().from(invites).where(where).$dynamic();
 
       if (sort?.sort_by) {
         const col = (invites as any)[sort.sort_by];
@@ -198,7 +203,7 @@ export function createInvitesAdapter(db: DrizzleDb) {
       const [countResult] = await db
         .select({ count: countFn() })
         .from(invites)
-        .where(eq(invites.tenant_id, tenantId));
+        .where(where);
 
       return {
         invites: mapped,

@@ -86,6 +86,34 @@ const holdsATeamRole: NonNullable<
   }
 };
 
+const INVITATION_PAGE_SIZE = 100;
+/** Stops a backend that never returns a short page from looping forever. */
+const MAX_INVITATION_PAGES = 50;
+
+/**
+ * The tenant's pending invitation for this address, looking through every page
+ * of the team's invitations, not only the first.
+ */
+async function findInvitationFor(
+  backend: TenantMembersBackend,
+  tenantId: string,
+  email: string,
+) {
+  const wanted = email.toLowerCase();
+  for (let page = 0; page < MAX_INVITATION_PAGES; page++) {
+    const invites = await backend.listInvitations(tenantId, {
+      page,
+      per_page: INVITATION_PAGE_SIZE,
+    });
+    const match = invites.find(
+      (invite) => invite.invitee?.email?.toLowerCase() === wanted,
+    );
+    if (match) return match;
+    if (invites.length < INVITATION_PAGE_SIZE) return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Carries out one request against the control-plane team of its tenant.
  *
@@ -134,9 +162,10 @@ export async function executeTenantMemberRequest(
         const input = tenantMemberRequestPayloadSchemas.invite.parse(
           request.payload,
         );
-        const email = input.invitee.email.toLowerCase();
-        const existing = (await backend.listInvitations(tenantId)).find(
-          (invite) => invite.invitee?.email?.toLowerCase() === email,
+        const existing = await findInvitationFor(
+          backend,
+          tenantId,
+          input.invitee.email,
         );
         if (existing) return { invitation_id: existing.id };
         const invite = await backend.createInvitation(tenantId, input);

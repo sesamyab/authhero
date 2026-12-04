@@ -151,12 +151,15 @@ function makeRemote(app: Fetchable) {
   return createControlPlaneTenantMembersAdapter({ client });
 }
 
-function makeApp(data = makeControlPlaneData()) {
+function makeApp(
+  data = makeControlPlaneData(),
+  { withInvitationClient = true } = {},
+) {
   const backend = createLocalTenantMembersBackend({
     data,
     controlPlaneTenantId: CP,
     issuer: "https://cp.example.com/",
-    invitationClientId: "invite-client",
+    invitationClientId: withInvitationClient ? "invite-client" : undefined,
   });
   // Mount at the real base path so the remote adapter's paths line up.
   const root = new Hono();
@@ -243,6 +246,15 @@ describe("tenant-members control-plane round trip", () => {
     await expect(remote.revokeInvitation(ACME, "inv_gone")).rejects.toThrow(
       /invitation "inv_gone" not found/i,
     );
+  });
+
+  it("tells the shard that invitations are not configured, not just that the upstream failed", async () => {
+    const remote = makeRemote(
+      makeApp(makeControlPlaneData(), { withInvitationClient: false }).app,
+    );
+    await expect(
+      remote.createInvitation(ACME, { invitee: { email: "x@acme.com" } }),
+    ).rejects.toThrow(/invitation client id/i);
   });
 });
 

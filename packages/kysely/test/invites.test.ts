@@ -161,6 +161,33 @@ describe("InvitesAdapter", () => {
     expect(page2.start).toBe(2);
   });
 
+  it("filters offset (page/per_page) paging by organization", async () => {
+    for (let i = 1; i <= 4; i++) {
+      await adapter.invites.create(tenantId, {
+        organization_id: "org_a",
+        inviter: { name: `Inviter ${i}` },
+        invitee: { email: `a${i}@example.com` },
+        invitation_url: testInvitationUrl,
+        client_id: "client_123",
+      });
+    }
+    await adapter.invites.create(tenantId, {
+      organization_id: "org_b",
+      inviter: { name: "Inviter" },
+      invitee: { email: "b@example.com" },
+      invitation_url: testInvitationUrl,
+      client_id: "client_123",
+    });
+
+    const result = await adapter.invites.list(tenantId, {
+      q: "organization_id:org_b",
+      per_page: 2,
+    });
+    expect(result.invites.map((i: any) => i.invitee.email)).toEqual([
+      "b@example.com",
+    ]);
+  });
+
   it("should update an invite", async () => {
     const inviteData: InviteInsert = {
       organization_id: "org_123",

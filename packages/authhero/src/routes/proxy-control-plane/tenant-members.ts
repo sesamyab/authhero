@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { Bindings } from "../../types";
 import {
   TenantInvitationNotFoundError,
+  TenantInvitationsNotConfiguredError,
   TenantMembersBackend,
   TenantMembersNotFoundError,
 } from "../../tenant-members/types";
@@ -115,6 +116,10 @@ export function createTenantMembersControlPlaneApp(
     try {
       return await op();
     } catch (err) {
+      if (err instanceof TenantInvitationsNotConfiguredError) {
+        // The shard surfaces `message` from the body.
+        return c.json({ message: err.message }, 501);
+      }
       if (err instanceof TenantMembersNotFoundError) {
         const kind: TenantMembersNotFoundKind =
           err instanceof TenantInvitationNotFoundError
