@@ -1,4 +1,5 @@
 import { fetchUtils, type DataProvider, type UpdateParams } from "ra-core";
+import { applyBrandingInheritance } from "./resources/branding/inheritance";
 import { createManagementClient, resolveAccessToken } from "./authProvider";
 import { ManagementClient, type Management } from "auth0";
 import { unflattenDomainMetadata } from "./components/custom-domains/domainMetadataUtils";
@@ -886,6 +887,21 @@ export default (
   };
 
   /**
+   * What this tenant inherits from its control plane's branding. Null when
+   * the server has no such endpoint or the tenant inherits nothing.
+   */
+  const readBrandingInheritance = async () => {
+    try {
+      const res = await httpClient(`${apiUrl}/api/v2/branding/inherited`, {
+        headers: createHeaders(tenantId),
+      });
+      return res.json as Parameters<typeof applyBrandingInheritance>[1];
+    } catch {
+      return null;
+    }
+  };
+
+  /**
    * Changes the control plane's record of this tenant (its sync mode and
    * parent) by id. Rejects with the response status kept, so a missing route
    * (404, 405) can be told from a refusal (403).
@@ -1076,11 +1092,10 @@ export default (
         }
         return {
           data: [
-            {
-              ...branding,
-              themes,
-              id: resource,
-            },
+            applyBrandingInheritance(
+              { ...branding, themes, id: resource },
+              await readBrandingInheritance(),
+            ),
           ],
           total: 1,
         };
@@ -1663,11 +1678,10 @@ export default (
           }
         }
         return {
-          data: {
-            ...result,
-            themes,
-            id: resource,
-          },
+          data: applyBrandingInheritance(
+            { ...result, themes, id: resource },
+            await readBrandingInheritance(),
+          ) as typeof result & { id: string },
         };
       }
 

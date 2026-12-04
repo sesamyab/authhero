@@ -1,0 +1,140 @@
+/**
+ * Branding inheritance from a control plane.
+ *
+ * `GET /api/v2/branding/inherited` tells which branding, default theme and
+ * universal login template a child tenant inherits, and which of them it
+ * stores itself. The form shows the effective values (own over inherited);
+ * on save a field that still equals the inherited value is not stored, so it
+ * keeps following the control plane. Branding merges per field (terms and
+ * privacy links are not inherited), the theme and template are inherited as a
+ * whole.
+ */
+
+type Obj = Record<string, unknown>;
+
+export const INHERITANCE_KEY = "__inheritance";
+
+export interface BrandingInheritance {
+  control_plane_tenant_id: string | null;
+  inherited: {
+    branding: Obj | null;
+    theme: Obj | null;
+    universal_login_template: { body: string } | null;
+  };
+  own: {
+    branding: boolean;
+    theme: boolean;
+    universal_login_template: boolean;
+  };
+  /** The tenant's own branding row as stored (`{}` when it has none). */
+  own_branding: Obj;
+}
+
+const isObj = (v: unknown): v is Obj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const isUnset = (v: unknown) => v === undefined || v === null || v === "";
+
+/** Field-by-field merge: set child values win, unset ones are inherited. */
+export function mergeInherited(parent: unknown, child: unknown): unknown {
+  if (!isObj(parent)) return child ?? parent;
+  if (!isObj(child)) return isUnset(child) ? parent : child;
+  const out: Obj = {};
+  for (const key of new Set([...Object.keys(parent), ...Object.keys(child)])) {
+    const own = child[key];
+    const inherited = parent[key];
+    if (isUnset(own)) out[key] = isUnset(inherited) ? own : inherited;
+    else if (isObj(own) && isObj(inherited))
+      out[key] = mergeInherited(inherited, own);
+    else out[key] = own;
+  }
+  return out;
+}
+
+/** Reads a dotted path (`colors.primary`). */
+export function getPath(obj: unknown, path: string): unknown {
+  return path
+    .split(".")
+    .reduce<unknown>((acc, key) => (isObj(acc) ? acc[key] : undefined), obj);
+}
+
+export function getInheritance(
+  record: unknown,
+): BrandingInheritance | undefined {
+  const value = isObj(record) ? record[INHERITANCE_KEY] : undefined;
+  return isObj(value) && value.control_plane_tenant_id
+    ? (value as unknown as BrandingInheritance)
+    : undefined;
+}
+
+/**
+ * Turns the branding record the API returns into the one the form edits:
+ * the effective values, with the inheritance metadata attached. A tenant
+ * that inherits nothing gets its record back unchanged.
+ */
+export function applyBrandingInheritance(
+  record: Obj,
+  inheritance: Omit<BrandingInheritance, "own_branding"> | null | undefined,
+): Obj {
+  if (!inheritance?.control_plane_tenant_id) return record;
+  const { themes, id, ...branding } = record;
+  // Without its own row the API answers with built-in defaults, which are
+  // not what the tenant renders with.
+  const ownBranding = inheritance.own.branding ? branding : {};
+  // As at runtime: a dark favicon is only inherited while the tenant has no
+  // light one of its own.
+  const { favicon_url_dark, ...inherited } =
+    inheritance.inherited.branding ?? {};
+  if (isUnset(ownBranding.favicon_url) && !isUnset(favicon_url_dark)) {
+    inherited.favicon_url_dark = favicon_url_dark;
+  }
+  return {
+    ...(mergeInherited(inherited, ownBranding) as Obj),
+    id,
+    themes,
+    [INHERITANCE_KEY]: { ...inheritance, own_branding: ownBranding },
+  };
+}
+
+/**
+ * Drops inherited values from a branding PATCH. A field equal to the
+ * inherited value is left out, or sent as `""` when the tenant stored its own
+ * value before (that is how "Reset" clears an override).
+ */
+export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
+  const { [INHERITANCE_KEY]: _ignored, ...rest } = data;
+  const inheritance = getInheritance(previous);
+  if (!inheritance?.inherited.branding) return rest;
+
+  const strip = (value: Obj, inherited: Obj, own: Obj): Obj => {
+    const out: Obj = {};
+    for (const [key, v] of Object.entries(value)) {
+      const parent = inherited[key];
+      const mine = own[key];
+      if (isObj(v) && isObj(parent)) {
+        const nested = strip(v, parent, isObj(mine) ? mine : {});
+        if (Object.keys(nested).length) out[key] = nested;
+      } else if (
+        !isUnset(parent) &&
+        JSON.stringify(v) === JSON.stringify(parent)
+      ) {
+        if (typeof v === "string" && typeof mine === "string" && mine !== "") {
+          out[key] = "";
+        }
+      } else {
+        out[key] = v;
+      }
+    }
+    return out;
+  };
+
+  const { themes, ...branding } = rest;
+  return {
+    ...strip(
+      branding,
+      inheritance.inherited.branding,
+      inheritance.own_branding,
+    ),
+    ...(themes !== undefined ? { themes } : {}),
+  };
+}

@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import {
+  INHERITANCE_KEY,
+  applyBrandingInheritance,
+  mergeInherited,
+  stripInheritedBranding,
+} from "./inheritance";
+import { transformBranding } from "./transform";
+
+const inheritance = (ownBranding: boolean, ownTheme = false) => ({
+  control_plane_tenant_id: "main",
+  inherited: {
+    branding: {
+      colors: { primary: "#000000" },
+      logo_url: "https://cp.example/logo.svg",
+      dark_mode: "auto",
+    },
+    theme: { displayName: "Control plane" },
+    universal_login_template: null,
+  },
+  own: {
+    branding: ownBranding,
+    theme: ownTheme,
+    universal_login_template: false,
+  },
+});
+
+describe("mergeInherited", () => {
+  it("lets set values win and inherits unset ones", () => {
+    expect(
+      mergeInherited(
+        { a: "p", b: "p", n: { x: 1, y: 2 } },
+        { a: "c", b: "", n: { y: 3 } },
+      ),
+    ).toEqual({ a: "c", b: "p", n: { x: 1, y: 3 } });
+  });
+});
+
+describe("applyBrandingInheritance", () => {
+  it("leaves a tenant that inherits nothing unchanged", () => {
+    const record = { id: "branding", logo_url: "x" };
+    expect(applyBrandingInheritance(record, null)).toBe(record);
+    expect(
+      applyBrandingInheritance(record, {
+        ...inheritance(true),
+        control_plane_tenant_id: null,
+      }),
+    ).toBe(record);
+  });
+
+  it("ignores the built-in defaults returned for a tenant without a row", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", logo_url: "https://default/logo.svg", themes: null },
+      inheritance(false),
+    );
+    expect(record.logo_url).toBe("https://cp.example/logo.svg");
+    expect(record.colors).toEqual({ primary: "#000000" });
+  });
+
+  it("shows the tenant's own values over the inherited ones", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", colors: { primary: "#ff0000" }, themes: null },
+      inheritance(true),
+    );
+    expect(record.colors).toEqual({ primary: "#ff0000" });
+    expect(record.logo_url).toBe("https://cp.example/logo.svg");
+  });
+});
+
+describe("applyBrandingInheritance dark favicon", () => {
+  const withFavicons = {
+    ...inheritance(true),
+    inherited: {
+      ...inheritance(true).inherited,
+      branding: { favicon_url: "cp.ico", favicon_url_dark: "cp-dark.ico" },
+    },
+  };
+
+  it("inherits the dark favicon while the tenant has no favicon", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", themes: null },
+      withFavicons,
+    );
+    expect(record.favicon_url_dark).toBe("cp-dark.ico");
+  });
+
+  it("drops the inherited dark favicon next to the tenant's own", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", favicon_url: "own.ico", themes: null },
+      withFavicons,
+    );
+    expect(record.favicon_url).toBe("own.ico");
+    expect(record.favicon_url_dark).toBeUndefined();
+  });
+});
+
+describe("stripInheritedBranding", () => {
+  it("leaves out values that still equal the inherited ones", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", colors: { primary: "#ff0000" }, themes: null },
+      inheritance(true),
+    );
+    const { [INHERITANCE_KEY]: _, ...form } = previous;
+    expect(stripInheritedBranding(form, previous)).toEqual({
+      id: "branding",
+      colors: { primary: "#ff0000" },
+      themes: null,
+    });
+  });
+
+  it("clears an override that was reset to the inherited value", () => {
+    const previous = applyBrandingInheritance(
+      {
+        id: "branding",
+        logo_url: "https://own/logo.svg",
+        themes: null,
+      },
+      inheritance(true),
+    );
+    const data = { ...previous, logo_url: "https://cp.example/logo.svg" };
+    expect(stripInheritedBranding(data, previous).logo_url).toBe("");
+  });
+});
+
+describe("transformBranding with inheritance", () => {
+  it("does not save an untouched inherited theme", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", themes: { displayName: "Control plane" } },
+      inheritance(false),
+    );
+    const result = transformBranding(
+      { ...previous },
+      { previousData: previous },
+    );
+    expect(result.themes).toBeUndefined();
+    expect(result.logo_url).toBeUndefined();
+    expect(result).not.toHaveProperty(INHERITANCE_KEY);
+  });
+
+  it("saves a changed theme", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", themes: { displayName: "Control plane" } },
+      inheritance(false),
+    );
+    const result = transformBranding(
+      { ...previous, themes: { displayName: "Mine" } },
+      { previousData: previous },
+    );
+    expect(result.themes).toMatchObject({ displayName: "Mine" });
+  });
+});
