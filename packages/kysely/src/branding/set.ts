@@ -8,8 +8,13 @@ export function set(db: Kysely<Database>) {
     const { colors, font, enforce, dark_mode_toggle, ...rest } = branding;
     // SQLite/MySQL have no boolean type: store 0/1, and leave it untouched
     // when the caller didn't send it.
+    // `null` unsets it.
     const darkModeToggle =
-      dark_mode_toggle === undefined ? undefined : dark_mode_toggle ? 1 : 0;
+      dark_mode_toggle === undefined || dark_mode_toggle === null
+        ? dark_mode_toggle
+        : dark_mode_toggle
+          ? 1
+          : 0;
 
     // Auth0 allows page_background to be either a hex string or a gradient
     // object. Persist gradient fields only when an object is provided.

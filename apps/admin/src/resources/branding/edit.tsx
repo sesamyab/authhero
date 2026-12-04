@@ -18,6 +18,11 @@ import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
 import { BrandingPreview } from "./preview";
 import { RawJsonTab } from "@/common/RawJsonTab";
+import {
+  BrandingSharingField,
+  InheritedLabel,
+  InheritedRowNotice,
+} from "./inherited-field";
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
 
@@ -40,11 +45,22 @@ function PageBackgroundFields() {
       />
       <ColorInput
         source="colors.page_background.start"
-        label={isGradient ? "Start color" : "Color"}
+        label={
+          <InheritedLabel source="colors.page_background.start">
+            {isGradient ? "Start color" : "Color"}
+          </InheritedLabel>
+        }
       />
       {isGradient && (
         <>
-          <ColorInput source="colors.page_background.end" label="End color" />
+          <ColorInput
+            source="colors.page_background.end"
+            label={
+              <InheritedLabel source="colors.page_background.end">
+                End color
+              </InheritedLabel>
+            }
+          />
           <TextInput
             source="colors.page_background.angle_deg"
             label="Gradient angle (deg)"
@@ -59,7 +75,13 @@ function PageBackgroundFields() {
 function StyleTab() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <ColorInput source="colors.primary" label="Primary color" />
+      <BrandingSharingField />
+      <ColorInput
+        source="colors.primary"
+        label={
+          <InheritedLabel source="colors.primary">Primary color</InheritedLabel>
+        }
+      />
       <PageBackgroundFields />
       <div className="flex flex-col gap-4 rounded-md border p-3">
         <div className="text-sm font-medium">Assets</div>
@@ -70,31 +92,41 @@ function StyleTab() {
         </p>
         <AssetUrlInput
           source="favicon_url"
-          label="Favicon URL"
+          label={
+            <InheritedLabel source="favicon_url">Favicon URL</InheritedLabel>
+          }
           kind="favicon"
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="favicon_url_dark"
-          label="Favicon URL (dark)"
+          label={
+            <InheritedLabel source="favicon_url_dark">
+              Favicon URL (dark)
+            </InheritedLabel>
+          }
           kind="favicon"
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="logo_url"
-          label="Logo URL"
+          label={<InheritedLabel source="logo_url">Logo URL</InheritedLabel>}
           kind="logo"
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="powered_by_logo_url"
-          label="Powered-by logo URL"
+          label={
+            <InheritedLabel source="powered_by_logo_url">
+              Powered-by logo URL
+            </InheritedLabel>
+          }
           kind="powered_by_logo"
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="font.url"
-          label="Font URL"
+          label={<InheritedLabel source="font.url">Font URL</InheritedLabel>}
           kind="font"
           parse={keepEmptyString}
         />
@@ -121,7 +153,7 @@ function StyleTab() {
         <div className="text-sm font-medium">Color scheme</div>
         <SelectInput
           source="dark_mode"
-          label="Dark mode"
+          label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
           emptyText="Auto (follow system)"
           helperText="Default color scheme for the universal login page. When unset the server uses Auto."
           choices={[
@@ -215,9 +247,11 @@ function BrandingFormContent() {
             <StyleTab />
           </TabsContent>
           <TabsContent value="themes" className="mt-4">
+            <InheritedRowNotice kind="theme" />
             <ThemesTab scheme={scheme} onSchemeChange={setScheme} />
           </TabsContent>
           <TabsContent value="universal-login" className="mt-4">
+            <InheritedRowNotice kind="template" />
             <UniversalLoginTab />
           </TabsContent>
           <TabsContent value="raw" className="mt-4">

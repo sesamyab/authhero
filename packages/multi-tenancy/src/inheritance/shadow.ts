@@ -86,7 +86,10 @@ async function view(row: unknown): Promise<Record<string, unknown>> {
 }
 
 const KEYS: Record<
-  Exclude<ConfigEntity, "emailProvider" | "branding" | "promptSettings">,
+  Exclude<
+    ConfigEntity,
+    "emailProvider" | "branding" | "theme" | "promptSettings"
+  >,
   (row: any) => string
 > = {
   connection: (r) => `${r.strategy}:${r.name}`,
@@ -102,6 +105,7 @@ const MATERIALISED = new Set<ConfigEntity>([
   "action",
   "emailProvider",
   "branding",
+  "theme",
   "promptSettings",
 ]);
 
@@ -128,6 +132,7 @@ async function indexRows(rows: ConfigRows) {
   for (const entity of [
     "emailProvider",
     "branding",
+    "theme",
     "promptSettings",
   ] as const) {
     if (rows[entity]) await put(entity, "singleton", rows[entity]);

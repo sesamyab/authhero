@@ -180,6 +180,21 @@ describe("addBundleWritePurge", () => {
     expect(cache.store.has(clientBundleKey("t1", "c1"))).toBe(false);
   });
 
+  it("purges every bundle when the control plane's branding or theme changes", async () => {
+    const cache = makeCache();
+    const { data } = makeData();
+    const wrapped = addBundleWritePurge(
+      { ...data, multiTenancyConfig: { controlPlaneTenantId: "cp" } } as never,
+      cache,
+    );
+    await wrapped.branding.set("cp", {} as never);
+    await wrapped.branding.set("child", {} as never);
+    expect(cache.deleteByPrefixCalls).toEqual([
+      "client-bundle:",
+      "client-bundle:child:",
+    ]);
+  });
+
   it("swallows purge failures and still returns the write result", async () => {
     const cache = makeCache();
     cache.delete = async () => {

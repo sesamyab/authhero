@@ -257,10 +257,24 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
   const configured = options.configure
     ? options.configure(baseConfig, env)
     : baseConfig;
+  // The management API reads and writes the tenant's own branding, theme and
+  // universal login template, as `initMultiTenant` does: merged values would
+  // hide whether a row exists (a first theme PATCH would update a row that is
+  // not there) and would be saved back as the tenant's own. What the tenant
+  // inherits is reported by `GET /branding/inherited`, through the resolver on
+  // `multiTenancyConfig`. A host that sets its own management adapter keeps it.
+  const managementDataAdapter: DataAdapters =
+    configured.managementDataAdapter ?? {
+      ...configured.dataAdapter,
+      branding: encrypted.branding,
+      themes: encrypted.themes,
+      universalLoginTemplates: encrypted.universalLoginTemplates,
+    };
   // Added after `configure`, so a host that replaces `managementApiMiddleware`
   // cannot drop it.
   const config: AuthHeroConfig = {
     ...configured,
+    managementDataAdapter,
     managementApiMiddleware: [
       controlPlaneOrgGuard(env),
       ...(configured.managementApiMiddleware ?? []),

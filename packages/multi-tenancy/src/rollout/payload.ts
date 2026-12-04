@@ -5,6 +5,7 @@ import {
   Tenant,
   emailProviderSchema,
   brandingSchema,
+  themeSchema,
   promptSettingSchema,
   listControlPlaneKeys,
 } from "authhero";
@@ -229,6 +230,8 @@ export async function buildControlPlaneDefaultsPayload(
     hooks: data.hooks.filter(isInheritableHook),
     emailProvider: data.emailProvider,
     branding: data.branding,
+    theme: data.theme,
+    universalLoginTemplate: data.universalLoginTemplate,
     promptSettings: data.promptSettings,
     signingKeys,
     tenants,
@@ -429,6 +432,16 @@ export async function applyControlPlaneDefaultsPayload(
       ? emailProviderSchema.parse(payload.emailProvider)
       : null,
     branding: payload.branding ? brandingSchema.parse(payload.branding) : null,
+    // Absent in payloads from senders older than theme inheritance. A theme
+    // that does not match this version's schema is skipped rather than
+    // failing the whole sync; the tenant keeps the theme it has.
+    theme: payload.theme
+      ? (themeSchema.safeParse(payload.theme).data ?? null)
+      : null,
+    universalLoginTemplate:
+      typeof payload.universalLoginTemplate?.body === "string"
+        ? { body: payload.universalLoginTemplate.body }
+        : null,
     promptSettings: payload.promptSettings
       ? promptSettingSchema.parse(payload.promptSettings)
       : null,

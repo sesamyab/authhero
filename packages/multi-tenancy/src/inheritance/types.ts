@@ -7,6 +7,7 @@ import type {
   HookCode,
   PromptSetting,
   ResourceServer,
+  Theme,
 } from "authhero";
 
 /** Plain config rows for one tenant. Singletons are `null` when unset. */
@@ -19,6 +20,8 @@ export interface ConfigRows {
   actions: Action[];
   emailProvider: EmailProvider | null;
   branding: Branding | null;
+  /** The `default` theme. */
+  theme: Theme | null;
   promptSettings: PromptSetting | null;
 }
 
@@ -30,6 +33,7 @@ export const emptyConfigRows = (): ConfigRows => ({
   actions: [],
   emailProvider: null,
   branding: null,
+  theme: null,
   promptSettings: null,
 });
 
@@ -40,6 +44,7 @@ export type ConfigEntity =
   | "action"
   | "emailProvider"
   | "branding"
+  | "theme"
   | "promptSettings";
 
 /** Result of merging a parent chain into one tenant's config. */

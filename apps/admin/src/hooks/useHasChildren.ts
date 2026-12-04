@@ -46,6 +46,16 @@ export function useHasChildren(options?: InheritanceOptions): boolean {
 }
 
 /**
+ * Like {@link useHasChildren}, but true only once the server has said the
+ * tenant has children: for controls that would only confuse a tenant without
+ * any, and should not flash in while the answer loads.
+ */
+export function useHasKnownChildren(): boolean {
+  const { data, forbidden } = useTenantInheritance();
+  return !forbidden && data?.has_children === true;
+}
+
+/**
  * Whether lists should show where a row comes from. Not when the tenant has
  * nothing below it and receives nothing from above (no parent, not synced):
  * then every row is its own and the column says nothing. Shown while loading.

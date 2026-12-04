@@ -13,6 +13,11 @@ import {
 } from "../inheritance/report";
 import { syncedRowId } from "../rollout/resolved-sync";
 import {
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+  sharesBranding,
+} from "authhero";
+import {
   ConfigSyncResolver,
   createConfigSyncResolver,
 } from "./config-sync-mode";
@@ -591,9 +596,91 @@ export function createRuntimeFallbackAdapter(
 
     hooks: wrapHooksWithInheritance(baseAdapters, resolve),
 
+    ...wrapBrandingWithInheritance(baseAdapters, resolve),
+
     // Note: Additional adapters can be extended here for runtime fallback:
     // - promptSettings: Fall back to control plane prompts
-    // - branding: Fall back to control plane branding/themes
+  };
+}
+
+/**
+ * Wraps the branding, themes and universal login template reads so a child
+ * tenant renders with the control plane's look wherever it has no value of its
+ * own: child, then control plane, then the built-in default (which the callers
+ * apply when the result is still `null`).
+ *
+ * Branding merges field by field (`resolveInheritedBranding`), so a child that
+ * only sets its primary colour keeps the rest of the control plane's values.
+ * A theme is inherited as a whole row, with the child's own branding written
+ * over it (`resolveInheritedTheme`), so whatever the child set itself wins.
+ * The universal login template is one body, so it is inherited whole.
+ *
+ * A control plane whose branding has `scope: "local"` shares none of the
+ * three; its children render with their own values and the built-in default.
+ *
+ * Only reads are wrapped. Writes go to the child's own row, so overriding a
+ * value never touches the control plane.
+ */
+export function wrapBrandingWithInheritance(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): Pick<DataAdapters, "branding" | "themes" | "universalLoginTemplates"> {
+  // The control plane to read from, or undefined when the tenant inherits
+  // nothing (no control plane, opted out, synced, or it is the control plane).
+  const parentOf = async (tenantId: string) => {
+    const cp = await resolve(tenantId);
+    return cp && cp.tenantId !== tenantId ? cp.tenantId : undefined;
+  };
+  // The control plane's branding, or undefined when it keeps its look to
+  // itself (`scope: "local"`) and the theme and template stay unshared too.
+  const sharedBrandingOf = async (parent: string) => {
+    const branding = await baseAdapters.branding.get(parent);
+    return sharesBranding(branding) ? { branding } : undefined;
+  };
+
+  return {
+    branding: {
+      ...baseAdapters.branding,
+      get: async (tenantId: string) => {
+        const [own, parent] = await Promise.all([
+          baseAdapters.branding.get(tenantId),
+          parentOf(tenantId),
+        ]);
+        if (!parent) return own;
+        const shared = await sharedBrandingOf(parent);
+        if (!shared) return own;
+        return resolveInheritedBranding(shared.branding, own);
+      },
+    },
+
+    themes: {
+      ...baseAdapters.themes,
+      get: async (tenantId: string, themeId: string) => {
+        const [own, parent] = await Promise.all([
+          baseAdapters.themes.get(tenantId, themeId),
+          parentOf(tenantId),
+        ]);
+        if (!parent || own) return own;
+        const [shared, inherited, ownBranding] = await Promise.all([
+          sharedBrandingOf(parent),
+          baseAdapters.themes.get(parent, themeId),
+          baseAdapters.branding.get(tenantId),
+        ]);
+        if (!shared) return own;
+        return resolveInheritedTheme(inherited, own, ownBranding);
+      },
+    },
+
+    universalLoginTemplates: {
+      ...baseAdapters.universalLoginTemplates,
+      get: async (tenantId: string) => {
+        const own = await baseAdapters.universalLoginTemplates.get(tenantId);
+        if (own?.body) return own;
+        const parent = await parentOf(tenantId);
+        if (!parent || !(await sharedBrandingOf(parent))) return own;
+        return (await baseAdapters.universalLoginTemplates.get(parent)) ?? own;
+      },
+    },
   };
 }
 

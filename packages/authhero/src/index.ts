@@ -28,6 +28,13 @@ export * from "./email-services";
 export { createWidgetAssetRoutes } from "./routes/universal-login/widget-assets";
 export { waitUntil } from "./helpers/wait-until";
 export {
+  mergeInheritedFields,
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+  sharesBranding,
+  NON_INHERITED_BRANDING_FIELDS,
+} from "./helpers/branding-inheritance";
+export {
   toMutableResponse,
   ensureMutableResponse,
 } from "./helpers/mutable-response";

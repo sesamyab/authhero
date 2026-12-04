@@ -1,4 +1,5 @@
 import { completeLightColors, type ThemeColors } from "./theme-colors";
+import { getInheritance, stripInheritedBranding } from "./inheritance";
 
 type Obj = Record<string, unknown>;
 
@@ -11,6 +12,7 @@ const isObj = (v: unknown): v is Obj =>
  */
 const ENUM_KEYS = new Set([
   "dark_mode",
+  "scope",
   "captcha_widget_theme",
   "page_layout",
   "logo_placement",
@@ -98,7 +100,20 @@ export function transformBranding(
   options?: { previousData?: Obj },
 ): Obj {
   const previous = options?.previousData;
-  const result = cleanObject(data, previous);
+  const inheritance = getInheritance(previous);
+  let result = cleanObject(data, previous);
+  if (inheritance) {
+    result = stripInheritedBranding(result, previous);
+    // A theme the child does not store yet is the inherited one; saving it
+    // unchanged would freeze a copy that no longer follows the control plane.
+    if (
+      !inheritance.own.theme &&
+      JSON.stringify(result.themes) ===
+        JSON.stringify(cleanObject({ themes: previous?.themes }).themes)
+    ) {
+      delete result.themes;
+    }
+  }
 
   const font = result.font;
   const hadFontUrl =

@@ -6,6 +6,8 @@ import {
   EmailProvider,
   Branding,
   PromptSetting,
+  Theme,
+  UniversalLoginTemplate,
   connectionInsertSchema,
   resourceServerInsertSchema,
   hookInsertSchema,
@@ -20,9 +22,10 @@ import {
  * The projected rows are the same set the runtime fallback
  * (`withRuntimeFallback`) reads from the control plane tenant: connections,
  * `is_system` resource servers, `inheritable` hooks and the email provider.
- * `branding` and `promptSettings` are projected too so a WFP tenant can render
- * the control plane's defaults; consuming them on read still depends on the
- * tenant resolving those singletons against the control plane tenant id.
+ * `branding`, the `default` theme, the universal login template and
+ * `promptSettings` are projected too so a WFP tenant can render the control
+ * plane's look: the runtime fallback merges branding into the tenant's own
+ * field by field, and uses the theme and template when the tenant has none.
  */
 export interface DefaultsProjectionEntities {
   connections?: boolean;
@@ -30,6 +33,9 @@ export interface DefaultsProjectionEntities {
   hooks?: boolean;
   emailProvider?: boolean;
   branding?: boolean;
+  /** The control plane's `default` theme. */
+  themes?: boolean;
+  universalLoginTemplate?: boolean;
   promptSettings?: boolean;
 }
 
@@ -40,6 +46,8 @@ export interface ResolvedDefaultsEntities {
   hooks: boolean;
   emailProvider: boolean;
   branding: boolean;
+  themes: boolean;
+  universalLoginTemplate: boolean;
   promptSettings: boolean;
 }
 
@@ -52,6 +60,8 @@ export function resolveDefaultsEntities(
     hooks: entities.hooks ?? true,
     emailProvider: entities.emailProvider ?? true,
     branding: entities.branding ?? true,
+    themes: entities.themes ?? true,
+    universalLoginTemplate: entities.universalLoginTemplate ?? true,
     promptSettings: entities.promptSettings ?? true,
   };
 }
@@ -68,6 +78,9 @@ export interface ProjectableDefaults {
   hooks: Hook[];
   emailProvider: EmailProvider | null;
   branding: Branding | null;
+  /** The `default` theme. Optional so older payloads still parse. */
+  theme?: Theme | null;
+  universalLoginTemplate?: UniversalLoginTemplate | null;
   promptSettings: PromptSetting | null;
 }
 
@@ -119,6 +132,8 @@ export interface DefaultsProjectionResult {
   hooks: EntityProjectionOutcome;
   emailProvider: EntityProjectionOutcome;
   branding: EntityProjectionOutcome;
+  themes: EntityProjectionOutcome;
+  universalLoginTemplate: EntityProjectionOutcome;
   promptSettings: EntityProjectionOutcome;
 }
 
@@ -134,9 +149,14 @@ export function emptyResult(tenantId: string): DefaultsProjectionResult {
     hooks: emptyOutcome(),
     emailProvider: emptyOutcome(),
     branding: emptyOutcome(),
+    themes: emptyOutcome(),
+    universalLoginTemplate: emptyOutcome(),
     promptSettings: emptyOutcome(),
   };
 }
+
+/** The theme id the universal login renders with. */
+const DEFAULT_THEME_ID = "default";
 
 export function isInheritableHook(hook: Hook): boolean {
   const metadata = (hook as { metadata?: Record<string, unknown> }).metadata;
@@ -204,6 +224,12 @@ export async function readControlPlaneDefaults(
   const branding = project.branding
     ? ((await cp.branding.get(cpId)) ?? null)
     : null;
+  const theme = project.themes
+    ? ((await cp.themes.get(cpId, DEFAULT_THEME_ID)) ?? null)
+    : null;
+  const universalLoginTemplate = project.universalLoginTemplate
+    ? ((await cp.universalLoginTemplates.get(cpId)) ?? null)
+    : null;
   const promptSettings = project.promptSettings
     ? ((await cp.promptSettings.get(cpId)) ?? null)
     : null;
@@ -214,6 +240,8 @@ export async function readControlPlaneDefaults(
     hooks,
     emailProvider,
     branding,
+    theme,
+    universalLoginTemplate,
     promptSettings,
   };
 }
@@ -325,6 +353,34 @@ export async function writeControlPlaneDefaults(
       await target.branding.set(cpId, data.branding!);
       result.branding.upserted += 1;
     });
+  }
+
+  if (project.themes && data.theme) {
+    await attempt(result.themes, "theme", continueOnError, async () => {
+      const { themeId: _themeId, ...theme } = data.theme!;
+      const existing = await target.themes.get(cpId, DEFAULT_THEME_ID);
+      if (existing) {
+        await target.themes.update(cpId, DEFAULT_THEME_ID, theme);
+      } else {
+        await target.themes.create(cpId, theme, DEFAULT_THEME_ID);
+      }
+      result.themes.upserted += 1;
+    });
+  }
+
+  if (project.universalLoginTemplate && data.universalLoginTemplate) {
+    await attempt(
+      result.universalLoginTemplate,
+      "universal_login_template",
+      continueOnError,
+      async () => {
+        await target.universalLoginTemplates.set(
+          cpId,
+          data.universalLoginTemplate!,
+        );
+        result.universalLoginTemplate.upserted += 1;
+      },
+    );
   }
 
   if (project.promptSettings && data.promptSettings) {
