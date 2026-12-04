@@ -124,6 +124,30 @@ describe("renderLegalLinks", () => {
     expect(html).toMatch(/agree to the <a [^>]*href="https:\/\/e\.com\/t"/);
     expect(html).not.toContain("{privacy}");
   });
+
+  it("keeps $ patterns in a URL literal", () => {
+    const html = renderLegalLinks({
+      termsAndConditionsUrl: "https://e.com/t?a=$$b",
+      termsLabel: "Terms",
+      privacyUrl: "https://e.com/p?x=$&y",
+      privacyLabel: "Privacy",
+      variant: "sentence",
+      sentence: "By continuing, you agree to the {terms} and {privacy}.",
+    });
+    expect(html).toContain('href="https://e.com/t?a=$$b"');
+    expect(html).toContain('href="https://e.com/p?x=$&amp;y"');
+    expect(html).not.toContain("{privacy}");
+  });
+
+  it("drops the missing link and its joining word", () => {
+    const html = renderLegalLinks({
+      termsAndConditionsUrl: "https://e.com/t",
+      termsLabel: "Terms",
+      variant: "sentence",
+      sentence: "By continuing, you agree to the {terms} and {privacy}.",
+    });
+    expect(html).toMatch(/agree to the <a [^>]*>Terms<\/a>\.<\/p>$/);
+  });
 });
 
 describe("buildPageCss card radius", () => {

@@ -329,7 +329,12 @@ function registerSlotTag(engine: Liquid, namespace: "auth0" | "authhero") {
       });
       // Footer tags render a whole bar, hoisted like `authhero:bar`.
       if (this.slot === "footer" && html && !outerBar) {
-        return hoistOrInline(collector, "bottom", "bar", html);
+        return hoistOrInline(
+          collector,
+          "bottom",
+          parseBarVariant(this.attrs.variant),
+          html,
+        );
       }
       return html;
     },

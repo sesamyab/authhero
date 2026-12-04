@@ -446,9 +446,9 @@ export function renderLegalLinks(opts: {
             terms ? /\s*\S*\s*\{privacy\}/ : /\{terms\}\s*\S*\s*/,
             "",
           )
-    )
-      .replace("{terms}", terms)
-      .replace("{privacy}", privacy);
+    ).replace(/\{(terms|privacy)\}/g, (_, key: string) =>
+      key === "terms" ? terms : privacy,
+    );
     return `<p class="ah-legal ah-legal--sentence" data-ah-slot="legal">${html}</p>`;
   }
   const links = legalLinks(opts, link);

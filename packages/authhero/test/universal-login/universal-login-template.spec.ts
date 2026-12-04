@@ -370,6 +370,15 @@ describe("footer tags", () => {
     },
   );
 
+  it('{% authhero:footer variant="under" %} stays under the card', async () => {
+    const parts = await renderUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:footer variant="under" %}`,
+      baseOpts,
+    );
+    expect(parts.bottomBar).toBe("");
+    expect(parts.body).toContain("ah-bar--under");
+  });
+
   it("{% auth0:footer %} renders nothing in a full document", async () => {
     const html = await applyUniversalLoginTemplate(
       `<!DOCTYPE html><html><head>{%- auth0:head -%}</head><body>{%- auth0:widget -%}<footer>{%- auth0:footer -%}</footer></body></html>`,

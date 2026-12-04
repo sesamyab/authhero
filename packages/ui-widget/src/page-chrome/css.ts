@@ -766,7 +766,9 @@ export function buildPageCss(opts: {
       .ah-bar--top .ah-lang-current { display: none; }
       .ah-lang-menu { position: static; }
       .ah-lang-pop,
-      .ah-bar--top .ah-lang-pop {
+      .ah-bar--top .ah-lang-pop,
+      .ah-bar__zone--start .ah-lang-pop,
+      .ah-bar--top .ah-bar__zone--start .ah-lang-pop {
         position-area: none;
         inset: auto 0 0 0;
         margin: 0;
@@ -968,6 +970,9 @@ ${
     @media (max-width: 480px) {
       body { background: ${widgetBackground}; padding: 0; }
       html.ah-dark-mode body { background: #111827; }
+      /* The page shell: match the card in every scheme (--ah-card-bg follows
+         it), so the footer text, which follows the card, stays readable. */
+      html[data-bg="none"] body { background: var(--ah-card-bg); }
       .ah-bg-tint { display: none; }
       html[data-bg="none"]:has(.ah-body) { ${CARD_BAR_VARS} }
       .ah-body > .ah-page { padding: 0; justify-content: flex-start; align-items: stretch; }
