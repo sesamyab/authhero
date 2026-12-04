@@ -12,6 +12,8 @@ import {
   loadEncryptionKey,
 } from "authhero";
 import { projectControlPlaneDefaults } from "../src/rollout";
+import { withRuntimeFallback } from "../src/middleware/settings-inheritance";
+import { fullTheme } from "./fixtures/full-theme";
 
 const CP = "cp";
 
@@ -165,5 +167,44 @@ describe("projectControlPlaneDefaults", () => {
 
     const projected = await ctx.tenantData.connections.get(CP, "google");
     expect(projected?.options.client_secret).toBe("rotated-secret");
+  });
+
+  it("projects the theme and template so the tenant inherits them at runtime", async () => {
+    const { themeId: _, ...theme } = fullTheme();
+    await ctx.cpData.themes.create(
+      CP,
+      { ...theme, colors: { ...theme.colors, primary_button: "#123456" } },
+      "default",
+    );
+    await ctx.cpData.universalLoginTemplates.set(CP, {
+      body: "<cp-template/>",
+    });
+    await ctx.cpData.branding.set(CP, { logo_url: "https://cp.example/l.svg" });
+
+    const result = await projectControlPlaneDefaults(ctx.config, "t1");
+    expect(result.themes.upserted).toBe(1);
+    expect(result.universalLoginTemplate.upserted).toBe(1);
+
+    const runtime = withRuntimeFallback(ctx.tenantData, {
+      controlPlaneTenantId: CP,
+    });
+    expect(
+      (await runtime.themes.get("t1", "default"))?.colors.primary_button,
+    ).toBe("#123456");
+    expect((await runtime.universalLoginTemplates.get("t1"))?.body).toBe(
+      "<cp-template/>",
+    );
+    expect((await runtime.branding.get("t1"))?.logo_url).toBe(
+      "https://cp.example/l.svg",
+    );
+
+    // A re-sync updates the projected theme in place.
+    await ctx.cpData.themes.update(CP, "default", {
+      colors: { ...theme.colors, primary_button: "#654321" },
+    });
+    await projectControlPlaneDefaults(ctx.config, "t1");
+    expect(
+      (await runtime.themes.get("t1", "default"))?.colors.primary_button,
+    ).toBe("#654321");
   });
 });

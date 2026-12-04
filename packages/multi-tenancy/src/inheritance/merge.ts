@@ -1,5 +1,6 @@
 import type {
   Action,
+  Branding,
   ConfigOverride,
   ConfigScope,
   Connection,
@@ -11,6 +12,13 @@ import {
   isInheritableHook,
   mergeResourceServerScopes,
 } from "../middleware/settings-inheritance";
+import {
+  NON_INHERITED_BRANDING_FIELDS,
+  mergeInheritedFields,
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+  sharesBranding,
+} from "authhero";
 import {
   ConfigEntity,
   ConfigRows,
@@ -38,6 +46,10 @@ export function effectiveScope(
   switch (entity) {
     case "connection":
     case "emailProvider":
+    // Read-time inheritance falls back to the control plane's branding and
+    // theme field by field.
+    case "branding":
+    case "theme":
       return "shared";
     case "resourceServer":
     case "action":
@@ -185,6 +197,10 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
   let resourceServers = new Map<string, ResourceServer>();
   const hooks = new Map<string, Hook>();
   const actions = new Map<string, Action>();
+  // Branding of the ancestors, merged field by field, and whether one of them
+  // allows no changes (`override: "none"`), which stops the merge below it.
+  let ancestorBranding: Publishable | null = null;
+  let brandingLocked = false;
 
   layers.forEach((layer, index) => {
     const isOwn = index === layers.length - 1;
@@ -229,18 +245,58 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
     for (const entity of [
       "emailProvider",
       "branding",
+      "theme",
       "promptSettings",
     ] as const) {
-      const row = layer[entity];
+      // A theme has no publishing columns, so it reads as unset scope.
+      const row = layer[entity] as Publishable | null;
       if (!row) continue;
+      // A theme has no scope of its own and is shared with the branding.
+      if (entity === "theme" && !isOwn && !sharesBranding(layer.branding)) {
+        continue;
+      }
       if (isOwn || effectiveScope(entity, row) !== "local") {
         if (!isOwn && effectiveScope(entity, row) === "platform") {
           hidden.add(`${entity}:singleton`);
         }
-        (out as unknown as Record<string, unknown>)[entity] = row;
+        if (entity === "branding" && !isOwn) {
+          if (!brandingLocked) {
+            ancestorBranding = ancestorBranding
+              ? mergeInheritedFields<Publishable>(ancestorBranding, row)
+              : row;
+            brandingLocked = effectiveOverride(row) === "none";
+          }
+        } else {
+          // A theme row replaces the one above as a whole.
+          (out as unknown as Record<string, unknown>)[entity] = row;
+        }
       }
     }
   });
+
+  // Branding merges field by field, without the fields a child never
+  // inherits (legal links, the ancestors' publishing fields). A locked
+  // ancestor row wins whole and keeps `override`/`enforce`, so the sync
+  // applies it over the tenant's own.
+  const tenantLayer = layers[layers.length - 1]!;
+  if (ancestorBranding && brandingLocked) {
+    const locked = { ...(ancestorBranding as Record<string, unknown>) };
+    for (const field of NON_INHERITED_BRANDING_FIELDS) {
+      if (field !== "override" && field !== "enforce") delete locked[field];
+    }
+    out.branding = locked as Branding;
+  } else if (ancestorBranding) {
+    out.branding = resolveInheritedBranding(
+      ancestorBranding as Branding,
+      tenantLayer.branding,
+    );
+  }
+
+  // An inherited theme gives way to the tenant's own branding where both set
+  // the same value (logo, colours, background, font).
+  if (!tenantLayer.theme && out.theme) {
+    out.theme = resolveInheritedTheme(out.theme, null, tenantLayer.branding);
+  }
 
   const ownStrategies = new Set(
     layers[layers.length - 1]!.connections.map((c) => c.strategy),

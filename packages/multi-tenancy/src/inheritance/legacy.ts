@@ -4,6 +4,11 @@ import {
   mergeConnectionWithFallback,
   mergeResourceServerWithFallback,
 } from "../middleware/settings-inheritance";
+import {
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+  sharesBranding,
+} from "authhero";
 import { ConfigRows } from "./types";
 
 function secretsToMap(
@@ -74,8 +79,14 @@ export function computeLegacyConfig(
       resolveLegacyAction(a, controlPlane.actions),
     ),
     emailProvider: tenant.emailProvider ?? controlPlane.emailProvider,
-    // Branding and prompt settings are not merged at read time.
-    branding: tenant.branding,
+    // Branding merges field by field and the theme is inherited as a row,
+    // as at runtime; prompt settings are not merged at read time.
+    branding: sharesBranding(controlPlane.branding)
+      ? resolveInheritedBranding(controlPlane.branding, tenant.branding)
+      : tenant.branding,
+    theme: sharesBranding(controlPlane.branding)
+      ? resolveInheritedTheme(controlPlane.theme, tenant.theme, tenant.branding)
+      : tenant.theme,
     promptSettings: tenant.promptSettings,
   };
 }

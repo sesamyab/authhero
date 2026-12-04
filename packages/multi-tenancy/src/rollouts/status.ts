@@ -25,7 +25,7 @@ export interface ConfigSyncStatus {
   chain: string[];
   /**
    * Which ancestor published each inherited row, keyed by the id the row has
-   * in this tenant (`con_sy...`, singletons by `emailProvider`, `branding` and
+   * in this tenant (`con_sy...`, singletons by `emailProvider`, `branding`, `theme` and
    * `promptSettings`). Platform rows are left out: a child never sees them.
    */
   inherited: Record<string, string>;
@@ -102,6 +102,9 @@ export async function getConfigSyncStatus(
     }
     if (rows.branding && published("branding", rows.branding)) {
       inherited.branding = ancestor;
+    }
+    if (rows.theme && published("theme", rows.theme)) {
+      inherited.theme = ancestor;
     }
     if (
       rows.promptSettings &&

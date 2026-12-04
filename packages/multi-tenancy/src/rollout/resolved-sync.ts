@@ -9,6 +9,7 @@ import {
   KeyRing,
   PromptSetting,
   ResourceServer,
+  Theme,
   actionInsertSchema,
   brandingSchema,
   canDecrypt,
@@ -21,6 +22,7 @@ import {
   isSyncedRowId,
   promptSettingSchema,
   resourceServerInsertSchema,
+  themeSchema,
 } from "authhero";
 import { resolveTenantChain } from "../inheritance/chain";
 import { mergeConfig } from "../inheritance/merge";
@@ -64,6 +66,11 @@ export interface ResolvedConfigBlock {
   hooks: Hook[];
   emailProvider: EmailProvider | null;
   branding: Branding | null;
+  /**
+   * The ancestors' `default` theme. Left out when there is none, so blocks
+   * built before themes were inherited keep their hash.
+   */
+  theme?: Theme | null;
   promptSettings: PromptSetting | null;
   /** `<entity>:<key>` of rows from `platform`-scoped ancestor rows. */
   hidden: string[];
@@ -182,6 +189,7 @@ export async function buildResolvedConfigBlock(
     hooks: merged.hooks,
     emailProvider: merged.emailProvider,
     branding: merged.branding,
+    ...(merged.theme ? { theme: merged.theme } : {}),
     promptSettings: merged.promptSettings,
     hidden: merged.hidden,
     deletes: options.deletes ?? [],
@@ -265,7 +273,7 @@ export interface ApplyResolvedBlockResult {
   status: "applied" | "up-to-date" | "dry-run";
   hash: string;
   entities: Record<
-    SyncEntity | "emailProvider" | "branding" | "promptSettings",
+    SyncEntity | "emailProvider" | "branding" | "theme" | "promptSettings",
     SyncEntityOutcome
   >;
   /** `<entity>:<key>` of rows that would be/were added, changed or deleted. */
@@ -324,6 +332,7 @@ export async function applyResolvedConfigBlock(
       hook: emptyOutcome(),
       emailProvider: emptyOutcome(),
       branding: emptyOutcome(),
+      theme: emptyOutcome(),
       promptSettings: emptyOutcome(),
     },
     changes: [],
@@ -664,6 +673,30 @@ export async function applyResolvedConfigBlock(
         if (current.font && !desired.font) next.font = { url: null };
         await target.branding.set(tenantId, next as Branding);
       }
+      return "changed";
+    });
+  }
+  // A theme has no publishing columns of its own and follows the branding: the
+  // tenant gets the parent's theme when it has none, keeps its own otherwise,
+  // and has it replaced while the parent's branding is locked. Like branding,
+  // a copy the tenant received is its own afterwards, so later changes of the
+  // parent's theme reach it only while the parent locks its branding.
+  if (block.theme) {
+    await attempt("theme", "singleton", async () => {
+      const parsed = themeSchema.parse({ ...block.theme, themeId: "default" });
+      const { themeId: _themeId, ...desired } = parsed;
+      const existing = await target.themes.get(tenantId, "default");
+      if (!existing) {
+        if (!dryRun) await target.themes.create(tenantId, desired, "default");
+        return "added";
+      }
+      if (
+        !(block.branding && locked(block.branding)) ||
+        sameAs(themeSchema, existing, parsed)
+      ) {
+        return "unchanged";
+      }
+      if (!dryRun) await target.themes.update(tenantId, "default", desired);
       return "changed";
     });
   }
