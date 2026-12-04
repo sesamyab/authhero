@@ -22,12 +22,78 @@ import { DEFAULT_THEME } from "../../constants/defaultTheme";
 import { locales } from "../../i18n";
 import { buildPreviewScreen, PREVIEW_SCREEN_IDS } from "./branding-preview";
 import { HTTPException } from "hono/http-exception";
+import {
+  readInheritedBranding,
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+} from "../../helpers/branding-inheritance";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
 const universalLoginTemplateSchema = z.object({
   body: z.string(),
 });
+const getInherited = defineRoute({
+  route: createRoute({
+    tags: ["branding"],
+    method: "get",
+    path: "/inherited",
+    request: {
+      headers: z.object({
+        "tenant-id": z.string().optional(),
+      }),
+    },
+    security: [
+      {
+        Bearer: ["read:branding"],
+      },
+    ],
+    responses: {
+      200: {
+        content: {
+          "application/json": {
+            schema: z.object({
+              control_plane_tenant_id: z.string().nullable(),
+              inherited: z.object({
+                branding: brandingSchema.nullable(),
+                theme: themeSchema.nullable(),
+                universal_login_template:
+                  universalLoginTemplateSchema.nullable(),
+              }),
+              own: z.object({
+                branding: z.boolean(),
+                theme: z.boolean(),
+                universal_login_template: z.boolean(),
+              }),
+            }),
+          },
+        },
+        description:
+          "AuthHero extension. The branding, default theme and universal login template this tenant inherits from its control plane, and which of them the tenant stores itself. Branding is merged field by field at runtime (terms and privacy links are not inherited). The theme and template are inherited whole; the tenant's own branding logo, colours, background and font win over an inherited theme. `control_plane_tenant_id` is null when the tenant inherits nothing, including when the control plane's branding has `scope: \"local\"`.",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const [inherited, branding, theme, template] = await Promise.all([
+      readInheritedBranding(ctx.env.data, tenantId),
+      ctx.env.data.branding.get(tenantId),
+      ctx.env.data.themes.get(tenantId, "default"),
+      ctx.env.data.universalLoginTemplates.get(tenantId).catch(() => null),
+    ]);
+    const { control_plane_tenant_id, ...values } = inherited;
+    return ctx.json({
+      control_plane_tenant_id,
+      inherited: values,
+      own: {
+        branding: !!branding,
+        theme: !!theme,
+        universal_login_template: !!template,
+      },
+    });
+  },
+});
+
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["branding"],
@@ -160,7 +226,12 @@ const getTemplatesUniversalLogin = defineRoute({
       return ctx.json(template);
     }
 
-    return ctx.json({ body: DEFAULT_UNIVERSAL_LOGIN_TEMPLATE });
+    // A child tenant renders with its control plane's template.
+    const { universal_login_template: inherited } = await readInheritedBranding(
+      ctx.env.data,
+      tenantId,
+    );
+    return ctx.json(inherited ?? { body: DEFAULT_UNIVERSAL_LOGIN_TEMPLATE });
   },
 });
 
@@ -321,11 +392,17 @@ const postTemplatesUniversalLoginPreview = defineRoute({
     } = ctx.req.valid("json");
     const tenantId = requireTenantId(ctx);
 
-    const [branding, theme, storedTemplate] = await Promise.all([
+    const [ownBranding, ownTheme, ownTemplate, inherited] = await Promise.all([
       ctx.env.data.branding.get(tenantId),
       ctx.env.data.themes.get(tenantId, "default"),
       ctx.env.data.universalLoginTemplates.get(tenantId).catch(() => null),
+      readInheritedBranding(ctx.env.data, tenantId),
     ]);
+    // Render what the login page renders: the tenant's own values over the
+    // ones it inherits from its control plane, then the built-in defaults.
+    const branding = resolveInheritedBranding(inherited.branding, ownBranding);
+    const theme = resolveInheritedTheme(inherited.theme, ownTheme, ownBranding);
+    const storedTemplate = ownTemplate ?? inherited.universal_login_template;
 
     // Live form overrides win over stored values so the preview matches what
     // the admin is editing.
@@ -374,6 +451,7 @@ export const brandingRoutes = new OpenAPIHono<{
   Variables: Variables;
 }>({ defaultHook: managementValidationHook })
   .openapiRoutes([
+    getInherited,
     getRoot,
     patchRoot,
     getTemplatesUniversalLogin,
