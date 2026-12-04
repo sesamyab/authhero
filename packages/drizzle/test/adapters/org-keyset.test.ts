@@ -75,6 +75,20 @@ describe("organization keyset pagination (from/take)", () => {
       expect(seen).toHaveLength(25);
       expect(pages).toBe(3);
     });
+
+    it("filters offset (page/per_page) paging by organization too", async () => {
+      const res = await data.invites.list(tenantId, {
+        q: "organization_id:org-b",
+        page: 0,
+        per_page: 10,
+        include_totals: true,
+      });
+      expect(res.invites).toHaveLength(3);
+      expect(
+        res.invites.every((invite) => invite.organization_id === "org-b"),
+      ).toBe(true);
+      expect(res.length).toBe(3);
+    });
   });
 
   describe("enabled connections", () => {

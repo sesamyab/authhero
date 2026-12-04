@@ -11,6 +11,7 @@ import {
   TenantInvitation,
   TenantInvitationInput,
   TenantInvitationNotFoundError,
+  TenantInvitationsNotConfiguredError,
   TenantMember,
   TenantMembersBackend,
   TenantMembersListResult,
@@ -273,10 +274,16 @@ export function createLocalTenantMembersBackend(
       params: TenantMembersPageParams = {},
     ): Promise<TenantInvitation[]> {
       const org = await resolveOrg(tenantId);
+      // Filter by org in the query: the control-plane tenant holds every
+      // team's invitations, so fetching a page of all of them and filtering
+      // here drops this org's invites once the tenant has more than a page.
       const result = await data.invites.list(controlPlaneTenantId, {
         page: params.page ?? 0,
         per_page: params.per_page ?? 100,
+        q: `organization_id:${escapeLuceneValue(org.id)}`,
       });
+      // Defensive: adapters that ignore `q` (DynamoDB) must not hand back
+      // other organizations' invitations.
       return result.invites.filter(
         (invite) => invite.organization_id === org.id,
       );
@@ -288,9 +295,7 @@ export function createLocalTenantMembersBackend(
     ): Promise<TenantInvitation> {
       const org = await resolveOrg(tenantId);
       if (!options.invitationClientId) {
-        throw new Error(
-          "Cannot create invitation: no invitation client id is configured for tenant-members.",
-        );
+        throw new TenantInvitationsNotConfiguredError();
       }
 
       const inviteId = generateInviteId();

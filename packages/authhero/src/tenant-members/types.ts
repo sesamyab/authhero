@@ -114,6 +114,20 @@ export class TenantOrganizationNotFoundError extends TenantMembersNotFoundError 
   }
 }
 
+/**
+ * The deployment has no invitation client id configured, so an invitation link
+ * cannot be built. A configuration problem, not a bad request: the management
+ * route answers 501 with this message so an operator can see what to set.
+ */
+export class TenantInvitationsNotConfiguredError extends Error {
+  constructor() {
+    super(
+      "Team invitations are not configured on this deployment: set the tenant-members invitation client id (invitationClientId).",
+    );
+    this.name = "TenantInvitationsNotConfiguredError";
+  }
+}
+
 /** The invitation does not exist, or belongs to a different tenant's team. */
 export class TenantInvitationNotFoundError extends TenantMembersNotFoundError {
   constructor(invitationId: string) {

@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { createTenantMembersRoutes } from "./tenant-members";
-import type { TenantMembersBackend } from "../../tenant-members/types";
+import {
+  TenantInvitationsNotConfiguredError,
+  type TenantMembersBackend,
+} from "../../tenant-members/types";
 
 function recordingBackend(): TenantMembersBackend {
   return {
@@ -91,5 +94,24 @@ describe("/api/v2/tenant-members org-claim pin", () => {
     );
     expect(res.status).toBe(403);
     expect(backend.createInvitation).not.toHaveBeenCalled();
+  });
+});
+
+describe("/api/v2/tenant-members invitations", () => {
+  it("answers 501 with what is missing when invitations are not configured", async () => {
+    const backend = recordingBackend();
+    backend.createInvitation = vi.fn(async () => {
+      throw new TenantInvitationsNotConfiguredError();
+    });
+    const app = makeApp({ tenant_id: "acme", org_name: "acme" }, backend);
+    const res = await app.fetch(
+      new Request("http://x/tenant-members/invitations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ invitee: { email: "x@acme.com" } }),
+      }),
+    );
+    expect(res.status).toBe(501);
+    expect(await res.text()).toMatch(/invitation client id/i);
   });
 });
