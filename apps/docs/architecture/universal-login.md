@@ -65,4 +65,10 @@ The `/u2/` pages can also run inside an `<iframe>` on the application's own site
 
 For details on customizing the login experience, see [UI Widget](/customization/ui-widget/) in the Customization section.
 
-To customize the page chrome around the widget — logo, dark-mode toggle, language picker, legal links, and content above/below the card — see [Page Templates (Liquid)](/customization/ui-widget/liquid-templates).
+### Page chrome
+
+The `/u2/` page is a column: an optional header bar, the centred `.ah-page` column holding the card, and a footer bar. The default footer carries the terms and privacy links, the "powered by" mark, the theme switch (auto, light, dark) and the language picker, at every width; on a phone it stacks centred. The bars are in normal flow, so they never cover the card, and `page_layout` aligns the card inside the column without any breakpoint moving it.
+
+The language picker's options are plain links built on the server (the current URL with `ui_locales` set), so switching language works without JavaScript and keeps the login state.
+
+Everything around the card comes from the tenant's [page template](/customization/ui-widget/liquid-templates): header and footer bars with `start`/`center`/`end` zones, a flat or card surface, legal links as a sentence, and a template library in the admin. The older `logo_placement` setting is deprecated but still honoured.
