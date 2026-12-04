@@ -21,7 +21,15 @@
       "embeddedBrowserTitle": "Musíte se stále přihlašovat?",
       "embeddedBrowserText": "Právě se nacházíte v prohlížeči ${browserName}. Tento prohlížeč vás často odhlašuje, proto doporučujeme použít výchozí prohlížeč telefonu.",
       "privateBrowsingTitle": "Zjištěno anonymní prohlížení",
-      "privateBrowsingText": "Zdá se, že používáte anonymní okno. Možná se budete muset přihlašovat pokaždé znovu, protože relace se po zavření okna nepamatuje."
+      "privateBrowsingText": "Zdá se, že používáte anonymní okno. Možná se budete muset přihlašovat pokaždé znovu, protože relace se po zavření okna nepamatuje.",
+      "languageLabel": "Jazyk",
+      "doneText": "Hotovo",
+      "themeLabel": "Motiv",
+      "themeAutoText": "Automaticky",
+      "themeLightText": "Světlý",
+      "themeDarkText": "Tmavý",
+      "legalLinksLabel": "Právní informace",
+      "legalSentenceText": "Pokračováním souhlasíte s ${terms} a ${privacy}."
     },
     "account": {
       "title": "Nastavení účtu",

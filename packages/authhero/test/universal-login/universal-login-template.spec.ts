@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   applyUniversalLoginTemplate,
+  renderUniversalLoginTemplate,
   validateUniversalLoginTemplate,
   templateMountsWidget,
   templateIsFullDocument,
@@ -29,22 +30,17 @@ const baseOpts: TemplateSlotOptions & {
 };
 
 describe("applyUniversalLoginTemplate (Liquid)", () => {
-  it("renders the default template with widget + corner chips", async () => {
+  it("renders the default template: widget and a footer bar", async () => {
     const html = await applyUniversalLoginTemplate(
       DEFAULT_UNIVERSAL_LOGIN_TEMPLATE,
       baseOpts,
     );
-    // Widget mount
     expect(html).toContain("data-authhero-widget-container");
     expect(html).toContain("<!--WIDGET-->");
-    // In-flow stack regions
-    expect(html).toContain('data-ah-slot="above-widget"');
-    expect(html).toContain('data-ah-slot="below-widget"');
-    // Corner chips
-    expect(html).toContain('data-ah-slot="top-left"'); // logo
-    expect(html).toContain('data-ah-slot="top-right"'); // settings
-    expect(html).toContain('data-ah-slot="bottom-left"'); // powered-by
-    expect(html).toContain('data-ah-slot="bottom-right"'); // legal
+    expect(html).toContain('<footer class="ah-bar ah-bar--bottom ah-bar--bar"');
+    // No header without the deprecated chip placement, and no corner chips.
+    expect(html).not.toContain("<header");
+    expect(html).not.toContain('data-ah-slot="top-left"');
   });
 
   it("is backward compatible with the old flat token template", async () => {
@@ -221,5 +217,255 @@ describe("templateMountsWidget", () => {
     expect(templateMountsWidget("{%-auth0:widget-%}")).toBe(true);
     expect(templateMountsWidget("{% auth0 : widget %}")).toBe(true);
     expect(templateMountsWidget("no widget here")).toBe(false);
+  });
+});
+
+/** One zone of a bar (the markup up to the next zone or the bar's end). */
+function zone(html: string, name: "start" | "center" | "end"): string {
+  const start = html.indexOf(`ah-bar__zone--${name}`);
+  if (start < 0) return "";
+  const next = html.indexOf("ah-bar__zone--", start + 15);
+  return html.slice(start, next < 0 ? undefined : next);
+}
+
+describe("authhero:bar", () => {
+  it("puts each element in its default zone, whatever the order", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}
+{% authhero:bar position="bottom" %}
+  {% authhero:language-picker %}
+  {% authhero:dark-mode-toggle %}
+  {% authhero:powered-by %}
+  {% authhero:legal %}
+{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(zone(html, "start")).toContain('class="ah-legal ah-legal--links"');
+    expect(zone(html, "center")).toContain('class="ah-powered"');
+    expect(zone(html, "end")).toContain('class="ah-theme"');
+    expect(zone(html, "end")).toContain('class="ah-lang-btn"');
+  });
+
+  it("lets zone= override the default zone", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="top" %}{% authhero:logo zone="center" %}{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(zone(html, "center")).toContain('class="ah-bar-logo"');
+    expect(zone(html, "start")).not.toContain("ah-bar-logo");
+  });
+
+  it("puts free HTML in the start zone", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="top" %}<a href="/help">Help</a>{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(zone(html, "start")).toContain('<a href="/help">Help</a>');
+  });
+
+  it("renders the variant and position as classes", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="top" variant="band" %}{% authhero:logo %}{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(html).toContain('<header class="ah-bar ah-bar--top ah-bar--band"');
+  });
+
+  it("renders nothing for an empty bar", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="top" %}{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(html).not.toContain("ah-bar");
+  });
+
+  it("hoists bars out of a body fragment", async () => {
+    const parts = await renderUniversalLoginTemplate(
+      `{% authhero:bar position="top" %}{% authhero:logo %}{% endauthhero:bar %}
+{% auth0:widget %}
+{% authhero:bar position="bottom" %}{% authhero:legal %}{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(parts.topBar).toContain('<header class="ah-bar ah-bar--top');
+    expect(parts.bottomBar).toContain('<footer class="ah-bar ah-bar--bottom');
+    expect(parts.body).toContain("data-authhero-widget-container");
+    expect(parts.body).not.toContain("ah-bar");
+  });
+
+  it("keeps an under bar in place, right under the card", async () => {
+    const parts = await renderUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="bottom" variant="under" %}{% authhero:legal %}{% endauthhero:bar %}`,
+      baseOpts,
+    );
+    expect(parts.bottomBar).toBe("");
+    expect(parts.body).toContain("ah-bar--under");
+    expect(parts.body.indexOf("data-authhero-widget-container")).toBeLessThan(
+      parts.body.indexOf("ah-bar--under"),
+    );
+  });
+
+  it("renders bars in place in a full document", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `<!DOCTYPE html><html><head>{%- auth0:head -%}</head><body>{% auth0:widget %}{% authhero:bar position="bottom" %}{% authhero:legal %}{% endauthhero:bar %}</body></html>`,
+      baseOpts,
+    );
+    expect(html).toMatch(
+      /data-authhero-widget-container[\s\S]*<footer class="ah-bar/,
+    );
+  });
+
+  it("builds language links from the current URL, keeping every param", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="bottom" %}{% authhero:language-picker %}{% endauthhero:bar %}`,
+      {
+        ...baseOpts,
+        currentUrl: "/u2/login/identifier?state=abc&ui_locales=en",
+      },
+    );
+    expect(html).toContain(
+      'href="/u2/login/identifier?state=abc&amp;ui_locales=sv"',
+    );
+    expect(html).toContain('hreflang="sv"');
+    expect(html).toMatch(
+      /<a [^>]*aria-current="true"[^>]*hreflang="en"|hreflang="en"[^>]*aria-current="true"/,
+    );
+  });
+
+  it("hides the theme switch when the tenant locked the scheme", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:bar position="bottom" %}{% authhero:legal %}{% authhero:dark-mode-toggle %}{% endauthhero:bar %}`,
+      { ...baseOpts, darkModeToggle: false },
+    );
+    expect(html).not.toContain('class="ah-theme"');
+    expect(html).toContain("ah-legal");
+  });
+});
+
+describe("legacy element tags outside a bar", () => {
+  it("still render the fixed corner chips", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{%- auth0:widget -%}{%- authhero:logo -%}{%- authhero:settings -%}{%- authhero:powered-by -%}{%- authhero:legal -%}`,
+      baseOpts,
+    );
+    expect(html).toContain('data-ah-slot="top-left"');
+    expect(html).toContain('data-ah-slot="top-right"');
+    expect(html).toContain('data-ah-slot="bottom-left"');
+    expect(html).toContain('data-ah-slot="bottom-right"');
+    expect(html).not.toContain('class="ah-bar');
+  });
+});
+
+describe("footer tags", () => {
+  it.each(["auth0:footer", "authhero:footer"])(
+    "{%% %s %%} renders the default footer bar, hoisted",
+    async (tag) => {
+      const parts = await renderUniversalLoginTemplate(
+        `{% auth0:widget %}{% ${tag} %}`,
+        baseOpts,
+      );
+      expect(parts.bottomBar).toContain('<footer class="ah-bar ah-bar--bottom');
+      expect(parts.bottomBar).toContain("ah-legal");
+      expect(parts.bottomBar).toContain("ah-powered");
+      expect(parts.body).not.toContain("ah-bar");
+    },
+  );
+
+  it("{% auth0:footer %} renders nothing in a full document", async () => {
+    const html = await applyUniversalLoginTemplate(
+      `<!DOCTYPE html><html><head>{%- auth0:head -%}</head><body>{%- auth0:widget -%}<footer>{%- auth0:footer -%}</footer></body></html>`,
+      baseOpts,
+    );
+    expect(html).toContain("<footer></footer>");
+    expect(html).not.toContain("ah-bar");
+  });
+});
+
+describe("auth0:widget attributes", () => {
+  it('surface="none" drops the card', async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget surface="none" %}`,
+      baseOpts,
+    );
+    expect(html).toContain('data-surface="none"');
+  });
+
+  it('powered-by="inside" puts the trust mark in the card', async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget powered-by="inside" %}`,
+      baseOpts,
+    );
+    expect(html).toContain('data-powered-by="inside"');
+    expect(html).toContain('class="ah-card-foot"');
+    expect(html).toContain("https://cdn.example.com/trust.png");
+  });
+});
+
+describe("authhero:legal variants", () => {
+  it('variant="sentence" renders one sentence with both links', async () => {
+    const html = await applyUniversalLoginTemplate(
+      `{% auth0:widget %}{% authhero:legal variant="sentence" %}`,
+      { ...baseOpts, privacyUrl: "https://example.com/privacy" },
+    );
+    expect(html).toContain('<p class="ah-legal ah-legal--sentence"');
+    expect(html).toContain('href="https://example.com/terms"');
+    expect(html).toContain('href="https://example.com/privacy"');
+    expect(html).not.toContain("{terms}");
+  });
+});
+
+describe("block tag validation", () => {
+  it("rejects an unclosed bar", () => {
+    expect(
+      validateUniversalLoginTemplate(
+        `{% auth0:widget %}{% authhero:bar position="top" %}{% authhero:logo %}`,
+      ).valid,
+    ).toBe(false);
+  });
+
+  it("rejects a mismatched end tag", () => {
+    expect(
+      validateUniversalLoginTemplate(
+        `{% authhero:bar %}{% auth0:widget %}{% endauthhero:footer %}`,
+      ).valid,
+    ).toBe(false);
+  });
+
+  it("accepts every admin preset shape", () => {
+    expect(
+      validateUniversalLoginTemplate(
+        `{% auth0:widget %}{% authhero:bar position="bottom" %}{% authhero:legal %}{% endauthhero:bar %}`,
+      ),
+    ).toEqual({ valid: true });
+  });
+});
+
+describe("deprecated logo_placement: chip", () => {
+  it("adds no header to the default template", async () => {
+    const parts = await renderUniversalLoginTemplate(
+      DEFAULT_UNIVERSAL_LOGIN_TEMPLATE,
+      {
+        ...baseOpts,
+        theme: { page_background: { logo_placement: "chip" } } as never,
+      },
+    );
+    expect(parts.topBar ?? "").toBe("");
+  });
+});
+
+describe("logo in a bar", () => {
+  it("renders both the light and the dark image", async () => {
+    const parts = await renderUniversalLoginTemplate(
+      `{% authhero:bar position="top" %}{% authhero:logo %}{% endauthhero:bar %}
+{% auth0:widget %}`,
+      {
+        ...baseOpts,
+        logoUrl: "https://example.com/logo.png",
+        logoUrlDark: "https://example.com/logo-dark.png",
+      },
+    );
+    expect(zone(parts.topBar, "start")).toContain('class="ah-bar-logo"');
+    expect(parts.topBar).toContain(
+      'class="ah-logo-img ah-logo-img--dark" src="https://example.com/logo-dark.png"',
+    );
   });
 });

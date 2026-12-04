@@ -21,7 +21,15 @@
       "embeddedBrowserTitle": "Pitääkö sinun kirjautua jatkuvasti sisään?",
       "embeddedBrowserText": "Olet tällä hetkellä osoitteessa ${browserName}. Tämä selain kirjautuu usein ulos, joten suosittelemme käyttämään sen sijaan puhelimen oletusselainta.",
       "privateBrowsingTitle": "Yksityinen selaus havaittu",
-      "privateBrowsingText": "Näytät käyttävän yksityistä ikkunaa. Sinun on ehkä kirjauduttava sisään uudelleen joka kerta, koska istuntoasi ei muisteta ikkunan sulkemisen jälkeen."
+      "privateBrowsingText": "Näytät käyttävän yksityistä ikkunaa. Sinun on ehkä kirjauduttava sisään uudelleen joka kerta, koska istuntoasi ei muisteta ikkunan sulkemisen jälkeen.",
+      "languageLabel": "Kieli",
+      "doneText": "Valmis",
+      "themeLabel": "Teema",
+      "themeAutoText": "Automaattinen",
+      "themeLightText": "Vaalea",
+      "themeDarkText": "Tumma",
+      "legalLinksLabel": "Juridiset tiedot",
+      "legalSentenceText": "Jatkamalla hyväksyt ${terms} ja ${privacy}."
     },
     "account": {
       "title": "Tilin asetukset",

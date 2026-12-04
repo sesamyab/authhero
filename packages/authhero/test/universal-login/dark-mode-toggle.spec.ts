@@ -55,9 +55,12 @@ async function render(
   return typeof rendered === "string" ? rendered : String(rendered);
 }
 
-/** Number of dark-mode toggle buttons in the page. */
+/** Number of theme controls (bar switches and legacy chip toggles). */
 const toggleCount = (html: string) =>
-  html.split('<button type="button" data-ah-dm').length - 1;
+  html.split('<div class="ah-theme"').length -
+  1 +
+  html.split('<button type="button" data-ah-dm').length -
+  1;
 
 describe("resolveDarkMode with dark_mode_toggle", () => {
   it("lets the cookie win while the toggle is enabled (default)", () => {
@@ -81,15 +84,16 @@ describe("resolveDarkMode with dark_mode_toggle", () => {
 });
 
 describe("u2 page chrome with dark_mode_toggle", () => {
-  it("renders the toggle in the settings chip and the footer by default", async () => {
-    expect(toggleCount(await render({}))).toBe(2);
+  it("renders the theme switch once, in the footer, by default", async () => {
+    const html = await render({});
+    expect(toggleCount(html)).toBe(1);
+    expect(html).toMatch(/<footer class="ah-bar[^"]*"[\s\S]*class="ah-theme"/);
   });
 
   it("renders no toggle anywhere when disabled, but keeps the language picker", async () => {
     const html = await render({ dark_mode_toggle: false });
     expect(toggleCount(html)).toBe(0);
-    expect(html).toContain("ah-chip-settings");
-    expect(html).toContain('<select aria-label="Language"');
+    expect(html).toContain('class="ah-lang-btn"');
   });
 
   it("renders light despite a dark cookie when locked to light", async () => {

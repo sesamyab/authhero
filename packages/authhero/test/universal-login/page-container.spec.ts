@@ -5,7 +5,9 @@
  * either side from 640px, like v1's `/u` layout — and `page_layout` only
  * aligns the card inside it. Before, "left"/"right" were an 80px offset from
  * the viewport edge, which glued the card to the side of a 2560px screen.
- * The corner chips follow the column's edges the same way.
+ * The margin is padding that shrinks with the viewport, so no breakpoint
+ * moves the card while the window is resized. Legacy corner chips follow the
+ * column's edges the same way.
  */
 import { describe, expect, it } from "vitest";
 import { renderWidgetPageResponse } from "../../src/routes/universal-login/u2-widget-page";
@@ -64,14 +66,12 @@ describe("u2 page — centred page container", () => {
     expect(widget).toBeGreaterThan(page);
   });
 
-  it("matches v1's column: 1295px max, 4rem gutters from 640px", async () => {
+  it("matches v1's column: 1295px max plus a shrinking margin", async () => {
     const css = pageCss(await render());
     expect(css).toContain("--ah-page-max-width: 1295px");
+    expect(css).toContain("--ah-page-margin: clamp(16px, 4vw, 40px)");
     expect(css).toMatch(
-      /\.ah-page\s*\{[^}]*max-width:\s*var\(--ah-page-max-width\)[^}]*margin:\s*0 auto/,
-    );
-    expect(css).toMatch(
-      /@media \(min-width: 640px\)\s*\{\s*\.ah-page\s*\{\s*width:\s*calc\(100% - 88px\)/,
+      /\.ah-page\s*\{[^}]*max-width:\s*calc\(var\(--ah-page-max-width\) \+ 2 \* var\(--ah-page-margin\)\)[^}]*margin:\s*0 auto/,
     );
   });
 
@@ -79,9 +79,9 @@ describe("u2 page — centred page container", () => {
     ["left", "flex-start"],
     ["center", "center"],
     ["right", "flex-end"],
-  ])("aligns a %s layout inside the column", async (layout, justify) => {
+  ])("aligns a %s layout inside the column", async (layout, align) => {
     const css = pageCss(await render({ pageLayout: layout }));
-    expect(css).toContain(`.ah-page { justify-content: ${justify}; }`);
+    expect(css).toContain(`.ah-page { align-items: ${align}; }`);
   });
 
   it("no longer offsets left/right layouts 80px from the viewport edge", () => {
@@ -92,10 +92,13 @@ describe("u2 page — centred page container", () => {
     }
   });
 
-  it("collapses to centred below 768px", async () => {
+  it("keeps a left layout left on narrow screens (no breakpoint jump)", async () => {
     const css = pageCss(await render({ pageLayout: "left" }));
-    expect(css).toMatch(
+    expect(css).not.toMatch(
       /@media \(max-width: 767px\)\s*\{[^@]*\.ah-page\s*\{\s*justify-content:\s*center/,
+    );
+    expect(css).not.toMatch(
+      /^\s*\.ah-page\s*\{\s*align-items:\s*center;\s*\}/m,
     );
   });
 

@@ -13,10 +13,12 @@
  * AuthHero extension of the Auth0 theme format and optional.
  */
 import {
+  barToneFor,
   buildThemePageBackground,
   isLightColor,
 } from "@authhero/widget/page-chrome";
 import type {
+  BarTone,
   BrandingPageBackground,
   ColorsDark,
 } from "@authhero/widget/page-chrome";
@@ -108,6 +110,12 @@ export type DarkPageInputs = {
   hasDarkLogo: boolean;
   /** Any page background image, light or dark (drives the chip surface). */
   hasBgImage: boolean;
+  /**
+   * Text tone of the bars on a solid page background, per scheme, from the
+   * page background colours (both gradient stops). Not light/dark mode: a
+   * dark brand background gets light text in the light scheme too.
+   */
+  barTone: { light: BarTone; dark: BarTone };
 };
 
 export function resolveDarkPageInputs(
@@ -136,6 +144,10 @@ export function resolveDarkPageInputs(
 
   const darkColor = safeColor(pb?.background_color_dark);
   const darkImage = pb?.background_image_url_dark;
+  const lightColors = lightBackgroundColors(
+    pb?.background_color,
+    branding?.colors?.page_background,
+  );
   let darkBackground: string | undefined;
   if (darkColor || darkImage) {
     // Dark colour -> light colour; dark image -> light image. The colour sits
@@ -149,10 +161,7 @@ export function resolveDarkPageInputs(
     );
   } else if (
     !pb?.background_image_url &&
-    lightBackgroundColors(
-      pb?.background_color,
-      branding?.colors?.page_background,
-    ).every((c) => isLightColor(c))
+    lightColors.every((c) => isLightColor(c))
   ) {
     // Without a dark background the light page would stay light behind the
     // dark card, and the chips (white text in dark, no surface without an
@@ -162,7 +171,16 @@ export function resolveDarkPageInputs(
     darkBackground = DEFAULT_DARK_PAGE_BACKGROUND;
   }
 
+  const lightTone = barToneFor(lightColors);
+  // The default dark background is dark, so its bars take light text.
+  const darkTone = darkColor
+    ? barToneFor([darkColor])
+    : darkBackground === DEFAULT_DARK_PAGE_BACKGROUND
+      ? "light"
+      : lightTone;
+
   return {
+    barTone: { light: lightTone, dark: darkTone },
     colorsDark: sanitizeColorsDark(theme?.colors_dark),
     linkColor: safeColor(theme?.colors?.links_focused_components) || undefined,
     darkBackground,
