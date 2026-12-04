@@ -655,11 +655,6 @@ export async function applyResolvedConfigBlock(
       return "changed";
     });
   }
-  // The tenant's own branding before this sync: it wins over a theme the
-  // tenant gets from the parent, as at runtime.
-  const ownBranding = block.theme
-    ? await target.branding.get(tenantId).catch(() => null)
-    : null;
   if (block.branding) {
     await attempt("branding", "singleton", async () => {
       const desired = brandingSchema.parse(block.branding);
@@ -696,9 +691,11 @@ export async function applyResolvedConfigBlock(
       if (!existing) {
         // Unless the parent locks its look, the tenant's own branding logo,
         // colour, background and font are written into the copy.
+        // The tenant's own branding from before this apply wins over the
+        // copy, as at runtime.
         const theme = parentLocks
           ? desired
-          : (resolveInheritedTheme(desired, null, ownBranding) ?? desired);
+          : (resolveInheritedTheme(desired, null, rows.branding) ?? desired);
         if (!dryRun) await target.themes.create(tenantId, theme, "default");
         return "added";
       }

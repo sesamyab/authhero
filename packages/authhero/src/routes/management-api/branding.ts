@@ -24,8 +24,8 @@ import { locales } from "../../i18n";
 import { buildPreviewScreen, PREVIEW_SCREEN_IDS } from "./branding-preview";
 import { HTTPException } from "hono/http-exception";
 import {
+  applyEdits,
   changedFields,
-  mergeInheritedFields,
   readInheritedBranding,
   resolveInheritedBranding,
   resolveInheritedTheme,
@@ -418,9 +418,9 @@ const postTemplatesUniversalLoginPreview = defineRoute({
     // The form sends effective values; the ones that differ from the stored
     // ones are live edits of the tenant's own branding, which win over an
     // inherited theme just as the saved values would.
-    const liveOwnBranding = mergeInheritedFields(
+    const liveOwnBranding = applyEdits(
       ownBranding,
-      changedFields(branding, brandingOverride) as typeof ownBranding,
+      changedFields(branding, brandingOverride),
     );
     const theme = resolveInheritedTheme(
       inherited.theme,

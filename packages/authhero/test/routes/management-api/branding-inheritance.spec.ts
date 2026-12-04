@@ -261,6 +261,29 @@ describe("branding inheritance in the management API", () => {
     expect(html).toContain("#c0ffee");
   });
 
+  it("previews a cleared logo with the inherited theme's logo", async () => {
+    const { request, env } = await setup();
+    await env.data.themes.create(
+      CP,
+      {
+        ...cpTheme,
+        widget: { ...cpTheme.widget, logo_url: "https://cp.example/theme.svg" },
+      },
+      "default",
+    );
+    await env.data.branding.set(CHILD, {
+      logo_url: "https://child.example/own.svg",
+    });
+    const response = await request(
+      CHILD,
+      "/templates/universal-login/preview",
+      { method: "POST", body: { branding: { logo_url: "" } } },
+    );
+    const html = await response.text();
+    expect(html).toContain("https://cp.example/theme.svg");
+    expect(html).not.toContain("https://child.example/own.svg");
+  });
+
   it("accepts a sparse colors patch and null to unset an enum or boolean", async () => {
     const { request, env } = await setup();
     await env.data.branding.set(CHILD, {

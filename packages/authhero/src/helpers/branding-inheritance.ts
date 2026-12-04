@@ -104,6 +104,22 @@ export function resolveInheritedBranding<T>(
 }
 
 /**
+ * `edits` written over `base`, nested, replacing values (an empty string
+ * included, which clears the base value). The branding preview applies the
+ * form's live edits to the tenant's own branding with it.
+ */
+export function applyEdits<T>(base: T | null | undefined, edits: unknown): T {
+  if (!isPlainObject(edits) || !isPlainObject(base)) {
+    return (edits === undefined ? base : edits) as T;
+  }
+  const out: Obj = { ...base };
+  for (const [key, value] of Object.entries(edits)) {
+    out[key] = applyEdits(base[key], value);
+  }
+  return out as T;
+}
+
+/**
  * The fields of `next` that differ from `base`, nested; undefined when none
  * do. The branding preview uses it to find the form's live edits.
  */

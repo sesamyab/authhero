@@ -42,12 +42,13 @@ export function InheritedLabel({
     ? getPath(inheritance.inherited.branding, source)
     : undefined;
   // As at runtime: the dark favicon is not inherited next to the tenant's own
-  // light favicon, stored or being edited.
+  // light favicon: one that differs from the inherited, or the stored one left
+  // unchanged (a Reset of the light favicon makes the dark one inherited).
   if (
     source === "favicon_url_dark" &&
-    (!isUnset(inheritance?.own_branding.favicon_url) ||
-      (!isUnset(favicon) &&
-        favicon !== getPath(inheritance?.inherited.branding, "favicon_url")))
+    !isUnset(favicon) &&
+    (favicon !== getPath(inheritance?.inherited.branding, "favicon_url") ||
+      favicon === inheritance?.own_branding.favicon_url)
   ) {
     inherited = undefined;
   }

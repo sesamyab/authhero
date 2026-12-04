@@ -76,7 +76,7 @@ The management API reports what a tenant inherits with `GET /api/v2/branding/inh
 
 ::: warning Tenants with their own database
 A tenant with its own database (Workers for Platforms) reads the control plane's rows from the copies the defaults sync projects into it. The theme and the universal login template are projected only by versions with theme inheritance, so they are inherited after both the control plane and the tenant worker are upgraded and a new sync has run. Until then the tenant can show the control plane's branding over the built-in default theme. Later control plane changes also reach these tenants at the next sync, not at once.
-For a `synced` tenant the sync stores its own copies: branding merges field by field as above (without the legal links and publishing fields), and a theme the tenant already has is replaced only while the parent's branding is locked (`override: "none"`); otherwise the tenant's own theme is kept.
+For a `synced` tenant the sync stores its own copies: branding merges field by field as above (without the legal links and publishing fields), and a theme the tenant already has is replaced only while the parent's branding is locked (`override: "none"` or `enforce: true`); otherwise the tenant's own theme is kept.
 :::
 
 `control_plane_tenant_id` is `null` when the tenant inherits nothing (no multi-tenancy, the control plane itself, opted out or `synced`). The admin UI uses it to mark inherited values and to reset an override: a branding field is reset by clearing it, a theme with `DELETE /api/v2/branding/themes/default` and a template with `DELETE /api/v2/branding/templates/universal-login`.
