@@ -151,6 +151,30 @@ describe("authorizedHttpClient errors", () => {
   });
 });
 
+describe("authorizedHttpClient headers", () => {
+  it.each([
+    ["a stored token", { connectionMethod: "token", token: "t" } as const],
+    ["a login", { connectionMethod: "login" } as const],
+  ])("sends a PUT body as JSON (%s)", async (_label, config) => {
+    useDomain(config);
+    answerWith(200, "{}");
+
+    await authorizedHttpClient(
+      `https://${DOMAIN}/api/v2/branding/templates/universal-login`,
+      {
+        method: "PUT",
+        headers: new Headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ body: "{% auth0:widget %}" }),
+      },
+    );
+
+    const [, init] = vi.mocked(fetch).mock.calls[0]!;
+    expect(new Headers(init?.headers).get("content-type")).toBe(
+      "application/json",
+    );
+  });
+});
+
 describe("authorizedHttpClient request dedupe", () => {
   it("does not hand an aborted request's promise to a replacement with the same body", async () => {
     useDomain({ connectionMethod: "token", token: "t" });

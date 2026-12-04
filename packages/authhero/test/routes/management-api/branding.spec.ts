@@ -125,7 +125,7 @@ describe("branding", () => {
 
       expect(response.status).toBe(200);
       const body = await response.json();
-      expect(body.body).toContain("{%- auth0:widget -%}");
+      expect(body.body).toContain("{% auth0:widget %}");
     });
 
     it("should set and get universal login template", async () => {
@@ -265,7 +265,7 @@ describe("branding", () => {
 
       expect(getResponse.status).toBe(200);
       const fallbackBody = await getResponse.json();
-      expect(fallbackBody.body).toContain("{%- auth0:widget -%}");
+      expect(fallbackBody.body).toContain("{% auth0:widget %}");
     });
   });
 

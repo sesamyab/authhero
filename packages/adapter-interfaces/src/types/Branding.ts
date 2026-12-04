@@ -37,8 +37,10 @@ export const brandingSchema = z.object({
   // overrides this at runtime, unless `dark_mode_toggle` is false.
   dark_mode: z.enum(["dark", "light", "auto"]).optional(),
   // AuthHero-specific: whether users may switch light/dark mode on the
-  // universal login page. Unset means true. When false the toggle is hidden,
-  // the ah-dark-mode cookie is ignored and `dark_mode` applies as set.
+  // universal login page. Unset means true. When false the scheme is locked:
+  // the ah-dark-mode cookie is ignored, `dark_mode` applies as set, and the
+  // theme switch is hidden since it could do nothing. To only hide the switch,
+  // leave `{% authhero:dark-mode-toggle %}` out of the page template.
   dark_mode_toggle: z.boolean().optional(),
   // AuthHero-specific: tenant-wide default terms-of-service and privacy-policy
   // URLs shown on the universal login page. A client's `tos_uri` /

@@ -21,7 +21,15 @@
       "embeddedBrowserTitle": "Må du fortsette å logge inn?",
       "embeddedBrowserText": "Du er for øyeblikket inne på ${browserName}. Denne nettleseren logger deg ofte ut, så vi anbefaler at du bruker telefonens standardnettleser i stedet.",
       "privateBrowsingTitle": "Privat nettlesing oppdaget",
-      "privateBrowsingText": "Du ser ut til å bruke et privat vindu. Du må kanskje logge inn på nytt hver gang, fordi økten din ikke huskes når vinduet lukkes."
+      "privateBrowsingText": "Du ser ut til å bruke et privat vindu. Du må kanskje logge inn på nytt hver gang, fordi økten din ikke huskes når vinduet lukkes.",
+      "languageLabel": "Språk",
+      "doneText": "Ferdig",
+      "themeLabel": "Tema",
+      "themeAutoText": "Auto",
+      "themeLightText": "Lyst",
+      "themeDarkText": "Mørkt",
+      "legalLinksLabel": "Juridisk",
+      "legalSentenceText": "Ved å fortsette godtar du ${terms} og ${privacy}."
     },
     "account": {
       "title": "Kontoinnstillinger",

@@ -132,11 +132,11 @@ function StyleTab() {
         />
         <BooleanInput
           source="dark_mode_toggle"
-          label="Let users switch light/dark mode"
+          label="Let visitors choose light or dark"
           // Unset means enabled, matching the server default. BooleanInput
           // otherwise defaults a missing value to false.
           defaultValue={true}
-          helperText="When off, the toggle is hidden and the scheme above always applies, even for users who switched before. Use it to keep the page light until a dark variant of your branding is ready."
+          helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
         />
       </div>
     </div>

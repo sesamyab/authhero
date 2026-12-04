@@ -1,11 +1,10 @@
 /**
- * Phone chrome for the u2 login page.
+ * Page chrome for the u2 login page: the footer bar.
  *
- * Below 480px the floating corner chips have nowhere to go — the widget fills
- * the screen, so a fixed pill either covers the form or gets dropped. They
- * used to be dropped: terms and the trust mark simply vanished on phones and
- * the settings chip sat on top of the card. They're now replaced by a footer
- * bar carrying the same content.
+ * The default page renders one footer bar at every width — legal links at the
+ * start, the trust mark in the centre, theme and language at the end. On a
+ * phone it stacks centred. (It replaced the floating corner chips and the
+ * separate phone-only footer.)
  *
  * The chrome itself lives in @authhero/widget/page-chrome so the widget demo
  * renders the identical markup; these tests pin the authhero side of that
@@ -28,10 +27,10 @@ const POWERED_BY = {
   height: 14,
 };
 
-/** Extract the <=480px blocks from the page's inline stylesheet. */
-function mobileCss(html: string): string {
+/** Extract the `@media (max-width: <px>px)` blocks from the page CSS. */
+function mobileCss(html: string, px = 480): string {
   const blocks: string[] = [];
-  const re = /@media\s*\(max-width:\s*480px\)\s*\{/g;
+  const re = new RegExp(`@media\\s*\\(max-width:\\s*${px}px\\)\\s*\\{`, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     let depth = 1;
@@ -98,41 +97,44 @@ describe("u2 page — powered-by logo", () => {
     expect(html).not.toContain(DARK);
   });
 
-  it("emits light and dark images in both the chip and the footer", async () => {
+  it("emits light and dark images in the footer", async () => {
     const html = await render({
       termsAndConditionsUrl: TERMS,
       poweredByLogo: { ...POWERED_BY, darkUrl: DARK },
     });
-    const chip = html.slice(
-      html.indexOf('<div class="ah-chip ah-chip-trust'),
-      html.indexOf("</div>", html.indexOf('<div class="ah-chip ah-chip-trust')),
+    const footer = footerBar(html);
+    expect(footer).toContain('<span class="ah-powered">');
+    expect(footer).toContain(
+      `class="ah-trust-img ah-trust-img--light" src="${POWERED_BY.url}"`,
     );
-    const footer = html.slice(
-      html.indexOf('<footer class="ah-footer"'),
-      html.indexOf("</footer>"),
+    expect(footer).toContain(
+      `class="ah-trust-img ah-trust-img--dark" src="${DARK}"`,
     );
-    for (const part of [chip, footer]) {
-      expect(part).toContain(
-        `class="ah-trust-img ah-trust-img--light" src="${POWERED_BY.url}"`,
-      );
-      expect(part).toContain(
-        `class="ah-trust-img ah-trust-img--dark" src="${DARK}"`,
-      );
-    }
   });
 
   it("hides the dark image by default and swaps under the dark scheme", async () => {
     const css = pageCss(
       await render({ poweredByLogo: { ...POWERED_BY, darkUrl: DARK } }),
     );
-    expect(css).toMatch(
-      /\.ah-chip-trust \.ah-trust-img--dark,\s*\.ah-footer-trust \.ah-trust-img--dark \{ display: none; \}/,
+    expect(css).toContain(
+      ".ah-trust-img.ah-trust-img--dark { display: none; }",
     );
     expect(css).toContain(
       "html.ah-dark-mode .ah-trust-img--light { display: none; }",
     );
+    expect(css).toContain("html:not(.ah-light-mode) .ah-trust-img--dark");
+  });
+
+  it("hides the dark image inside containers that style their images", async () => {
+    // Two classes beat `.ah-powered img` / `.ah-chip-trust img`, which set
+    // `display: block`; the dark scheme's flip is more specific still.
+    const css = pageCss(
+      await render({ poweredByLogo: { ...POWERED_BY, darkUrl: DARK } }),
+    );
+    expect(css).not.toContain(".ah-powered .ah-trust-img--dark");
+    expect(css).not.toContain(".ah-chip-trust .ah-trust-img--dark");
     expect(css).toContain(
-      "html:not(.ah-light-mode) .ah-chip-trust .ah-trust-img--dark",
+      ".ah-trust-img.ah-trust-img--dark { display: none; }",
     );
   });
 
@@ -178,83 +180,82 @@ describe("u2 page — custom template logo slot", () => {
   });
 });
 
-describe("u2 page — phone chrome", () => {
-  it("renders a footer carrying terms, trust mark and controls", async () => {
+describe("u2 page — footer bar", () => {
+  it("renders one footer carrying legal links, trust mark and controls", async () => {
     const html = await render({
       termsAndConditionsUrl: TERMS,
       poweredByLogo: POWERED_BY,
       availableLanguages: ["en", "sv"],
     });
-    const footer = html.slice(
-      html.indexOf('<footer class="ah-footer"'),
-      html.indexOf("</footer>") + 9,
-    );
-    expect(footer).toContain(TERMS);
-    expect(footer).toContain("ah-footer-trust");
-    expect(footer).toContain("Toggle dark mode");
-    expect(footer).toContain('<select aria-label="Language"');
+    expect(html.split('<footer class="ah-bar').length - 1).toBe(1);
+    const footer = footerBar(html);
+    expect(footer).toContain('class="ah-bar ah-bar--bottom ah-bar--bar"');
+    expect(zone(footer, "start")).toContain(TERMS);
+    expect(zone(footer, "center")).toContain("ah-powered");
+    expect(zone(footer, "end")).toContain('class="ah-theme"');
+    expect(zone(footer, "end")).toContain('class="ah-lang-btn"');
   });
 
-  it("swaps the corner chips for the footer under 480px", async () => {
-    const css = mobileCss(await render({ termsAndConditionsUrl: TERMS }));
-    expect(css).toMatch(/\.ah-chip,\s*\.ah-chip-legal\s*\{\s*display:\s*none/);
-    expect(css).toMatch(/\.ah-footer\s*\{\s*display:\s*flex/);
+  it("renders no corner chips and no separate phone footer", async () => {
+    const html = await render({
+      termsAndConditionsUrl: TERMS,
+      poweredByLogo: POWERED_BY,
+      availableLanguages: ["en", "sv"],
+    });
+    const body = html.slice(html.indexOf("<body"));
+    expect(body).not.toContain('<div class="ah-chip');
+    expect(body).not.toContain('<footer class="ah-footer"');
+  });
+
+  it("places the bars around the page column in a column body", async () => {
+    const html = await render({ termsAndConditionsUrl: TERMS });
+    expect(html).toContain('<body class="ah-body">');
+    const body = html.slice(html.indexOf('<body class="ah-body">'));
+    expect(body.indexOf('<div class="ah-page"')).toBeLessThan(
+      body.indexOf('<footer class="ah-bar'),
+    );
+    expect(pageCss(html)).toMatch(
+      /body\.ah-body\s*\{[^}]*flex-direction:\s*column/,
+    );
+  });
+
+  it("stacks the footer centred on a phone", async () => {
+    const css = mobileCss(await render({ termsAndConditionsUrl: TERMS }), 640);
+    expect(css).toMatch(
+      /\.ah-bar--bottom \.ah-bar__inner,[\s\S]*?flex-direction:\s*column/,
+    );
+  });
+
+  it("does not move the page column at the old 767px breakpoint", async () => {
+    const css = pageCss(await render({ termsAndConditionsUrl: TERMS }));
+    const at767 = mobileCss(css, 767);
+    expect(at767).not.toMatch(/\.ah-page\s*\{[^}]*justify-content/);
   });
 
   it("stretches the body's children so a wrapped widget still fills the screen", async () => {
-    // Regression: the phone rules widen the card with `width: 100%`, and a
-    // percentage needs a definite containing block. Body is a row flex box,
-    // whose items are content-sized — so the 100% only resolves when the
-    // widget's container IS the flex item, as it is in the default template.
-    // A custom template that wraps the widget in its own element (a <main>,
-    // say) puts a content-sized box in between, the percentage turns cyclic,
-    // and the card shrink-to-fits to its min-content width — 243px of a
-    // 375px phone, narrower than the 320px floor it used to hold.
-    //
-    // Switching to a column flex box makes the cross axis horizontal, where
-    // align-items: stretch gives every in-flow wrapper the body's width.
+    // Regression: a custom template that wraps the widget in its own
+    // element must still give it the full phone width. The legacy body
+    // (no .ah-body) switches to a stretched column on a phone.
     const css = mobileCss(await render({ termsAndConditionsUrl: TERMS }));
     const body = css.slice(css.indexOf("body {"));
     expect(body).toMatch(/flex-direction:\s*column/);
     expect(body).toMatch(/align-items:\s*stretch/);
   });
 
-  it("keeps the footer hidden above the breakpoint", async () => {
-    const css = pageCss(await render({ termsAndConditionsUrl: TERMS }));
-    // The base rule hides it; only the mobile block reveals it.
-    const base = css.slice(css.indexOf(".ah-footer {"));
-    expect(base.slice(0, 200)).toMatch(/display:\s*none/);
+  it("keeps the footer for the theme switch alone", async () => {
+    // No terms, no trust mark and a single language: the footer carries
+    // nothing but the theme switch, and still has to render.
+    const footer = footerBar(await render());
+    expect(footer).toContain('class="ah-theme"');
+    expect(footer).not.toContain("ah-lang-btn");
+    expect(footer).not.toContain("ah-powered");
   });
 
-  it("reserves room so a tall form can't scroll under the footer", async () => {
-    const css = mobileCss(await render({ termsAndConditionsUrl: TERMS }));
-    expect(css).toMatch(/authhero-widget\s*\{\s*padding-bottom:/);
-  });
-
-  it("keeps the footer for the dark-mode toggle alone", async () => {
-    // No terms, no trust mark and a single language, so the footer carries
-    // nothing but the toggle — and still has to render. The phone layout
-    // hides the corner settings chip, so this is the only way left to switch
-    // theme on a device.
-    const html = await render();
-    expect(html).toContain('<footer class="ah-footer"');
-    const footer = html.slice(
-      html.indexOf('<footer class="ah-footer"'),
-      html.indexOf("</footer>") + 9,
+  it("hides the widget's own logo when a bar shows the logo", async () => {
+    const css = pageCss(await render());
+    expect(css).toContain(
+      "body:has(.ah-bar .ah-bar-logo) authhero-widget::part(logo-wrapper) { display: none; }",
     );
-    expect(footer).toContain("Toggle dark mode");
-    expect(footer).not.toContain('<select aria-label="Language"');
-    expect(footer).not.toContain("ah-footer-trust");
-  });
-
-  it("still emits the corner chips for wide viewports", async () => {
-    const html = await render({
-      termsAndConditionsUrl: TERMS,
-      poweredByLogo: POWERED_BY,
-    });
-    expect(html).toContain("ah-chip-settings");
-    expect(html).toContain("ah-chip-legal");
-    expect(html).toContain("ah-chip-trust");
   });
 
   it("omits the language picker for a single language", async () => {
@@ -262,6 +263,21 @@ describe("u2 page — phone chrome", () => {
       termsAndConditionsUrl: TERMS,
       availableLanguages: ["en"],
     });
-    expect(html).not.toContain('<select aria-label="Language"');
+    expect(html).not.toContain('class="ah-lang-btn"');
   });
 });
+
+/** The footer bar's markup. */
+function footerBar(html: string): string {
+  const start = html.indexOf('<footer class="ah-bar');
+  if (start < 0) return "";
+  return html.slice(start, html.indexOf("</footer>", start) + 9);
+}
+
+/** One zone of a bar (the markup up to the next zone or the bar's end). */
+function zone(bar: string, name: "start" | "center" | "end"): string {
+  const start = bar.indexOf(`ah-bar__zone--${name}`);
+  if (start < 0) return "";
+  const next = bar.indexOf("ah-bar__zone--", start + 15);
+  return bar.slice(start, next < 0 ? undefined : next);
+}
