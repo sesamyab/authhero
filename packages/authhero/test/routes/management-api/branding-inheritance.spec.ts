@@ -245,4 +245,41 @@ describe("branding inheritance in the management API", () => {
     expect(response.status).toBe(200);
     expect((await response.text()).toLowerCase()).toContain("#112233");
   });
+
+  it("previews the form's own branding over the inherited theme", async () => {
+    const { request, env } = await setup();
+    await env.data.themes.create(CP, cpTheme, "default");
+    const response = await request(
+      CHILD,
+      "/templates/universal-login/preview",
+      {
+        method: "POST",
+        body: { branding: { colors: { primary: "#c0ffee" } } },
+      },
+    );
+    const html = (await response.text()).toLowerCase();
+    expect(html).toContain("#c0ffee");
+  });
+
+  it("accepts a sparse colors patch and null to unset an enum or boolean", async () => {
+    const { request, env } = await setup();
+    await env.data.branding.set(CHILD, {
+      colors: { primary: "#ff0000" },
+      dark_mode: "dark",
+      dark_mode_toggle: false,
+    });
+    const response = await request(CHILD, "", {
+      method: "PATCH",
+      body: {
+        colors: { page_background: "#abcdef" },
+        dark_mode: null,
+        dark_mode_toggle: null,
+      },
+    });
+    expect(response.status).toBe(200);
+    const stored = await env.data.branding.get(CHILD);
+    expect(stored?.colors?.primary).toBe("#ff0000");
+    expect(stored?.dark_mode).toBeUndefined();
+    expect(stored?.dark_mode_toggle).toBeUndefined();
+  });
 });

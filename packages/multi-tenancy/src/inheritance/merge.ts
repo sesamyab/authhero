@@ -158,8 +158,9 @@ type Layer = ConfigRows;
  * - `local` rows of an ancestor are not visible; `platform` rows are merged
  *   but listed in `hidden`.
  *
- * `enforce` does not affect the merged result yet; it constrains edits and
- * deletes, which come with the management API changes.
+ * `enforce` does not affect the merged result yet, except that it locks
+ * branding like `override: "none"`; it constrains edits and deletes, which
+ * come with the management API changes.
  */
 export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
   const hidden = new Set<string>();
@@ -264,7 +265,9 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
             ancestorBranding = ancestorBranding
               ? mergeInheritedFields<Publishable>(ancestorBranding, row)
               : row;
-            brandingLocked = effectiveOverride(row) === "none";
+            brandingLocked =
+              effectiveOverride(row) === "none" ||
+              (row as { enforce?: boolean }).enforce === true;
           }
         } else {
           // A theme row replaces the one above as a whole.

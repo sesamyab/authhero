@@ -21,6 +21,7 @@ import {
   isRetiredHookTrigger,
   isSyncedRowId,
   promptSettingSchema,
+  resolveInheritedTheme,
   resourceServerInsertSchema,
   themeSchema,
 } from "authhero";
@@ -654,6 +655,11 @@ export async function applyResolvedConfigBlock(
       return "changed";
     });
   }
+  // The tenant's own branding before this sync: it wins over a theme the
+  // tenant gets from the parent, as at runtime.
+  const ownBranding = block.theme
+    ? await target.branding.get(tenantId).catch(() => null)
+    : null;
   if (block.branding) {
     await attempt("branding", "singleton", async () => {
       const desired = brandingSchema.parse(block.branding);
@@ -686,14 +692,17 @@ export async function applyResolvedConfigBlock(
       const parsed = themeSchema.parse({ ...block.theme, themeId: "default" });
       const { themeId: _themeId, ...desired } = parsed;
       const existing = await target.themes.get(tenantId, "default");
+      const parentLocks = !!block.branding && locked(block.branding);
       if (!existing) {
-        if (!dryRun) await target.themes.create(tenantId, desired, "default");
+        // Unless the parent locks its look, the tenant's own branding logo,
+        // colour, background and font are written into the copy.
+        const theme = parentLocks
+          ? desired
+          : (resolveInheritedTheme(desired, null, ownBranding) ?? desired);
+        if (!dryRun) await target.themes.create(tenantId, theme, "default");
         return "added";
       }
-      if (
-        !(block.branding && locked(block.branding)) ||
-        sameAs(themeSchema, existing, parsed)
-      ) {
+      if (!parentLocks || sameAs(themeSchema, existing, parsed)) {
         return "unchanged";
       }
       if (!dryRun) await target.themes.update(tenantId, "default", desired);

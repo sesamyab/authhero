@@ -88,7 +88,35 @@ export function resolveInheritedBranding<T>(
   if (isPlainObject(own) && !isUnset(own.favicon_url)) {
     delete inherited.favicon_url_dark;
   }
-  return mergeInheritedFields(inherited as T, own);
+  // The SQL adapters return an empty gradient for a row without one; it must
+  // not replace the inherited background.
+  let ownRow = own;
+  if (
+    isPlainObject(own) &&
+    isPlainObject(own.colors) &&
+    own.colors.page_background !== undefined &&
+    !isSetPageBackground(own.colors.page_background)
+  ) {
+    const { page_background: _unset, ...colors } = own.colors;
+    ownRow = { ...own, colors } as T;
+  }
+  return mergeInheritedFields(inherited as T, ownRow);
+}
+
+/**
+ * The fields of `next` that differ from `base`, nested; undefined when none
+ * do. The branding preview uses it to find the form's live edits.
+ */
+export function changedFields(base: unknown, next: unknown): unknown {
+  if (!isPlainObject(next) || !isPlainObject(base)) {
+    return JSON.stringify(base) === JSON.stringify(next) ? undefined : next;
+  }
+  const out: Obj = {};
+  for (const [key, value] of Object.entries(next)) {
+    const changed = changedFields(base[key], value);
+    if (changed !== undefined) out[key] = changed;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**

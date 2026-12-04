@@ -108,6 +108,29 @@ describe("stripInheritedBranding", () => {
     });
   });
 
+  it("clears an enum or boolean override with null", () => {
+    const base = inheritance(true);
+    const previous = applyBrandingInheritance(
+      {
+        id: "branding",
+        dark_mode: "dark",
+        dark_mode_toggle: false,
+        themes: null,
+      },
+      {
+        ...base,
+        inherited: {
+          ...base.inherited,
+          branding: { dark_mode: "auto", dark_mode_toggle: true },
+        },
+      },
+    );
+    const data = { ...previous, dark_mode: "auto", dark_mode_toggle: true };
+    const result = stripInheritedBranding(data, previous);
+    expect(result.dark_mode).toBeNull();
+    expect(result.dark_mode_toggle).toBeNull();
+  });
+
   it("clears an override that was reset to the inherited value", () => {
     const previous = applyBrandingInheritance(
       {

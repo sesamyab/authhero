@@ -128,6 +128,21 @@ describe("runtime fallback for branding, themes and templates", () => {
       });
     });
 
+    it("keeps the inherited background next to an empty stored gradient", async () => {
+      const store = createStore();
+      store.branding.set(CP, {
+        colors: { primary: "#000000", page_background: "#abcdef" },
+      });
+      store.branding.set(CHILD, {
+        colors: { primary: "#ff0000", page_background: {} },
+      });
+      const data = wrap(store.adapters, CP);
+      expect((await data.branding.get(CHILD))?.colors).toEqual({
+        primary: "#ff0000",
+        page_background: "#abcdef",
+      });
+    });
+
     it("keeps the rest inherited when the child overrides one field", async () => {
       const store = createStore();
       store.branding.set(CP, {

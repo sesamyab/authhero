@@ -896,8 +896,12 @@ export default (
         headers: createHeaders(tenantId),
       });
       return res.json as Parameters<typeof applyBrandingInheritance>[1];
-    } catch {
-      return null;
+    } catch (error) {
+      // Only a server without the endpoint means "nothing inherited". Any
+      // other failure must not let the form save inherited values as the
+      // tenant's own.
+      if ((error as { status?: number })?.status === 404) return null;
+      throw error;
     }
   };
 

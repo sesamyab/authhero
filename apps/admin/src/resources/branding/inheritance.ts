@@ -33,6 +33,9 @@ export interface BrandingInheritance {
 const isObj = (v: unknown): v is Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+// Enum fields have no "" form; null unsets them.
+const ENUM_KEYS = new Set(["dark_mode"]);
+
 const isUnset = (v: unknown) => v === undefined || v === null || v === "";
 
 /** Field-by-field merge: set child values win, unset ones are inherited. */
@@ -98,8 +101,9 @@ export function applyBrandingInheritance(
 
 /**
  * Drops inherited values from a branding PATCH. A field equal to the
- * inherited value is left out, or sent as `""` when the tenant stored its own
- * value before (that is how "Reset" clears an override).
+ * inherited value is left out, or cleared (`""` for a string, `null` for an
+ * enum or boolean) when the tenant stored its own value before (that is how
+ * "Reset" clears an override).
  */
 export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
   const { [INHERITANCE_KEY]: _ignored, ...rest } = data;
@@ -118,8 +122,12 @@ export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
         !isUnset(parent) &&
         JSON.stringify(v) === JSON.stringify(parent)
       ) {
-        if (typeof v === "string" && typeof mine === "string" && mine !== "") {
-          out[key] = "";
+        // Back at the inherited value: clear the tenant's own one, with ""
+        // for a string and null for an enum or boolean.
+        if (typeof mine === "string" && mine !== "") {
+          out[key] = typeof v === "string" && !ENUM_KEYS.has(key) ? "" : null;
+        } else if (typeof mine === "boolean") {
+          out[key] = null;
         }
       } else {
         out[key] = v;

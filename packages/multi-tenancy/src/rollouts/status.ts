@@ -1,4 +1,4 @@
-import { isSyncedRowId } from "authhero";
+import { isSyncedRowId, sharesBranding } from "authhero";
 import { resolveTenantChain } from "../inheritance/chain";
 import { effectiveScope } from "../inheritance/merge";
 import { readConfigRows } from "../inheritance/read";
@@ -103,7 +103,12 @@ export async function getConfigSyncStatus(
     if (rows.branding && published("branding", rows.branding)) {
       inherited.branding = ancestor;
     }
-    if (rows.theme && published("theme", rows.theme)) {
+    // A theme follows the sharing of the ancestor's branding, as in mergeConfig.
+    if (
+      rows.theme &&
+      sharesBranding(rows.branding) &&
+      published("theme", rows.theme)
+    ) {
       inherited.theme = ancestor;
     }
     if (

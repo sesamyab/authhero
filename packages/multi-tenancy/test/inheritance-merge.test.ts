@@ -374,6 +374,14 @@ describe("mergeConfig", () => {
     });
   });
 
+  it("keeps the lock of an enforcing ancestor for the sync", () => {
+    const merged = mergeConfig(
+      [rows({ branding: { logo_url: "root.svg", enforce: true } })],
+      rows({}),
+    );
+    expect(merged.branding).toEqual({ logo_url: "root.svg", enforce: true });
+  });
+
   it("keeps the parent's branding when its override is none", () => {
     const merged = mergeConfig(
       [rows({ branding: { logo_url: "root.svg", override: "none" } })],

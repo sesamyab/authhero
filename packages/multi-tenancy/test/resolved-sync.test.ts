@@ -610,6 +610,16 @@ describe("resolved config sync", () => {
       expect((await raw.themes.get(CHILD, "default"))?.displayName).toBe("Own");
     });
 
+    it("writes the tenant's own branding into the theme it gets", async () => {
+      const { themeId: _, ...theme } = fullTheme();
+      await raw.themes.create(CP, theme, "default");
+      await raw.branding.set(CHILD, { colors: { primary: "#c0ffee" } });
+
+      await applyResolvedConfigBlock(await block(), raw, CHILD);
+      const stored = await raw.themes.get(CHILD, "default");
+      expect(stored?.colors.primary_button).toBe("#c0ffee");
+    });
+
     it("replaces the tenant's theme while the parent's branding is locked", async () => {
       const { themeId: _, ...theme } = fullTheme();
       await raw.themes.create(
