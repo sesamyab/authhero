@@ -26,11 +26,12 @@ import { renderToString } from "../hydrate";
 import {
   buildPageCss,
   buildBodyLayout,
-  renderLogoChip,
-  renderSettingsChip,
-  renderPoweredByChip,
-  renderLegalChip,
-  renderMobileFooter,
+  renderFooterBar,
+  renderHeaderBar,
+  parseBarVariant,
+  renderBarControls,
+  barToneFor,
+  LANGUAGE_MENU_SCRIPT,
   type DarkModePreference,
   type LanguageOption,
 } from "../src/page-chrome";
@@ -1567,17 +1568,20 @@ function renderMobilePreviewPage(options: {
   <script type="module" src="/widget/authhero-widget/authhero-widget.esm.js"></script>
   <style id="ah-page-css">${pageCss}</style>
 </head>
-<body>
+<body class="ah-body">
   <div class="ah-bg-tint" aria-hidden="true"></div>
+  <div id="chrome-top" style="display:contents"></div>
   <div class="ah-page">
     <div class="widget-container">
       <authhero-widget id="widget" auto-submit="true" auto-navigate="true"></authhero-widget>
     </div>
   </div>
-  <div id="chrome" style="display:contents"></div>
+  <div id="chrome-bottom" style="display:contents"></div>
+  <script>${LANGUAGE_MENU_SCRIPT}</script>
   <script>
     const widget = document.getElementById('widget');
-    const chrome = document.getElementById('chrome');
+    const chromeTop = document.getElementById('chrome-top');
+    const chromeBottom = document.getElementById('chrome-bottom');
     const root = document.documentElement;
 
     fetch('/u2/screen/' + ${jsonForScript(screenId)} + '?state=' + ${jsonForScript(state)})
@@ -1612,7 +1616,8 @@ function renderMobilePreviewPage(options: {
       }
 
       document.getElementById('ah-page-css').textContent = rendered.pageCss;
-      chrome.innerHTML = rendered.chromeHtml;
+      chromeTop.innerHTML = rendered.topBarHtml;
+      chromeBottom.innerHTML = rendered.bottomBarHtml;
 
       root.setAttribute('data-bg', rendered.dataBg);
       root.setAttribute('data-logo-position', rendered.logoPosition);
@@ -2285,8 +2290,18 @@ async function renderWidgetPage(options: {
           <label for="chrome-logo-position">Logo Position</label>
           <select id="chrome-logo-position">
             <option value="widget">In widget</option>
-            <option value="chip">Corner chip</option>
+            <option value="header">Header bar with controls</option>
+            <option value="chip">Header bar (legacy chip)</option>
             <option value="none">None</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label for="chrome-footer-variant">Footer style</label>
+          <select id="chrome-footer-variant">
+            <option value="bar">Bar</option>
+            <option value="band">Band</option>
+            <option value="plain">Plain</option>
+            <option value="under">Under the card</option>
           </select>
         </div>
         <div class="setting-row checkbox-row">
@@ -2311,8 +2326,8 @@ async function renderWidgetPage(options: {
           </select>
         </div>
         <p class="setting-hint">
-          Corner chips on desktop, a footer bar under 480px &mdash; switch the
-          preview to Mobile to see the footer.
+          The footer bar renders at every width; switch the preview to Mobile
+          to see it stack.
         </p>
       </div>
     </div>
@@ -2780,6 +2795,7 @@ async function renderWidgetPage(options: {
       language: 'en',
       darkMode: 'auto',
       logoPosition: 'widget',
+      footerVariant: 'bar',
     };
     let currentScreen = '${screenId}';
 
@@ -3530,7 +3546,7 @@ async function renderWidgetPage(options: {
         // The preview posts these straight back to /u2/preview/chrome, which
         // renders them through the shared page-chrome module.
         settings: {
-          clientName: 'sesamy-test',
+          clientName: 'Acme',
           logoUrl: branding.logo_url,
           logoPosition: chromeSettings.logoPosition,
           primaryColor: branding.colors && branding.colors.primary,
@@ -3543,7 +3559,10 @@ async function renderWidgetPage(options: {
           language: chromeSettings.language,
           languages: chromeSettings.showLanguages ? DEMO_LANGUAGES : undefined,
           termsAndConditionsUrl: chromeSettings.showTerms ? DEMO_TERMS_URL : undefined,
-          termsLabel: 'Terms & Privacy',
+          privacyUrl: chromeSettings.showTerms ? DEMO_TERMS_URL : undefined,
+          termsLabel: 'Terms',
+          privacyLabel: 'Privacy',
+          footerVariant: chromeSettings.footerVariant,
           poweredBy: chromeSettings.showPoweredBy ? DEMO_POWERED_BY : undefined,
         },
       }, '*');
@@ -3595,6 +3614,7 @@ async function renderWidgetPage(options: {
     }
     bindChrome('chrome-dark-mode', (v) => { chromeSettings.darkMode = v; });
     bindChrome('chrome-logo-position', (v) => { chromeSettings.logoPosition = v; });
+    bindChrome('chrome-footer-variant', (v) => { chromeSettings.footerVariant = v; });
     bindChrome('chrome-terms', (v) => { chromeSettings.showTerms = v; });
     bindChrome('chrome-powered-by', (v) => { chromeSettings.showPoweredBy = v; });
     bindChrome('chrome-languages', (v) => { chromeSettings.showLanguages = v; });
@@ -3966,38 +3986,56 @@ app.post("/u2/preview/chrome", async (c) => {
     fontUrl: null,
   });
 
-  const chromeHtml =
-    renderLogoChip({ logoUrl: s.logoUrl, clientName: s.clientName || "Acme" }) +
-    renderSettingsChip({ darkMode, language: s.language, languages }) +
-    (s.poweredBy
-      ? renderPoweredByChip({
-          url: s.poweredBy.url,
-          href: s.poweredBy.href,
-          alt: s.poweredBy.alt,
-          height: s.poweredBy.height,
+  const footerVariant = parseBarVariant(s.footerVariant);
+  const termsLabel = s.termsLabel || "Terms";
+  const privacyLabel = s.privacyLabel || "Privacy";
+  const controls = renderBarControls({
+    darkMode,
+    language: s.language,
+    languages,
+    languageMenuId: "header",
+  });
+
+  // "header" mirrors the "Header with controls" template: logo and controls
+  // in a header bar. "chip" mirrors the deprecated logo_placement: "chip".
+  const topBarHtml =
+    logoPosition === "header"
+      ? renderHeaderBar({
+          logoUrl: s.logoUrl,
+          clientName: s.clientName || "Acme",
+          controls,
         })
-      : "") +
-    renderLegalChip({
-      termsAndConditionsUrl: s.termsAndConditionsUrl,
-      termsLabel: s.termsLabel || "Terms & Privacy",
-    }) +
-    renderMobileFooter({
-      darkMode,
-      language: s.language,
-      languages,
-      termsAndConditionsUrl: s.termsAndConditionsUrl,
-      termsLabel: s.termsLabel || "Terms & Privacy",
-      poweredBy: s.poweredBy,
-    });
+      : logoPosition === "chip"
+        ? renderHeaderBar({
+            logoUrl: s.logoUrl,
+            clientName: s.clientName || "Acme",
+            variant: "plain",
+          })
+        : "";
+  const bottomBarHtml = renderFooterBar({
+    darkMode,
+    darkModeToggle: logoPosition !== "header",
+    language: s.language,
+    languages: logoPosition === "header" ? undefined : languages,
+    termsAndConditionsUrl: s.termsAndConditionsUrl,
+    termsLabel,
+    privacyUrl: s.privacyUrl,
+    privacyLabel,
+    poweredBy: s.poweredBy,
+    variant: footerVariant,
+  });
+  const barTone = barToneFor([themePageBackground.background_color]);
 
   return c.json({
-    chromeHtml,
+    topBarHtml,
+    bottomBarHtml,
     pageCss: buildPageCss({
       primaryColor: s.primaryColor,
       themePrimary: s.primaryButton,
       widgetBackground: s.widgetBackground || "#ffffff",
       hasBgImage,
       bodyLayout,
+      barTone: { light: barTone, dark: "light" },
     }),
     dataBg: hasBgImage ? "image" : "none",
     logoPosition,
