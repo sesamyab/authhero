@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { brandAssetHandler } from "../../src/routes/universal-login/brand-assets";
+import { createAssetsApp } from "../../src/routes/assets";
 import {
   DEFAULT_BRANDING,
   brandingOrDefault,
@@ -16,10 +16,10 @@ import {
 } from "../../src/constants/defaultTheme";
 import { applyOrganizationBranding } from "../../src/helpers/organization-branding";
 
+/** The /assets app as the server mounts it. */
 function assetApp() {
   const app = new Hono();
-  app.get("/u/brand/*", brandAssetHandler);
-  app.get("/u/fonts/*", brandAssetHandler);
+  app.route("/assets", createAssetsApp({} as never));
   return app;
 }
 
@@ -30,7 +30,7 @@ describe("built-in brand assets", () => {
       [DEFAULT_BRANDING.logo_url!, "image/svg+xml"],
       [DEFAULT_BRANDING.favicon_url!, "image/svg+xml"],
       [DEFAULT_THEME.fonts.font_url, "text/css; charset=utf-8"],
-      ["/u/fonts/familjen-grotesk-latin-wght-normal.woff2", "font/woff2"],
+      ["/assets/fonts/familjen-grotesk-latin-wght-normal.woff2", "font/woff2"],
     ] as const) {
       const res = await app.request(url);
       expect(res.status, url).toBe(200);
@@ -40,7 +40,7 @@ describe("built-in brand assets", () => {
     const css = await (await app.request(DEFAULT_THEME.fonts.font_url)).text();
     expect(css).toContain('font-family: "ulp-font"');
     const font = await app.request(
-      "/u/fonts/familjen-grotesk-latin-wght-normal.woff2",
+      "/assets/fonts/familjen-grotesk-latin-wght-normal.woff2",
     );
     const bytes = new Uint8Array(await font.arrayBuffer());
     // woff2 signature "wOF2"
@@ -48,7 +48,7 @@ describe("built-in brand assets", () => {
   });
 
   it("returns 404 for anything else", async () => {
-    const res = await assetApp().request("/u/brand/../../etc/passwd");
+    const res = await assetApp().request("/assets/brand/../../etc/passwd");
     expect(res.status).toBe(404);
   });
 

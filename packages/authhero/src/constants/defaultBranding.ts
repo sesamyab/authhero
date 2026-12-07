@@ -3,15 +3,15 @@ import {
   AUTHHERO_FAVICON_PATH,
   AUTHHERO_FONT_CSS_PATH,
   AUTHHERO_LOGO_PATH,
-} from "../routes/universal-login/brand-assets";
+} from "../routes/brand-assets";
 import {
   DEFAULT_LIGHT_COLORS,
   DEFAULT_PAGE_BACKGROUND_COLOR,
 } from "./defaultTheme";
 
 /**
- * AuthHero branding, served from the package itself (`/u/brand/*`,
- * `/u/fonts/*`, also shipped in `dist/assets/u/`). The URLs are relative to
+ * AuthHero branding, served from the package itself (`/assets/brand/*`,
+ * `/assets/fonts/*`, also shipped in `dist/assets/assets/`). The URLs are relative to
  * the auth server, so they work on every domain it is served on.
  */
 export const DEFAULT_BRANDING: Branding = {

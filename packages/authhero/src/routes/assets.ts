@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { brandAssetHandler } from "./brand-assets";
 import { AuthHeroConfig, Bindings, Variables } from "../types";
 import {
   BRANDING_ASSET_CACHE_CONTROL,
@@ -12,6 +13,10 @@ import {
  */
 export function createAssetsApp(config: AuthHeroConfig) {
   const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+  // The AuthHero default logo, favicon and font, built into the package.
+  app.get("/brand/*", brandAssetHandler);
+  app.get("/fonts/*", brandAssetHandler);
 
   app.get("/tenants/:tenant_id/branding/:kind/:file", async (ctx) => {
     const { tenant_id, kind, file } = ctx.req.param();

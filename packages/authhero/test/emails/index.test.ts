@@ -93,6 +93,23 @@ describe("Email Functions", () => {
       expect(email.data.buttonColor).toBe("#FF5733");
     });
 
+    it("makes a root-relative logo URL (the built-in logo) absolute", async () => {
+      await testServer.env.data.branding.set("tenantId", {
+        logo_url: "/assets/brand/authhero-logo.svg",
+      });
+
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const [email] = testServer.getSentEmails();
+      // Resolved against the issuer.
+      expect(email.data.logo).toBe(
+        new URL(
+          "/assets/brand/authhero-logo.svg",
+          testServer.env.ISSUER,
+        ).toString(),
+      );
+    });
+
     it("should use default button color when branding not available", async () => {
       const code = nanoid();
       const state = nanoid();

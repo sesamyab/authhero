@@ -103,14 +103,16 @@ if (copyFile(clientSrc, path.join(JS_DIR, "client.js"))) {
 // Copy the AuthHero default brand assets (logo, favicon, font)
 console.log("\nBrand files:");
 const brandSrc = path.resolve(__dirname, "src/assets/brand");
+// dist/assets is the static root, so /assets/brand/* lives in dist/assets/assets.
+const BRAND_DIR = path.join(path.dirname(U_DIR), "assets");
 for (const entry of fs.readdirSync(brandSrc, { withFileTypes: true })) {
   const srcPath = path.join(brandSrc, entry.name);
   if (entry.isDirectory()) {
-    // fonts/ -> u/fonts/
-    copyDir(srcPath, path.join(U_DIR, entry.name));
+    // fonts/ -> assets/fonts/ (served at /assets/fonts)
+    copyDir(srcPath, path.join(BRAND_DIR, entry.name));
   } else {
-    ensureDir(path.join(U_DIR, "brand"));
-    copyFile(srcPath, path.join(U_DIR, "brand", entry.name));
+    ensureDir(path.join(BRAND_DIR, "brand"));
+    copyFile(srcPath, path.join(BRAND_DIR, "brand", entry.name));
   }
 }
 

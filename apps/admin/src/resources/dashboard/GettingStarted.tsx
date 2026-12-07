@@ -50,7 +50,7 @@ function readDismissed(tenantId: string | undefined): boolean {
 // What the server answers for a tenant with no branding of its own
 // (`DEFAULT_BRANDING` in packages/authhero/src/constants/defaultBranding.ts).
 // Keep in step with it, or a fresh tenant counts as branded.
-const DEFAULT_LOGO_URL = "/u/brand/authhero-logo.svg";
+const DEFAULT_LOGO_URL = "/assets/brand/authhero-logo.svg";
 const DEFAULT_PRIMARY_COLOR = "#18181b";
 
 export function isBrandingConfigured(branding: {

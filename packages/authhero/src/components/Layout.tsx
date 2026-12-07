@@ -73,7 +73,7 @@ const Layout = ({
         <meta name="robots" content="noindex, follow" />
         <link
           rel="preload"
-          href="/u/fonts/familjen-grotesk-latin-wght-normal.woff2"
+          href="/assets/fonts/familjen-grotesk-latin-wght-normal.woff2"
           as="font"
           type="font/woff2"
           crossOrigin="anonymous"

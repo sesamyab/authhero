@@ -329,6 +329,21 @@ async function sendWithSmsConnection(
   }
 }
 
+/**
+ * Email clients can't resolve a path like `/assets/brand/authhero-logo.svg`
+ * (the built-in AuthHero logo), so a root-relative logo URL is made absolute
+ * against the issuer (the tenant's custom domain when there is one).
+ */
+function absoluteAssetUrl(ctx: RequestContext, url: string | undefined) {
+  if (!url) return "";
+  if (!url.startsWith("/") || url.startsWith("//")) return url;
+  try {
+    return new URL(url, getIssuer(ctx.env, ctx.var.custom_domain)).toString();
+  } catch {
+    return "";
+  }
+}
+
 async function buildEmailContext(
   ctx: RequestContext,
   language?: string,
@@ -345,7 +360,7 @@ async function buildEmailContext(
   language = resolveTenantLanguage(language, tenant.enabled_locales);
 
   const branding = await ctx.env.data.branding.get(tenantId);
-  const logo = branding?.logo_url || "";
+  const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -653,7 +668,7 @@ export async function sendCode(
   const { connectionType } = getConnectionFromIdentifier(to);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -744,7 +759,7 @@ export async function sendLink(
   const { connectionType } = getConnectionFromIdentifier(to);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor = branding?.colors?.primary || "";
 
   const magicLink = new URL(getAuthUrl(ctx.env));
@@ -889,7 +904,7 @@ export async function sendValidateEmailAddress(
   }
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -1090,7 +1105,7 @@ export async function sendSignupValidateEmailAddress(
   language = resolveTenantLanguage(language, tenant.enabled_locales);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 

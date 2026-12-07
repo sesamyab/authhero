@@ -2,7 +2,7 @@ import { Theme } from "@authhero/adapter-interfaces";
 import {
   AUTHHERO_FONT_CSS_PATH,
   AUTHHERO_LOGO_PATH,
-} from "../routes/universal-login/brand-assets";
+} from "../routes/brand-assets";
 
 export { AUTHHERO_FONT_CSS_PATH, AUTHHERO_LOGO_PATH };
 

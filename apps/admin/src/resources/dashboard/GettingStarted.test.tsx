@@ -116,7 +116,7 @@ describe("isBrandingConfigured", () => {
   it("does not count the defaults the server answers with", () => {
     expect(
       isBrandingConfigured({
-        logo_url: "/u/brand/authhero-logo.svg",
+        logo_url: "/assets/brand/authhero-logo.svg",
         colors: { primary: "#18181B" },
       }),
     ).toBe(false);
