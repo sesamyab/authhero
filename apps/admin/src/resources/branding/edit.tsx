@@ -73,6 +73,7 @@ function PageBackgroundFields() {
 }
 
 function StyleTab() {
+  const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
@@ -154,22 +155,24 @@ function StyleTab() {
         <SelectInput
           source="dark_mode"
           label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
-          emptyText="Auto (follow system)"
-          helperText="Default color scheme for the universal login page. When unset the server uses Auto."
+          emptyText="Off (light only)"
+          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its colors under Themes > Dark."
           choices={[
-            { id: "auto", name: "Auto (follow system)" },
-            { id: "light", name: "Light" },
-            { id: "dark", name: "Dark" },
+            { id: "auto", name: "On, follow the visitor's system" },
+            { id: "light", name: "On, start light" },
+            { id: "dark", name: "On, start dark" },
           ]}
         />
-        <BooleanInput
-          source="dark_mode_toggle"
-          label="Let visitors choose light or dark"
-          // Unset means enabled, matching the server default. BooleanInput
-          // otherwise defaults a missing value to false.
-          defaultValue={true}
-          helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
-        />
+        {darkMode && (
+          <BooleanInput
+            source="dark_mode_toggle"
+            label="Let visitors choose light or dark"
+            // Unset means enabled while dark mode is on, matching the server.
+            // BooleanInput otherwise defaults a missing value to false.
+            defaultValue={true}
+            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
+          />
+        )}
       </div>
     </div>
   );

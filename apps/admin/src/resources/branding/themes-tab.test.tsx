@@ -122,32 +122,23 @@ describe("ThemesTab", () => {
     expect(form.getValues("themes.colors.base_hover_color")).toBe("#123456");
   });
 
-  it("dark view edits colors_dark, and generate fills it on click only", () => {
+  it("dark view edits colors_dark, and light edits never write dark values", () => {
     render(<Harness />);
-    // Changing a light colour never writes dark values.
     fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
       target: { value: "#112233" },
     });
     expect(form.getValues("themes.colors_dark")).toBeUndefined();
-    fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
-      target: { value: "#7D68F4" },
-    });
 
     fireEvent.click(screen.getByText("Dark"));
     expect(
       screen.getByTestId("themes.colors_dark.primary_button"),
     ).toBeTruthy();
     expect(screen.getByTestId("themes.widget.logo_url_dark")).toBeTruthy();
-    fireEvent.click(screen.getByText("Generate from light"));
-    expect(form.getValues("themes.colors_dark.widget_background")).toBe(
-      "#1F2937",
-    );
-    expect(form.getValues("themes.colors_dark.primary_button")).toBe("#7D68F4");
-    // The page background keeps following its default.
+    // There is no generator: dark values are only what the tenant sets.
+    expect(screen.queryByText(/Generate/)).toBeNull();
     expect(
-      form.getValues("themes.page_background.background_color_dark"),
-    ).toBeFalsy();
-    expect(screen.getByText(/Review them,\s+then save/)).toBeTruthy();
+      screen.getByText(/nothing is\s+derived from the light colors/),
+    ).toBeTruthy();
   });
 
   it("resets a group of dark colours to their defaults", () => {

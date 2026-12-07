@@ -291,6 +291,7 @@ export function BrandingPreview({
     | boolean
     | null
     | undefined;
+  const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
   const themes = useWatch({ name: "themes" }) as WidgetTheme | undefined;
 
   const branding = buildPreviewBranding({
@@ -299,6 +300,7 @@ export function BrandingPreview({
     faviconUrl,
     font,
     darkModeToggle,
+    darkMode,
   });
   const theme = buildPreviewTheme(themes);
 
@@ -398,8 +400,10 @@ export function buildPreviewBranding(input: {
   faviconUrl?: string;
   font?: { url?: string };
   darkModeToggle?: boolean | null;
+  /** `dark_mode`; unset means dark mode is off and the switch is hidden. */
+  darkMode?: string | null;
 }): WidgetBranding {
-  const { colors, logoUrl, faviconUrl, font, darkModeToggle } = input;
+  const { colors, logoUrl, faviconUrl, font, darkModeToggle, darkMode } = input;
   return {
     colors: {
       primary: colors?.primary,
@@ -411,8 +415,9 @@ export function buildPreviewBranding(input: {
     logo_url: logoUrl,
     favicon_url: faviconUrl,
     font,
-    // Always sent, so turning the switch back on overrides a stored `false`.
-    dark_mode_toggle: darkModeToggle !== false,
+    // Always sent, resolved like the server does (the switch only shows while
+    // dark mode is on), so a cleared field overrides a stored value.
+    dark_mode_toggle: !!darkMode && darkModeToggle !== false,
   };
 }
 

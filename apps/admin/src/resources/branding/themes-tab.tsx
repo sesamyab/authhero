@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Info,
   RotateCcw,
-  Wand2,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,12 +24,9 @@ import {
   contrastWarnings,
   deriveDependentColors,
   effectiveDarkColors,
-  fallbackDarkColors,
   fallbackDarkPageBackground,
-  generateDarkFromLight,
   completeLightColors,
   isValidColor,
-  type DarkColorSource,
   type ThemeColors,
 } from "./theme-colors";
 
@@ -79,19 +75,15 @@ const fontSections: { key: string; label: string }[] = [
 const colorSource = (scheme: Scheme, key: ColorKey) =>
   scheme === "dark" ? `themes.colors_dark.${key}` : `themes.colors.${key}`;
 
-const SOURCE_LABEL: Record<DarkColorSource, string> = {
-  default: "Default",
-  derived: "Derived",
-};
-
 /**
  * What each dark colour renders as while the tenant leaves it unset: the
- * AuthHero dark palette for the AuthHero light palette, otherwise colours
- * derived from the light ones (what the login page does too).
+ * AuthHero dark palette (what the login page uses too).
  */
 function useDarkFallback() {
-  const light = useWatch({ name: "themes.colors" }) as ThemeColors | undefined;
-  return fallbackDarkColors(light);
+  const dark = useWatch({ name: "themes.colors_dark" }) as
+    | ThemeColors
+    | undefined;
+  return effectiveDarkColors(dark);
 }
 
 function ColorField({
@@ -101,7 +93,7 @@ function ColorField({
 }: {
   scheme: Scheme;
   k: ColorKey;
-  fallback?: ReturnType<typeof fallbackDarkColors>;
+  fallback?: Record<string, string>;
 }) {
   const dark = scheme === "dark";
   return (
@@ -109,10 +101,8 @@ function ColorField({
       source={colorSource(scheme, k)}
       label={colorLabels[k]}
       clearable={dark}
-      effectiveValue={dark ? fallback?.colors[k] : undefined}
-      effectiveLabel={
-        dark && fallback ? SOURCE_LABEL[fallback.source] : undefined
-      }
+      effectiveValue={dark ? fallback?.[k] : undefined}
+      effectiveLabel={dark ? "Default" : undefined}
     />
   );
 }
@@ -123,11 +113,7 @@ function ResetDarkGroupButton({ keys }: { keys: ColorKey[] }) {
   const dark = useWatch({ name: "themes.colors_dark" }) as
     | ThemeColors
     | undefined;
-  const fallback = useDarkFallback();
-  const overridden = keys.some((k) => {
-    const v = dark?.[k];
-    return !!v && v.toLowerCase() !== fallback.colors[k]?.toLowerCase();
-  });
+  const overridden = keys.some((k) => !!dark?.[k]);
   return (
     <Button
       type="button"
@@ -191,9 +177,7 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
     | ThemeColors
     | undefined;
   const palette: ThemeColors =
-    scheme === "light"
-      ? completeLightColors(light)
-      : effectiveDarkColors(light, dark);
+    scheme === "light" ? completeLightColors(light) : effectiveDarkColors(dark);
   const warnings = contrastWarnings(palette);
   if (!warnings.length) return null;
   return (
@@ -215,34 +199,6 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   );
 }
 
-/**
- * Fills every dark colour from the light palette (the same derivation and
- * contrast fixes the login page uses for a custom light palette). Only runs on
- * click, never when a light colour changes, so it can't overwrite dark values
- * chosen by hand; the result is a form edit to review before saving.
- */
-function GenerateDarkButton({ onGenerated }: { onGenerated: () => void }) {
-  const { getValues, setValue } = useFormContext();
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => {
-        const light = (getValues("themes.colors") ?? {}) as ThemeColors;
-        const dark = generateDarkFromLight(light);
-        for (const [k, v] of Object.entries(dark)) {
-          setValue(`themes.colors_dark.${k}`, v, { shouldDirty: true });
-        }
-        onGenerated();
-      }}
-    >
-      <Wand2 className="mr-2 h-4 w-4" />
-      Generate from light
-    </Button>
-  );
-}
-
 interface SchemeControl {
   /** Controlled scheme being edited. Omit to let the tab keep its own. */
   scheme?: Scheme;
@@ -260,7 +216,6 @@ function ThemesFormFields({
     onSchemeChange?.(next);
   };
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [generated, setGenerated] = useState(false);
   useFollowCore();
   const fallback = useDarkFallback();
   const lightLogo =
@@ -288,31 +243,17 @@ function ThemesFormFields({
           <ToggleGroupItem value="light">Light</ToggleGroupItem>
           <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
         </ToggleGroup>
-        {scheme === "dark" && (
-          <GenerateDarkButton onGenerated={() => setGenerated(true)} />
-        )}
       </div>
 
       {scheme === "dark" && (
         <Alert>
           <Info className="h-4 w-4" />
           <AlertDescription>
-            {fallback.source === "default"
-              ? "The fields show the AuthHero dark theme, which goes with the default light colors."
-              : "The fields show the dark colors derived from your light colors."}{" "}
-            Change a field to set your own value; &quot;Reset to default&quot;
-            goes back to the shown default. Dark colors are an AuthHero
-            extension and are ignored by Auth0.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {scheme === "dark" && generated && (
-        <Alert>
-          <Wand2 className="h-4 w-4" />
-          <AlertDescription>
-            The dark colors were generated from the light colors. Review them,
-            then save to keep them.
+            Dark mode is off unless it is turned on under Style &gt; Color
+            scheme. Empty fields use the AuthHero dark theme; nothing is derived
+            from the light colors, so set the dark values that go with your
+            brand. Dark colors are an AuthHero extension and are ignored by
+            Auth0.
           </AlertDescription>
         </Alert>
       )}

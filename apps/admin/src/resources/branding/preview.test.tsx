@@ -279,13 +279,21 @@ describe("WidgetPreview with hostile values", () => {
 });
 
 describe("buildPreviewBranding dark_mode_toggle", () => {
-  it("sends the switch state, treating unset as enabled", () => {
-    expect(buildPreviewBranding({}).dark_mode_toggle).toBe(true);
-    expect(
-      buildPreviewBranding({ darkModeToggle: false }).dark_mode_toggle,
-    ).toBe(false);
+  it("hides the switch while dark mode is off (default)", () => {
+    expect(buildPreviewBranding({}).dark_mode_toggle).toBe(false);
     expect(
       buildPreviewBranding({ darkModeToggle: true }).dark_mode_toggle,
+    ).toBe(false);
+  });
+
+  it("sends the switch state while dark mode is on, treating unset as enabled", () => {
+    const on = { darkMode: "auto" };
+    expect(buildPreviewBranding(on).dark_mode_toggle).toBe(true);
+    expect(
+      buildPreviewBranding({ ...on, darkModeToggle: false }).dark_mode_toggle,
+    ).toBe(false);
+    expect(
+      buildPreviewBranding({ ...on, darkModeToggle: true }).dark_mode_toggle,
     ).toBe(true);
   });
 });
