@@ -34,6 +34,7 @@ import { RegistrationFinalizerDestination } from "../../helpers/outbox-destinati
 import { createServiceToken } from "../../helpers/service-token";
 import { tailwindCss } from "../../styles";
 import { clientJs } from "../../client/client-bundle";
+import { brandAssetHandler } from "./brand-assets";
 import { formNodeRoutes } from "./form-node";
 import { impersonateRoutes } from "./impersonate";
 import { continueRoutes } from "./continue";
@@ -79,6 +80,10 @@ export default function create(config: AuthHeroConfig) {
       "cache-control": "public, max-age=31536000, immutable",
     });
   });
+
+  // Built-in AuthHero logo, favicon and font (the default branding).
+  app.get("/brand/*", brandAssetHandler);
+  app.get("/fonts/*", brandAssetHandler);
 
   // Widget static file serving
   // If widgetHandler is provided in config, use it to serve widget files
