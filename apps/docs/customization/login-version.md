@@ -22,6 +22,7 @@ DATABASE_URL=... pnpm authhero login-migration count
 - `count` lists the tenants that still have applications on `/u`, with totals.
 - `check --tenant <id>` (or `--all`) prints the checklist for a tenant. Add `--base-url https://login.example.com` to also check that the widget bundle is served.
 - `flip --tenant <id>` sets the tenant flag to `"2"`. Applications pinned to `"1"` stay on `/u` and are listed. It also sets `branding.dark_mode` to `"light"` and `branding.dark_mode_toggle` to `false`, so the login stays light until you've checked a dark variant and turned the toggle back on. The output shows the previous values under `branding.from`. Use `--dry-run` first.
+- `freeze-dark --tenant <id>` (or `--all`) is for the upgrade that made dark mode opt-in. A tenant with dark mode on and its own light colours but no dark colours used to get a dark palette derived from its light colours; it now gets the AuthHero dark palette. `freeze-dark` stores the colours it used to render as the theme's own `colors_dark`, so it keeps its look. Run it before deploying the upgrade; `--control-plane <id>` names the tenant whose `dark_mode` settings children inherit. Use `--dry-run` first.
 - `rollback --tenant <id>` removes the tenant flag again. Application overrides are never changed, so this restores the earlier routing when the tenant had no flag or `"1"` before `flip`. If it had another value, note the `from` value that `flip` prints and set it back yourself. The branding is left as `flip` set it; `/u` ignores both settings.
 
 ### Checklist

@@ -11,12 +11,19 @@
  *   pnpm authhero login-migration check (--tenant <id> | --all) [--base-url <url>] [--json]
  *   pnpm authhero login-migration flip --tenant <id> [--dry-run]
  *   pnpm authhero login-migration rollback --tenant <id> [--dry-run]
+ *   pnpm authhero login-migration freeze-dark (--tenant <id> | --all) [--control-plane <id>] [--dry-run] [--json]
  *
  * `flip` sets the tenant flag `flags.universal_login_version` to "2" and
  * locks the tenant's branding to light mode with the dark mode toggle hidden;
  * `rollback` removes the flag again and leaves the branding as is. Client overrides are never changed, so a
  * rollback restores the earlier routing when the tenant had no flag or "1"
  * before; `flip` prints the previous value as `from`.
+ *
+ * `freeze-dark` is for the upgrade that made dark mode opt-in: it stores the
+ * dark colours a tenant's theme used to get derived from its light colours as
+ * the theme's own `colors_dark`, for tenants that still show a dark scheme.
+ * Run it once before deploying the upgrade. `--control-plane` names the
+ * tenant whose `dark_mode` settings children inherit.
  */
 import { Kysely, SqliteDialect } from "kysely";
 import createAdapters, { Database } from "@authhero/kysely-adapter";
@@ -29,6 +36,10 @@ import {
   setTenantLoginVersion,
   LoginMigrationReport,
 } from "../src/helpers/login-migration";
+import {
+  freezeDerivedDarkColors,
+  FreezeDarkColorsResult,
+} from "../src/helpers/dark-colors-migration";
 
 type Flags = Record<string, string | boolean>;
 
@@ -156,9 +167,44 @@ async function main() {
         }
         break;
       }
+      case "freeze-dark": {
+        const tenantIds =
+          flags.all === true
+            ? (await listAllTenants(data)).map((t) => t.id)
+            : [requireTenant(flags)];
+        const controlPlaneBranding =
+          typeof flags["control-plane"] === "string"
+            ? await data.branding.get(flags["control-plane"])
+            : undefined;
+        const results: FreezeDarkColorsResult[] = [];
+        for (const tenantId of tenantIds) {
+          results.push(
+            await freezeDerivedDarkColors(data, tenantId, {
+              dryRun,
+              controlPlaneBranding:
+                tenantId === flags["control-plane"]
+                  ? undefined
+                  : controlPlaneBranding,
+            }),
+          );
+        }
+        if (json) {
+          console.log(JSON.stringify({ dryRun, results }, null, 2));
+        } else {
+          console.table(
+            results.map(({ tenant_id, status, colors_dark }) => ({
+              tenant_id,
+              status,
+              keys: colors_dark ? Object.keys(colors_dark).length : 0,
+            })),
+          );
+          if (dryRun) console.log("Dry run: nothing was written.");
+        }
+        break;
+      }
       default:
         console.error(
-          "Usage: login-migration <count|check|flip|rollback> [--tenant id] [--all] [--base-url url] [--dry-run] [--json]",
+          "Usage: login-migration <count|check|flip|rollback|freeze-dark> [--tenant id] [--all] [--control-plane id] [--base-url url] [--dry-run] [--json]",
         );
         process.exitCode = 1;
     }
