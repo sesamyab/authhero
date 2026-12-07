@@ -2,11 +2,10 @@
  * Pure colour helpers for the branding editor: validation, WCAG contrast,
  * and the derivations that let a small "core" palette fill the full one.
  *
- * Dark derivation is an admin-side approximation of the server's derived dark
- * palette (`DARK_MODE_CSS_VARS` in `packages/ui-widget/src/page-chrome`). The
- * admin does not depend on `@authhero/widget`, so the constants are mirrored
- * here. It seeds the "Generate from light" action and shows what an unset dark
- * field renders as; the server still resolves any unset dark field itself.
+ * The dark helpers show what an unset dark field renders as: the AuthHero
+ * dark palette (`DEFAULT_DARK_COLORS` in packages/authhero), mirrored
+ * here because the admin does not depend on the server packages. The server
+ * still resolves any unset dark field itself.
  */
 
 export type ThemeColors = Record<string, string | undefined>;
