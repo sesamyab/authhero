@@ -72,14 +72,23 @@ describe("brandingOrDefault", () => {
 });
 
 describe("withDefaultDarkValues", () => {
-  it("leaves a theme with its own light palette alone", () => {
-    const theme = {
+  it("fills the dark values of a theme with its own light palette too", () => {
+    const out = withDefaultDarkValues({
       colors: { ...DEFAULT_THEME.colors, primary_button: "#7D68F4" },
       page_background: { background_color: "#F8F9FB" },
-    };
-    expect(withDefaultDarkValues(theme)).toBe(theme);
+    });
+    expect(out?.colors_dark).toEqual(DEFAULT_THEME.colors_dark);
+    expect(out?.page_background?.background_color_dark).toBe("#111113");
   });
-  it("fills unset dark values for the default palette, keeping set ones", () => {
+  it("lets an own dark primary carry its hover, focus and label", () => {
+    const out = withDefaultDarkValues({
+      colors_dark: { primary_button: "#22d3ee" },
+    });
+    expect(out?.colors_dark?.base_hover_color).toBe("#22d3ee");
+    expect(out?.colors_dark?.base_focus_color).toBe("#22d3ee");
+    expect(out?.colors_dark?.primary_button_label).toBeUndefined();
+  });
+  it("fills unset dark values, keeping set ones", () => {
     const out = withDefaultDarkValues({
       colors: DEFAULT_THEME.colors,
       colors_dark: { primary_button: "#22d3ee", icons: "" },
@@ -94,13 +103,19 @@ describe("withDefaultDarkValues", () => {
 });
 
 describe("organization branding over the default theme", () => {
-  it("drops the dark variants of what the organization replaces", () => {
+  it("replaces the dark variants of what the organization sets", () => {
     const { theme } = applyOrganizationBranding(null, DEFAULT_THEME, {
       logo_url: "https://org.example/logo.png",
       colors: { primary: "#ff0000", page_background: "#000033" },
     });
     expect(theme.colors.primary_button).toBe("#ff0000");
-    expect(theme.colors_dark?.primary_button).toBeUndefined();
+    // The org primary in dark, lightened until it reads on the dark card.
+    expect(theme.colors_dark?.primary_button).toMatch(/^#/);
+    expect(theme.colors_dark?.primary_button).not.toBe(
+      DEFAULT_THEME.colors_dark!.primary_button,
+    );
+    expect(theme.colors_dark?.primary_button_label).toBeUndefined();
+    expect(theme.colors_dark?.base_hover_color).toBeUndefined();
     expect(theme.colors_dark?.widget_background).toBe(
       DEFAULT_THEME.colors_dark!.widget_background,
     );

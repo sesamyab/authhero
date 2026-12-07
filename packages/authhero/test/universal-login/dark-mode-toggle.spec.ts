@@ -79,13 +79,26 @@ describe("resolveDarkMode with dark_mode_toggle", () => {
     expect(
       resolveDarkMode(ctx, { dark_mode: "auto", dark_mode_toggle: false }),
     ).toBe("auto");
-    expect(resolveDarkMode(ctx, { dark_mode_toggle: false })).toBe("auto");
+    expect(resolveDarkMode(ctx, { dark_mode_toggle: false })).toBe("light");
+  });
+
+  it("is light, ignoring the cookie, while dark mode is off (default)", () => {
+    const ctx = ctxWithCookie("ah-dark-mode=dark");
+    expect(resolveDarkMode(ctx, {})).toBe("light");
+    expect(resolveDarkMode(ctx, null)).toBe("light");
+    // A stored `dark_mode_toggle: true` does not turn dark mode on by itself.
+    expect(resolveDarkMode(ctx, { dark_mode_toggle: true })).toBe("light");
   });
 });
 
 describe("u2 page chrome with dark_mode_toggle", () => {
-  it("renders the theme switch once, in the footer, by default", async () => {
-    const html = await render({});
+  it("renders no theme switch while dark mode is off (default)", async () => {
+    expect(toggleCount(await render({}))).toBe(0);
+    expect(toggleCount(await render({ dark_mode_toggle: true }))).toBe(0);
+  });
+
+  it("renders the theme switch once, in the footer, when dark mode is on", async () => {
+    const html = await render({ dark_mode: "auto" });
     expect(toggleCount(html)).toBe(1);
     expect(html).toMatch(/<footer class="ah-bar[^"]*"[\s\S]*class="ah-theme"/);
   });

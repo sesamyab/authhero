@@ -1,4 +1,6 @@
 import { Branding, Organization, Theme } from "@authhero/adapter-interfaces";
+import { ensureDarkContrast } from "@authhero/widget/page-chrome";
+import { DEFAULT_DARK_COLORS } from "../constants/defaultTheme";
 
 type OrganizationBranding = NonNullable<Organization["branding"]>;
 
@@ -49,13 +51,19 @@ export function applyOrganizationBranding(
     ...(colors ? { colors } : {}),
   };
 
-  // Dark variants of what the organization replaces belong to the tenant's
-  // look (or the AuthHero default), so they go: the dark scheme then derives
-  // from the organization's values.
+  // The organization's primary replaces the dark one too (the AuthHero dark
+  // default or the tenant's own), lightened until it reads on the dark card.
+  // Its label, hover and focus colours then follow it.
   let colorsDark = theme.colors_dark;
-  if (primary && colorsDark) {
-    colorsDark = { ...colorsDark };
-    delete colorsDark.primary_button;
+  if (primary) {
+    const card =
+      colorsDark?.widget_background ||
+      DEFAULT_DARK_COLORS.widget_background ||
+      "#1C1C1F";
+    colorsDark = {
+      ...colorsDark,
+      primary_button: ensureDarkContrast(primary, card, 3),
+    };
     delete colorsDark.primary_button_label;
     delete colorsDark.base_focus_color;
     delete colorsDark.base_hover_color;

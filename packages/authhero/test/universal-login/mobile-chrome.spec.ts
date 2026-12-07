@@ -17,6 +17,8 @@ import { buildPreviewScreen } from "../../src/routes/management-api/branding-pre
 const branding = {
   logo_url: "https://authhero.com/logo.png",
   colors: { primary: "#6366f1", page_background: "#0f172a" },
+  // Dark mode on, so the footer carries the theme switch.
+  dark_mode: "auto",
 };
 
 const TERMS = "https://example.com/terms";

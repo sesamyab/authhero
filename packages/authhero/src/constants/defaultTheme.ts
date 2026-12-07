@@ -119,41 +119,56 @@ export const DEFAULT_THEME: Theme = {
 };
 
 /**
- * Dark values for a theme that leaves some of them unset. The designed dark
- * palette belongs to the AuthHero light palette, so it only fills in while
- * the theme's light colours (and page background) are still the AuthHero
- * defaults; a theme with its own light colours keeps the dark palette derived
- * from them, as before. Explicit dark values always win.
+ * The dark colours the login page renders: the tenant's own `colors_dark`
+ * values over the AuthHero dark palette. Nothing is derived from the light
+ * colours; a tenant that turns dark mode on picks its own dark values.
+ *
+ * A dark primary set by the tenant carries its hover and focus colours with
+ * it while those are unset, and its label is left out so the page picks a
+ * readable one, instead of keeping the saffron defaults next to it.
+ */
+export function darkColorsWithDefaults(
+  own: Record<string, unknown> | null | undefined,
+): Record<string, string> {
+  const set: Record<string, string> = {};
+  for (const [key, value] of Object.entries(own ?? {})) {
+    if (typeof value === "string" && value) set[key] = value;
+  }
+  const result: Record<string, string> = {
+    ...(DEFAULT_DARK_COLORS as Record<string, string>),
+    ...set,
+  };
+  if (set.primary_button) {
+    result.base_hover_color = set.base_hover_color ?? set.primary_button;
+    result.base_focus_color = set.base_focus_color ?? set.primary_button;
+    if (!set.primary_button_label) delete result.primary_button_label;
+  }
+  return result;
+}
+
+/**
+ * A theme with every dark value filled in: `colors_dark` from
+ * `darkColorsWithDefaults`, and the AuthHero dark page background unless the
+ * theme sets its own dark background or uses a background image (the light
+ * image then stays in dark, and a dark image sits on the light colour).
  */
 export function withDefaultDarkValues<
   T extends {
-    colors?: Record<string, unknown>;
     colors_dark?: Record<string, unknown>;
     page_background?: Record<string, unknown>;
   },
 >(theme: T | null | undefined): T | null | undefined {
   if (!theme) return theme;
-  const same = (a: unknown, b: unknown) =>
-    typeof a === "string" &&
-    typeof b === "string" &&
-    a.toLowerCase() === b.toLowerCase();
-  const lightIsDefault = Object.entries(DEFAULT_LIGHT_COLORS).every(
-    ([key, value]) =>
-      key === "captcha_widget_theme" || same(theme.colors?.[key], value),
-  );
-  let result = theme;
-  if (lightIsDefault) {
-    const own = Object.fromEntries(
-      Object.entries(theme.colors_dark ?? {}).filter(([, v]) => !!v),
-    );
-    result = { ...result, colors_dark: { ...DEFAULT_DARK_COLORS, ...own } };
-  }
+  let result: T = {
+    ...theme,
+    colors_dark: darkColorsWithDefaults(theme.colors_dark),
+  };
   const pb = theme.page_background;
   if (
     pb &&
     !pb.background_color_dark &&
     !pb.background_image_url &&
-    same(pb.background_color, DEFAULT_PAGE_BACKGROUND_COLOR)
+    !pb.background_image_url_dark
   ) {
     result = {
       ...result,
