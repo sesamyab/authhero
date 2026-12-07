@@ -213,8 +213,8 @@ function StyleTab() {
           />
         )}
         <p className="text-xs text-muted-foreground">
-          To only hide the theme switch and keep visitors' choices, remove it
-          from the{" "}
+          To only hide the theme switch and keep visitors&apos; choices, remove
+          it from the{" "}
           <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
         </p>
       </div>
