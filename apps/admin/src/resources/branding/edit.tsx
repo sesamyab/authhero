@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,12 @@ import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
 import { AssetUrlInput } from "./asset-url-input";
+import {
+  BUILT_IN_ASSETS,
+  BUILT_IN_PAGE_BACKGROUND_COLOR,
+  BUILT_IN_PRIMARY_COLOR,
+  usesBuiltInBranding,
+} from "./built-in";
 import { ThemesTab } from "./themes-tab";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
@@ -26,7 +33,14 @@ import {
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
 
-function PageBackgroundFields() {
+/** The built-in colour shown while an empty field uses it. */
+function builtInSwatch(builtIn: boolean, color: string) {
+  return builtIn
+    ? { effectiveValue: color, effectiveLabel: "Default", clearable: true }
+    : {};
+}
+
+function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
   const type = useWatch({ name: "colors.page_background.type" }) as
     | string
     | undefined;
@@ -45,6 +59,7 @@ function PageBackgroundFields() {
       />
       <ColorInput
         source="colors.page_background.start"
+        {...builtInSwatch(builtIn, BUILT_IN_PAGE_BACKGROUND_COLOR)}
         label={
           <InheritedLabel source="colors.page_background.start">
             {isGradient ? "Start color" : "Color"}
@@ -74,16 +89,22 @@ function PageBackgroundFields() {
 
 function StyleTab() {
   const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
+  // A tenant on the built-in look sees the AuthHero assets the login page
+  // uses while these fields are empty.
+  const builtIn = usesBuiltInBranding(useRecordContext());
+  const fallback = (url: string) =>
+    builtIn ? { fallbackValue: url, fallbackLabel: "AuthHero default" } : {};
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
       <ColorInput
         source="colors.primary"
+        {...builtInSwatch(builtIn, BUILT_IN_PRIMARY_COLOR)}
         label={
           <InheritedLabel source="colors.primary">Primary color</InheritedLabel>
         }
       />
-      <PageBackgroundFields />
+      <PageBackgroundFields builtIn={builtIn} />
       <div className="flex flex-col gap-4 rounded-md border p-3">
         <div className="text-sm font-medium">Assets</div>
         <p className="text-xs text-muted-foreground">
@@ -97,6 +118,7 @@ function StyleTab() {
             <InheritedLabel source="favicon_url">Favicon URL</InheritedLabel>
           }
           kind="favicon"
+          {...fallback(BUILT_IN_ASSETS.favicon_url)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -113,6 +135,7 @@ function StyleTab() {
           source="logo_url"
           label={<InheritedLabel source="logo_url">Logo URL</InheritedLabel>}
           kind="logo"
+          {...fallback(BUILT_IN_ASSETS.logo_url)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -123,12 +146,14 @@ function StyleTab() {
             </InheritedLabel>
           }
           kind="powered_by_logo"
+          {...fallback(BUILT_IN_ASSETS.powered_by_logo_url)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="font.url"
           label={<InheritedLabel source="font.url">Font URL</InheritedLabel>}
           kind="font"
+          {...fallback(BUILT_IN_ASSETS.font_url)}
           parse={keepEmptyString}
         />
       </div>
