@@ -6,6 +6,7 @@ import {
   OWN_KEY,
   stripInheritedBranding,
 } from "./inheritance";
+import { usesBuiltInBranding, withBuiltInBranding } from "./built-in";
 
 type Obj = Record<string, unknown>;
 
@@ -120,6 +121,14 @@ export function transformBranding(
       JSON.stringify(cleanObject({ themes: previous?.themes }).themes)
   ) {
     delete result.themes;
+  }
+
+  if (usesBuiltInBranding(previous)) {
+    const { themes, ...branding } = result;
+    result = {
+      ...withBuiltInBranding(branding),
+      ...(themes !== undefined ? { themes } : {}),
+    };
   }
 
   const font = result.font;

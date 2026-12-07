@@ -167,7 +167,7 @@ describe("transformBranding without a stored theme", () => {
       { previousData: previous(false) },
     );
     expect(result.themes).toBeUndefined();
-    expect(result.colors).toEqual({ primary: "#123456" });
+    expect((result.colors as { primary?: string }).primary).toBe("#123456");
     expect(result[OWN_KEY]).toBeUndefined();
   });
 
