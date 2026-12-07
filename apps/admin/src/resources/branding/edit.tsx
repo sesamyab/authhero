@@ -3,7 +3,13 @@ import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Edit, SelectInput, SimpleForm, TextInput } from "@/components/admin";
+import {
+  BooleanInput,
+  Edit,
+  SelectInput,
+  SimpleForm,
+  TextInput,
+} from "@/components/admin";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
@@ -83,6 +89,11 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
 }
 
 function StyleTab() {
+  const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
+  const darkModeToggle = useWatch({ name: "dark_mode_toggle" }) as
+    | boolean
+    | null
+    | undefined;
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
@@ -183,16 +194,29 @@ function StyleTab() {
           source="dark_mode"
           label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
           emptyText="Off (light only)"
-          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its colors under Themes > Dark."
+          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its dark colors under Themes."
           choices={[
             { id: "auto", name: "On, follow the visitor's system" },
             { id: "light", name: "On, start light" },
             { id: "dark", name: "On, start dark" },
           ]}
         />
+        {/* Also shown for a stored `false` with dark mode off, so a lock
+            set earlier stays visible and can be undone. */}
+        {(darkMode || darkModeToggle === false) && (
+          <BooleanInput
+            source="dark_mode_toggle"
+            label="Let visitors choose light or dark"
+            // Unset means enabled while dark mode is on, matching the server.
+            // BooleanInput otherwise defaults a missing value to false.
+            defaultValue={true}
+            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden."
+          />
+        )}
         <p className="text-xs text-muted-foreground">
-          The theme switch that lets visitors choose light or dark is part of
-          the <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+          To only hide the theme switch and keep visitors' choices, remove it
+          from the{" "}
+          <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
         </p>
       </div>
     </div>

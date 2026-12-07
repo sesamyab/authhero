@@ -144,11 +144,13 @@ describe("ThemesTab grouping", () => {
     expect(body.className).not.toContain("hidden");
   });
 
-  it("drops the fields the Universal Login template replaces and links to it", () => {
+  it("keeps the logo placement and links to the Universal Login template", () => {
     render(<Harness />);
     expect(
-      screen.queryByTestId("themes.page_background.logo_placement"),
-    ).toBeNull();
+      within(group("page")).getByTestId(
+        "themes.page_background.logo_placement",
+      ),
+    ).toBeTruthy();
     fireEvent.click(
       within(group("page")).getByText("Universal Login template"),
     );

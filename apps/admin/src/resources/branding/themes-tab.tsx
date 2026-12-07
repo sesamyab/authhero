@@ -491,6 +491,16 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
               />
             }
           />
+          <SelectInput
+            source="themes.page_background.logo_placement"
+            label="Logo placement"
+            helperText="None hides the logo everywhere. Header bar leaves the logo to the Universal Login template, which can place it above the card."
+            choices={[
+              { id: "widget", name: "Inside widget (default)" },
+              { id: "chip", name: "Header bar (from the template)" },
+              { id: "none", name: "None" },
+            ]}
+          />
           <div className={twoColumns}>
             <SelectInput
               source="themes.widget.logo_position"
