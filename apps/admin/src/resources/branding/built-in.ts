@@ -1,4 +1,4 @@
-import { BUILT_IN_KEY, getInheritance, getOwn } from "./inheritance";
+import { BUILT_IN_KEY, getInheritance, getOwn, getPath } from "./inheritance";
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -38,4 +38,16 @@ export function usesBuiltInTheme(record: unknown): boolean {
   const own = getOwn(record);
   if (!own || own.theme) return false;
   return !getInheritance(record)?.inherited.theme;
+}
+
+/**
+ * True when the built-in colour applies to the empty branding colour at
+ * `path` of `record`: the built-in theme is used and the control plane's
+ * branding doesn't set that colour (the form then shows the inherited one,
+ * which is also what the login page uses).
+ */
+export function usesBuiltInColor(record: unknown, path: string): boolean {
+  if (!usesBuiltInTheme(record)) return false;
+  const inherited = getPath(getInheritance(record)?.inherited.branding, path);
+  return inherited === undefined || inherited === null || inherited === "";
 }

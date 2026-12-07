@@ -80,8 +80,6 @@ export default function create(config: AuthHeroConfig) {
     });
   });
 
-  // Built-in AuthHero logo, favicon and font (the default branding).
-
   // Widget static file serving
   // If widgetHandler is provided in config, use it to serve widget files
   // Otherwise, return a helpful 404 error explaining how to configure it

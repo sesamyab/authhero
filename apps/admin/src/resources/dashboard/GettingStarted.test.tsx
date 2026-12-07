@@ -121,6 +121,10 @@ describe("isBrandingConfigured", () => {
       }),
     ).toBe(false);
     expect(isBrandingConfigured({})).toBe(false);
+    // The previous default, which older admins saved as the tenant's own.
+    expect(isBrandingConfigured({ colors: { primary: "#7D68F4" } })).toBe(
+      false,
+    );
   });
 
   it("counts a logo or a primary color of the tenant's own", () => {

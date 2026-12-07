@@ -19,7 +19,7 @@ import {
   BUILT_IN_PAGE_BACKGROUND_COLOR,
   BUILT_IN_PRIMARY_COLOR,
   builtInAssetsApply,
-  usesBuiltInTheme,
+  usesBuiltInColor,
 } from "./built-in";
 import { ThemesTab } from "./themes-tab";
 import { transformBranding } from "./transform";
@@ -93,7 +93,11 @@ function StyleTab() {
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
-  const builtIn = usesBuiltInTheme(record);
+  const builtInPrimary = usesBuiltInColor(record, "colors.primary");
+  const builtInPageBackground = usesBuiltInColor(
+    record,
+    "colors.page_background.start",
+  );
   const builtInAssets = builtInAssetsApply(record);
   const fallback = (url: string) =>
     builtInAssets
@@ -104,12 +108,12 @@ function StyleTab() {
       <BrandingSharingField />
       <ColorInput
         source="colors.primary"
-        {...builtInSwatch(builtIn, BUILT_IN_PRIMARY_COLOR)}
+        {...builtInSwatch(builtInPrimary, BUILT_IN_PRIMARY_COLOR)}
         label={
           <InheritedLabel source="colors.primary">Primary color</InheritedLabel>
         }
       />
-      <PageBackgroundFields builtIn={builtIn} />
+      <PageBackgroundFields builtIn={builtInPageBackground} />
       <div className="flex flex-col gap-4 rounded-md border p-3">
         <div className="text-sm font-medium">Assets</div>
         <p className="text-xs text-muted-foreground">

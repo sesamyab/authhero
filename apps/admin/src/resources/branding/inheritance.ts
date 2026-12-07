@@ -101,8 +101,8 @@ export function applyBrandingInheritance(
     return { ...record, [OWN_KEY]: inheritance.own, [BUILT_IN_KEY]: builtIn };
   }
   const { themes, id, ...branding } = record;
-  // Without its own row the API answers with built-in defaults, which are
-  // not what the tenant renders with.
+  // Without its own row the API answers `{}` (older servers answered with
+  // the built-in defaults, which are not what the tenant renders with).
   const ownBranding = inheritance.own.branding ? branding : {};
   // As at runtime: a dark favicon is only inherited while the tenant has no
   // light one of its own.

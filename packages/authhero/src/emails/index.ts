@@ -359,6 +359,9 @@ async function buildEmailContext(
   // the default instead of English.
   language = resolveTenantLanguage(language, tenant.enabled_locales);
 
+  // Emails use only the logo the tenant (or its control plane) sets: the
+  // built-in AuthHero logo is an SVG, which many mail clients don't show, so
+  // `withBuiltInBranding` is deliberately not applied here.
   const branding = await ctx.env.data.branding.get(tenantId);
   const logo = absoluteAssetUrl(ctx, branding?.logo_url);
   const buttonColor =

@@ -5,7 +5,11 @@ import {
   OWN_KEY,
   applyBrandingInheritance,
 } from "./inheritance";
-import { builtInAssetsApply, usesBuiltInTheme } from "./built-in";
+import {
+  builtInAssetsApply,
+  usesBuiltInColor,
+  usesBuiltInTheme,
+} from "./built-in";
 import { transformBranding } from "./transform";
 
 const own = (branding: boolean, theme: boolean) => ({
@@ -78,5 +82,32 @@ describe("transformBranding with the built-in assets", () => {
     );
     const { id: _id, ...branding } = result;
     expect(branding).toEqual({ colors: { primary: "#123456" } });
+  });
+});
+
+describe("usesBuiltInColor", () => {
+  it("is false for a colour the control plane's branding sets", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", colors: {} },
+      {
+        control_plane_tenant_id: "main",
+        inherited: {
+          branding: { colors: { primary: "#0055FF" } },
+          theme: null,
+          universal_login_template: null,
+        },
+        own: own(false, false),
+      },
+    );
+    expect(usesBuiltInColor(record, "colors.primary")).toBe(false);
+    expect(usesBuiltInColor(record, "colors.page_background.start")).toBe(true);
+  });
+
+  it("is false while a theme is stored", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding" },
+      response(own(true, true)),
+    );
+    expect(usesBuiltInColor(record, "colors.primary")).toBe(false);
   });
 });

@@ -4,12 +4,18 @@ import { PropsWithChildren } from "hono/jsx";
 import cn from "classnames";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
+import {
+  resolvePoweredByLogo,
+  type PoweredByLogo,
+} from "../constants/defaultBranding";
 
 type AuthLayoutProps = {
   title: string;
   theme?: Theme | null;
   branding?: Branding | null;
   client?: EnrichedClient | null;
+  /** The deployment's `poweredByLogo`; wins over the branding's. */
+  poweredByLogo?: PoweredByLogo;
 };
 
 /**
@@ -24,7 +30,9 @@ const AuthLayout = ({
   children,
   theme,
   branding,
+  poweredByLogo,
 }: PropsWithChildren<AuthLayoutProps>) => {
+  const poweredBy = resolvePoweredByLogo(poweredByLogo, branding);
   const pageLayout = theme?.page_background?.page_layout || "center";
   const backgroundColor = theme?.page_background?.background_color || "#ffffff";
 
@@ -107,20 +115,28 @@ const AuthLayout = ({
         <div className={containerClasses} style={inlineStyles}>
           <div className={contentWrapperClasses}>
             {children}
-            {branding?.powered_by_logo_url && (
+            {poweredBy && (
               <div className="mt-5 text-left">
-                <a
-                  href="https://authhero.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-block"
-                >
+                {poweredBy.href ? (
+                  <a
+                    href={poweredBy.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block"
+                  >
+                    <img
+                      src={poweredBy.url}
+                      alt={poweredBy.alt}
+                      className="h-9 opacity-60 hover:opacity-100 transition-opacity"
+                    />
+                  </a>
+                ) : (
                   <img
-                    src={branding.powered_by_logo_url}
-                    alt="Powered by"
-                    className="h-9 opacity-60 hover:opacity-100 transition-opacity"
+                    src={poweredBy.url}
+                    alt={poweredBy.alt}
+                    className="h-9 opacity-60"
                   />
-                </a>
+                )}
               </div>
             )}
           </div>

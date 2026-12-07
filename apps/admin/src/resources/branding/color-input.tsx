@@ -141,7 +141,9 @@ export function ColorInput(props: ColorInputProps) {
             aria-invalid={invalid || undefined}
             className="flex-1 font-mono"
           />
-          {clearable && !isEmpty && (
+          {/* A stored value equal to the effective one still gets a reset,
+              so the tenant can go back to following the default. */}
+          {clearable && (effectiveValue ? storedValue !== "" : !isEmpty) && (
             <Button
               type="button"
               variant="ghost"
