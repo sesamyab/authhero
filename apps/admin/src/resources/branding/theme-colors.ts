@@ -286,6 +286,21 @@ export function pickLabelColor(bg: string): string {
   return white >= 3 ? "#FFFFFF" : "#000000";
 }
 
+/**
+ * The label the login page puts on a dark-scheme button of colour `bg`
+ * (`pickLabelColor` in packages/ui-widget/src/page-chrome/colors.ts; keep in
+ * step): white on mid-tones, unless only black reaches 4.5:1.
+ */
+export function pickDarkLabelColor(bg: string): string {
+  const BIAS = 1.35;
+  const white = contrastRatio("#FFFFFF", bg);
+  const black = contrastRatio("#000000", bg);
+  if (white === null || black === null) return "#FFFFFF";
+  if (white < 4.5 && black >= 4.5) return "#000000";
+  if (black < 4.5 && white >= 4.5) return "#FFFFFF";
+  return black > white * BIAS ? "#000000" : "#FFFFFF";
+}
+
 // ---------------------------------------------------------------------------
 // Contrast warnings
 // ---------------------------------------------------------------------------
@@ -443,7 +458,7 @@ export function effectiveDarkColors(
     result.base_hover_color = set.base_hover_color ?? set.primary_button;
     result.base_focus_color = set.base_focus_color ?? set.primary_button;
     if (!set.primary_button_label && toHex(set.primary_button)) {
-      result.primary_button_label = pickLabelColor(set.primary_button);
+      result.primary_button_label = pickDarkLabelColor(set.primary_button);
     }
   }
   return result;
@@ -457,8 +472,12 @@ export function effectiveDarkColors(
 export function fallbackDarkPageBackground(pageBackground?: {
   background_color?: string;
   background_image_url?: string;
+  background_image_url_dark?: string;
 }): string | undefined {
-  if (pageBackground?.background_image_url) {
+  if (
+    pageBackground?.background_image_url ||
+    pageBackground?.background_image_url_dark
+  ) {
     return pageBackground.background_color || undefined;
   }
   return DEFAULT_PAGE_BACKGROUND_DARK;

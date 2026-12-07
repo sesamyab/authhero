@@ -30,4 +30,34 @@ describe("AuthLayout", () => {
     expect(html).toContain('href="/theme.css"');
     expect(html).not.toContain('href="/own.css"');
   });
+
+  it("loads a branding font file as @font-face, not a stylesheet", () => {
+    const html = render({
+      title: "t",
+      theme: DEFAULT_THEME,
+      branding: { font: { url: "https://example.com/own.woff2" } },
+    });
+    expect(html).toContain("@font-face");
+    expect(html).toContain('format("woff2")');
+    expect(html).not.toContain('rel="stylesheet" href="https://example.com');
+  });
+
+  it("loads no font when the built-in assets are off", () => {
+    const html = render({
+      title: "t",
+      theme: DEFAULT_THEME,
+      branding: withBuiltInBranding(null, null, false),
+    });
+    expect(html).not.toContain("familjen-grotesk");
+  });
+
+  it("sizes the powered-by mark with its resolved height", () => {
+    const html = render({
+      title: "t",
+      theme: DEFAULT_THEME,
+      branding: withBuiltInBranding(null, null),
+    });
+    expect(html).toContain("height:20px");
+    expect(html).not.toContain("h-9");
+  });
 });

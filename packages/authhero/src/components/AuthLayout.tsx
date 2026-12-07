@@ -5,6 +5,7 @@ import cn from "classnames";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
 import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
+import { BrandingFontHead } from "./BrandingFontHead";
 import {
   resolvePoweredByLogo,
   type PoweredByLogo,
@@ -35,6 +36,11 @@ const AuthLayout = ({
 }: PropsWithChildren<AuthLayoutProps>) => {
   const poweredBy = resolvePoweredByLogo(poweredByLogo, branding);
   const fontUrl = resolveCustomFontUrl(theme, branding);
+  // The resolved height wins over the default h-9.
+  const poweredByStyle = poweredBy?.height
+    ? { height: `${poweredBy.height}px` }
+    : undefined;
+  const poweredByHeight = poweredByStyle ? "" : "h-9 ";
   const pageLayout = theme?.page_background?.page_layout || "center";
   const backgroundColor = theme?.page_background?.background_color || "#ffffff";
 
@@ -108,7 +114,7 @@ const AuthLayout = ({
         {branding?.favicon_url && (
           <link rel="icon" type="image/x-icon" href={branding.favicon_url} />
         )}
-        {fontUrl && <link rel="stylesheet" href={fontUrl} />}
+        <BrandingFontHead url={fontUrl} />
       </head>
 
       <body>
@@ -127,14 +133,16 @@ const AuthLayout = ({
                     <img
                       src={poweredBy.url}
                       alt={poweredBy.alt}
-                      className="h-9 opacity-60 hover:opacity-100 transition-opacity"
+                      style={poweredByStyle}
+                      className={`${poweredByHeight}opacity-60 hover:opacity-100 transition-opacity`}
                     />
                   </a>
                 ) : (
                   <img
                     src={poweredBy.url}
                     alt={poweredBy.alt}
-                    className="h-9 opacity-60"
+                    style={poweredByStyle}
+                    className={`${poweredByHeight}opacity-60`}
                   />
                 )}
               </div>

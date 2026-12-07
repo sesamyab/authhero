@@ -6,6 +6,8 @@ import { PropsWithChildren } from "hono/jsx";
 import { lighten, getContrastTextColor } from "../utils/color";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
+import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
+import { BrandingFontHead } from "./BrandingFontHead";
 import { DEFAULT_PAGE_BACKGROUND_COLOR } from "../constants/defaultTheme";
 
 type LayoutProps = {
@@ -71,13 +73,7 @@ const Layout = ({
         <title>{title}</title>
         <meta charset="UTF-8" />
         <meta name="robots" content="noindex, follow" />
-        <link
-          rel="preload"
-          href="/assets/fonts/familjen-grotesk-latin-wght-normal.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
+        <BrandingFontHead url={resolveCustomFontUrl(theme, branding)} />
         <link rel="stylesheet" href={`/u/css/tailwind.css?v=${buildHash}`} />
         <meta
           name="viewport"

@@ -59,7 +59,8 @@ module.exports = {
       },
       fontFamily: {
         sans: [
-          '"Familjen Grotesk"',
+          // The branding font (see src/styles/tailwind.css).
+          '"ulp-font"',
           '"Helvetica Neue"',
           "HelveticaNeue",
           '"TeX Gyre Heros"',

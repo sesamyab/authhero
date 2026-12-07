@@ -178,3 +178,20 @@ describe("review follow-ups", () => {
     expect(isValidColor("hsl(10, 20%, 30%)")).toBe(true);
   });
 });
+
+describe("dark fallbacks match the login page", () => {
+  it("labels a dark primary like the widget does", () => {
+    // White is about 4.0:1 on #FF0000, black about 5.25:1.
+    expect(
+      effectiveDarkColors({ primary_button: "#FF0000" }).primary_button_label,
+    ).toBe("#000000");
+  });
+  it("keeps the light colour under a dark-only background image", () => {
+    expect(
+      fallbackDarkPageBackground({
+        background_color: "#FFFFFF",
+        background_image_url_dark: "https://example.com/bg.jpg",
+      }),
+    ).toBe("#FFFFFF");
+  });
+});

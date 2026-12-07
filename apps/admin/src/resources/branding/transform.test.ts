@@ -95,17 +95,27 @@ describe("transformBranding clearing", () => {
     expect(out).toEqual({});
   });
 
-  it("leaves enums and numbers alone when cleared", () => {
+  it("leaves enums and numbers alone when cleared, but unsets dark mode", () => {
     const out = transformBranding(
-      { dark_mode: null, themes: { borders: { button_border_radius: null } } },
+      {
+        dark_mode: null,
+        themes: {
+          page_background: { page_layout: null },
+          borders: { button_border_radius: null },
+        },
+      },
       {
         previousData: {
           dark_mode: "dark",
-          themes: { borders: { button_border_radius: 8 } },
+          themes: {
+            page_background: { page_layout: "left" },
+            borders: { button_border_radius: 8 },
+          },
         },
       },
     );
-    expect(out).toEqual({});
+    // dark_mode has a null form in the API; other enums and numbers don't.
+    expect(out).toEqual({ dark_mode: null });
   });
 
   it("still drops font when it never had a url, keeps a clear when it did", () => {
@@ -184,5 +194,19 @@ describe("transformBranding without a stored theme", () => {
       transformBranding(previous(true), { previousData: previous(true) })
         .themes,
     ).toBeDefined();
+  });
+});
+
+describe("transformBranding dark mode Off", () => {
+  it("unsets a stored dark mode with null", () => {
+    const out = transformBranding(
+      { dark_mode: "" },
+      { previousData: { dark_mode: "dark" } },
+    );
+    expect(out.dark_mode).toBeNull();
+  });
+  it("sends nothing when dark mode was already off", () => {
+    const out = transformBranding({ dark_mode: "" }, { previousData: {} });
+    expect("dark_mode" in out).toBe(false);
   });
 });

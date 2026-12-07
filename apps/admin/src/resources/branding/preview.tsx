@@ -218,6 +218,7 @@ export interface WidgetBranding {
   logo_url?: string;
   favicon_url?: string;
   font?: { url?: string };
+  dark_mode?: "auto" | "light" | "dark";
   dark_mode_toggle?: boolean;
 }
 
@@ -418,6 +419,9 @@ export function buildPreviewBranding(input: {
     // Always sent, resolved like the server does (the switch only shows while
     // dark mode is on), so a cleared field overrides a stored value.
     dark_mode_toggle: !!darkMode && darkModeToggle !== false,
+    // The edited mode, so an unsaved change shows before it is saved. Off is
+    // sent as light (with the switch hidden above), which renders the same.
+    dark_mode: darkMode === "auto" || darkMode === "dark" ? darkMode : "light",
   };
 }
 

@@ -192,6 +192,19 @@ describe("ThemesTab colors", () => {
     ).toBeTruthy();
   });
 
+  it("survives setting and clearing a theme logo (stable hook order)", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Harness />);
+    const logo = screen.getByTestId("themes.widget.logo_url");
+    fireEvent.change(logo, { target: { value: "https://example.com/l.svg" } });
+    fireEvent.change(logo, { target: { value: "" } });
+    expect(screen.getByTestId("themes.widget.logo_url_dark")).toBeTruthy();
+    expect(
+      errors.mock.calls.some((c) => String(c[0]).includes("order of Hooks")),
+    ).toBe(false);
+    errors.mockRestore();
+  });
+
   it("resets one group of dark colours to their defaults", () => {
     render(<Harness />);
     fireEvent.change(screen.getByTestId("themes.colors_dark.primary_button"), {

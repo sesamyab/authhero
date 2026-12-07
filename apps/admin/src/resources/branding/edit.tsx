@@ -21,6 +21,7 @@ import {
   builtInAssetsApply,
   usesBuiltInColor,
 } from "./built-in";
+import { getInheritance, getPath } from "./inheritance";
 import { ThemesTab, UniversalLoginLink } from "./themes-tab";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
@@ -102,10 +103,26 @@ function StyleTab() {
     "colors.page_background.start",
   );
   const builtInAssets = builtInAssetsApply(record);
-  const fallback = (url: string) =>
-    builtInAssets
+  const inheritedBranding = getInheritance(record)?.inherited.branding;
+  // A theme's logo and font win over the branding's (and the built-in ones).
+  const themeLogo = useWatch({ name: "themes.widget.logo_url" }) as
+    | string
+    | undefined;
+  const themeFont = useWatch({ name: "themes.fonts.font_url" }) as
+    | string
+    | undefined;
+  // What an empty field renders as: the control plane's value (after a
+  // Clear), else the built-in asset.
+  const fallback = (path: string, url: string, themeOverride?: string) => {
+    if (themeOverride) return {};
+    const inherited = getPath(inheritedBranding, path);
+    if (typeof inherited === "string" && inherited !== "") {
+      return { fallbackValue: inherited, fallbackLabel: "Inherited" };
+    }
+    return builtInAssets
       ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
       : {};
+  };
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
@@ -130,7 +147,7 @@ function StyleTab() {
             <InheritedLabel source="favicon_url">Favicon URL</InheritedLabel>
           }
           kind="favicon"
-          {...fallback(BUILT_IN_ASSETS.favicon_url)}
+          {...fallback("favicon_url", BUILT_IN_ASSETS.favicon_url)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -147,7 +164,7 @@ function StyleTab() {
           source="logo_url"
           label={<InheritedLabel source="logo_url">Logo URL</InheritedLabel>}
           kind="logo"
-          {...fallback(BUILT_IN_ASSETS.logo_url)}
+          {...fallback("logo_url", BUILT_IN_ASSETS.logo_url, themeLogo)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -158,14 +175,17 @@ function StyleTab() {
             </InheritedLabel>
           }
           kind="powered_by_logo"
-          {...fallback(BUILT_IN_ASSETS.powered_by_logo_url)}
+          {...fallback(
+            "powered_by_logo_url",
+            BUILT_IN_ASSETS.powered_by_logo_url,
+          )}
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="font.url"
           label={<InheritedLabel source="font.url">Font URL</InheritedLabel>}
           kind="font"
-          {...fallback(BUILT_IN_ASSETS.font_url)}
+          {...fallback("font.url", BUILT_IN_ASSETS.font_url, themeFont)}
           parse={keepEmptyString}
         />
       </div>

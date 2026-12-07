@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
+import { useRecordContext } from "ra-core";
 import {
   AlertTriangle,
   ChevronDown,
@@ -27,6 +28,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ColorInput } from "./color-input";
 import { AssetUrlInput } from "./asset-url-input";
 import { ThemesRawEditor } from "./themes-raw";
+import { BUILT_IN_ASSETS, builtInAssetsApply } from "./built-in";
 import {
   CORE_COLOR_KEYS,
   contrastWarnings,
@@ -114,14 +116,16 @@ const shapeChoices = [
 const SchemeFocusContext = createContext<(scheme: Scheme) => void>(() => {});
 
 /**
- * What each dark colour renders as while the tenant leaves it unset: the
- * AuthHero dark palette (what the login page uses too).
+ * What the dark colour `k` renders as while the tenant leaves it unset: the
+ * AuthHero dark palette (what the login page uses too), as adjusted by the
+ * tenant's other dark overrides (a dark primary carries its hover and label).
  */
-function useDarkFallback() {
+function useDarkFallback(k: ColorKey) {
   const dark = useWatch({ name: "themes.colors_dark" }) as
     | ThemeColors
     | undefined;
-  return effectiveDarkColors(dark);
+  const { [k]: _own, ...others } = (dark ?? {}) as Record<string, string>;
+  return effectiveDarkColors(others as ThemeColors)[k];
 }
 
 /** A field's light and dark value side by side. */
@@ -136,7 +140,7 @@ function LightDark({ light, dark }: { light: ReactNode; dark: ReactNode }) {
 }
 
 function ColorPair({ k }: { k: ColorKey }) {
-  const fallback = useDarkFallback();
+  const fallback = useDarkFallback(k);
   return (
     <LightDark
       light={
@@ -147,7 +151,7 @@ function ColorPair({ k }: { k: ColorKey }) {
           source={`themes.colors_dark.${k}`}
           label={`${colorLabels[k]} (dark)`}
           clearable
-          effectiveValue={fallback[k]}
+          effectiveValue={fallback}
           effectiveLabel="Default"
         />
       }
@@ -379,11 +383,22 @@ interface SchemeControl {
 
 function ThemesFormFields({ onSchemeChange }: SchemeControl) {
   useFollowCore();
+  // Both read before combining, so the hooks run in the same order always.
+  const themeLogo = useWatch({ name: "themes.widget.logo_url" }) as
+    | string
+    | undefined;
+  const brandingLogo = useWatch({ name: "logo_url" }) as string | undefined;
+  const record = useRecordContext();
   const lightLogo =
-    (useWatch({ name: "themes.widget.logo_url" }) as string | undefined) ||
-    (useWatch({ name: "logo_url" }) as string | undefined);
+    themeLogo ||
+    brandingLogo ||
+    (builtInAssetsApply(record) ? BUILT_IN_ASSETS.logo_url : undefined);
   const pageBackground = useWatch({ name: "themes.page_background" }) as
-    | { background_color?: string; background_image_url?: string }
+    | {
+        background_color?: string;
+        background_image_url?: string;
+        background_image_url_dark?: string;
+      }
     | undefined;
 
   return (
@@ -497,7 +512,7 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
           <SelectInput
             source="themes.page_background.logo_placement"
             label="Logo placement"
-            helperText="None hides the logo everywhere. Header bar leaves the logo to the Universal Login template, which can place it above the card."
+            helperText="Header bar leaves the logo to the Universal Login template, which can place it above the card. None hides the widget logo and the header-bar logo; a logo the template puts in a bar itself stays until it is removed from the template."
             choices={[
               { id: "widget", name: "Inside widget (default)" },
               { id: "chip", name: "Header bar (from the template)" },

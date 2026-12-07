@@ -33,6 +33,9 @@ const ENUM_KEYS = new Set([
   "themeId",
 ]);
 
+/** Enum fields the API unsets with `null` (they have no `""` form). */
+const NULLABLE_ENUM_KEYS = new Set(["dark_mode"]);
+
 /**
  * Prepare a PATCH payload.
  *
@@ -51,6 +54,15 @@ export function cleanObject(obj: Obj, previous?: unknown): Obj {
   for (const [key, value] of Object.entries(obj)) {
     const before = prev[key];
     if (value === null || value === undefined || value === "") {
+      // A cleared select that had a value (dark mode back to Off): null.
+      if (
+        NULLABLE_ENUM_KEYS.has(key) &&
+        typeof before === "string" &&
+        before !== ""
+      ) {
+        result[key] = null;
+        continue;
+      }
       const clearable = !ENUM_KEYS.has(key);
       // Cleared (or already empty) string: send "" so the server unsets it.
       if (
