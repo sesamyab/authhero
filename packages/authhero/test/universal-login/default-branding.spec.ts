@@ -9,6 +9,7 @@ import { createAssetsApp } from "../../src/routes/assets";
 import {
   DEFAULT_BRANDING,
   withBuiltInBranding,
+  withDomainFavicon,
   resolvePoweredByLogo,
 } from "../../src/constants/defaultBranding";
 import {
@@ -120,6 +121,28 @@ describe("withBuiltInBranding", () => {
     expect(withBuiltInBranding(null, null, false)).toBeNull();
     const own = { colors: { primary: "#ff0000" } };
     expect(withBuiltInBranding(own, null, false)).toBe(own);
+  });
+});
+
+describe("withDomainFavicon", () => {
+  const own = {
+    favicon_url: "/own.ico",
+    favicon_url_dark: "/own-dark.ico",
+  };
+
+  it("shows the tenant's favicon on its custom domain", () => {
+    expect(withDomainFavicon(own, "login.example.com")).toBe(own);
+  });
+
+  it("shows the built-in favicon on the shared domain, or none when off", () => {
+    expect(withDomainFavicon(own, undefined)).toEqual({
+      favicon_url: "/assets/brand/authhero-favicon.svg",
+      favicon_url_dark: undefined,
+    });
+    expect(withDomainFavicon(own, undefined, false)).toEqual({
+      favicon_url: undefined,
+      favicon_url_dark: undefined,
+    });
   });
 });
 

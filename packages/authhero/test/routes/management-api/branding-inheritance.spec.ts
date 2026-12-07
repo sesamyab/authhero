@@ -65,6 +65,7 @@ describe("branding inheritance in the management API", () => {
         universal_login_template: null,
       },
       own: { branding: false, theme: false, universal_login_template: false },
+      built_in_branding: true,
     });
   });
 

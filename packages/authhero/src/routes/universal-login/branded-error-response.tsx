@@ -11,6 +11,7 @@ import { DEFAULT_THEME } from "../../constants/defaultTheme";
 import {
   builtInBrandingEnabled,
   withBuiltInBranding,
+  withDomainFavicon,
 } from "../../constants/defaultBranding";
 import { extractBrandingProps, resolveDarkMode } from "./u2-widget-page";
 import { ErrorPage, ErrorPageProps } from "./error-page";
@@ -41,13 +42,12 @@ export async function resolveErrorPageBranding(
     builtInBrandingEnabled(ctx.env),
   );
 
-  // Strip favicon_url when not on a custom domain
-  const brandingWithFavicon = branding
-    ? {
-        ...branding,
-        favicon_url: ctx.var?.custom_domain ? branding.favicon_url : undefined,
-      }
-    : null;
+  // A tenant's favicon only on its custom domain; the built-in one elsewhere.
+  const brandingWithFavicon = withDomainFavicon(
+    branding,
+    ctx.var?.custom_domain,
+    builtInBrandingEnabled(ctx.env),
+  );
 
   return {
     branding: extractBrandingProps(brandingWithFavicon),

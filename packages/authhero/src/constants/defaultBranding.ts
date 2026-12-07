@@ -65,6 +65,25 @@ export function withBuiltInBranding(
   return out;
 }
 
+/**
+ * The favicon a login page shows. A tenant's own favicon (and its dark
+ * variant) only shows on its custom domain; the shared auth domain belongs
+ * to the deployment, so it shows the built-in AuthHero favicon, or none
+ * when the built-in assets are off.
+ */
+export function withDomainFavicon<B extends Branding>(
+  branding: B | null,
+  customDomain: string | undefined,
+  builtIn = true,
+): B | null {
+  if (!branding || customDomain) return branding;
+  return {
+    ...branding,
+    favicon_url: builtIn ? DEFAULT_BRANDING.favicon_url : undefined,
+    favicon_url_dark: undefined,
+  };
+}
+
 /** False when the deployment turned the built-in AuthHero assets off. */
 export function builtInBrandingEnabled(
   env: { builtInBranding?: boolean } | undefined,
