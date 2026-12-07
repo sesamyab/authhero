@@ -90,13 +90,12 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
 
 function StyleTab() {
   const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
-  const darkModeToggle = useWatch({ name: "dark_mode_toggle" }) as
-    | boolean
-    | null
-    | undefined;
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
+  // From the stored record, not the live form value, so the switch stays
+  // put (and the click can be undone) after it is turned back on.
+  const lockStored = record?.dark_mode_toggle === false;
   const builtInPrimary = usesBuiltInColor(record, "colors.primary");
   const builtInPageBackground = usesBuiltInColor(
     record,
@@ -203,7 +202,7 @@ function StyleTab() {
         />
         {/* Also shown for a stored `false` with dark mode off, so a lock
             set earlier stays visible and can be undone. */}
-        {(darkMode || darkModeToggle === false) && (
+        {(darkMode || lockStored) && (
           <BooleanInput
             source="dark_mode_toggle"
             label="Let visitors choose light or dark"
