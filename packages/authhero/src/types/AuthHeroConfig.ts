@@ -723,6 +723,16 @@ export interface AuthHeroConfig {
   unsafeAllowAzpCustomClaim?: boolean;
 
   /**
+   * The built-in AuthHero logo, favicon, font and "Powered by AuthHero" mark
+   * fill every branding field a tenant (and its control plane) leaves unset,
+   * so a fresh install looks branded without any configuration. Set to
+   * `false` to show only what tenants store.
+   *
+   * @default true
+   */
+  builtInBranding?: boolean;
+
+  /**
    * Optional powered-by logo to display at the bottom left of the login widget.
    * This is only configurable in code, not stored in the database.
    *

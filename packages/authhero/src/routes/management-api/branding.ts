@@ -10,7 +10,10 @@ import {
 import { logMessage } from "../../helpers/logging";
 import { themesRoutes } from "./themes";
 import { brandingUploadsRoutes } from "./branding-uploads";
-import { DEFAULT_BRANDING } from "../../constants/defaultBranding";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+} from "../../constants/defaultBranding";
 import {
   DEFAULT_UNIVERSAL_LOGIN_TEMPLATE,
   validateUniversalLoginTemplate,
@@ -68,11 +71,12 @@ const getInherited = defineRoute({
                 theme: z.boolean(),
                 universal_login_template: z.boolean(),
               }),
+              built_in_branding: z.boolean(),
             }),
           },
         },
         description:
-          "AuthHero extension. The branding, default theme and universal login template this tenant inherits from its control plane, and which of them the tenant stores itself. Branding is merged field by field at runtime (terms and privacy links are not inherited). The theme and template are inherited whole; the tenant's own branding logo, colours, background and font win over an inherited theme. `control_plane_tenant_id` is null when the tenant inherits nothing, including when the control plane's branding has `scope: \"local\"`.",
+          "AuthHero extension. The branding, default theme and universal login template this tenant inherits from its control plane, and which of them the tenant stores itself. Branding is merged field by field at runtime (terms and privacy links are not inherited). The theme and template are inherited whole; the tenant's own branding logo, colours, background and font win over an inherited theme. `control_plane_tenant_id` is null when the tenant inherits nothing, including when the control plane's branding has `scope: \"local\"`. `built_in_branding` is false when the deployment turned off the built-in AuthHero assets that fill unset logo, favicon, font and powered-by fields.",
       },
     },
   }),
@@ -93,6 +97,7 @@ const getInherited = defineRoute({
         theme: !!theme,
         universal_login_template: !!template,
       },
+      built_in_branding: builtInBrandingEnabled(ctx.env),
     });
   },
 });
@@ -433,10 +438,13 @@ const postTemplatesUniversalLoginPreview = defineRoute({
       ...(theme ?? DEFAULT_THEME),
       ...themeOverride,
     };
-    const resolvedBranding = {
-      ...(branding ?? DEFAULT_BRANDING),
-      ...brandingOverride,
-    };
+    // The built-in assets fill what neither the stored values nor the live
+    // edits set, as on the login page.
+    const resolvedBranding = withBuiltInBranding(
+      { ...branding, ...brandingOverride },
+      resolvedTheme,
+      builtInBrandingEnabled(ctx.env),
+    )!;
     const templateBody =
       body ?? storedTemplate?.body ?? DEFAULT_UNIVERSAL_LOGIN_TEMPLATE;
 

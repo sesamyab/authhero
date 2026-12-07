@@ -8,7 +8,7 @@ import { Hono } from "hono";
 import { createAssetsApp } from "../../src/routes/assets";
 import {
   DEFAULT_BRANDING,
-  brandingOrDefault,
+  withBuiltInBranding,
   resolvePoweredByLogo,
 } from "../../src/constants/defaultBranding";
 import {
@@ -81,16 +81,45 @@ describe("resolvePoweredByLogo", () => {
   });
 });
 
-describe("brandingOrDefault", () => {
-  it("gives a tenant without any stored look the AuthHero branding", () => {
-    expect(brandingOrDefault(null, null)).toBe(DEFAULT_BRANDING);
+describe("withBuiltInBranding", () => {
+  const assets = {
+    logo_url: "/assets/brand/authhero-logo.svg",
+    favicon_url: "/assets/brand/authhero-favicon.svg",
+    powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
+    font: { url: "/assets/fonts/familjen-grotesk.css" },
+  };
+
+  it("gives a tenant without any stored look the AuthHero assets", () => {
+    expect(withBuiltInBranding(null, null)).toEqual(assets);
   });
-  it("keeps a tenant's own branding", () => {
+
+  it("fills only what the tenant leaves unset", () => {
+    expect(
+      withBuiltInBranding(
+        { colors: { primary: "#ff0000" }, logo_url: "/own.svg" },
+        null,
+      ),
+    ).toEqual({
+      ...assets,
+      colors: { primary: "#ff0000" },
+      logo_url: "/own.svg",
+    });
+  });
+
+  it("lets the theme's logo and font win", () => {
+    const out = withBuiltInBranding(null, {
+      widget: { ...DEFAULT_THEME.widget, logo_url: "/theme.svg" },
+      fonts: { ...DEFAULT_THEME.fonts, font_url: "/theme.css" },
+    });
+    expect(out?.logo_url).toBeUndefined();
+    expect(out?.font).toBeUndefined();
+    expect(out?.powered_by_logo_url).toBe(assets.powered_by_logo_url);
+  });
+
+  it("adds nothing when the deployment turned it off", () => {
+    expect(withBuiltInBranding(null, null, false)).toBeNull();
     const own = { colors: { primary: "#ff0000" } };
-    expect(brandingOrDefault(own, null)).toBe(own);
-  });
-  it("adds no logo to a tenant that stores only a theme", () => {
-    expect(brandingOrDefault(null, DEFAULT_THEME)).toBeNull();
+    expect(withBuiltInBranding(own, null, false)).toBe(own);
   });
 });
 

@@ -23,7 +23,10 @@ import { resolveLoginSessionTenant } from "../../helpers/login-session-tenant";
 import { ssrfFetchOptionsFromEnv } from "../../utils/ssrf-fetch";
 import { hasValidContinuationScope } from "../../authentication-flows/common";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
-import { brandingOrDefault } from "../../constants/defaultBranding";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+} from "../../constants/defaultBranding";
 import { applyOrganizationBranding } from "../../helpers/organization-branding";
 import { resolveEmbedLogin } from "./embed";
 
@@ -151,7 +154,11 @@ export async function initJSXRoute(
   // Fall back to DEFAULT_THEME when no theme is stored in the database, then
   // let the organization's branding override the tenant's (Auth0 behavior).
   const { branding, theme } = applyOrganizationBranding(
-    brandingOrDefault(tenantBranding, themeResult),
+    withBuiltInBranding(
+      tenantBranding,
+      themeResult,
+      builtInBrandingEnabled(env),
+    ),
     themeResult ?? DEFAULT_THEME,
     organization?.branding,
   );

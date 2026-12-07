@@ -1,4 +1,4 @@
-import { Branding } from "@authhero/adapter-interfaces";
+import { Branding, Theme } from "@authhero/adapter-interfaces";
 import {
   AUTHHERO_FAVICON_PATH,
   AUTHHERO_FONT_CSS_PATH,
@@ -35,17 +35,41 @@ export const DEFAULT_BRANDING: Branding = {
 };
 
 /**
- * The branding the login pages render with. A tenant that stores neither a
- * theme nor branding gets the full AuthHero look, logo included; a tenant
- * with either keeps exactly what it stores (a stored theme without a logo
- * must not suddenly show the AuthHero logo).
+ * The built-in AuthHero assets fill what a tenant leaves unset, field by
+ * field: its own branding, then what it inherits from its control plane (the
+ * adapters merge that in), then these. A tenant that sets only a primary
+ * colour keeps the AuthHero logo, favicon, font and powered-by mark, and
+ * follows them when they change. The theme's logo and font win over the
+ * branding's, so the built-in ones only fill in when neither is set.
+ *
+ * `enabled: false` (`init({ builtInBranding: false })`) turns this off for
+ * deployments whose tenants should show only what they store.
  */
-export function brandingOrDefault<B extends Branding>(
-  branding: B | null | undefined,
-  theme: unknown,
-): B | Branding | null {
-  if (branding) return branding;
-  return theme ? null : DEFAULT_BRANDING;
+export function withBuiltInBranding(
+  branding: Branding | null | undefined,
+  theme: Pick<Theme, "widget" | "fonts"> | null | undefined,
+  enabled = true,
+): Branding | null {
+  if (!enabled) return branding ?? null;
+  const out: Branding = { ...branding };
+  if (!out.logo_url && !theme?.widget?.logo_url) {
+    out.logo_url = DEFAULT_BRANDING.logo_url;
+  }
+  if (!out.favicon_url) out.favicon_url = DEFAULT_BRANDING.favicon_url;
+  if (!out.powered_by_logo_url) {
+    out.powered_by_logo_url = DEFAULT_BRANDING.powered_by_logo_url;
+  }
+  if (!out.font?.url && !theme?.fonts?.font_url) {
+    out.font = { ...out.font, url: DEFAULT_BRANDING.font!.url };
+  }
+  return out;
+}
+
+/** False when the deployment turned the built-in AuthHero assets off. */
+export function builtInBrandingEnabled(
+  env: { builtInBranding?: boolean } | undefined,
+): boolean {
+  return env?.builtInBranding !== false;
 }
 
 export type PoweredByLogo = {

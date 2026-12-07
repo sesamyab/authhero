@@ -8,7 +8,10 @@
 import { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
-import { brandingOrDefault } from "../../constants/defaultBranding";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+} from "../../constants/defaultBranding";
 import { extractBrandingProps, resolveDarkMode } from "./u2-widget-page";
 import { ErrorPage, ErrorPageProps } from "./error-page";
 import type { Bindings, Variables } from "../../types";
@@ -32,7 +35,11 @@ export async function resolveErrorPageBranding(
   } catch {
     // Fall back to default styling if branding fetch fails
   }
-  branding = brandingOrDefault(branding, theme);
+  branding = withBuiltInBranding(
+    branding,
+    theme,
+    builtInBrandingEnabled(ctx.env),
+  );
 
   // Strip favicon_url when not on a custom domain
   const brandingWithFavicon = branding

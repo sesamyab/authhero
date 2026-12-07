@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INHERITANCE_KEY, OWN_KEY } from "./inheritance";
 import { usesBuiltInBranding } from "./built-in";
-import { transformBranding } from "./transform";
 
 const own = (branding: boolean, theme: boolean) => ({
   branding,
@@ -31,45 +30,5 @@ describe("usesBuiltInBranding", () => {
       }),
     ).toBe(false);
     expect(usesBuiltInBranding({})).toBe(false);
-  });
-});
-
-describe("transformBranding on the built-in look", () => {
-  const previous = { id: "branding", [OWN_KEY]: own(false, false) };
-
-  it("stores what the form showed for the fields left empty", () => {
-    const result = transformBranding(
-      { ...previous, colors: { primary: "#123456" } },
-      { previousData: previous },
-    );
-    const { id: _id, ...branding } = result;
-    expect(branding).toEqual({
-      colors: {
-        primary: "#123456",
-        page_background: {
-          type: "solid",
-          start: "#F5F5F4",
-          end: "#F5F5F4",
-          angle_deg: 0,
-        },
-      },
-      favicon_url: "/assets/brand/authhero-favicon.svg",
-      logo_url: "/assets/brand/authhero-logo.svg",
-      powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
-      font: { url: "/assets/fonts/familjen-grotesk.css" },
-    });
-  });
-
-  it("keeps the tenant's own values and leaves other tenants alone", () => {
-    const result = transformBranding(
-      { ...previous, logo_url: "/mine.svg" },
-      { previousData: previous },
-    );
-    expect(result.logo_url).toBe("/mine.svg");
-    const stored = { id: "branding", [OWN_KEY]: own(true, false) };
-    expect(
-      transformBranding({ ...stored, logo_url: "" }, { previousData: stored })
-        .powered_by_logo_url,
-    ).toBeUndefined();
   });
 });

@@ -99,7 +99,20 @@ const config: AuthHeroConfig = {
 This option is different from `powered_by_logo_url` in the branding API. The `poweredByLogo` config option is set in code at initialization time and applies to all tenants, while the branding API field is stored in the database per tenant. Use this config option when you want to enforce a consistent powered-by logo across all tenants.
 :::
 
-When `poweredByLogo` is not set, the login page footer shows the tenant's `branding.powered_by_logo_url`. A tenant that stores no branding or theme gets the built-in "Powered by AuthHero" mark (`/assets/brand/authhero-powered-by.svg`, with a dark variant, linking to authhero.net). Set `poweredByLogo` to replace it for all tenants, or store branding on the tenant (or its control plane) to drop it.
+When `poweredByLogo` is not set, the login page footer shows the tenant's `branding.powered_by_logo_url`, which falls back to the built-in "Powered by AuthHero" mark (see `builtInBranding` below). Set `poweredByLogo` to replace it for all tenants, or set `powered_by_logo_url` on a tenant or its control plane.
+
+### `builtInBranding` (optional)
+
+AuthHero ships its own logo, favicon, font (Familjen Grotesk) and a "Powered by AuthHero" mark, served by the package at `/assets/brand/*` and `/assets/fonts/*`. They fill every branding field a tenant leaves unset, field by field: the tenant's own value wins, then its control plane's (with [runtime fallback](/customization/multi-tenancy/runtime-fallback)), then the built-in one. A theme's logo and font win over the branding's. A fresh install therefore looks branded with no configuration, and a tenant that only sets a primary colour keeps the AuthHero assets.
+
+Defaults to `true`. Set it to `false` to show only what tenants store:
+
+```typescript
+const config: AuthHeroConfig = {
+  dataAdapter: adapter,
+  builtInBranding: false,
+};
+```
 
 ### `codeExecutor` (optional)
 
