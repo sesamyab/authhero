@@ -139,11 +139,129 @@ describe("management PATCH email uniqueness scoping", () => {
   });
 
   /**
-   * A cluster-mate on the SAME provider still 409s: the
-   * (tenant_id, provider, email) unique index cannot hold two such rows, so the
-   * update would fail in the driver. 409 beats a constraint-violation 500.
+   * A linked passwordless `email` secondary that already carries the new
+   * address is a duplicate of the login row being written (no credential of its
+   * own), so it is absorbed: removed, and the primary takes the address. Before,
+   * this 409'd with "Another user with the same email address already exists."
+   * and the email could never be changed. Other cluster-mates stay linked.
    */
-  it("rejects an email held by a cluster-mate on the same provider", async () => {
+  it("absorbs a linked passwordless identity that already holds the new email", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-secondary",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "google-oauth2|linked-social",
+      email: newEmail,
+      email_verified: true,
+      provider: "google-oauth2",
+      connection: "google-oauth2",
+      is_social: true,
+      linked_to: primaryId,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(200);
+
+    const updated = await env.data.users.get(tenantId, primaryId);
+    expect(updated!.email).toBe(newEmail);
+    expect(
+      await env.data.users.get(tenantId, "email|linked-secondary"),
+    ).toBeNull();
+
+    const social = await env.data.users.get(
+      tenantId,
+      "google-oauth2|linked-social",
+    );
+    expect(social!.linked_to).toBe(primaryId);
+  });
+
+  /**
+   * A username-password cluster-mate on the SAME provider still 409s: it may own
+   * the password row, so it is never absorbed, and the
+   * (tenant_id, provider, email) unique index cannot hold both rows.
+   */
+  it("rejects an email held by a username-password cluster-mate on the same provider", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|root",
+      email: "root@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|linked-secondary",
+      email: newEmail,
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+      linked_to: "auth2|root",
+    });
+
+    const res = await managementClient.users[":user_id"].$patch(
+      {
+        param: { user_id: "auth2|root" },
+        json: { email: newEmail },
+        header: { "tenant-id": tenantId },
+      },
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    expect(res.status).toBe(409);
+    expect(
+      await env.data.users.get(tenantId, "auth2|linked-secondary"),
+    ).not.toBeNull();
+  });
+
+  it("does not absorb a passwordless identity linked to ANOTHER user", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "email|other-root",
+      email: "other@example.com",
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "email|other-secondary",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: "email|other-root",
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(409);
+    expect(
+      await env.data.users.get(tenantId, "email|other-secondary"),
+    ).not.toBeNull();
+  });
+
+  it("does not absorb when another validation rejects the patch", async () => {
     const { managementApp, env } = await getTestServer();
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
@@ -158,10 +276,26 @@ describe("management PATCH email uniqueness scoping", () => {
       linked_to: primaryId,
     });
 
+    // The username check runs after the email check; its 409 must not leave
+    // the cluster short the redundant identity.
+    await env.data.users.create(tenantId, {
+      user_id: "email|has-username",
+      email: "someone-else@example.com",
+      email_verified: true,
+      username: "takenname",
+      provider: "email",
+      connection: "email",
+      is_social: false,
+    });
+
     const res = await patchPrimary(managementClient, token, {
       email: newEmail,
+      username: "takenname",
     });
     expect(res.status).toBe(409);
+    expect(
+      await env.data.users.get(tenantId, "email|linked-secondary"),
+    ).not.toBeNull();
   });
 
   it("still rejects an email owned by an unrelated same-connection user", async () => {

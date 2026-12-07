@@ -672,6 +672,44 @@ export function findEmailConflict({
   });
 }
 
+/**
+ * Linked secondaries that become redundant when `target` takes their address,
+ * and can be absorbed instead of blocking the change with a 409.
+ *
+ * {@link findEmailConflict} treats a same-provider cluster-mate as a conflict
+ * because the `(tenant_id, provider, email)` unique index cannot hold both rows.
+ * For the passwordless `email` provider that row carries nothing of its own: the
+ * address *is* the identity, there is no credential, and every login through it
+ * already resolves to the cluster root. Once `target` holds the same address the
+ * secondary is a pure duplicate of the login row being written, so it is safe to
+ * remove. Without this, a user whose cluster already contains a passwordless
+ * identity for the new address (e.g. they signed in with it and were linked)
+ * can never have their primary email changed.
+ *
+ * Deliberately narrow:
+ * - only secondaries of this cluster (`linked_to === clusterRootId`) — never the
+ *   root and never another user's row;
+ * - only when both rows use the passwordless `email` provider — a
+ *   username-password secondary may own the password row, so it keeps its 409.
+ *
+ * `candidates` are the rows already sharing the new address
+ * ({@link getAllUsersByEmail}).
+ */
+export function findRedundantPasswordlessClusterMates({
+  candidates,
+  target,
+  clusterRootId,
+}: Omit<EmailConflictParams, "connectionScope">): User[] {
+  if (target.provider !== "email") return [];
+  return candidates.filter(
+    (candidate) =>
+      candidate.user_id !== target.user_id &&
+      candidate.user_id !== clusterRootId &&
+      candidate.linked_to === clusterRootId &&
+      candidate.provider === "email",
+  );
+}
+
 interface CascadeEmailParams {
   userAdapter: UserDataAdapter;
   tenant_id: string;

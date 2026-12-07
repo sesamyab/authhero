@@ -16,6 +16,7 @@ import {
   getUserByProvider,
   cascadeEmailToLinkedIdentities,
   findEmailConflict,
+  findRedundantPasswordlessClusterMates,
 } from "../../helpers/users";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { querySchema } from "../../types/auth0/Query";
@@ -941,6 +942,7 @@ const patchByUser_id = defineRoute({
       : undefined;
 
     // Check if the email is being changed to an existing email of another user
+    let redundantClusterMates: User[] = [];
     if (userFields.email && userFields.email !== targetUser.email) {
       // Every page: the predicate below filters candidates, so a truncated
       // first page could hide the row that actually conflicts.
@@ -950,13 +952,24 @@ const patchByUser_id = defineRoute({
         userFields.email,
       );
 
+      // A linked passwordless identity that already carries the new address
+      // is absorbed rather than blocking the change. See
+      // findRedundantPasswordlessClusterMates.
+      const target = { ...targetUser, user_id: targetUserId };
+      redundantClusterMates = findRedundantPasswordlessClusterMates({
+        candidates: existingUsers,
+        target,
+        clusterRootId: user_id,
+      });
+      const redundantIds = new Set(redundantClusterMates.map((u) => u.user_id));
+
       // Only a row that would compete for the same *login identifier* blocks the
       // change: same connection, and not a member of this user's own linked
       // cluster. See findEmailConflict.
       if (
         findEmailConflict({
-          candidates: existingUsers,
-          target: { ...targetUser, user_id: targetUserId },
+          candidates: existingUsers.filter((u) => !redundantIds.has(u.user_id)),
+          target,
           clusterRootId: user_id,
           connectionScope: targetConnectionScope,
         })
@@ -1019,6 +1032,21 @@ const patchByUser_id = defineRoute({
     // the resolved primary, so a block written onto a linked identity (when
     // `connection` targets one) would silently not block anything. Apply it to
     // the cluster root; every other field stays on the targeted identity.
+    // Drop the redundant passwordless secondaries only now, after every
+    // validation above has passed, so a later 409 can't leave the cluster
+    // short an identity. They must go before the write: the target taking
+    // their address would otherwise hit the (tenant_id, provider, email)
+    // unique index.
+    for (const redundant of redundantClusterMates) {
+      await ctx.env.data.users.remove(tenantId, redundant.user_id);
+      await logMessage(ctx, tenantId, {
+        type: LogTypes.SUCCESS_API_OPERATION,
+        description: `Removed redundant linked identity ${redundant.user_id} absorbed by email change`,
+        targetType: "identity",
+        targetId: user_id,
+      });
+    }
+
     const { blocked, ...identityFields } = userFields;
     const blockOnRoot = blocked !== undefined && targetUserId !== user_id;
 
