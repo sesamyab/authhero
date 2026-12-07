@@ -73,10 +73,16 @@ export const pageBackgroundSchema = z.object({
   /**
    * Where the tenant logo renders on the page.
    * - "widget" (default): inside the widget card via the widget's own header.
-   * - "chip": as a floating pill in the top-left page corner. The widget's
-   *   internal logo is suppressed when this is selected.
+   * - "chip": the widget's internal logo is suppressed (it used to show as
+   *   a floating pill in the top-left corner; the default template no
+   *   longer renders one).
    * - "none": no logo on the page or in the widget.
    * Optional for backwards compatibility; absent values mean "widget".
+   *
+   * @deprecated AuthHero extension kept for back-compat and not extended.
+   * Page layout is chosen with the universal login template instead: put
+   * `{% authhero:logo %}` in a `{% authhero:bar position="top" %}`. The API
+   * still accepts the field.
    */
   logo_placement: z.enum(["widget", "chip", "none"]).optional(),
 });

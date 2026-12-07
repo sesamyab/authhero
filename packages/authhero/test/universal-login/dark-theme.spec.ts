@@ -311,8 +311,8 @@ describe("logo", () => {
     expect(css).toContain(
       "html:not(.ah-light-mode) authhero-widget { --ah-logo-light-display: none; --ah-logo-dark-display: block; }",
     );
-    // The page's logo chip gets both images too.
-    expect(html).toContain('class="ah-logo-img ah-logo-img--dark"');
+    // Without a header bar the page renders no second logo.
+    expect(html).not.toContain('class="ah-logo-img ah-logo-img--dark"');
   });
 
   it("theme logo wins over branding logo", () => {

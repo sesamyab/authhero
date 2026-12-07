@@ -142,9 +142,11 @@ async function render(
   return typeof rendered === "string" ? rendered : String(rendered);
 }
 
+/** The legal links in the footer bar. */
 function legalChip(html: string) {
-  const start = html.indexOf('<div class="ah-chip-legal');
-  return html.slice(start, html.indexOf("</div>", start));
+  const start = html.indexOf('<nav class="ah-legal');
+  if (start < 0) return "";
+  return html.slice(start, html.indexOf("</nav>", start));
 }
 
 describe("u2 page legal links", () => {
@@ -180,8 +182,8 @@ describe("u2 page legal links", () => {
     const chip = legalChip(html);
     expect(chip).toContain("https://t.com/terms");
     expect(chip).toContain("https://t.com/privacy");
-    // Phone footer carries them too.
-    const footer = html.slice(html.indexOf('<footer class="ah-footer"'));
+    // The links live in the footer bar.
+    const footer = html.slice(html.indexOf('<footer class="ah-bar'));
     expect(footer).toContain("https://t.com/privacy");
   });
 
@@ -197,7 +199,7 @@ describe("u2 page legal links", () => {
     expect(chip).not.toContain("&amp;amp;");
   });
 
-  it("emits no legal chip when nothing is configured", async () => {
-    expect(await render({})).not.toContain('<div class="ah-chip-legal');
+  it("emits no legal links when nothing is configured", async () => {
+    expect(await render({})).not.toContain('<nav class="ah-legal');
   });
 });

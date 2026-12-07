@@ -72,6 +72,7 @@ describe("locale completeness", () => {
       "passkeys",
       "ok",
       "invitation",
+      "auto",
     ]);
     const canBeIdentical = (value: string) => {
       const words = value

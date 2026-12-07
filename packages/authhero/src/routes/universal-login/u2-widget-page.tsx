@@ -1,35 +1,25 @@
 /**
  * Shared widget page rendering for U2 routes.
  *
- * v3 — Logo inside widget by default + adaptive chip chrome.
+ *   ┌─────────────────────────────────────────┐
+ *   │ [logo]                     (header bar) │   optional: a template with
+ *   ├─────────────────────────────────────────┤   {% authhero:bar position="top" %}
+ *   │                                         │
+ *   │              ┌──────────┐               │
+ *   │              │ [logo]   │               │   <- widget's own header
+ *   │              │  widget  │               │      (default logo position)
+ *   │              └──────────┘               │
+ *   │                                         │
+ *   ├─────────────────────────────────────────┤
+ *   │ Terms · Privacy   powered by  [◐][Lang] │   footer bar: start/center/end
+ *   └─────────────────────────────────────────┘
  *
- * Changes vs. v2:
- *  - Logo renders INSIDE the widget card by default (Auth0-style). The
- *    widget's own shadow DOM emits the logo from `branding.logo_url`, so
- *    the page doesn't add an outer-container duplicate. Set
- *    `logoPosition="chip"` to render the floating-chip variant instead.
- *  - Chips adapt to dark/light page mode (translucent dark vs. translucent
- *    white). Tokens are CSS variables flipped via a `data-mode` attribute,
- *    so a single ruleset handles both directions.
- *  - When there's no background image, chips drop their pill surface and
- *    render as plain text (matches a clean solid-bg layout).
- *  - Privacy/Terms is now a real chip in the with-image case so it doesn't
- *    float as orphan text.
- *
- *   ┌─────────────────────────────────────┐
- *   │ [logo*]                 [settings]  │   *only when logoPosition=chip
- *   │                                     │
- *   │            ┌──────────┐             │
- *   │            │ [logo]   │             │   <- widget's own header (default)
- *   │            │  widget  │             │
- *   │            └──────────┘             │
- *   │                                     │
- *   │ [trust]                    [legal]  │
- *   └─────────────────────────────────────┘
- *
- * Slot story (forward-looking): the chips carry `data-ah-slot` attrs so a
- * future Liquid template can reposition any element via `{% slot %}` tags.
- * `logoPosition` is the prop-level shortcut for the most common override.
+ * The body is a column: [header bar] `.ah-page` [footer bar]. The bars are in
+ * normal flow and full width, with their content aligned to the widget
+ * column. Over a background image they are frosted; on a solid background
+ * they are transparent with a hairline and a text colour computed from the
+ * page background. Layout variants are Liquid templates (see
+ * universal-login-template.tsx), not branding fields.
  */
 
 import { raw } from "hono/html";
@@ -48,17 +38,19 @@ import {
 import {
   buildBodyLayout,
   buildPageCss,
-  renderLogoChip,
-  renderSettingsChip,
-  renderPoweredByChip,
-  renderLegalChip,
-  renderMobileFooter,
+  renderFooterBar,
+  withUiLocales,
+  LANGUAGE_MENU_SCRIPT,
   buildDarkVars,
   darkContrastRatio,
   renderFontHead,
   resolveCustomFontUrl,
 } from "@authhero/widget/page-chrome";
-import type { ColorsDark } from "@authhero/widget/page-chrome";
+import type {
+  ColorsDark,
+  LanguageMenuLabels,
+  ThemeSwitchLabels,
+} from "@authhero/widget/page-chrome";
 import type {
   DarkModePreference,
   LogoPosition,
@@ -80,6 +72,7 @@ import { createTranslation, getLocaleDisplayName } from "../../i18n";
 import { resolveLocaleFromContext } from "../../utils/locale";
 import {
   applyUniversalLoginTemplate,
+  renderUniversalLoginTemplate,
   templateIsFullDocument,
 } from "./universal-login-template";
 import { buildEmbedPageScript, type EmbedLoginContext } from "./embed";
@@ -172,15 +165,20 @@ export type WidgetPageProps = {
   /**
    * Where to render the tenant logo on the page.
    * - "widget" (default): inside the widget card, via the widget's own header.
-   * - "chip": floating pill in the top-left page corner. The widget's
-   *   internal logo should also be suppressed in this mode (callers use
-   *   `derivePageLogoPlacement` to clone the theme accordingly before SSR).
+   * - "chip" (deprecated `logo_placement` value): the widget's internal logo
+   *   is suppressed (callers use `derivePageLogoPlacement` to clone the theme
+   *   before SSR) and the template places the logo, e.g. in a header bar.
    * - "none": no logo on the page or in the widget.
    *
    * If not provided, defaults to `theme.page_background.logo_placement`,
    * falling back to "widget".
    */
   logoPosition?: LogoPosition;
+  /**
+   * The current request URL. The language picker's links are built from it
+   * so they keep every query parameter (`state` …) and work without JS.
+   */
+  currentUrl?: string;
   /** Optional inline script injected at page level (e.g. WebAuthn ceremony) */
   extraScript?: string;
   /**
@@ -192,6 +190,13 @@ export type WidgetPageProps = {
    * managed by this component.
    */
   customBodyHtml?: string;
+  /**
+   * Bars a body-fragment template placed with `{% authhero:bar %}` (or
+   * `authhero:footer`). They are hoisted out of `.ah-page` so they always
+   * span the page edge to edge.
+   */
+  customTopBarHtml?: string;
+  customBottomBarHtml?: string;
   /**
    * Set when the page renders inside an iframe on the application's site
    * (see embed.ts). The page then drops the chips and footer, collapses to
@@ -227,9 +232,9 @@ export { detectEmbeddedBrowser } from "../../utils/embedded-browser";
 const EMBED_PAGE_CSS = `
     html, body { background: transparent !important; }
     body { min-height: 0; display: block; padding: 0; }
-    .ah-page { display: block; width: 100%; max-width: none; margin: 0; }
+    .ah-page { display: block; width: 100%; max-width: none; margin: 0; padding: 0; }
     .widget-container { width: 100%; }
-    .ah-bg-tint, .ah-chip, .ah-chip-legal, .ah-footer { display: none; }
+    .ah-bg-tint, .ah-chip, .ah-chip-legal, .ah-bar { display: none; }
     authhero-widget { padding-bottom: 0; }
 `;
 
@@ -241,35 +246,54 @@ const EMBED_PAGE_CSS = `
 // the only labels the chrome needs.
 // ---------------------------------------------------------------------------
 
-/** Localized display names for the language picker, in the given order. */
+/**
+ * Options for the language picker, in the given order: each language's own
+ * name and — when `currentUrl` is known — a link that keeps every query
+ * parameter and sets `ui_locales`.
+ */
 export function buildLanguageOptions(
   availableLanguages?: string[],
+  opts: { currentUrl?: string } = {},
 ): LanguageOption[] | undefined {
   if (!availableLanguages) return undefined;
   return availableLanguages.map((value) => ({
     value,
     label: getLocaleDisplayName(value),
+    href: opts.currentUrl ? withUiLocales(opts.currentUrl, value) : undefined,
   }));
 }
 
-/** The short "Terms & Privacy" label, in the page's language. */
-export function resolveTermsLabel(language?: string): string {
-  const { m: commonT } = createTranslation(
-    "common",
-    "common",
-    language || "en",
-  );
-  return commonT.termsShortText();
-}
-
-/** The "Privacy Policy" link label, in the page's language. */
-export function resolvePrivacyLabel(language?: string): string {
-  const { m: commonT } = createTranslation(
-    "common",
-    "common",
-    language || "en",
-  );
-  return commonT.privacyPolicyText();
+/** Every translated label the page chrome needs, in the page's language. */
+export function resolveChromeLabels(language?: string): {
+  termsLabel: string;
+  privacyLabel: string;
+  termsLongLabel: string;
+  legalLabel: string;
+  legalSentence: string;
+  theme: ThemeSwitchLabels;
+  languageMenu: LanguageMenuLabels;
+} {
+  const { m } = createTranslation("common", "common", language || "en");
+  return {
+    termsLabel: m.termsShortText(),
+    privacyLabel: m.privacyPolicyText(),
+    termsLongLabel: m.termsOfServiceText(),
+    legalLabel: m.legalLinksLabel(),
+    legalSentence: m.legalSentenceText({
+      terms: "{terms}",
+      privacy: "{privacy}",
+    }),
+    theme: {
+      group: m.themeLabel(),
+      auto: m.themeAutoText(),
+      light: m.themeLightText(),
+      dark: m.themeDarkText(),
+    },
+    languageMenu: {
+      language: m.languageLabel(),
+      close: m.doneText(),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -306,6 +330,12 @@ function buildWidgetContainerStyle(
     const textOnPrimary =
       blackContrast > whiteContrast * BIAS ? "#000000" : "#ffffff";
     cssVariables.push(`--ah-color-text-on-primary: ${textOnPrimary}`);
+  }
+  // The card's shadow, for when the page draws the card itself
+  // (`{% auth0:widget powered-by="inside" %}`). Its radius comes from
+  // `--ah-card-radius`, set on :root by buildPageCss.
+  if (theme?.borders?.show_widget_shadow === false) {
+    cssVariables.push(`--ah-card-shadow: none`);
   }
   return cssVariables.join("; ");
 }
@@ -414,6 +444,9 @@ export function buildHeadEssentials(opts: {
     linkColor: dark.linkColor,
     darkBackground: dark.darkBackground,
     hasDarkLogo: dark.hasDarkLogo,
+    barTone: dark.barTone,
+    cardRadius: opts.theme?.borders?.widget_corner_radius,
+    logoHeight: opts.theme?.widget?.logo_height,
   });
   const darkVarsJson = buildDarkVarsJson(themePrimary || primaryColor, {
     linkColor: dark.linkColor,
@@ -435,6 +468,7 @@ export function buildHeadEssentials(opts: {
       ? `<script>${buildFixedModeScript(opts.darkMode)}</script>`
       : "",
     `<script>${buildDarkModeRuntimeScript(darkVarsJson)}</script>`,
+    `<script>${LANGUAGE_MENU_SCRIPT}</script>`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -459,8 +493,11 @@ export function WidgetPage({
   darkMode = "auto",
   darkModeToggle = true,
   logoPosition,
+  currentUrl,
   extraScript,
   customBodyHtml,
+  customTopBarHtml,
+  customBottomBarHtml,
   embed,
   embeddedBrowser,
 }: WidgetPageProps) {
@@ -487,10 +524,6 @@ export function WidgetPage({
     brandingPageBackground: branding?.colors?.page_background,
     fontUrl,
   });
-
-  // ---- Sanitize logo URL ----
-  // Theme wins over branding (see dark-theme.ts).
-  const safeLogoUrl = dark.logoUrl;
 
   const widgetContainerStyle = buildWidgetContainerStyle(branding, theme);
 
@@ -522,59 +555,40 @@ export function WidgetPage({
     linkColor: dark.linkColor,
     darkBackground: dark.darkBackground,
     hasDarkLogo: dark.hasDarkLogo,
+    barTone: dark.barTone,
+    cardRadius: theme?.borders?.widget_corner_radius,
+    logoHeight: theme?.widget?.logo_height,
   });
 
-  // -------------------------------------------------------------------------
-  // Logo render helper — page-level chip variant only. The "widget" position
-  // is rendered by the widget's own shadow DOM from `branding.logo_url`, so
-  // the page doesn't emit a duplicate. The chip is hidden by CSS when
-  // logoPosition === "widget".
-  // -------------------------------------------------------------------------
-
-  // i18n is resolved here, not in the chrome module: the shared renderers
-  // take finished labels so they stay free of authhero's i18n stack.
-  const languages = buildLanguageOptions(availableLanguages);
-  const termsLabel = resolveTermsLabel(language);
-  const privacyLabel = resolvePrivacyLabel(language);
-
-  // Embedded pages render no chrome: the embedding modal owns the frame,
-  // and the chips' links would navigate inside the iframe.
-  const chromeHtml = embed
+  // Default chrome, the same thing DEFAULT_UNIVERSAL_LOGIN_TEMPLATE renders:
+  // a footer bar only. Embedded pages render no chrome: the embedding
+  // modal owns the frame, and the links would navigate inside the iframe.
+  // A custom template brings its own bars.
+  const topBarHtml = !embed && customBodyHtml ? (customTopBarHtml ?? "") : "";
+  const defaultFooter = () => {
+    // i18n is resolved here, not in the chrome module: the shared renderers
+    // take finished labels so they stay free of authhero's i18n stack.
+    const labels = resolveChromeLabels(language);
+    return renderFooterBar({
+      darkMode,
+      darkModeToggle,
+      language,
+      languages: buildLanguageOptions(availableLanguages, { currentUrl }),
+      termsAndConditionsUrl,
+      termsLabel: labels.termsLabel,
+      privacyUrl,
+      privacyLabel: labels.privacyLabel,
+      legalLabel: labels.legalLabel,
+      poweredBy: poweredByLogo,
+      themeLabels: labels.theme,
+      languageLabels: labels.languageMenu,
+    });
+  };
+  const bottomBarHtml = embed
     ? ""
-    : renderLogoChip({
-        logoUrl: safeLogoUrl,
-        logoUrlDark: dark.logoUrlDark,
-        clientName,
-      }) +
-      renderSettingsChip({ darkMode, darkModeToggle, language, languages }) +
-      (poweredByLogo
-        ? renderPoweredByChip({
-            url: poweredByLogo.url,
-            darkUrl: poweredByLogo.darkUrl,
-            href: poweredByLogo.href,
-            alt: poweredByLogo.alt,
-            height: poweredByLogo.height,
-          })
-        : "") +
-      renderLegalChip({
-        termsAndConditionsUrl,
-        termsLabel,
-        privacyUrl,
-        privacyLabel,
-      }) +
-      // Phone footer. Always emitted; CSS reveals it only under 480px, where
-      // the corner chips are hidden because they'd overlap the full-screen card.
-      renderMobileFooter({
-        darkMode,
-        darkModeToggle,
-        language,
-        languages,
-        termsAndConditionsUrl,
-        termsLabel,
-        privacyUrl,
-        privacyLabel,
-        poweredBy: poweredByLogo,
-      });
+    : customBodyHtml
+      ? (customBottomBarHtml ?? "")
+      : defaultFooter();
 
   const bannerT = embed
     ? undefined
@@ -627,7 +641,7 @@ export function WidgetPage({
             src={`/widget/authhero-widget.esm.js?v=${buildHash}`}
           />
         </head>
-        <body>
+        <body class="ah-body">
           {hasBgImage && !embed && (
             <div class="ah-bg-tint" aria-hidden="true" />
           )}
@@ -659,47 +673,36 @@ export function WidgetPage({
             </>
           )}
 
+          {topBarHtml && raw(topBarHtml)}
+
           {customBodyHtml ? (
             /* Custom-template path: tenant-controlled body markup. The
-             expanded fragment already contains the widget mount + selected
-             chips. The shell still wraps it for the page CSS, runtime, and
-             bg tint.
-
-             The fragment goes into the same centred `.ah-page` column as the
-             default path, so `page_layout` aligns it within a max-width
-             container rather than against the viewport edge. The column has
-             an explicit width, so the widget container's
-             `width: clamp(320px, 100%, 400px)` resolves against it instead of
-             collapsing to its 320px floor. */
+             expanded fragment contains the widget mount and anything else
+             the template placed in the column; its bars were hoisted out
+             above and below. It goes into the same centred `.ah-page` column
+             as the default path, so `page_layout` aligns it within a
+             max-width container rather than against the viewport edge. */
             <div
               class="ah-page"
               dangerouslySetInnerHTML={{ __html: customBodyHtml }}
             />
           ) : (
-            <>
-              {/* Widget container — the widget's own shadow DOM renders the
-                logo in its header for the default "widget" position. It sits
-                in the centred `.ah-page` column (v1 parity); `page_layout`
-                aligns it inside that column. */}
-              <div class="ah-page">
-                <div
-                  class="widget-container"
-                  data-authhero-widget-container
-                  data-screen={screenId}
-                  style={widgetContainerStyle}
-                  dangerouslySetInnerHTML={{ __html: widgetHtml }}
-                />
-              </div>
-
-              {/* Corner chips + the phone footer. The logo chip is hidden by
-                CSS when data-logo-position="widget" (the default), and the
-                chips and footer swap at the mobile breakpoint. */}
+            /* Widget container — the widget's own shadow DOM renders the logo
+             in its header for the default "widget" position. It sits in the
+             centred `.ah-page` column (v1 parity); `page_layout` aligns it
+             inside that column. */
+            <div class="ah-page">
               <div
-                style={{ display: "contents" }}
-                dangerouslySetInnerHTML={{ __html: chromeHtml }}
+                class="widget-container"
+                data-authhero-widget-container
+                data-screen={screenId}
+                style={widgetContainerStyle}
+                dangerouslySetInnerHTML={{ __html: widgetHtml }}
               />
-            </>
+            </div>
           )}
+
+          {bottomBarHtml && raw(bottomBarHtml)}
 
           {extraScript && (
             <script dangerouslySetInnerHTML={{ __html: extraScript }} />
@@ -719,6 +722,13 @@ export function WidgetPage({
               __html: buildDarkModeRuntimeScript(darkVarsJson),
             }}
           />
+          {[topBarHtml, bottomBarHtml, customBodyHtml ?? ""].some((html) =>
+            html.includes("ah-lang-menu"),
+          ) && (
+            <script
+              dangerouslySetInnerHTML={{ __html: LANGUAGE_MENU_SCRIPT }}
+            />
+          )}
         </body>
       </html>
     </>
@@ -911,6 +921,11 @@ export async function renderWidgetPageResponse(
     opts.branding,
   );
   const darkModeToggle = isDarkModeToggleEnabled(opts.branding);
+  // Path and query of this request: the language picker links back to it
+  // with `ui_locales` swapped, keeping `state` and everything else.
+  // withUiLocales keeps only the path and query of it.
+  const currentUrl: string | undefined =
+    typeof ctx?.req?.url === "string" ? ctx.req.url : undefined;
   // Theme wins over branding for the logo, and the dark variant rides along —
   // the same resolution the default layout uses, so the custom-template
   // `authhero:logo` slot shows the same images.
@@ -948,6 +963,7 @@ export async function renderWidgetPageResponse(
         poweredBy: opts.poweredByLogo,
         termsAndConditionsUrl: legal.termsAndConditionsUrl,
         privacyUrl: legal.privacyUrl,
+        currentUrl,
         // Expose the full branding/theme objects as Liquid variables so
         // templates can reference e.g. `{{ branding.logo_url }}`.
         branding: opts.branding,
@@ -986,11 +1002,16 @@ export async function renderWidgetPageResponse(
   }
 
   let customBodyHtml: string | undefined;
+  let customTopBarHtml: string | undefined;
+  let customBottomBarHtml: string | undefined;
   if (customTemplateBody && slotOptions) {
-    customBodyHtml = await applyUniversalLoginTemplate(
+    const parts = await renderUniversalLoginTemplate(
       customTemplateBody,
       slotOptions,
     );
+    customBodyHtml = parts.body;
+    customTopBarHtml = parts.topBar;
+    customBottomBarHtml = parts.bottomBar;
   }
 
   return ctx.html(
@@ -1009,8 +1030,11 @@ export async function renderWidgetPageResponse(
       darkMode={opts.darkMode}
       darkModeToggle={darkModeToggle}
       logoPosition={opts.logoPosition ?? derivedPosition}
+      currentUrl={currentUrl}
       extraScript={opts.extraScript}
       customBodyHtml={customBodyHtml}
+      customTopBarHtml={customTopBarHtml}
+      customBottomBarHtml={customBottomBarHtml}
       embed={embed}
       embeddedBrowser={detectEmbeddedBrowser(ctx.req?.header?.("user-agent"))}
     />,

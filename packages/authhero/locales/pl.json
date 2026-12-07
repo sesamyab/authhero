@@ -21,7 +21,15 @@
       "embeddedBrowserTitle": "Czy musisz się ciągle logować?",
       "embeddedBrowserText": "Znajdujesz się obecnie w przeglądarce ${browserName}. Przeglądarka ta często wylogowuje użytkownika, dlatego zalecamy korzystanie z domyślnej przeglądarki telefonu.",
       "privateBrowsingTitle": "Wykryto tryb prywatny",
-      "privateBrowsingText": "Wygląda na to, że korzystasz z okna prywatnego. Może być konieczne ponowne logowanie za każdym razem, ponieważ sesja nie jest zapamiętywana po zamknięciu okna."
+      "privateBrowsingText": "Wygląda na to, że korzystasz z okna prywatnego. Może być konieczne ponowne logowanie za każdym razem, ponieważ sesja nie jest zapamiętywana po zamknięciu okna.",
+      "languageLabel": "Język",
+      "doneText": "Gotowe",
+      "themeLabel": "Motyw",
+      "themeAutoText": "Automatyczny",
+      "themeLightText": "Jasny",
+      "themeDarkText": "Ciemny",
+      "legalLinksLabel": "Informacje prawne",
+      "legalSentenceText": "Kontynuując, akceptujesz ${terms} oraz ${privacy}."
     },
     "account": {
       "title": "Ustawienia konta",

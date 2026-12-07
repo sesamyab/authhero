@@ -738,8 +738,9 @@ const authorizedHttpClient = (
         const headersObj = new Headers();
         headersObj.set("Authorization", `Bearer ${token}`);
         const method = (options.method || "GET").toUpperCase();
+        // PUT carries a JSON body too (e.g. the Universal Login template).
         if (
-          (method === "POST" || method === "PATCH") &&
+          (method === "POST" || method === "PATCH" || method === "PUT") &&
           !(options.body instanceof FormData)
         ) {
           headersObj.set("content-type", "application/json");

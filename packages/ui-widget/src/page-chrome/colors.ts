@@ -373,3 +373,19 @@ export function darkModeCssVarRules(
     .join("; ");
   return `${selector} { ${props}; }`;
 }
+
+/**
+ * Text colour for chrome drawn straight on a solid page background: "dark"
+ * text or "light" text, whichever reads better on every colour given (both
+ * stops of a gradient). Compares the worst-case contrast of each option, so a
+ * gradient from light to mid-grey still gets the side that reads on both
+ * ends. Unknown colours are ignored; with none left the light page default
+ * ("dark" text) is returned.
+ */
+export function barToneFor(colors: (string | undefined)[]): "light" | "dark" {
+  const hexes = colors.map((c) => toHex(c)).filter((h): h is string => !!h);
+  if (!hexes.length) return "dark";
+  const worst = (fg: string) =>
+    Math.min(...hexes.map((h) => darkContrastRatio(fg, h)));
+  return worst("#14161b") >= worst("#ffffff") ? "dark" : "light";
+}

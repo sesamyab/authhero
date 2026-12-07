@@ -1,31 +1,50 @@
 /**
  * Universal Login Template — Liquid-based slot rendering.
  *
- * Tenants opt into custom chrome by uploading a body fragment. The fragment
- * is rendered with Liquid (the same engine used for email templates), so it
- * supports variables (`{{ branding.logo_url }}`), control flow
- * (`{% if … %}`), and the AuthHero slot tags below.
+ * Tenants customise the page by uploading a template. It is rendered with
+ * Liquid (the same engine used for email templates), so it supports
+ * variables (`{{ branding.logo_url }}`), control flow (`{% if … %}`), and the
+ * slot tags below. Two shapes are accepted:
  *
- * The page shell (`<!DOCTYPE>`, `<html>`, `<head>`, body styles, dark-mode
- * runtime, background tint) is fixed in code — it's not part of the tenant
- * template. The template only controls the body layout: which chips render,
- * and any content placed in the in-flow regions around the widget.
+ *  - A body fragment: wrapped in AuthHero's fixed page shell (`<head>`,
+ *    dark-mode runtime, background tint, `.ah-page` column).
+ *  - A full HTML document (Auth0-style): rendered as the whole page, with
+ *    `{%- auth0:head -%}` injecting the head essentials.
  *
- * Slot tags (rendered by the `auth0` / `authhero` custom tags):
- *   `{%- auth0:widget -%}`             — widget container (required)
- *   `{%- authhero:logo -%}`            — logo chip (top-left)
- *   `{%- authhero:settings -%}`        — settings chip (top-right), wraps the
- *                                        dark-mode toggle + language picker
- *   `{%- authhero:dark-mode-toggle -%}`— dark-mode button only
- *   `{%- authhero:language-picker -%}` — language picker only
- *   `{%- authhero:powered-by -%}`      — powered-by chip (bottom-left)
- *   `{%- authhero:legal -%}`           — legal/terms chip (bottom-right)
+ * Our own templates are components only — no HTML, no `<style>`, no
+ * hardcoded text — and the look comes from attributes. Free HTML and
+ * `<style>` remain allowed for Auth0 compatibility.
  *
- * In-flow regions above/below the widget are authored directly in the
- * template using the `.ah-above-widget` / `.ah-below-widget` helper classes
- * (see `DEFAULT_UNIVERSAL_LOGIN_TEMPLATE` for the stacked layout). They live
- * in normal document flow, unlike the fixed-position corner chips, so they're
- * plain markup the tenant writes rather than dedicated tags.
+ * Tags:
+ *   `{% auth0:widget %}`                 — the widget (required). Attributes:
+ *        `surface="card|none"`             — "none" drops the card; the form
+ *                                            sits on a page in the card colour
+ *        `powered-by="inside"`             — trust mark in a strip at the
+ *                                            bottom of the card
+ *   `{% auth0:head %}`                   — head essentials (full documents)
+ *   `{% authhero:bar position="top|bottom" variant="bar|band|plain|under" %}`
+ *   `…{% endauthhero:bar %}`             — a header or footer bar with
+ *                                            `start` / `center` / `end` zones
+ *   `{% auth0:footer %}` / `{% authhero:footer %}`
+ *                                         — the default footer bar
+ *   `{% authhero:logo %}`                — logo
+ *   `{% authhero:legal variant="links|sentence" %}` — terms and privacy
+ *   `{% authhero:powered-by %}`          — trust mark
+ *   `{% authhero:dark-mode-toggle %}`    — theme switch (auto/light/dark)
+ *   `{% authhero:language-picker %}`     — language picker
+ *   `{% authhero:settings %}`            — deprecated: theme + language chip
+ *
+ * Inside a bar the element tags render bar items, each in a default zone
+ * (logo and legal → start, powered-by → center, theme and language → end)
+ * that `zone="start|center|end"` overrides, so order in the template doesn't
+ * matter. Outside a bar they render the deprecated fixed corner chips (with
+ * an optional `style="auto|plain|pill"`), so existing templates keep working
+ * until the chips are removed in the next major version;
+ * `authhero:legal variant="sentence"` renders a line under the card.
+ *
+ * In body fragments, bars (except `variant="under"`) are hoisted out of
+ * `.ah-page` so they span the page edge to edge. In full documents they
+ * render in place.
  *
  * Template variables exposed to Liquid:
  *   `branding`           — the tenant Branding object (logo_url, colors, …)
@@ -33,9 +52,17 @@
  *   `client.name`        — the application name
  *   `prompt.screen.name` — the current screen id (Auth0-compatible)
  *   `locale`             — the active language code
+ *   `page.*`             — has_background_image, dark_mode,
+ *                          dark_mode_toggle, logo_position, layout
  */
 
-import { Liquid, type TagToken, type Context } from "liquidjs";
+import {
+  Liquid,
+  type TagToken,
+  type Context,
+  type TopLevelToken,
+  type Template,
+} from "liquidjs";
 import type { Branding, Theme } from "@authhero/adapter-interfaces";
 import {
   renderLogoChip,
@@ -44,48 +71,49 @@ import {
   renderLanguagePicker,
   renderPoweredByChip,
   renderLegalChip,
-  renderMobileFooter,
+  renderBar,
+  parseBarVariant,
+  renderBarControls,
+  renderBarLogo,
+  renderFooterBar,
+  renderLanguageMenu,
+  renderLegalLinks,
+  renderPoweredBy,
+  renderThemeSwitch,
 } from "@authhero/widget/page-chrome";
 import type {
+  BarPosition,
+  BarVariant,
+  BarZone,
   DarkModePreference,
   ChipStyle,
-  LanguageOption,
 } from "@authhero/widget/page-chrome";
-import {
-  buildLanguageOptions,
-  resolvePrivacyLabel,
-  resolveTermsLabel,
-} from "./u2-widget-page";
+import { buildLanguageOptions, resolveChromeLabels } from "./u2-widget-page";
 
 /**
- * Exact default-form widget token. Kept for the default template body and as
- * a convenience export. Use {@link templateMountsWidget} for validation —
- * it accepts every valid Liquid spelling of the widget tag, not just this one.
+ * Exact default-form widget token. Kept as a convenience export. Use
+ * {@link templateMountsWidget} for validation — it accepts every valid Liquid
+ * spelling of the widget tag, not just this one.
  */
 export const REQUIRED_SLOT = "{%- auth0:widget -%}";
 
 /** Matches the widget mount tag in any valid Liquid spelling (with/without
- *  whitespace-trim dashes and surrounding spaces). */
-const WIDGET_TAG_RE = /\{%-?\s*auth0\s*:\s*widget\s*-?%\}/;
+ *  whitespace-trim dashes, surrounding spaces and attributes). */
+const WIDGET_TAG_RE = /\{%-?\s*auth0\s*:\s*widget(?:\s[^%]*)?-?%\}/;
 
 /**
- * Canonical default body. Mirrors the layout the JSX `WidgetPage` emits.
- * Tenants who want to hide a chip should copy this, delete a slot, and PUT
- * it back via `PUT /api/v2/branding/templates/universal-login`.
- *
- * The widget is wrapped in a centered `.ah-widget-stack` so tenants can drop
- * content into the `.ah-above-widget` / `.ah-below-widget` regions; both are
- * empty (and collapse to nothing) by default.
+ * Canonical default template: the widget and a footer bar. The theme switch
+ * renders nothing while `branding.dark_mode_toggle: false`
+ * locks the scheme. Tenants who want another layout pick a preset in
+ * admin or PUT their own via `PUT /api/v2/branding/templates/universal-login`.
  */
-export const DEFAULT_UNIVERSAL_LOGIN_TEMPLATE = `<div class="ah-widget-stack">
-  <div class="ah-above-widget" data-ah-slot="above-widget"></div>
-  {%- auth0:widget -%}
-  <div class="ah-below-widget" data-ah-slot="below-widget"></div>
-</div>
-{%- authhero:logo -%}
-{%- authhero:settings -%}
-{%- authhero:powered-by -%}
-{%- authhero:legal -%}
+export const DEFAULT_UNIVERSAL_LOGIN_TEMPLATE = `{% auth0:widget %}
+{% authhero:bar position="bottom" %}
+  {% authhero:legal %}
+  {% authhero:powered-by %}
+  {% authhero:dark-mode-toggle %}
+  {% authhero:language-picker %}
+{% endauthhero:bar %}
 `;
 
 export type TemplateSlotOptions = {
@@ -96,12 +124,17 @@ export type TemplateSlotOptions = {
   clientName: string;
   darkMode: DarkModePreference;
   /**
-   * Whether the user-facing dark-mode toggle renders. Defaults to true; false
-   * when the tenant locked the scheme (`branding.dark_mode_toggle`).
+   * Whether the theme switch renders. Defaults to true; false when the
+   * tenant locked the scheme (`branding.dark_mode_toggle`).
    */
   darkModeToggle?: boolean;
   language?: string;
   availableLanguages?: string[];
+  /**
+   * Path and query of the current request. The language picker's links are
+   * built from it (all params kept, `ui_locales` set).
+   */
+  currentUrl?: string;
   poweredBy?: {
     url: string;
     darkUrl?: string;
@@ -122,24 +155,70 @@ export type TemplateSlotOptions = {
   headHtml?: string;
 };
 
-// Render-scope key under which the resolved slot HTML fragments are passed.
-// Tags read fragments from here so the engine can be shared across requests
-// without re-registration, while the fragment content stays per-request.
+// Render-scope keys. Tags read per-request state from here so the engine can
+// be shared across requests without re-registration.
 const SLOTS_KEY = "__authheroSlots";
+const BAR_KEY = "__authheroBar";
+const COLLECTOR_KEY = "__authheroCollector";
+
+/** Per-render state: hoisted bars, unique ids. */
+type Collector = {
+  /** Hoist bars out of the fragment (body-fragment path only). */
+  hoist: boolean;
+  topBar: string;
+  bottomBar: string;
+  ids: number;
+};
+
+/** The bar currently being rendered; element tags add their items to it. */
+type BarScope = {
+  position: BarPosition;
+  items: { zone: BarZone; html: string }[];
+};
 
 function escapeAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
-function widgetContainerHtml(
-  widgetHtml: string,
-  screenId: string,
-  containerStyle?: string,
-): string {
-  const styleAttr = containerStyle ? ` style="${containerStyle}"` : "";
-  return `<div class="widget-container" data-authhero-widget-container data-screen="${escapeAttr(
-    screenId,
-  )}"${styleAttr}>${widgetHtml}</div>`;
+// ---------------------------------------------------------------------------
+// Tag arguments
+// ---------------------------------------------------------------------------
+
+/** `name="value"` / `name='value'` / `name=value` pairs from a tag's args. */
+function parseAttributes(rest: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const re = /([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rest))) {
+    attrs[m[1]!.toLowerCase()] = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+  }
+  return attrs;
+}
+
+/** Parse an optional `style="pill|plain|auto"` argument from a slot tag. */
+function parseSlotStyle(attrs: Record<string, string>): ChipStyle | undefined {
+  const value = attrs.style?.toLowerCase();
+  if (value === "auto" || value === "plain" || value === "pill") {
+    return value;
+  }
+  return undefined;
+}
+
+function parseZone(value: string | undefined): BarZone | undefined {
+  const v = value?.toLowerCase();
+  return v === "start" || v === "center" || v === "end" ? v : undefined;
+}
+
+/** Split `:slot rest…` into the slot key and its attributes. */
+function parseSlotArgs(args: string): {
+  slot: string;
+  attrs: Record<string, string>;
+} {
+  const raw = String(args || "")
+    .replace(/^:/, "")
+    .trim();
+  const [slot, ...rest] = raw.split(/\s+/);
+  return { slot: slot ?? "", attrs: parseAttributes(rest.join(" ")) };
 }
 
 // ---------------------------------------------------------------------------
@@ -151,40 +230,132 @@ function widgetContainerHtml(
 // tenants with a custom login template ever reach it.
 let engineInstance: Liquid | undefined;
 
-/** Parse an optional `style="pill|plain|auto"` argument from a slot tag. */
-function parseSlotStyle(rest: string): ChipStyle | undefined {
-  const match = rest.match(/style\s*=\s*["']?(auto|plain|pill)["']?/i);
-  const value = match?.[1]?.toLowerCase();
-  if (value === "auto" || value === "plain" || value === "pill") {
-    return value;
-  }
-  return undefined;
-}
+/** Slots that take a body and need an `{% end<namespace>:<slot> %}`. */
+const BLOCK_SLOTS = new Set(["bar"]);
+
+/** What a slot factory gets: its attributes and, in a bar, the bar. */
+type SlotCall = {
+  attrs: Record<string, string>;
+  bar?: BarScope;
+  collector?: Collector;
+};
+
+type SlotFactory = (call: SlotCall) => string;
 
 /**
  * Register a namespaced slot tag (`auth0` / `authhero`). The tag name is the
  * Liquid token before the colon; the first word after it (e.g. `:widget`) is
- * the slot key, and any trailing `style="…"` argument selects the chip
- * variant. The rendered HTML comes from per-request fragment factories in the
- * render scope, so unknown/omitted slots render empty.
+ * the slot key, and the rest are `name="value"` attributes. The rendered
+ * HTML comes from per-request fragment factories in the render scope, so
+ * unknown/omitted slots render empty. `bar` is a block tag.
  */
 function registerSlotTag(engine: Liquid, namespace: "auth0" | "authhero") {
   engine.registerTag(namespace, {
-    parse(token: TagToken) {
-      // token.args is everything after the tag name, e.g. ':legal style="plain"'.
-      const raw = String(token.args || "")
-        .replace(/^:/, "")
-        .trim();
-      const [slot, ...rest] = raw.split(/\s+/);
-      this.slot = slot ?? "";
-      this.slotStyle = parseSlotStyle(rest.join(" "));
+    parse(token: TagToken, remainTokens: TopLevelToken[]) {
+      const { slot, attrs } = parseSlotArgs(token.args);
+      this.slot = slot;
+      this.attrs = attrs;
+      this.templates = [] as Template[];
+      if (namespace !== "authhero" || !BLOCK_SLOTS.has(slot)) return;
+      // Block tag: collect the body up to the matching end tag.
+      let closed = false;
+      const stream = this.liquid.parser
+        .parseStream(remainTokens)
+        .on("template", (tpl: Template) => {
+          this.templates.push(tpl);
+        })
+        .on(`tag:end${namespace}`, (end: TagToken) => {
+          const endSlot = parseSlotArgs(end.args).slot;
+          if (endSlot !== slot) {
+            throw new Error(
+              `{% end${namespace}:${endSlot} %} does not close {% ${namespace}:${slot} %}`,
+            );
+          }
+          closed = true;
+          stream.stop();
+        })
+        .on("end", () => {
+          throw new Error(`{% ${namespace}:${slot} %} is not closed`);
+        });
+      stream.start();
+      if (!closed) {
+        throw new Error(`{% ${namespace}:${slot} %} is not closed`);
+      }
     },
-    render(ctx: Context) {
+    *render(ctx: Context): Generator<unknown, string, unknown> {
       const fragments = ctx.get([SLOTS_KEY]);
+      const collector = ctx.get([COLLECTOR_KEY]) as Collector | undefined;
+      const outerBar = ctx.get([BAR_KEY]) as BarScope | undefined;
+
+      if (namespace === "authhero" && this.slot === "bar") {
+        if (outerBar) return ""; // bars don't nest
+        const position: BarPosition =
+          this.attrs.position?.toLowerCase() === "top" ? "top" : "bottom";
+        const variant = parseBarVariant(this.attrs.variant);
+        const bar: BarScope = { position, items: [] };
+        ctx.push({ [BAR_KEY]: bar });
+        let loose = "";
+        try {
+          loose = String(
+            (yield this.liquid.renderer.renderTemplates(this.templates, ctx)) ??
+              "",
+          ).trim();
+        } finally {
+          ctx.pop();
+        }
+        // Free HTML inside a bar goes in the start zone.
+        if (loose) bar.items.unshift({ zone: "start", html: loose });
+        const zone = (z: BarZone) =>
+          bar.items
+            .filter((i) => i.zone === z)
+            .map((i) => i.html)
+            .join("");
+        const html = renderBar({
+          position,
+          variant,
+          start: zone("start"),
+          center: zone("center"),
+          end: zone("end"),
+        });
+        return hoistOrInline(collector, position, variant, html);
+      }
+
       const factory = fragments?.[`${namespace}:${this.slot}`];
-      return typeof factory === "function" ? factory(this.slotStyle) : "";
+      if (typeof factory !== "function") return "";
+      const html = (factory as SlotFactory)({
+        attrs: this.attrs,
+        bar: outerBar,
+        collector,
+      });
+      // Footer tags render a whole bar, hoisted like `authhero:bar`.
+      if (this.slot === "footer" && html && !outerBar) {
+        return hoistOrInline(
+          collector,
+          "bottom",
+          parseBarVariant(this.attrs.variant),
+          html,
+        );
+      }
+      return html;
     },
   });
+}
+
+/**
+ * Hoist a bar into the collector (body-fragment path) or return it to render
+ * in place (full documents, and the "under" variant, which belongs under the
+ * card).
+ */
+function hoistOrInline(
+  collector: Collector | undefined,
+  position: BarPosition,
+  variant: BarVariant,
+  html: string,
+): string {
+  if (!collector?.hoist || variant === "under" || !html) return html;
+  if (position === "top") collector.topBar += html;
+  else collector.bottomBar += html;
+  return "";
 }
 
 function getEngine(): Liquid {
@@ -200,7 +371,17 @@ function getEngine(): Liquid {
   return engineInstance;
 }
 
-type SlotFactory = (style?: ChipStyle) => string;
+/** Add an item to the bar in its zone; returns "" so it renders nowhere else. */
+function barItem(
+  bar: BarScope,
+  attrs: Record<string, string>,
+  defaultZone: BarZone,
+  html: string,
+): string {
+  if (html)
+    bar.items.push({ zone: parseZone(attrs.zone) ?? defaultZone, html });
+  return "";
+}
 
 function buildSlotFragments(
   opts: TemplateSlotOptions & {
@@ -208,76 +389,176 @@ function buildSlotFragments(
     widgetContainerStyle?: string;
   },
 ): Record<string, SlotFactory> {
+  const labels = resolveChromeLabels(opts.language);
+  const languages = buildLanguageOptions(opts.availableLanguages, {
+    currentUrl: opts.currentUrl,
+  });
+  const legalBase = {
+    termsAndConditionsUrl: opts.termsAndConditionsUrl,
+    privacyUrl: opts.privacyUrl,
+  };
+  const nextId = (collector?: Collector) =>
+    collector ? `t${++collector.ids}` : "t";
+  const languageMenu = (collector?: Collector) =>
+    languages
+      ? renderLanguageMenu({
+          language: opts.language,
+          languages,
+          labels: labels.languageMenu,
+          id: nextId(collector),
+        })
+      : "";
+
   return {
-    "auth0:widget": () =>
-      widgetContainerHtml(
-        opts.widgetHtml,
-        opts.screenId,
-        opts.widgetContainerStyle,
-      ),
+    "auth0:widget": ({ attrs }) => {
+      const surface = attrs.surface?.toLowerCase() === "none" ? "none" : "";
+      const inside =
+        attrs["powered-by"]?.toLowerCase() === "inside" && opts.poweredBy
+          ? renderPoweredBy(opts.poweredBy)
+          : "";
+      const styleAttr = opts.widgetContainerStyle
+        ? ` style="${opts.widgetContainerStyle}"`
+        : "";
+      return (
+        `<div class="widget-container" data-authhero-widget-container data-screen="${escapeAttr(opts.screenId)}"` +
+        (surface ? ` data-surface="none"` : "") +
+        (inside ? ` data-powered-by="inside"` : "") +
+        `${styleAttr}>${opts.widgetHtml}` +
+        (inside ? `<div class="ah-card-foot">${inside}</div>` : "") +
+        `</div>`
+      );
+    },
     // Auth0-compatibility: in a full-document template this expands to the
     // head essentials (page CSS, fonts, widget script, dark-mode runtime).
     // Empty on the body-fragment path, where the shell owns the <head>.
     "auth0:head": () => opts.headHtml ?? "",
-    "authhero:logo": (style) =>
-      renderLogoChip({
-        logoUrl: opts.logoUrl,
-        logoUrlDark: opts.logoUrlDark,
-        clientName: opts.clientName,
-        variant: style,
-      }),
-    "authhero:settings": (style) =>
-      renderSettingsChip({
-        darkMode: opts.darkMode,
-        darkModeToggle: opts.darkModeToggle,
-        language: opts.language,
-        languages: languageOptions(opts.availableLanguages),
-        variant: style,
-      }),
-    "authhero:dark-mode-toggle": () =>
-      opts.darkModeToggle === false
-        ? ""
-        : renderDarkModeToggle({ darkMode: opts.darkMode }),
-    "authhero:language-picker": () => {
-      const languages = languageOptions(opts.availableLanguages);
+    "authhero:logo": ({ attrs, bar }) =>
+      bar
+        ? barItem(
+            bar,
+            attrs,
+            "start",
+            renderBarLogo({
+              logoUrl: opts.logoUrl,
+              logoUrlDark: opts.logoUrlDark,
+              clientName: opts.clientName,
+            }),
+          )
+        : renderLogoChip({
+            logoUrl: opts.logoUrl,
+            logoUrlDark: opts.logoUrlDark,
+            clientName: opts.clientName,
+            variant: parseSlotStyle(attrs),
+          }),
+    "authhero:settings": ({ attrs, bar, collector }) =>
+      bar
+        ? barItem(
+            bar,
+            attrs,
+            "end",
+            renderBarControls({
+              darkMode: opts.darkMode,
+              darkModeToggle: opts.darkModeToggle,
+              language: opts.language,
+              languages,
+              themeLabels: labels.theme,
+              languageLabels: labels.languageMenu,
+              languageMenuId: languages ? nextId(collector) : undefined,
+            }),
+          )
+        : renderSettingsChip({
+            darkMode: opts.darkMode,
+            darkModeToggle: opts.darkModeToggle,
+            language: opts.language,
+            languages,
+            variant: parseSlotStyle(attrs),
+          }),
+    "authhero:dark-mode-toggle": ({ attrs, bar }) => {
+      if (opts.darkModeToggle === false) return "";
+      return bar
+        ? barItem(
+            bar,
+            attrs,
+            "end",
+            renderThemeSwitch({
+              darkMode: opts.darkMode,
+              labels: labels.theme,
+            }),
+          )
+        : renderDarkModeToggle({ darkMode: opts.darkMode });
+    },
+    "authhero:language-picker": ({ attrs, bar, collector }) => {
+      if (bar) return barItem(bar, attrs, "end", languageMenu(collector));
       return languages
         ? renderLanguagePicker({ language: opts.language, languages })
         : "";
     },
-    "authhero:powered-by": (style) =>
-      opts.poweredBy
-        ? renderPoweredByChip({ ...opts.poweredBy, variant: style })
-        : "",
-    "authhero:legal": (style) =>
-      renderLegalChip({
-        termsAndConditionsUrl: opts.termsAndConditionsUrl,
-        termsLabel: resolveTermsLabel(opts.language),
-        privacyUrl: opts.privacyUrl,
-        privacyLabel: resolvePrivacyLabel(opts.language),
-        variant: style,
-      }),
-    // Phone footer bar. Templates that want the mobile chrome can place it
-    // explicitly; the default shell emits it alongside the corner chips.
-    "authhero:footer": () =>
-      renderMobileFooter({
-        darkMode: opts.darkMode,
-        darkModeToggle: opts.darkModeToggle,
-        language: opts.language,
-        languages: languageOptions(opts.availableLanguages),
-        termsAndConditionsUrl: opts.termsAndConditionsUrl,
-        termsLabel: resolveTermsLabel(opts.language),
-        privacyUrl: opts.privacyUrl,
-        privacyLabel: resolvePrivacyLabel(opts.language),
-        poweredBy: opts.poweredBy,
-      }),
+    "authhero:powered-by": ({ attrs, bar }) => {
+      if (!opts.poweredBy) return "";
+      return bar
+        ? barItem(bar, attrs, "center", renderPoweredBy(opts.poweredBy))
+        : renderPoweredByChip({
+            ...opts.poweredBy,
+            variant: parseSlotStyle(attrs),
+          });
+    },
+    "authhero:legal": ({ attrs, bar }) => {
+      const variant = attrs.variant?.toLowerCase();
+      if (variant === "sentence") {
+        const html = renderLegalLinks({
+          ...legalBase,
+          termsLabel: labels.termsLongLabel,
+          privacyLabel: labels.privacyLabel,
+          variant: "sentence",
+          sentence: labels.legalSentence,
+        });
+        return bar ? barItem(bar, attrs, "start", html) : html;
+      }
+      if (bar) {
+        return barItem(
+          bar,
+          attrs,
+          "start",
+          renderLegalLinks({
+            ...legalBase,
+            termsLabel: labels.termsLabel,
+            privacyLabel: labels.privacyLabel,
+            label: labels.legalLabel,
+          }),
+        );
+      }
+      return renderLegalChip({
+        ...legalBase,
+        termsLabel: labels.termsLabel,
+        privacyLabel: labels.privacyLabel,
+        variant: parseSlotStyle(attrs),
+      });
+    },
+    // The default footer bar. `auth0:footer` is an AuthHero addition (Auth0
+    // has no footer tag). In a full document it renders nothing, as an
+    // unknown tag did before it existed, so documents that already carry it
+    // keep their layout.
+    "authhero:footer": ({ attrs }) => footer(attrs),
+    "auth0:footer": ({ attrs, collector }) =>
+      collector?.hoist ? footer(attrs) : "",
   };
-}
 
-/** Localized picker options, or undefined when the tenant set no languages. */
-function languageOptions(
-  availableLanguages?: string[],
-): LanguageOption[] | undefined {
-  return buildLanguageOptions(availableLanguages);
+  function footer(attrs: Record<string, string>): string {
+    return renderFooterBar({
+      darkMode: opts.darkMode,
+      darkModeToggle: opts.darkModeToggle,
+      language: opts.language,
+      languages,
+      ...legalBase,
+      termsLabel: labels.termsLabel,
+      privacyLabel: labels.privacyLabel,
+      legalLabel: labels.legalLabel,
+      poweredBy: opts.poweredBy,
+      variant: parseBarVariant(attrs.variant),
+      themeLabels: labels.theme,
+      languageLabels: labels.languageMenu,
+    });
+  }
 }
 
 /** Strips HTML comments so commented-out markup isn't mistaken for live tags. */
@@ -330,30 +611,44 @@ export function validateUniversalLoginTemplate(
   return { valid: true };
 }
 
-/**
- * Render a tenant template body to HTML, expanding slot tags and Liquid
- * variables. Falls back to the known-good default template (and finally to
- * the bare widget) if rendering throws, so a malformed template can never
- * take the login page down.
- */
-export async function applyUniversalLoginTemplate(
+/** The pieces of a rendered body-fragment template. */
+export type RenderedTemplateParts = {
+  /** Markup for the `.ah-page` column (bars hoisted out). */
+  body: string;
+  /** Hoisted `position="top"` bars. */
+  topBar: string;
+  /** Hoisted `position="bottom"` bars and footer tags. */
+  bottomBar: string;
+};
+
+type RenderOptions = TemplateSlotOptions & {
+  screenId: string;
+  widgetContainerStyle?: string;
+};
+
+async function renderWithCollector(
   template: string,
-  opts: TemplateSlotOptions & {
-    screenId: string;
-    widgetContainerStyle?: string;
-  },
-): Promise<string> {
+  opts: RenderOptions,
+  hoist: boolean,
+): Promise<RenderedTemplateParts> {
   const fragments = buildSlotFragments(opts);
   const pageBackground = opts.theme?.page_background;
-  const scope = {
+  const newCollector = (): Collector => ({
+    hoist,
+    topBar: "",
+    bottomBar: "",
+    ids: 0,
+  });
+  const scopeWith = (collector: Collector) => ({
     [SLOTS_KEY]: fragments,
+    [COLLECTOR_KEY]: collector,
     branding: opts.branding ?? undefined,
     theme: opts.theme ?? undefined,
     client: { name: opts.clientName },
     prompt: { screen: { name: opts.screenId } },
     locale: opts.language,
-    // Page context for conditional layout — e.g. choosing chip styling based
-    // on whether a background image is present.
+    // Page context for conditional layout — e.g. choosing chrome based on
+    // whether a background image is present.
     page: {
       has_background_image: Boolean(pageBackground?.background_image_url),
       dark_mode: opts.darkMode,
@@ -361,20 +656,57 @@ export async function applyUniversalLoginTemplate(
       logo_position: pageBackground?.logo_placement ?? "widget",
       layout: pageBackground?.page_layout ?? "center",
     },
+  });
+  const run = async (source: string): Promise<RenderedTemplateParts> => {
+    const collector = newCollector();
+    const body = await engine.parseAndRender(source, scopeWith(collector));
+    return {
+      body,
+      topBar: collector.topBar,
+      bottomBar: collector.bottomBar,
+    };
   };
 
   const engine = getEngine();
   try {
-    return await engine.parseAndRender(template, scope);
+    return await run(template);
   } catch (err) {
     console.error("Universal login template render failed:", err);
     try {
-      return await engine.parseAndRender(
-        DEFAULT_UNIVERSAL_LOGIN_TEMPLATE,
-        scope,
-      );
+      return await run(DEFAULT_UNIVERSAL_LOGIN_TEMPLATE);
     } catch {
-      return fragments["auth0:widget"]?.() ?? "";
+      return {
+        body: fragments["auth0:widget"]?.({ attrs: {} }) ?? "",
+        topBar: "",
+        bottomBar: "",
+      };
     }
   }
+}
+
+/**
+ * Render a body-fragment template, returning the column markup and the
+ * hoisted bars separately so the page shell can place the bars outside
+ * `.ah-page`, edge to edge. Falls back to the known-good default template
+ * (and finally to the bare widget) if rendering throws, so a malformed
+ * template can never take the login page down.
+ */
+export async function renderUniversalLoginTemplate(
+  template: string,
+  opts: RenderOptions,
+): Promise<RenderedTemplateParts> {
+  return renderWithCollector(template, opts, true);
+}
+
+/**
+ * Render a tenant template to a single HTML string, expanding slot tags and
+ * Liquid variables, with bars in place. Used for full-document templates,
+ * which own their layout. Same fallbacks as
+ * {@link renderUniversalLoginTemplate}.
+ */
+export async function applyUniversalLoginTemplate(
+  template: string,
+  opts: RenderOptions,
+): Promise<string> {
+  return (await renderWithCollector(template, opts, false)).body;
 }
