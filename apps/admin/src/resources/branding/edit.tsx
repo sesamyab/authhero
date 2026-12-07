@@ -3,13 +3,7 @@ import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  BooleanInput,
-  Edit,
-  SelectInput,
-  SimpleForm,
-  TextInput,
-} from "@/components/admin";
+import { Edit, SelectInput, SimpleForm, TextInput } from "@/components/admin";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
@@ -21,7 +15,7 @@ import {
   builtInAssetsApply,
   usesBuiltInColor,
 } from "./built-in";
-import { ThemesTab } from "./themes-tab";
+import { ThemesTab, UniversalLoginLink } from "./themes-tab";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
 import { BrandingPreview } from "./preview";
@@ -89,7 +83,6 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
 }
 
 function StyleTab() {
-  const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
@@ -197,16 +190,10 @@ function StyleTab() {
             { id: "dark", name: "On, start dark" },
           ]}
         />
-        {darkMode && (
-          <BooleanInput
-            source="dark_mode_toggle"
-            label="Let visitors choose light or dark"
-            // Unset means enabled while dark mode is on, matching the server.
-            // BooleanInput otherwise defaults a missing value to false.
-            defaultValue={true}
-            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
-          />
-        )}
+        <p className="text-xs text-muted-foreground">
+          The theme switch that lets visitors choose light or dark is part of
+          the <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+        </p>
       </div>
     </div>
   );
@@ -236,7 +223,7 @@ function PreviewColumn({
       {reusesLightLogo && (
         <p role="note" className="text-xs text-muted-foreground">
           The dark preview uses the light logo. A dark logo is hard to see on a
-          dark card; set one under Themes &gt; Dark &gt; Logo URL (dark).
+          dark card; set one under Themes &gt; Page &gt; Logo URL (dark).
         </p>
       )}
     </div>
@@ -285,7 +272,7 @@ function BrandingFormContent() {
           </TabsContent>
           <TabsContent value="themes" className="mt-4">
             <InheritedRowNotice kind="theme" />
-            <ThemesTab scheme={scheme} onSchemeChange={setScheme} />
+            <ThemesTab onSchemeChange={setScheme} />
           </TabsContent>
           <TabsContent value="universal-login" className="mt-4">
             <InheritedRowNotice kind="template" />

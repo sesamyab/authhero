@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemesTab } from "./themes-tab";
 
 vi.mock("./color-input", () => ({
@@ -47,71 +54,118 @@ const light = {
 };
 
 let form: ReturnType<typeof useForm>;
-function Harness() {
+let search = "";
+function Location() {
+  search = useLocation().search;
+  return null;
+}
+function Harness({
+  onSchemeChange,
+}: {
+  onSchemeChange?: (s: "light" | "dark") => void;
+}) {
   form = useForm<Record<string, unknown>>({
     defaultValues: { themes: { colors: { ...light } } },
   });
   return (
-    <FormProvider {...form}>
-      <ThemesTab />
-    </FormProvider>
+    <MemoryRouter>
+      <Location />
+      <FormProvider {...form}>
+        <ThemesTab onSchemeChange={onSchemeChange} />
+      </FormProvider>
+    </MemoryRouter>
   );
 }
 afterEach(cleanup);
 
-describe("ThemesTab scheme control", () => {
-  function Controlled({
-    scheme,
-    onSchemeChange,
-  }: {
-    scheme: "light" | "dark";
-    onSchemeChange: (s: "light" | "dark") => void;
-  }) {
-    const f = useForm<Record<string, unknown>>({
-      defaultValues: { themes: { colors: { ...light } } },
-    });
-    return (
-      <FormProvider {...f}>
-        <ThemesTab scheme={scheme} onSchemeChange={onSchemeChange} />
-      </FormProvider>
+const group = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-group="${id}"]`)!;
+
+describe("ThemesTab grouping", () => {
+  it("groups fields by what they affect, in order", () => {
+    render(<Harness />);
+    const groups = [...document.querySelectorAll("[data-group]")].map((el) =>
+      el.getAttribute("data-group"),
     );
-  }
+    expect(groups).toEqual([
+      "colors",
+      "page",
+      "widget",
+      "controls",
+      "typography",
+      "other",
+      "auth0-compat",
+    ]);
 
-  it("edits the scheme it is given and reports changes (so the preview can follow)", () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <Controlled scheme="dark" onSchemeChange={onChange} />,
-    );
-    expect(
-      screen.getByTestId("themes.colors_dark.primary_button"),
-    ).toBeTruthy();
+    const has = (id: string, source: string) =>
+      expect(within(group(id)).getByTestId(source)).toBeTruthy();
+    has("page", "themes.page_background.background_color");
+    has("page", "themes.page_background.page_layout");
+    has("page", "themes.widget.logo_url");
+    has("widget", "themes.colors.widget_background");
+    has("widget", "themes.colors.widget_border");
+    has("widget", "themes.borders.widget_corner_radius");
+    has("widget", "themes.borders.show_widget_shadow");
+    has("controls", "themes.borders.buttons_style");
+    has("controls", "themes.borders.input_border_radius");
+    has("controls", "themes.borders.button_border_weight");
+    has("typography", "themes.fonts.font_url");
+    has("typography", "themes.fonts.title.size");
+    has("typography", "themes.fonts.links_style");
+    has("other", "themes.colors.captcha_widget_theme");
+    has("auth0-compat", "themes.widget.header_text_alignment");
+  });
 
-    fireEvent.click(screen.getByText("Light"));
-    expect(onChange).toHaveBeenCalledWith("light");
-    // Controlled: stays on dark until the parent changes it.
-    expect(
-      screen.getByTestId("themes.colors_dark.primary_button"),
-    ).toBeTruthy();
-
-    rerender(<Controlled scheme="light" onSchemeChange={onChange} />);
+  it("shows light and dark values side by side", () => {
+    render(<Harness />);
     expect(screen.getByTestId("themes.colors.primary_button")).toBeTruthy();
+    expect(
+      screen.getByTestId("themes.colors_dark.primary_button"),
+    ).toBeTruthy();
+    const page = within(group("page"));
+    expect(page.getByTestId("themes.widget.logo_url_dark")).toBeTruthy();
+    expect(
+      page.getByTestId("themes.page_background.background_color_dark"),
+    ).toBeTruthy();
+  });
+
+  it("keeps the Auth0 compatibility fields last and collapsed, but mounted", () => {
+    render(<Harness />);
+    const toggle = screen.getByText("Auth0 compatibility").closest("button")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const body = document.getElementById("theme-auth0-compat")!;
+    expect(body.className).toContain("hidden");
+    expect(
+      within(body).getByTestId("themes.widget.social_buttons_layout"),
+    ).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(body.className).not.toContain("hidden");
+  });
+
+  it("drops the fields the Universal Login template replaces and links to it", () => {
+    render(<Harness />);
+    expect(
+      screen.queryByTestId("themes.page_background.logo_placement"),
+    ).toBeNull();
+    fireEvent.click(
+      within(group("page")).getByText("Universal Login template"),
+    );
+    expect(search).toBe("?tab=universal-login");
+  });
+
+  it("reports the scheme of the focused field, so the preview can follow", () => {
+    const onChange = vi.fn();
+    render(<Harness onSchemeChange={onChange} />);
+    fireEvent.focus(screen.getByTestId("themes.colors_dark.primary_button"));
+    expect(onChange).toHaveBeenLastCalledWith("dark");
+    fireEvent.focus(screen.getByTestId("themes.colors.primary_button"));
+    expect(onChange).toHaveBeenLastCalledWith("light");
   });
 });
 
-describe("ThemesTab", () => {
-  it("shows the core colours and keeps the rest under Advanced", () => {
-    render(<Harness />);
-    expect(screen.getByTestId("themes.colors.primary_button")).toBeTruthy();
-    const advanced = document.getElementById("theme-advanced")!;
-    expect(advanced.className).toContain("hidden");
-    expect(
-      screen
-        .getByText("Advanced")
-        .closest("button")!
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-  });
-
+describe("ThemesTab colors", () => {
   it("derived colours follow the core, but a customised one is left alone", () => {
     render(<Harness />);
     fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
@@ -122,38 +176,37 @@ describe("ThemesTab", () => {
     expect(form.getValues("themes.colors.base_hover_color")).toBe("#123456");
   });
 
-  it("dark view edits colors_dark, and light edits never write dark values", () => {
+  it("never writes dark values from light edits, and has no generator", () => {
     render(<Harness />);
     fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
       target: { value: "#112233" },
     });
-    expect(form.getValues("themes.colors_dark")).toBeUndefined();
-
-    fireEvent.click(screen.getByText("Dark"));
     expect(
-      screen.getByTestId("themes.colors_dark.primary_button"),
-    ).toBeTruthy();
-    expect(screen.getByTestId("themes.widget.logo_url_dark")).toBeTruthy();
-    // There is no generator: dark values are only what the tenant sets.
+      Object.values(form.getValues("themes.colors_dark") ?? {}).filter(Boolean),
+    ).toEqual([]);
     expect(screen.queryByText(/Generate/)).toBeNull();
     expect(
-      screen.getByText(/nothing is\s+derived from the light colors/),
+      screen.getByText(/nothing is derived from the light colors/),
     ).toBeTruthy();
   });
 
-  it("resets a group of dark colours to their defaults", () => {
+  it("resets one group of dark colours to their defaults", () => {
     render(<Harness />);
-    fireEvent.click(screen.getByText("Dark"));
     fireEvent.change(screen.getByTestId("themes.colors_dark.primary_button"), {
       target: { value: "#FF0000" },
     });
     fireEvent.change(screen.getByTestId("themes.colors_dark.icons"), {
       target: { value: "#00FF00" },
     });
-    const [coreReset] = screen.getAllByText("Reset to default");
-    fireEvent.click(coreReset!);
+    fireEvent.change(screen.getByTestId("themes.colors_dark.input_border"), {
+      target: { value: "#0000FF" },
+    });
+    fireEvent.click(
+      screen.getByLabelText("Reset general dark colors to default"),
+    );
     expect(form.getValues("themes.colors_dark.primary_button")).toBe("");
+    expect(form.getValues("themes.colors_dark.icons")).toBe("");
     // Another group's override is left alone.
-    expect(form.getValues("themes.colors_dark.icons")).toBe("#00FF00");
+    expect(form.getValues("themes.colors_dark.input_border")).toBe("#0000FF");
   });
 });
