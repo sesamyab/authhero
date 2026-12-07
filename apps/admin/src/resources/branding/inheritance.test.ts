@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILT_IN_KEY,
   INHERITANCE_KEY,
   OWN_KEY,
   applyBrandingInheritance,
@@ -47,7 +48,11 @@ describe("applyBrandingInheritance", () => {
         ...inheritance(true),
         control_plane_tenant_id: null,
       }),
-    ).toEqual({ ...record, [OWN_KEY]: inheritance(true).own });
+    ).toEqual({
+      ...record,
+      [OWN_KEY]: inheritance(true).own,
+      [BUILT_IN_KEY]: true,
+    });
   });
 
   it("ignores the built-in defaults returned for a tenant without a row", () => {

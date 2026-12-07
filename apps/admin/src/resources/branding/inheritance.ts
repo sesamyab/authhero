@@ -15,6 +15,8 @@ type Obj = Record<string, unknown>;
 export const INHERITANCE_KEY = "__inheritance";
 /** Which of branding and theme the tenant stores, for any tenant. */
 export const OWN_KEY = "__own";
+/** Whether the built-in AuthHero assets fill unset fields. */
+export const BUILT_IN_KEY = "__built_in";
 
 export interface BrandingInheritance {
   control_plane_tenant_id: string | null;
@@ -28,6 +30,8 @@ export interface BrandingInheritance {
     theme: boolean;
     universal_login_template: boolean;
   };
+  /** False when the deployment turned off the built-in AuthHero assets. */
+  built_in_branding?: boolean;
   /** The tenant's own branding row as stored (`{}` when it has none). */
   own_branding: Obj;
 }
@@ -91,8 +95,10 @@ export function applyBrandingInheritance(
   inheritance: Omit<BrandingInheritance, "own_branding"> | null | undefined,
 ): Obj {
   if (!inheritance) return record;
+  // Servers before `built_in_branding` always filled in the built-in assets.
+  const builtIn = inheritance.built_in_branding !== false;
   if (!inheritance.control_plane_tenant_id) {
-    return { ...record, [OWN_KEY]: inheritance.own };
+    return { ...record, [OWN_KEY]: inheritance.own, [BUILT_IN_KEY]: builtIn };
   }
   const { themes, id, ...branding } = record;
   // Without its own row the API answers with built-in defaults, which are
@@ -111,6 +117,7 @@ export function applyBrandingInheritance(
     themes,
     [INHERITANCE_KEY]: { ...inheritance, own_branding: ownBranding },
     [OWN_KEY]: inheritance.own,
+    [BUILT_IN_KEY]: builtIn,
   };
 }
 
@@ -121,7 +128,12 @@ export function applyBrandingInheritance(
  * "Reset" clears an override).
  */
 export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
-  const { [INHERITANCE_KEY]: _ignored, [OWN_KEY]: _own, ...rest } = data;
+  const {
+    [INHERITANCE_KEY]: _ignored,
+    [OWN_KEY]: _own,
+    [BUILT_IN_KEY]: _builtIn,
+    ...rest
+  } = data;
   const inheritance = getInheritance(previous);
   if (!inheritance?.inherited.branding) return rest;
 

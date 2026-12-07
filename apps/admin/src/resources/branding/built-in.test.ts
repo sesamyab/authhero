@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { INHERITANCE_KEY, OWN_KEY } from "./inheritance";
-import { usesBuiltInBranding } from "./built-in";
+import {
+  BUILT_IN_KEY,
+  INHERITANCE_KEY,
+  OWN_KEY,
+  applyBrandingInheritance,
+} from "./inheritance";
+import { builtInAssetsApply, usesBuiltInTheme } from "./built-in";
+import { transformBranding } from "./transform";
 
 const own = (branding: boolean, theme: boolean) => ({
   branding,
@@ -8,27 +14,69 @@ const own = (branding: boolean, theme: boolean) => ({
   universal_login_template: false,
 });
 
-describe("usesBuiltInBranding", () => {
-  it("is true for a tenant that stores and inherits nothing", () => {
-    expect(usesBuiltInBranding({ [OWN_KEY]: own(false, false) })).toBe(true);
-  });
+const response = (
+  ownFlags: ReturnType<typeof own>,
+  extra: Record<string, unknown> = {},
+) => ({
+  control_plane_tenant_id: null,
+  inherited: { branding: null, theme: null, universal_login_template: null },
+  own: ownFlags,
+  ...extra,
+});
 
-  it("is false once the tenant stores branding or a theme", () => {
-    expect(usesBuiltInBranding({ [OWN_KEY]: own(true, false) })).toBe(false);
-    expect(usesBuiltInBranding({ [OWN_KEY]: own(false, true) })).toBe(false);
-  });
-
-  it("is false when the tenant inherits branding, or when it is unknown", () => {
+describe("builtInAssetsApply", () => {
+  it("is true unless the deployment turned the built-in assets off", () => {
+    const record = { id: "branding" };
     expect(
-      usesBuiltInBranding({
+      builtInAssetsApply(
+        applyBrandingInheritance(record, response(own(true, true))),
+      ),
+    ).toBe(true);
+    expect(
+      builtInAssetsApply(
+        applyBrandingInheritance(
+          record,
+          response(own(false, false), { built_in_branding: false }),
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("is false when unknown", () => {
+    expect(builtInAssetsApply({ id: "branding" })).toBe(false);
+  });
+});
+
+describe("usesBuiltInTheme", () => {
+  it("is true only while the tenant stores and inherits no theme", () => {
+    expect(usesBuiltInTheme({ [OWN_KEY]: own(true, false) })).toBe(true);
+    expect(usesBuiltInTheme({ [OWN_KEY]: own(false, true) })).toBe(false);
+    expect(
+      usesBuiltInTheme({
         [OWN_KEY]: own(false, false),
         [INHERITANCE_KEY]: {
           control_plane_tenant_id: "main",
-          inherited: { branding: { logo_url: "x" }, theme: null },
+          inherited: { branding: null, theme: { displayName: "cp" } },
           own: own(false, false),
         },
       }),
     ).toBe(false);
-    expect(usesBuiltInBranding({})).toBe(false);
+    expect(usesBuiltInTheme({})).toBe(false);
+  });
+});
+
+describe("transformBranding with the built-in assets", () => {
+  it("saves only what the user set, never the built-in values", () => {
+    const previous = {
+      id: "branding",
+      [OWN_KEY]: own(false, false),
+      [BUILT_IN_KEY]: true,
+    };
+    const result = transformBranding(
+      { ...previous, colors: { primary: "#123456" } },
+      { previousData: previous },
+    );
+    const { id: _id, ...branding } = result;
+    expect(branding).toEqual({ colors: { primary: "#123456" } });
   });
 });

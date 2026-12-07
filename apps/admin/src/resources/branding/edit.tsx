@@ -18,7 +18,8 @@ import {
   BUILT_IN_ASSETS,
   BUILT_IN_PAGE_BACKGROUND_COLOR,
   BUILT_IN_PRIMARY_COLOR,
-  usesBuiltInBranding,
+  builtInAssetsApply,
+  usesBuiltInTheme,
 } from "./built-in";
 import { ThemesTab } from "./themes-tab";
 import { transformBranding } from "./transform";
@@ -89,11 +90,15 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
 
 function StyleTab() {
   const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
-  // A tenant on the built-in look sees the AuthHero assets the login page
-  // uses while these fields are empty.
-  const builtIn = usesBuiltInBranding(useRecordContext());
+  // Empty asset fields show the built-in AuthHero asset the login page uses
+  // for them; empty colours show the built-in theme's while no theme is set.
+  const record = useRecordContext();
+  const builtIn = usesBuiltInTheme(record);
+  const builtInAssets = builtInAssetsApply(record);
   const fallback = (url: string) =>
-    builtIn ? { fallbackValue: url, fallbackLabel: "AuthHero default" } : {};
+    builtInAssets
+      ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
+      : {};
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />

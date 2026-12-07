@@ -1,10 +1,12 @@
-import { getInheritance, getOwn } from "./inheritance";
+import { BUILT_IN_KEY, getInheritance, getOwn } from "./inheritance";
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * The AuthHero branding the login page uses for a tenant that stores no
- * branding or theme and inherits none (`DEFAULT_BRANDING` in
- * packages/authhero/src/constants/defaultBranding.ts; keep in step). The
- * paths are on the auth server.
+ * The built-in AuthHero assets that fill unset branding fields
+ * (`DEFAULT_BRANDING` in packages/authhero/src/constants/defaultBranding.ts;
+ * keep in step). The paths are on the auth server.
  */
 export const BUILT_IN_ASSETS = {
   favicon_url: "/assets/brand/authhero-favicon.svg",
@@ -13,18 +15,27 @@ export const BUILT_IN_ASSETS = {
   font_url: "/assets/fonts/familjen-grotesk.css",
 } as const;
 
+/** The built-in theme's primary and page background colours. */
 export const BUILT_IN_PRIMARY_COLOR = "#18181B";
 export const BUILT_IN_PAGE_BACKGROUND_COLOR = "#F5F5F4";
 
 /**
- * True when the login page renders `record`'s tenant with the built-in
- * AuthHero branding: it stores neither branding nor a theme and inherits
- * neither. False when that is unknown (a server without
- * `/branding/inherited`).
+ * True when the login page fills `record`'s empty logo, favicon, font and
+ * powered-by fields with the built-in AuthHero assets. The form shows the
+ * inherited values, so an empty field is unset at every layer above them.
+ * False when that is unknown (a server without `/branding/inherited`).
  */
-export function usesBuiltInBranding(record: unknown): boolean {
+export function builtInAssetsApply(record: unknown): boolean {
+  return !!getOwn(record) && isObj(record) && record[BUILT_IN_KEY] === true;
+}
+
+/**
+ * True when the login page renders `record`'s tenant with the built-in theme
+ * (it stores and inherits none), whose colours then apply to empty colour
+ * fields.
+ */
+export function usesBuiltInTheme(record: unknown): boolean {
   const own = getOwn(record);
-  if (!own || own.branding || own.theme) return false;
-  const inherited = getInheritance(record)?.inherited;
-  return !inherited?.branding && !inherited?.theme;
+  if (!own || own.theme) return false;
+  return !getInheritance(record)?.inherited.theme;
 }

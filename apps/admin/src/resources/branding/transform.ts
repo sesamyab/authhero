@@ -1,5 +1,6 @@
 import { completeLightColors, type ThemeColors } from "./theme-colors";
 import {
+  BUILT_IN_KEY,
   getInheritance,
   getOwn,
   INHERITANCE_KEY,
@@ -110,6 +111,7 @@ export function transformBranding(
   let result = cleanObject(data, previous);
   delete result[INHERITANCE_KEY];
   delete result[OWN_KEY];
+  delete result[BUILT_IN_KEY];
   if (inheritance) result = stripInheritedBranding(result, previous);
   // A theme the tenant does not store yet is the inherited one or the
   // built-in default; saving it unchanged would freeze a copy that no longer
