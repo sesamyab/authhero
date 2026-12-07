@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useFormContext, useWatch } from "react-hook-form";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ChevronDown,
@@ -39,41 +47,71 @@ const colorLabels: Record<ColorKey, string> = {
   widget_background: "Widget background",
   body_text: "Text",
   links_focused_components: "Links",
-  widget_border: "Border",
+  widget_border: "Widget border",
   error: "Error",
-  primary_button_label: "Primary Button Label",
-  secondary_button_border: "Secondary Button Border",
-  secondary_button_label: "Secondary Button Label",
-  base_focus_color: "Base Focus Color",
-  base_hover_color: "Base Hover Color",
-  header: "Header",
+  primary_button_label: "Primary button label",
+  secondary_button_border: "Secondary button border",
+  secondary_button_label: "Secondary button label",
+  base_focus_color: "Focus",
+  base_hover_color: "Hover",
+  header: "Title",
   icons: "Icons",
-  input_background: "Input Background",
-  input_border: "Input Border",
-  input_filled_text: "Input Filled Text",
-  input_labels_placeholders: "Input Labels/Placeholders",
+  input_background: "Input background",
+  input_border: "Input border",
+  input_filled_text: "Input text",
+  input_labels_placeholders: "Input labels and placeholders",
   success: "Success",
 };
 
+/** The colour fields of each group, in display order. */
+const COLOR_GROUPS = {
+  general: [
+    "primary_button",
+    "links_focused_components",
+    "body_text",
+    "header",
+    "icons",
+    "error",
+    "success",
+  ],
+  widget: ["widget_background", "widget_border"],
+  controls: [
+    "primary_button_label",
+    "secondary_button_border",
+    "secondary_button_label",
+    "base_focus_color",
+    "base_hover_color",
+    "input_background",
+    "input_border",
+    "input_filled_text",
+    "input_labels_placeholders",
+  ],
+} satisfies Record<string, ColorKey[]>;
+
 const coreKeys: ColorKey[] = [...CORE_COLOR_KEYS];
-const advancedKeys: ColorKey[] = Object.keys(colorLabels).filter(
-  (k) => !coreKeys.includes(k),
-);
 
 type Scheme = "light" | "dark";
 
 const fontSections: { key: string; label: string }[] = [
-  { key: "body_text", label: "Body Text" },
-  { key: "buttons_text", label: "Buttons Text" },
-  { key: "input_labels", label: "Input Labels" },
-  { key: "links", label: "Links" },
-  { key: "subtitle", label: "Subtitle" },
   { key: "title", label: "Title" },
+  { key: "subtitle", label: "Subtitle" },
+  { key: "body_text", label: "Body text" },
+  { key: "buttons_text", label: "Button text" },
+  { key: "input_labels", label: "Input labels" },
+  { key: "links", label: "Links" },
 ];
 
-/** Where a colour lives for the active scheme. */
-const colorSource = (scheme: Scheme, key: ColorKey) =>
-  scheme === "dark" ? `themes.colors_dark.${key}` : `themes.colors.${key}`;
+const shapeChoices = [
+  { id: "pill", name: "Pill" },
+  { id: "rounded", name: "Rounded" },
+  { id: "sharp", name: "Sharp" },
+];
+
+/**
+ * Tells the page which scheme the field being edited belongs to, so the
+ * preview can follow (focusing a dark field shows the dark preview).
+ */
+const SchemeFocusContext = createContext<(scheme: Scheme) => void>(() => {});
 
 /**
  * What each dark colour renders as while the tenant leaves it unset: the
@@ -86,29 +124,55 @@ function useDarkFallback() {
   return effectiveDarkColors(dark);
 }
 
-function ColorField({
-  scheme,
-  k,
-  fallback,
-}: {
-  scheme: Scheme;
-  k: ColorKey;
-  fallback?: Record<string, string>;
-}) {
-  const dark = scheme === "dark";
+/** A field's light and dark value side by side. */
+function LightDark({ light, dark }: { light: ReactNode; dark: ReactNode }) {
+  const onFocusScheme = useContext(SchemeFocusContext);
   return (
-    <ColorInput
-      source={colorSource(scheme, k)}
-      label={colorLabels[k]}
-      clearable={dark}
-      effectiveValue={dark ? fallback?.[k] : undefined}
-      effectiveLabel={dark ? "Default" : undefined}
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div onFocusCapture={() => onFocusScheme("light")}>{light}</div>
+      <div onFocusCapture={() => onFocusScheme("dark")}>{dark}</div>
+    </div>
+  );
+}
+
+function ColorPair({ k }: { k: ColorKey }) {
+  const fallback = useDarkFallback();
+  return (
+    <LightDark
+      light={
+        <ColorInput source={`themes.colors.${k}`} label={colorLabels[k]} />
+      }
+      dark={
+        <ColorInput
+          source={`themes.colors_dark.${k}`}
+          label={`${colorLabels[k]} (dark)`}
+          clearable
+          effectiveValue={fallback[k]}
+          effectiveLabel="Default"
+        />
+      }
     />
   );
 }
 
+function ColorPairs({ keys }: { keys: ColorKey[] }) {
+  return (
+    <>
+      {keys.map((k) => (
+        <ColorPair key={k} k={k} />
+      ))}
+    </>
+  );
+}
+
 /** Clears the given dark colours, so each one goes back to its default. */
-function ResetDarkGroupButton({ keys }: { keys: ColorKey[] }) {
+function ResetDarkGroupButton({
+  keys,
+  label,
+}: {
+  keys: ColorKey[];
+  label: string;
+}) {
   const { getValues, setValue } = useFormContext();
   const dark = useWatch({ name: "themes.colors_dark" }) as
     | ThemeColors
@@ -120,6 +184,7 @@ function ResetDarkGroupButton({ keys }: { keys: ColorKey[] }) {
       variant="ghost"
       size="sm"
       disabled={!overridden}
+      aria-label={`Reset ${label} dark colors to default`}
       onClick={() => {
         for (const k of keys) {
           if (getValues(`themes.colors_dark.${k}`)) {
@@ -129,16 +194,16 @@ function ResetDarkGroupButton({ keys }: { keys: ColorKey[] }) {
       }}
     >
       <RotateCcw className="mr-2 h-4 w-4" />
-      Reset to default
+      Reset dark to default
     </Button>
   );
 }
 
 /**
- * In the simple view only the core colours are edited. While a dependent
- * colour (button label, focus, hover, header, input colours ...) still holds
- * what the previous core would have derived, keep it in step with the core.
- * A dependent the user has set to something else is left alone.
+ * While a dependent colour (button label, focus, hover, header, input
+ * colours ...) still holds what the previous core would have derived, keep it
+ * in step with the core. A dependent the user has set to something else is
+ * left alone.
  */
 function useFollowCore() {
   const { getValues, setValue } = useFormContext();
@@ -181,9 +246,9 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   const warnings = contrastWarnings(palette);
   if (!warnings.length) return null;
   return (
-    <Alert>
+    <Alert className="border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-50">
       <AlertTriangle className="h-4 w-4" />
-      <AlertDescription>
+      <AlertDescription className="text-sky-900 dark:text-sky-100">
         <div className="font-medium">
           Low contrast in the {scheme} palette (WCAG)
         </div>
@@ -199,25 +264,121 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   );
 }
 
+/** Opens the Universal Login tab of the branding page. */
+export function UniversalLoginLink({ children }: { children: ReactNode }) {
+  const [, setSearchParams] = useSearchParams();
+  return (
+    <button
+      type="button"
+      className="text-primary underline"
+      onClick={() =>
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("tab", "universal-login");
+            return next;
+          },
+          { replace: true },
+        )
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
+function Group({
+  id,
+  title,
+  description,
+  action,
+  children,
+}: {
+  id: string;
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-labelledby={`theme-group-${id}`}
+      data-group={id}
+      className="flex flex-col gap-4 rounded-md border bg-card p-3"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 id={`theme-group-${id}`} className="text-base font-semibold">
+            {title}
+          </h4>
+          {description && (
+            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          )}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A collapsed section. Its fields stay mounted so their values stay in the form. */
+function Collapsible({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section
+      data-group={id}
+      className="flex flex-col gap-4 rounded-md border bg-card p-3"
+    >
+      <button
+        type="button"
+        className="flex items-center gap-2 text-left text-base font-semibold"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={`theme-${id}`}
+      >
+        {open ? (
+          <ChevronDown className="h-4 w-4" />
+        ) : (
+          <ChevronRight className="h-4 w-4" />
+        )}
+        {title}
+      </button>
+      <div
+        id={`theme-${id}`}
+        className={open ? "flex flex-col gap-4" : "hidden"}
+      >
+        {description && (
+          <p className="text-xs text-muted-foreground">{description}</p>
+        )}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const twoColumns = "grid grid-cols-1 gap-4 sm:grid-cols-2";
+
 interface SchemeControl {
-  /** Controlled scheme being edited. Omit to let the tab keep its own. */
-  scheme?: Scheme;
+  /**
+   * Called with the scheme of the field being edited, so the preview can
+   * show it.
+   */
   onSchemeChange?: (scheme: Scheme) => void;
 }
 
-function ThemesFormFields({
-  scheme: controlledScheme,
-  onSchemeChange,
-}: SchemeControl) {
-  const [internalScheme, setInternalScheme] = useState<Scheme>("light");
-  const scheme = controlledScheme ?? internalScheme;
-  const setScheme = (next: Scheme) => {
-    if (controlledScheme === undefined) setInternalScheme(next);
-    onSchemeChange?.(next);
-  };
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+function ThemesFormFields({ onSchemeChange }: SchemeControl) {
   useFollowCore();
-  const fallback = useDarkFallback();
   const lightLogo =
     (useWatch({ name: "themes.widget.logo_url" }) as string | undefined) ||
     (useWatch({ name: "logo_url" }) as string | undefined);
@@ -226,331 +387,293 @@ function ThemesFormFields({
     | undefined;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <TextInput source="themes.displayName" label="Display Name" />
+    <SchemeFocusContext.Provider value={(s) => onSchemeChange?.(s)}>
+      <div className="flex max-w-3xl flex-col gap-6">
+        <TextInput source="themes.displayName" label="Display Name" />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ToggleGroup
-          type="single"
-          value={scheme}
-          onValueChange={(v) => {
-            if (v === "light" || v === "dark") setScheme(v);
-          }}
-          variant="outline"
-          size="sm"
-          aria-label="Color scheme being edited"
-        >
-          <ToggleGroupItem value="light">Light</ToggleGroupItem>
-          <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
-        </ToggleGroup>
-      </div>
+        <ContrastWarnings scheme="light" />
+        <ContrastWarnings scheme="dark" />
 
-      {scheme === "dark" && (
-        <Alert>
-          <Info className="h-4 w-4" />
-          <AlertDescription>
-            Dark mode is off unless it is turned on under Style &gt; Color
-            scheme. Empty fields use the AuthHero dark theme; nothing is derived
-            from the light colors, so set the dark values that go with your
-            brand. Dark colors are an AuthHero extension and are ignored by
-            Auth0.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <ContrastWarnings scheme={scheme} />
-
-      <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2">
-          <h4 className="text-base font-semibold">
-            Colors{scheme === "dark" ? " (dark)" : ""}
-          </h4>
-          {scheme === "dark" && <ResetDarkGroupButton keys={coreKeys} />}
-        </div>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {coreKeys.map((k) => (
-            <ColorField
-              key={`${scheme}-${k}`}
-              scheme={scheme}
-              k={k}
-              fallback={fallback}
-            />
-          ))}
-        </div>
-        {scheme === "light" && (
-          <p className="text-xs text-muted-foreground">
-            Button label, focus, hover, header and input colors follow these
-            unless you set them under Advanced.
-          </p>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <h4 className="text-base font-semibold">Logo and page background</h4>
-        {scheme === "light" ? (
-          <>
-            <AssetUrlInput
-              source="themes.widget.logo_url"
-              label="Logo URL"
-              kind="logo"
-              parse={keepEmptyString}
-            />
-            <ColorInput
-              source="themes.page_background.background_color"
-              label="Background Color"
-            />
-            <AssetUrlInput
-              source="themes.page_background.background_image_url"
-              label="Background Image URL"
-              kind="background"
-              parse={keepEmptyString}
-            />
-          </>
-        ) : (
-          <>
-            <AssetUrlInput
-              source="themes.widget.logo_url_dark"
-              label="Logo URL (dark)"
-              kind="logo"
-              parse={keepEmptyString}
-              fallbackValue={lightLogo || undefined}
-              fallbackLabel="Using the light logo"
-            />
-            <ColorInput
-              source="themes.page_background.background_color_dark"
-              label="Background Color (dark)"
-              clearable
-              effectiveValue={fallbackDarkPageBackground(pageBackground)}
-              effectiveLabel="Default"
-            />
-            <AssetUrlInput
-              source="themes.page_background.background_image_url_dark"
-              label="Background Image URL (dark)"
-              kind="background"
-              parse={keepEmptyString}
-            />
-            <p className="text-xs text-muted-foreground">
-              Without a dark logo or background image the light one is used.
-            </p>
-          </>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <button
-          type="button"
-          className="flex items-center gap-2 text-left text-base font-semibold"
-          onClick={() => setAdvancedOpen((o) => !o)}
-          aria-expanded={advancedOpen}
-          aria-controls="theme-advanced"
-        >
-          {advancedOpen ? (
-            <ChevronDown className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )}
-          Advanced
-        </button>
-        {/* Kept mounted so collapsed values stay in the form. */}
-        <div
-          id="theme-advanced"
-          className={advancedOpen ? "flex flex-col gap-6" : "hidden"}
-        >
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-semibold">
-                More colors{scheme === "dark" ? " (dark)" : ""}
-              </h4>
-              {scheme === "dark" && (
-                <ResetDarkGroupButton keys={advancedKeys} />
-              )}
-            </div>
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              {advancedKeys.map((k) => (
-                <ColorField
-                  key={`${scheme}-${k}`}
-                  scheme={scheme}
-                  k={k}
-                  fallback={fallback}
-                />
-              ))}
-            </div>
-            {scheme === "light" && (
-              <SelectInput
-                source="themes.colors.captcha_widget_theme"
-                label="Captcha Widget Theme"
-                choices={[
-                  { id: "auto", name: "Auto" },
-                  { id: "dark", name: "Dark" },
-                  { id: "light", name: "Light" },
-                ]}
-              />
-            )}
-          </section>
-
-          {scheme === "light" && (
+        <Group
+          id="colors"
+          title="Colors"
+          description={
             <>
-              <section className="flex flex-col gap-4">
-                <h4 className="text-base font-semibold">Borders</h4>
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  <NumberInput
-                    source="themes.borders.button_border_radius"
-                    label="Button Border Radius"
-                  />
-                  <NumberInput
-                    source="themes.borders.button_border_weight"
-                    label="Button Border Weight"
-                  />
-                  <NumberInput
-                    source="themes.borders.input_border_radius"
-                    label="Input Border Radius"
-                  />
-                  <NumberInput
-                    source="themes.borders.input_border_weight"
-                    label="Input Border Weight"
-                  />
-                  <NumberInput
-                    source="themes.borders.widget_border_weight"
-                    label="Widget Border Weight"
-                  />
-                  <NumberInput
-                    source="themes.borders.widget_corner_radius"
-                    label="Widget Corner Radius"
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  <SelectInput
-                    source="themes.borders.buttons_style"
-                    label="Buttons Style"
-                    choices={[
-                      { id: "pill", name: "Pill" },
-                      { id: "rounded", name: "Rounded" },
-                      { id: "sharp", name: "Sharp" },
-                    ]}
-                  />
-                  <SelectInput
-                    source="themes.borders.inputs_style"
-                    label="Inputs Style"
-                    choices={[
-                      { id: "pill", name: "Pill" },
-                      { id: "rounded", name: "Rounded" },
-                      { id: "sharp", name: "Sharp" },
-                    ]}
-                  />
-                </div>
-                <BooleanInput
-                  source="themes.borders.show_widget_shadow"
-                  label="Show Widget Shadow"
-                />
-              </section>
-
-              <section className="flex flex-col gap-4">
-                <h4 className="text-base font-semibold">Fonts</h4>
-                <AssetUrlInput
-                  source="themes.fonts.font_url"
-                  label="Font URL"
-                  kind="font"
-                  parse={keepEmptyString}
-                />
-                <NumberInput
-                  source="themes.fonts.reference_text_size"
-                  label="Reference Text Size"
-                />
-                {fontSections.map(({ key, label }) => (
-                  <div key={key} className="flex flex-col gap-2">
-                    <div className="text-sm font-medium">{label}</div>
-                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                      <BooleanInput
-                        source={`themes.fonts.${key}.bold`}
-                        label="Bold"
-                      />
-                      <NumberInput
-                        source={`themes.fonts.${key}.size`}
-                        label="Size"
-                      />
-                    </div>
-                  </div>
-                ))}
-                <SelectInput
-                  source="themes.fonts.links_style"
-                  label="Links Style"
-                  choices={[
-                    { id: "normal", name: "Normal" },
-                    { id: "underlined", name: "Underlined" },
-                  ]}
-                />
-              </section>
-
-              <section className="flex flex-col gap-4">
-                <h4 className="text-base font-semibold">Layout</h4>
-                <SelectInput
-                  source="themes.page_background.page_layout"
-                  label="Page Layout"
-                  choices={[
-                    { id: "center", name: "Center" },
-                    { id: "left", name: "Left" },
-                    { id: "right", name: "Right" },
-                  ]}
-                />
-                <SelectInput
-                  source="themes.page_background.logo_placement"
-                  label="Logo Placement"
-                  helperText="Where the tenant logo renders on the page. Header bar puts it in a bar above the card instead of in the widget."
-                  choices={[
-                    { id: "widget", name: "Inside widget (default)" },
-                    { id: "chip", name: "Header bar (top-left)" },
-                    { id: "none", name: "None" },
-                  ]}
-                />
-              </section>
-
-              <section className="flex flex-col gap-4">
-                <h4 className="text-base font-semibold">Widget</h4>
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  <SelectInput
-                    source="themes.widget.header_text_alignment"
-                    label="Header Text Alignment"
-                    choices={[
-                      { id: "center", name: "Center" },
-                      { id: "left", name: "Left" },
-                      { id: "right", name: "Right" },
-                    ]}
-                  />
-                  <NumberInput
-                    source="themes.widget.logo_height"
-                    label="Logo Height"
-                  />
-                  <SelectInput
-                    source="themes.widget.logo_position"
-                    label="Logo Position"
-                    choices={[
-                      { id: "center", name: "Center" },
-                      { id: "left", name: "Left" },
-                      { id: "none", name: "None" },
-                      { id: "right", name: "Right" },
-                    ]}
-                  />
-                  <SelectInput
-                    source="themes.widget.social_buttons_layout"
-                    label="Social Buttons Layout"
-                    choices={[
-                      { id: "bottom", name: "Bottom" },
-                      { id: "top", name: "Top" },
-                    ]}
-                  />
-                </div>
-              </section>
+              Each field shows its light value with its dark value next to it.
+              Dark values are only used once dark mode is turned on under Style
+              &gt; Color scheme. An empty dark field uses the AuthHero dark
+              theme; nothing is derived from the light colors, so set the dark
+              values that go with your brand. Dark values are an AuthHero
+              extension and are ignored by Auth0.
             </>
-          )}
-          {scheme === "dark" && (
-            <p className="text-xs text-muted-foreground">
-              Borders, fonts and layout are shared by both schemes. Switch to
-              Light to edit them.
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
+          }
+          action={
+            <ResetDarkGroupButton keys={COLOR_GROUPS.general} label="general" />
+          }
+        >
+          <ColorPairs keys={COLOR_GROUPS.general} />
+          <p className="text-xs text-muted-foreground">
+            Button label, focus, hover, title and input colors follow the
+            primary, text and widget colors unless you set them yourself.
+          </p>
+        </Group>
+
+        <Group
+          id="page"
+          title="Page"
+          description={
+            <>
+              The page behind the widget. The logo in a header bar, the theme
+              switch, the language picker and other page chrome are set by the{" "}
+              <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+            </>
+          }
+        >
+          <LightDark
+            light={
+              <ColorInput
+                source="themes.page_background.background_color"
+                label="Background color"
+              />
+            }
+            dark={
+              <ColorInput
+                source="themes.page_background.background_color_dark"
+                label="Background color (dark)"
+                clearable
+                effectiveValue={fallbackDarkPageBackground(pageBackground)}
+                effectiveLabel="Default"
+              />
+            }
+          />
+          <LightDark
+            light={
+              <AssetUrlInput
+                source="themes.page_background.background_image_url"
+                label="Background image URL"
+                kind="background"
+                parse={keepEmptyString}
+              />
+            }
+            dark={
+              <AssetUrlInput
+                source="themes.page_background.background_image_url_dark"
+                label="Background image URL (dark)"
+                kind="background"
+                parse={keepEmptyString}
+              />
+            }
+          />
+          <SelectInput
+            source="themes.page_background.page_layout"
+            label="Widget position"
+            helperText="Where the widget sits on the page."
+            choices={[
+              { id: "center", name: "Center" },
+              { id: "left", name: "Left" },
+              { id: "right", name: "Right" },
+            ]}
+          />
+          <LightDark
+            light={
+              <AssetUrlInput
+                source="themes.widget.logo_url"
+                label="Logo URL"
+                kind="logo"
+                parse={keepEmptyString}
+              />
+            }
+            dark={
+              <AssetUrlInput
+                source="themes.widget.logo_url_dark"
+                label="Logo URL (dark)"
+                kind="logo"
+                parse={keepEmptyString}
+                fallbackValue={lightLogo || undefined}
+                fallbackLabel="Using the light logo"
+              />
+            }
+          />
+          <SelectInput
+            source="themes.page_background.logo_placement"
+            label="Logo placement"
+            helperText="None hides the logo everywhere. Header bar leaves the logo to the Universal Login template, which can place it above the card."
+            choices={[
+              { id: "widget", name: "Inside widget (default)" },
+              { id: "chip", name: "Header bar (from the template)" },
+              { id: "none", name: "None" },
+            ]}
+          />
+          <div className={twoColumns}>
+            <SelectInput
+              source="themes.widget.logo_position"
+              label="Logo position"
+              choices={[
+                { id: "center", name: "Center" },
+                { id: "left", name: "Left" },
+                { id: "right", name: "Right" },
+                { id: "none", name: "None" },
+              ]}
+            />
+            <NumberInput
+              source="themes.widget.logo_height"
+              label="Logo height"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Without a dark logo or background image the light one is used.
+          </p>
+        </Group>
+
+        <Group
+          id="widget"
+          title="Widget"
+          description="The card that holds the login form."
+          action={
+            <ResetDarkGroupButton keys={COLOR_GROUPS.widget} label="widget" />
+          }
+        >
+          <ColorPairs keys={COLOR_GROUPS.widget} />
+          <div className={twoColumns}>
+            <NumberInput
+              source="themes.borders.widget_border_weight"
+              label="Border weight"
+            />
+            <NumberInput
+              source="themes.borders.widget_corner_radius"
+              label="Corner radius"
+            />
+          </div>
+          <BooleanInput
+            source="themes.borders.show_widget_shadow"
+            label="Show shadow"
+          />
+        </Group>
+
+        <Group
+          id="controls"
+          title="Buttons and inputs"
+          description="Shape and colors of buttons and form fields."
+          action={
+            <ResetDarkGroupButton
+              keys={COLOR_GROUPS.controls}
+              label="buttons and inputs"
+            />
+          }
+        >
+          <div className={twoColumns}>
+            <SelectInput
+              source="themes.borders.buttons_style"
+              label="Button style"
+              choices={shapeChoices}
+            />
+            <SelectInput
+              source="themes.borders.inputs_style"
+              label="Input style"
+              choices={shapeChoices}
+            />
+            <NumberInput
+              source="themes.borders.button_border_radius"
+              label="Button corner radius"
+            />
+            <NumberInput
+              source="themes.borders.input_border_radius"
+              label="Input corner radius"
+            />
+            <NumberInput
+              source="themes.borders.button_border_weight"
+              label="Button border weight"
+            />
+            <NumberInput
+              source="themes.borders.input_border_weight"
+              label="Input border weight"
+            />
+          </div>
+          <ColorPairs keys={COLOR_GROUPS.controls} />
+        </Group>
+
+        <Group
+          id="typography"
+          title="Typography"
+          description="A font file (woff2, woff, ttf, otf) or a stylesheet that defines the ulp-font family."
+        >
+          <AssetUrlInput
+            source="themes.fonts.font_url"
+            label="Font URL"
+            kind="font"
+            parse={keepEmptyString}
+          />
+          <div className={twoColumns}>
+            <NumberInput
+              source="themes.fonts.reference_text_size"
+              label="Base text size"
+              helperText="In pixels. The sizes below are a percentage of it."
+            />
+            <SelectInput
+              source="themes.fonts.links_style"
+              label="Link style"
+              choices={[
+                { id: "normal", name: "Normal" },
+                { id: "underlined", name: "Underlined" },
+              ]}
+            />
+          </div>
+          {fontSections.map(({ key, label }) => (
+            <div key={key} className="flex flex-col gap-2">
+              <div className="text-sm font-medium">{label}</div>
+              <div className={twoColumns}>
+                <NumberInput
+                  source={`themes.fonts.${key}.size`}
+                  label="Size (%)"
+                />
+                <BooleanInput
+                  source={`themes.fonts.${key}.bold`}
+                  label="Bold"
+                />
+              </div>
+            </div>
+          ))}
+        </Group>
+
+        <Group id="other" title="Other">
+          <SelectInput
+            source="themes.colors.captcha_widget_theme"
+            label="Captcha theme"
+            choices={[
+              { id: "auto", name: "Auto" },
+              { id: "dark", name: "Dark" },
+              { id: "light", name: "Light" },
+            ]}
+          />
+        </Group>
+
+        <Collapsible
+          id="auth0-compat"
+          title="Auth0 compatibility"
+          description="Rarely needed settings kept for compatibility with Auth0 themes."
+        >
+          <div className={twoColumns}>
+            <SelectInput
+              source="themes.widget.header_text_alignment"
+              label="Header text alignment"
+              choices={[
+                { id: "center", name: "Center" },
+                { id: "left", name: "Left" },
+                { id: "right", name: "Right" },
+              ]}
+            />
+            <SelectInput
+              source="themes.widget.social_buttons_layout"
+              label="Social buttons layout"
+              choices={[
+                { id: "bottom", name: "Bottom" },
+                { id: "top", name: "Top" },
+              ]}
+            />
+          </div>
+        </Collapsible>
+      </div>
+    </SchemeFocusContext.Provider>
   );
 }
 

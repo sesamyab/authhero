@@ -21,7 +21,7 @@ import {
   builtInAssetsApply,
   usesBuiltInColor,
 } from "./built-in";
-import { ThemesTab } from "./themes-tab";
+import { ThemesTab, UniversalLoginLink } from "./themes-tab";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
 import { BrandingPreview } from "./preview";
@@ -93,6 +93,9 @@ function StyleTab() {
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
+  // From the stored record, not the live form value, so the switch stays
+  // put (and the click can be undone) after it is turned back on.
+  const lockStored = record?.dark_mode_toggle === false;
   const builtInPrimary = usesBuiltInColor(record, "colors.primary");
   const builtInPageBackground = usesBuiltInColor(
     record,
@@ -190,23 +193,30 @@ function StyleTab() {
           source="dark_mode"
           label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
           emptyText="Off (light only)"
-          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its colors under Themes > Dark."
+          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its dark colors under Themes."
           choices={[
             { id: "auto", name: "On, follow the visitor's system" },
             { id: "light", name: "On, start light" },
             { id: "dark", name: "On, start dark" },
           ]}
         />
-        {darkMode && (
+        {/* Also shown for a stored `false` with dark mode off, so a lock
+            set earlier stays visible and can be undone. */}
+        {(darkMode || lockStored) && (
           <BooleanInput
             source="dark_mode_toggle"
             label="Let visitors choose light or dark"
             // Unset means enabled while dark mode is on, matching the server.
             // BooleanInput otherwise defaults a missing value to false.
             defaultValue={true}
-            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
+            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden."
           />
         )}
+        <p className="text-xs text-muted-foreground">
+          To only hide the theme switch and keep visitors&apos; choices, remove
+          it from the{" "}
+          <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+        </p>
       </div>
     </div>
   );
@@ -236,7 +246,7 @@ function PreviewColumn({
       {reusesLightLogo && (
         <p role="note" className="text-xs text-muted-foreground">
           The dark preview uses the light logo. A dark logo is hard to see on a
-          dark card; set one under Themes &gt; Dark &gt; Logo URL (dark).
+          dark card; set one under Themes &gt; Page &gt; Logo URL (dark).
         </p>
       )}
     </div>
@@ -285,7 +295,7 @@ function BrandingFormContent() {
           </TabsContent>
           <TabsContent value="themes" className="mt-4">
             <InheritedRowNotice kind="theme" />
-            <ThemesTab scheme={scheme} onSchemeChange={setScheme} />
+            <ThemesTab onSchemeChange={setScheme} />
           </TabsContent>
           <TabsContent value="universal-login" className="mt-4">
             <InheritedRowNotice kind="template" />
