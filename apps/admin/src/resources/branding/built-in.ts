@@ -48,6 +48,14 @@ export function usesBuiltInTheme(record: unknown): boolean {
  */
 export function usesBuiltInColor(record: unknown, path: string): boolean {
   if (!usesBuiltInTheme(record)) return false;
-  const inherited = getPath(getInheritance(record)?.inherited.branding, path);
-  return inherited === undefined || inherited === null || inherited === "";
+  const branding = getInheritance(record)?.inherited.branding;
+  const isSet = (v: unknown) => v !== undefined && v !== null && v !== "";
+  // A colour object may also be stored as a plain string (Auth0 allows
+  // `colors.page_background: "#fff"`), which sets every colour under it.
+  const parts = path.split(".");
+  for (let i = 1; i < parts.length; i++) {
+    const parent = getPath(branding, parts.slice(0, i).join("."));
+    if (typeof parent === "string" && isSet(parent)) return false;
+  }
+  return !isSet(getPath(branding, path));
 }

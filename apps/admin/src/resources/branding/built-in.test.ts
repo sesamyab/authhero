@@ -103,6 +103,25 @@ describe("usesBuiltInColor", () => {
     expect(usesBuiltInColor(record, "colors.page_background.start")).toBe(true);
   });
 
+  it("is false under a colour the control plane stores as a string", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", colors: {} },
+      {
+        control_plane_tenant_id: "main",
+        inherited: {
+          branding: { colors: { page_background: "#0B1F3A" } },
+          theme: null,
+          universal_login_template: null,
+        },
+        own: own(false, false),
+      },
+    );
+    expect(usesBuiltInColor(record, "colors.page_background.start")).toBe(
+      false,
+    );
+    expect(usesBuiltInColor(record, "colors.primary")).toBe(true);
+  });
+
   it("is false while a theme is stored", () => {
     const record = applyBrandingInheritance(
       { id: "branding" },
