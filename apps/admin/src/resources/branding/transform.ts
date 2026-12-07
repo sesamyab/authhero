@@ -1,5 +1,11 @@
 import { completeLightColors, type ThemeColors } from "./theme-colors";
-import { getInheritance, stripInheritedBranding } from "./inheritance";
+import {
+  getInheritance,
+  getOwn,
+  INHERITANCE_KEY,
+  OWN_KEY,
+  stripInheritedBranding,
+} from "./inheritance";
 
 type Obj = Record<string, unknown>;
 
@@ -102,17 +108,18 @@ export function transformBranding(
   const previous = options?.previousData;
   const inheritance = getInheritance(previous);
   let result = cleanObject(data, previous);
-  if (inheritance) {
-    result = stripInheritedBranding(result, previous);
-    // A theme the child does not store yet is the inherited one; saving it
-    // unchanged would freeze a copy that no longer follows the control plane.
-    if (
-      !inheritance.own.theme &&
-      JSON.stringify(result.themes) ===
-        JSON.stringify(cleanObject({ themes: previous?.themes }).themes)
-    ) {
-      delete result.themes;
-    }
+  delete result[INHERITANCE_KEY];
+  delete result[OWN_KEY];
+  if (inheritance) result = stripInheritedBranding(result, previous);
+  // A theme the tenant does not store yet is the inherited one or the
+  // built-in default; saving it unchanged would freeze a copy that no longer
+  // follows the control plane or the defaults.
+  if (
+    getOwn(previous)?.theme === false &&
+    JSON.stringify(result.themes) ===
+      JSON.stringify(cleanObject({ themes: previous?.themes }).themes)
+  ) {
+    delete result.themes;
   }
 
   const font = result.font;

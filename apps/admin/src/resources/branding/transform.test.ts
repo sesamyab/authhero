@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OWN_KEY } from "./inheritance";
 import { transformBranding } from "./transform";
 
 type Themes = {
@@ -144,5 +145,44 @@ describe("transformBranding light palette", () => {
       { previousData: { themes: { colors: fullLight } } },
     );
     expect(themesOf(out).colors.icons).toBe("#71717A");
+  });
+});
+
+describe("transformBranding without a stored theme", () => {
+  const own = (theme: boolean) => ({
+    branding: false,
+    theme,
+    universal_login_template: false,
+  });
+  const previous = (theme: boolean) => ({
+    id: "branding",
+    colors: { primary: "#7d68f4" },
+    themes: { colors: { ...fullLight }, widget: { logo_url: "/default.svg" } },
+    [OWN_KEY]: own(theme),
+  });
+
+  it("does not store the built-in theme when it is unchanged", () => {
+    const result = transformBranding(
+      { ...previous(false), colors: { primary: "#123456" } },
+      { previousData: previous(false) },
+    );
+    expect(result.themes).toBeUndefined();
+    expect(result.colors).toEqual({ primary: "#123456" });
+    expect(result[OWN_KEY]).toBeUndefined();
+  });
+
+  it("stores the theme once it is edited, or when the tenant has its own", () => {
+    const edited = {
+      ...previous(false),
+      themes: { ...previous(false).themes, widget: { logo_url: "/mine.svg" } },
+    };
+    expect(
+      themesOf(transformBranding(edited, { previousData: previous(false) }))
+        .widget?.logo_url,
+    ).toBe("/mine.svg");
+    expect(
+      transformBranding(previous(true), { previousData: previous(true) })
+        .themes,
+    ).toBeDefined();
   });
 });

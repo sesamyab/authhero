@@ -13,6 +13,8 @@
 type Obj = Record<string, unknown>;
 
 export const INHERITANCE_KEY = "__inheritance";
+/** Which of branding and theme the tenant stores, for any tenant. */
+export const OWN_KEY = "__own";
 
 export interface BrandingInheritance {
   control_plane_tenant_id: string | null;
@@ -61,6 +63,15 @@ export function getPath(obj: unknown, path: string): unknown {
     .reduce<unknown>((acc, key) => (isObj(acc) ? acc[key] : undefined), obj);
 }
 
+/** Which of branding and theme the tenant stores; undefined when unknown. */
+export function getOwn(
+  record: unknown,
+): BrandingInheritance["own"] | undefined {
+  const value = isObj(record) ? record[OWN_KEY] : undefined;
+  if (isObj(value)) return value as BrandingInheritance["own"];
+  return getInheritance(record)?.own;
+}
+
 export function getInheritance(
   record: unknown,
 ): BrandingInheritance | undefined {
@@ -79,7 +90,10 @@ export function applyBrandingInheritance(
   record: Obj,
   inheritance: Omit<BrandingInheritance, "own_branding"> | null | undefined,
 ): Obj {
-  if (!inheritance?.control_plane_tenant_id) return record;
+  if (!inheritance) return record;
+  if (!inheritance.control_plane_tenant_id) {
+    return { ...record, [OWN_KEY]: inheritance.own };
+  }
   const { themes, id, ...branding } = record;
   // Without its own row the API answers with built-in defaults, which are
   // not what the tenant renders with.
@@ -96,6 +110,7 @@ export function applyBrandingInheritance(
     id,
     themes,
     [INHERITANCE_KEY]: { ...inheritance, own_branding: ownBranding },
+    [OWN_KEY]: inheritance.own,
   };
 }
 
@@ -106,7 +121,7 @@ export function applyBrandingInheritance(
  * "Reset" clears an override).
  */
 export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
-  const { [INHERITANCE_KEY]: _ignored, ...rest } = data;
+  const { [INHERITANCE_KEY]: _ignored, [OWN_KEY]: _own, ...rest } = data;
   const inheritance = getInheritance(previous);
   if (!inheritance?.inherited.branding) return rest;
 

@@ -125,13 +125,11 @@ const getRoot = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
+    // Only what the tenant stores. Answering with the built-in defaults made
+    // a client that saves the record back (the admin) store them, which
+    // froze the defaults for that tenant.
     const branding = await ctx.env.data.branding.get(tenantId);
-
-    if (!branding) {
-      return ctx.json(DEFAULT_BRANDING);
-    }
-
-    return ctx.json(branding);
+    return ctx.json(branding ?? {});
   },
 });
 
@@ -201,7 +199,7 @@ const patchRoot = defineRoute({
       ...(updatedBranding ? { afterState: { ...updatedBranding } } : {}),
     });
 
-    return ctx.json(updatedBranding || DEFAULT_BRANDING);
+    return ctx.json(updatedBranding ?? {});
   },
 });
 
