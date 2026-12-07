@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useInput, FieldTitle, type InputProps } from "ra-core";
 import { X } from "lucide-react";
 import {
@@ -22,6 +23,15 @@ type ColorInputProps = InputProps & {
   clearable?: boolean;
   /** Swatch to show while empty (e.g. the light value the field falls back to). */
   fallbackSwatch?: string;
+  /**
+   * The value the login page uses while the field is empty (a default or a
+   * derived colour). Shown in the field as its value, marked with
+   * `effectiveLabel`, and the reset button returns the field to it. Editing
+   * the shown value stores it as the tenant's own.
+   */
+  effectiveValue?: string;
+  /** Badge for a field showing `effectiveValue`, e.g. "Default". */
+  effectiveLabel?: string;
 };
 
 // An empty input is "" rather than ra-core's default null, so clearing a
@@ -36,6 +46,8 @@ export function ColorInput(props: ColorInputProps) {
     emptyPlaceholder,
     clearable,
     fallbackSwatch,
+    effectiveValue,
+    effectiveLabel,
   } = props;
   const validate = props.validate
     ? Array.isArray(props.validate)
@@ -48,13 +60,23 @@ export function ColorInput(props: ColorInputProps) {
     parse: keepEmptyString,
   });
 
-  const stringValue = typeof field.value === "string" ? field.value : "";
+  const storedValue = typeof field.value === "string" ? field.value : "";
+  // A field with an effective value shows it while nothing is stored, and a
+  // stored value equal to it counts as not overridden.
+  const usesEffective =
+    !!effectiveValue &&
+    (storedValue === "" ||
+      storedValue.toLowerCase() === effectiveValue.toLowerCase());
+  // While the text is being edited it shows exactly what was typed, so
+  // clearing it to type a new colour doesn't snap back to the effective one.
+  const [draft, setDraft] = useState<string | null>(null);
+  const stringValue = draft ?? (storedValue || effectiveValue || "");
   const swatchValue = isHexColor(stringValue)
     ? stringValue.slice(0, 7)
     : fallbackSwatch && !stringValue && isHexColor(fallbackSwatch)
       ? fallbackSwatch.slice(0, 7)
       : "#000000";
-  const isEmpty = stringValue === "";
+  const isEmpty = effectiveValue ? usesEffective : stringValue === "";
   const showNone =
     !isHexColor(stringValue) &&
     !(isEmpty && fallbackSwatch && isHexColor(fallbackSwatch));
@@ -65,6 +87,18 @@ export function ColorInput(props: ColorInputProps) {
       {label !== false && (
         <FormLabel>
           <FieldTitle label={label} source={source} isRequired={isRequired} />
+          {effectiveLabel && (
+            <span
+              className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
+                usesEffective
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-primary/10 text-foreground"
+              }`}
+              data-testid="color-source"
+            >
+              {usesEffective ? effectiveLabel : "Custom"}
+            </span>
+          )}
         </FormLabel>
       )}
       <FormControl>
@@ -85,7 +119,7 @@ export function ColorInput(props: ColorInputProps) {
               className={`absolute -inset-1 size-[calc(100%+0.5rem)] cursor-pointer border-0 bg-transparent p-0 ${
                 showNone
                   ? "opacity-0"
-                  : isEmpty && emptyPlaceholder
+                  : isEmpty && emptyPlaceholder && !effectiveValue
                     ? "opacity-50"
                     : ""
               }`}
@@ -95,8 +129,14 @@ export function ColorInput(props: ColorInputProps) {
           <Input
             type="text"
             value={stringValue}
-            onChange={(e) => field.onChange(e.target.value)}
-            onBlur={field.onBlur}
+            onChange={(e) => {
+              if (effectiveValue) setDraft(e.target.value);
+              field.onChange(e.target.value);
+            }}
+            onBlur={() => {
+              setDraft(null);
+              field.onBlur();
+            }}
             placeholder={emptyPlaceholder ?? "#000000"}
             aria-invalid={invalid || undefined}
             className="flex-1 font-mono"
@@ -107,8 +147,8 @@ export function ColorInput(props: ColorInputProps) {
               variant="ghost"
               size="icon"
               onClick={() => field.onChange("")}
-              aria-label={`Reset ${typeof label === "string" ? label : source}`}
-              title="Reset"
+              aria-label={`Reset ${typeof label === "string" ? label : source}${effectiveValue ? " to default" : ""}`}
+              title={effectiveValue ? "Reset to default" : "Reset"}
             >
               <X className="h-4 w-4" />
             </Button>

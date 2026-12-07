@@ -122,20 +122,47 @@ describe("ThemesTab", () => {
     expect(form.getValues("themes.colors.base_hover_color")).toBe("#123456");
   });
 
-  it("dark view edits colors_dark, and generate fills it", () => {
+  it("dark view edits colors_dark, and generate fills it on click only", () => {
     render(<Harness />);
+    // Changing a light colour never writes dark values.
+    fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
+      target: { value: "#112233" },
+    });
+    expect(form.getValues("themes.colors_dark")).toBeUndefined();
+    fireEvent.change(screen.getByTestId("themes.colors.primary_button"), {
+      target: { value: "#7D68F4" },
+    });
+
     fireEvent.click(screen.getByText("Dark"));
     expect(
       screen.getByTestId("themes.colors_dark.primary_button"),
     ).toBeTruthy();
     expect(screen.getByTestId("themes.widget.logo_url_dark")).toBeTruthy();
-    fireEvent.click(screen.getByText("Generate dark from light"));
+    fireEvent.click(screen.getByText("Generate from light"));
     expect(form.getValues("themes.colors_dark.widget_background")).toBe(
       "#1F2937",
     );
     expect(form.getValues("themes.colors_dark.primary_button")).toBe("#7D68F4");
-    expect(form.getValues("themes.page_background.background_color_dark")).toBe(
-      "#111827",
-    );
+    // The page background keeps following its default.
+    expect(
+      form.getValues("themes.page_background.background_color_dark"),
+    ).toBeFalsy();
+    expect(screen.getByText(/Review them,\s+then save/)).toBeTruthy();
+  });
+
+  it("resets a group of dark colours to their defaults", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Dark"));
+    fireEvent.change(screen.getByTestId("themes.colors_dark.primary_button"), {
+      target: { value: "#FF0000" },
+    });
+    fireEvent.change(screen.getByTestId("themes.colors_dark.icons"), {
+      target: { value: "#00FF00" },
+    });
+    const [coreReset] = screen.getAllByText("Reset to default");
+    fireEvent.click(coreReset!);
+    expect(form.getValues("themes.colors_dark.primary_button")).toBe("");
+    // Another group's override is left alone.
+    expect(form.getValues("themes.colors_dark.icons")).toBe("#00FF00");
   });
 });

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Info,
+  RotateCcw,
   Wand2,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,12 +22,15 @@ import { AssetUrlInput } from "./asset-url-input";
 import { ThemesRawEditor } from "./themes-raw";
 import {
   CORE_COLOR_KEYS,
-  DEFAULT_DARK_PAGE_BACKGROUND,
   contrastWarnings,
   deriveDependentColors,
+  effectiveDarkColors,
+  fallbackDarkColors,
+  fallbackDarkPageBackground,
   generateDarkFromLight,
   completeLightColors,
   isValidColor,
+  type DarkColorSource,
   type ThemeColors,
 } from "./theme-colors";
 
@@ -75,15 +79,72 @@ const fontSections: { key: string; label: string }[] = [
 const colorSource = (scheme: Scheme, key: ColorKey) =>
   scheme === "dark" ? `themes.colors_dark.${key}` : `themes.colors.${key}`;
 
-function ColorField({ scheme, k }: { scheme: Scheme; k: ColorKey }) {
+const SOURCE_LABEL: Record<DarkColorSource, string> = {
+  default: "Default",
+  derived: "Derived",
+};
+
+/**
+ * What each dark colour renders as while the tenant leaves it unset: the
+ * AuthHero dark palette for the AuthHero light palette, otherwise colours
+ * derived from the light ones (what the login page does too).
+ */
+function useDarkFallback() {
+  const light = useWatch({ name: "themes.colors" }) as ThemeColors | undefined;
+  return fallbackDarkColors(light);
+}
+
+function ColorField({
+  scheme,
+  k,
+  fallback,
+}: {
+  scheme: Scheme;
+  k: ColorKey;
+  fallback?: ReturnType<typeof fallbackDarkColors>;
+}) {
   const dark = scheme === "dark";
   return (
     <ColorInput
       source={colorSource(scheme, k)}
       label={colorLabels[k]}
       clearable={dark}
-      emptyPlaceholder={dark ? "Same as light / derived" : undefined}
+      effectiveValue={dark ? fallback?.colors[k] : undefined}
+      effectiveLabel={
+        dark && fallback ? SOURCE_LABEL[fallback.source] : undefined
+      }
     />
+  );
+}
+
+/** Clears the given dark colours, so each one goes back to its default. */
+function ResetDarkGroupButton({ keys }: { keys: ColorKey[] }) {
+  const { getValues, setValue } = useFormContext();
+  const dark = useWatch({ name: "themes.colors_dark" }) as
+    | ThemeColors
+    | undefined;
+  const fallback = useDarkFallback();
+  const overridden = keys.some((k) => {
+    const v = dark?.[k];
+    return !!v && v.toLowerCase() !== fallback.colors[k]?.toLowerCase();
+  });
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={!overridden}
+      onClick={() => {
+        for (const k of keys) {
+          if (getValues(`themes.colors_dark.${k}`)) {
+            setValue(`themes.colors_dark.${k}`, "", { shouldDirty: true });
+          }
+        }
+      }}
+    >
+      <RotateCcw className="mr-2 h-4 w-4" />
+      Reset to default
+    </Button>
   );
 }
 
@@ -132,12 +193,7 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   const palette: ThemeColors =
     scheme === "light"
       ? completeLightColors(light)
-      : {
-          ...generateDarkFromLight(light ?? {}),
-          ...Object.fromEntries(
-            Object.entries(dark ?? {}).filter(([, v]) => !!v),
-          ),
-        };
+      : effectiveDarkColors(light, dark);
   const warnings = contrastWarnings(palette);
   if (!warnings.length) return null;
   return (
@@ -154,18 +210,18 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
             </li>
           ))}
         </ul>
-        {scheme === "dark" && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Fields left on &quot;same as light / derived&quot; are checked
-            against the palette the generator would produce.
-          </p>
-        )}
       </AlertDescription>
     </Alert>
   );
 }
 
-function GenerateDarkButton() {
+/**
+ * Fills every dark colour from the light palette (the same derivation and
+ * contrast fixes the login page uses for a custom light palette). Only runs on
+ * click, never when a light colour changes, so it can't overwrite dark values
+ * chosen by hand; the result is a form edit to review before saving.
+ */
+function GenerateDarkButton({ onGenerated }: { onGenerated: () => void }) {
   const { getValues, setValue } = useFormContext();
   return (
     <Button
@@ -178,17 +234,11 @@ function GenerateDarkButton() {
         for (const [k, v] of Object.entries(dark)) {
           setValue(`themes.colors_dark.${k}`, v, { shouldDirty: true });
         }
-        if (!getValues("themes.page_background.background_color_dark")) {
-          setValue(
-            "themes.page_background.background_color_dark",
-            DEFAULT_DARK_PAGE_BACKGROUND,
-            { shouldDirty: true },
-          );
-        }
+        onGenerated();
       }}
     >
       <Wand2 className="mr-2 h-4 w-4" />
-      Generate dark from light
+      Generate from light
     </Button>
   );
 }
@@ -210,7 +260,15 @@ function ThemesFormFields({
     onSchemeChange?.(next);
   };
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [generated, setGenerated] = useState(false);
   useFollowCore();
+  const fallback = useDarkFallback();
+  const lightLogo =
+    (useWatch({ name: "themes.widget.logo_url" }) as string | undefined) ||
+    (useWatch({ name: "logo_url" }) as string | undefined);
+  const pageBackground = useWatch({ name: "themes.page_background" }) as
+    | { background_color?: string; background_image_url?: string }
+    | undefined;
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -230,16 +288,31 @@ function ThemesFormFields({
           <ToggleGroupItem value="light">Light</ToggleGroupItem>
           <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
         </ToggleGroup>
-        {scheme === "dark" && <GenerateDarkButton />}
+        {scheme === "dark" && (
+          <GenerateDarkButton onGenerated={() => setGenerated(true)} />
+        )}
       </div>
 
       {scheme === "dark" && (
         <Alert>
           <Info className="h-4 w-4" />
           <AlertDescription>
-            Dark values are optional. A field left empty falls back to a palette
-            derived from the light value, so you only set what should differ.
-            Dark overrides are an AuthHero extension and are ignored by Auth0.
+            {fallback.source === "default"
+              ? "The fields show the AuthHero dark theme, which goes with the default light colors."
+              : "The fields show the dark colors derived from your light colors."}{" "}
+            Change a field to set your own value; &quot;Reset to default&quot;
+            goes back to the shown default. Dark colors are an AuthHero
+            extension and are ignored by Auth0.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {scheme === "dark" && generated && (
+        <Alert>
+          <Wand2 className="h-4 w-4" />
+          <AlertDescription>
+            The dark colors were generated from the light colors. Review them,
+            then save to keep them.
           </AlertDescription>
         </Alert>
       )}
@@ -247,12 +320,20 @@ function ThemesFormFields({
       <ContrastWarnings scheme={scheme} />
 
       <section className="flex flex-col gap-4">
-        <h4 className="text-base font-semibold">
-          Colors{scheme === "dark" ? " (dark)" : ""}
-        </h4>
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-base font-semibold">
+            Colors{scheme === "dark" ? " (dark)" : ""}
+          </h4>
+          {scheme === "dark" && <ResetDarkGroupButton keys={coreKeys} />}
+        </div>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {coreKeys.map((k) => (
-            <ColorField key={`${scheme}-${k}`} scheme={scheme} k={k} />
+            <ColorField
+              key={`${scheme}-${k}`}
+              scheme={scheme}
+              k={k}
+              fallback={fallback}
+            />
           ))}
         </div>
         {scheme === "light" && (
@@ -291,12 +372,15 @@ function ThemesFormFields({
               label="Logo URL (dark)"
               kind="logo"
               parse={keepEmptyString}
+              fallbackValue={lightLogo || undefined}
+              fallbackLabel="Using the light logo"
             />
             <ColorInput
               source="themes.page_background.background_color_dark"
               label="Background Color (dark)"
               clearable
-              emptyPlaceholder="Same as light"
+              effectiveValue={fallbackDarkPageBackground(pageBackground)}
+              effectiveLabel="Default"
             />
             <AssetUrlInput
               source="themes.page_background.background_image_url_dark"
@@ -305,7 +389,7 @@ function ThemesFormFields({
               parse={keepEmptyString}
             />
             <p className="text-xs text-muted-foreground">
-              Leave a field empty to use the light value.
+              Without a dark logo or background image the light one is used.
             </p>
           </>
         )}
@@ -332,12 +416,22 @@ function ThemesFormFields({
           className={advancedOpen ? "flex flex-col gap-6" : "hidden"}
         >
           <section className="flex flex-col gap-4">
-            <h4 className="text-sm font-semibold">
-              More colors{scheme === "dark" ? " (dark)" : ""}
-            </h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold">
+                More colors{scheme === "dark" ? " (dark)" : ""}
+              </h4>
+              {scheme === "dark" && (
+                <ResetDarkGroupButton keys={advancedKeys} />
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {advancedKeys.map((k) => (
-                <ColorField key={`${scheme}-${k}`} scheme={scheme} k={k} />
+                <ColorField
+                  key={`${scheme}-${k}`}
+                  scheme={scheme}
+                  k={k}
+                  fallback={fallback}
+                />
               ))}
             </div>
             {scheme === "light" && (

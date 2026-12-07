@@ -143,6 +143,6 @@ describe("transformBranding light palette", () => {
       { themes: { colors: { ...fullLight, icons: null } } },
       { previousData: { themes: { colors: fullLight } } },
     );
-    expect(themesOf(out).colors.icons).toBe("#666666");
+    expect(themesOf(out).colors.icons).toBe("#71717A");
   });
 });

@@ -9,6 +9,10 @@ import {
   toHex,
   validateColor,
   DEFAULT_LIGHT_COLORS,
+  DEFAULT_DARK_COLORS,
+  effectiveDarkColors,
+  fallbackDarkColors,
+  fallbackDarkPageBackground,
 } from "./theme-colors";
 
 describe("validation", () => {
@@ -47,13 +51,9 @@ describe("contrast", () => {
     expect(w.map((x) => x.label)).toContain("Body text on widget background");
     expect(w.map((x) => x.label)).not.toContain("Links on widget background");
   });
-  it("flags the shipped default palette where it misses AA", () => {
-    // Real: #7D68F4 links, #FC5A5A errors and #88869F placeholders on white.
-    expect(contrastWarnings(DEFAULT_LIGHT_COLORS).map((w) => w.label)).toEqual([
-      "Links on widget background",
-      "Error text on widget background",
-      "Input labels/placeholders on input background",
-    ]);
+  it("passes AA with the shipped default palettes", () => {
+    expect(contrastWarnings(DEFAULT_LIGHT_COLORS)).toEqual([]);
+    expect(contrastWarnings(DEFAULT_DARK_COLORS)).toEqual([]);
   });
 });
 
@@ -79,14 +79,57 @@ describe("derivation", () => {
   it("generates a readable dark palette that keeps the brand colours", () => {
     const dark = generateDarkFromLight({
       ...DEFAULT_LIGHT_COLORS,
+      primary_button: "#7D68F4",
       links_focused_components: "#0000ee",
     });
     expect(dark.widget_background).toBe("#1F2937");
-    expect(dark.primary_button).toBe(DEFAULT_LIGHT_COLORS.primary_button);
+    expect(dark.primary_button).toBe("#7D68F4");
     expect(
       contrastRatio(dark.links_focused_components!, dark.widget_background!)!,
     ).toBeGreaterThanOrEqual(4.5);
     expect(contrastWarnings(dark)).toEqual([]);
+  });
+});
+
+describe("dark fallback", () => {
+  it("uses the AuthHero dark palette for the default light palette", () => {
+    const f = fallbackDarkColors(DEFAULT_LIGHT_COLORS);
+    expect(f.source).toBe("default");
+    expect(f.colors.primary_button).toBe(DEFAULT_DARK_COLORS.primary_button);
+  });
+  it("derives from a custom light palette", () => {
+    const f = fallbackDarkColors({
+      ...DEFAULT_LIGHT_COLORS,
+      primary_button: "#7D68F4",
+    });
+    expect(f.source).toBe("derived");
+    expect(f.colors.primary_button).toBe("#7D68F4");
+    expect(f.colors.widget_background).toBe("#1F2937");
+  });
+  it("lightens an ink primary so it reads on the dark card", () => {
+    const dark = generateDarkFromLight(DEFAULT_LIGHT_COLORS);
+    expect(
+      contrastRatio(dark.primary_button!, dark.widget_background!)!,
+    ).toBeGreaterThanOrEqual(3);
+  });
+  it("puts set dark values over the fallback", () => {
+    const eff = effectiveDarkColors(DEFAULT_LIGHT_COLORS, {
+      primary_button: "#FF0000",
+      icons: "",
+    });
+    expect(eff.primary_button).toBe("#FF0000");
+    expect(eff.icons).toBe(DEFAULT_DARK_COLORS.icons);
+  });
+  it("picks the dark page background", () => {
+    expect(fallbackDarkPageBackground({ background_color: "#F5F5F4" })).toBe(
+      "#111113",
+    );
+    expect(fallbackDarkPageBackground({ background_color: "#FFFFFF" })).toBe(
+      "#111827",
+    );
+    expect(fallbackDarkPageBackground({ background_color: "#202020" })).toBe(
+      "#202020",
+    );
   });
 });
 
