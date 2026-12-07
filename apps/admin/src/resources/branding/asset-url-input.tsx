@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 import { useNotify } from "ra-core";
@@ -57,7 +58,7 @@ export function AssetUrlInput({
   parse,
 }: {
   source: string;
-  label: string;
+  label: ReactNode;
   kind: BrandingAssetKind;
   parse?: (v: string | null | undefined) => string;
 }) {

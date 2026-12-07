@@ -13,6 +13,7 @@ import {
   syncedRowId,
 } from "../src/rollout/resolved-sync";
 import { createMigratedDb } from "./helpers/migrated-db";
+import { fullTheme } from "./fixtures/full-theme";
 
 const CP = "cp";
 const CHILD = "child";
@@ -586,6 +587,63 @@ describe("resolved config sync", () => {
 
       expect(result.entities.branding.changed).toBe(1);
       expect((await raw.branding.get(CHILD))?.logo_url).toBeFalsy();
+    });
+
+    it("gives a tenant without a theme the parent's theme and keeps its own", async () => {
+      const { themeId: _, ...theme } = fullTheme();
+      await raw.themes.create(
+        CP,
+        { ...theme, displayName: "Parent" },
+        "default",
+      );
+      const first = await applyResolvedConfigBlock(await block(), raw, CHILD);
+      expect(first.entities.theme.added).toBe(1);
+      expect((await raw.themes.get(CHILD, "default"))?.displayName).toBe(
+        "Parent",
+      );
+
+      await raw.themes.update(CHILD, "default", { displayName: "Own" });
+      const again = await applyResolvedConfigBlock(await block(), raw, CHILD, {
+        force: true,
+      });
+      expect(again.entities.theme.unchanged).toBe(1);
+      expect((await raw.themes.get(CHILD, "default"))?.displayName).toBe("Own");
+    });
+
+    it("writes the tenant's own branding into the theme it gets", async () => {
+      const { themeId: _, ...theme } = fullTheme();
+      await raw.themes.create(CP, theme, "default");
+      await raw.branding.set(CHILD, { colors: { primary: "#c0ffee" } });
+
+      await applyResolvedConfigBlock(await block(), raw, CHILD);
+      const stored = await raw.themes.get(CHILD, "default");
+      expect(stored?.colors.primary_button).toBe("#c0ffee");
+    });
+
+    it("replaces the tenant's theme while the parent's branding is locked", async () => {
+      const { themeId: _, ...theme } = fullTheme();
+      await raw.themes.create(
+        CP,
+        { ...theme, displayName: "Parent" },
+        "default",
+      );
+      await raw.themes.create(
+        CHILD,
+        { ...theme, displayName: "Own" },
+        "default",
+      );
+      await raw.branding.set(CP, {
+        logo_url: "https://cp.example.com/logo.png",
+        override: "none",
+      } as any);
+
+      const result = await applyResolvedConfigBlock(await block(), raw, CHILD, {
+        force: true,
+      });
+      expect(result.entities.theme.changed).toBe(1);
+      expect((await raw.themes.get(CHILD, "default"))?.displayName).toBe(
+        "Parent",
+      );
     });
 
     it("lets the tenant's own row win over an existing synced copy, and prunes the copy", async () => {

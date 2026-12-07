@@ -86,7 +86,9 @@ describe("effectiveScope", () => {
     expect(effectiveScope("hook", { metadata: { inheritable: true } })).toBe(
       "shared",
     );
-    expect(effectiveScope("branding", {})).toBe("local");
+    expect(effectiveScope("branding", {})).toBe("shared");
+    expect(effectiveScope("theme", {})).toBe("shared");
+    expect(effectiveScope("promptSettings", {})).toBe("local");
   });
 
   it("lets an explicit scope win", () => {
@@ -266,6 +268,126 @@ describe("mergeConfig", () => {
       rows({}),
     );
     expect(merged.emailProvider).toMatchObject({ name: "mailgun" });
+  });
+
+  it("merges branding field by field and takes the theme as a row", () => {
+    const merged = mergeConfig(
+      [
+        rows({
+          branding: { colors: { primary: "#111111" }, logo_url: "mid.svg" },
+        }),
+        rows({
+          branding: {
+            colors: { primary: "#000000" },
+            logo_url: "root.svg",
+            favicon_url: "root.ico",
+          },
+          theme: {
+            themeId: "default",
+            colors: { primary_button: "#000000", body_text: "#333333" },
+          } as any,
+        }),
+      ],
+      rows({
+        branding: { logo_url: "own.svg" },
+        theme: { colors: { primary_button: "#ff0000" } } as any,
+      }),
+    );
+    expect(merged.branding).toEqual({
+      colors: { primary: "#111111" },
+      logo_url: "own.svg",
+      favicon_url: "root.ico",
+    });
+    expect(merged.theme).toEqual({ colors: { primary_button: "#ff0000" } });
+  });
+
+  it("keeps the theme of a layer whose branding is local", () => {
+    const merged = mergeConfig(
+      [
+        rows({
+          branding: { logo_url: "root.svg", scope: "local" },
+          theme: {
+            themeId: "default",
+            colors: { primary_button: "#000" },
+          } as any,
+        }),
+      ],
+      rows({}),
+    );
+    expect(merged.branding).toBeNull();
+    expect(merged.theme).toBeNull();
+  });
+
+  it("writes the tenant's own branding over an inherited theme", () => {
+    const merged = mergeConfig(
+      [
+        rows({
+          theme: {
+            themeId: "default",
+            colors: { primary_button: "#000000", body_text: "#333333" },
+            widget: { logo_url: "root.svg" },
+          } as any,
+        }),
+      ],
+      rows({ branding: { logo_url: "own.svg" } }),
+    );
+    expect(merged.theme).toMatchObject({
+      colors: { primary_button: "#000000", body_text: "#333333" },
+      widget: { logo_url: "own.svg" },
+    });
+  });
+
+  it("leaves the ancestors' legal links and publishing fields out", () => {
+    const merged = mergeConfig(
+      [
+        rows({
+          branding: {
+            logo_url: "root.svg",
+            terms_url: "https://root/terms",
+            privacy_url: "https://root/privacy",
+            scope: "shared",
+          },
+        }),
+      ],
+      rows({}),
+    );
+    expect(merged.branding).toEqual({ logo_url: "root.svg" });
+  });
+
+  it("keeps the lock of a locked ancestor for the sync", () => {
+    const merged = mergeConfig(
+      [
+        rows({
+          branding: {
+            logo_url: "root.svg",
+            terms_url: "https://root/terms",
+            scope: "shared",
+            override: "none",
+          },
+        }),
+      ],
+      rows({ branding: { logo_url: "own.svg", terms_url: "https://own" } }),
+    );
+    expect(merged.branding).toEqual({
+      logo_url: "root.svg",
+      override: "none",
+    });
+  });
+
+  it("keeps the lock of an enforcing ancestor for the sync", () => {
+    const merged = mergeConfig(
+      [rows({ branding: { logo_url: "root.svg", enforce: true } })],
+      rows({}),
+    );
+    expect(merged.branding).toEqual({ logo_url: "root.svg", enforce: true });
+  });
+
+  it("keeps the parent's branding when its override is none", () => {
+    const merged = mergeConfig(
+      [rows({ branding: { logo_url: "root.svg", override: "none" } })],
+      rows({ branding: { logo_url: "own.svg" } }),
+    );
+    expect(merged.branding?.logo_url).toBe("root.svg");
   });
 
   it("keeps every own connection, even with the same strategy", () => {

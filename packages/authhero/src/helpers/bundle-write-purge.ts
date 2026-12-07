@@ -13,7 +13,8 @@ import { clientBundleKey } from "./client-bundle";
  *    of `client-bundle:{tenant_id}:`. This is a no-op on Cloudflare Cache
  *    (which can't enumerate keys) but works on the in-memory adapter and
  *    on Redis-backed adapters. Tenant-scoped staleness is otherwise bounded
- *    by the bundle TTL.
+ *    by the bundle TTL. Branding and theme writes on the control plane purge
+ *    every bundle the same way, since child tenants inherit them.
  */
 export function addBundleWritePurge(
   data: DataAdapters,
@@ -28,6 +29,17 @@ export function addBundleWritePurge(
   const purgeTenant = (tenantId: string) => {
     const prefix = `${keyPrefix ?? "client-bundle"}:${tenantId}:`;
     return cache.deleteByPrefix(prefix).catch(() => 0);
+  };
+
+  // Child tenants render with the control plane's branding and theme, so a
+  // change there purges every bundle, not just the control plane's.
+  const purgeLook = (tenantId: string) => {
+    if (tenantId !== data.multiTenancyConfig?.controlPlaneTenantId) {
+      return purgeTenant(tenantId);
+    }
+    return cache
+      .deleteByPrefix(`${keyPrefix ?? "client-bundle"}:`)
+      .catch(() => 0);
   };
 
   return {
@@ -105,7 +117,7 @@ export function addBundleWritePurge(
       ...data.branding,
       set: async (tenantId, branding) => {
         const result = await data.branding.set(tenantId, branding);
-        await purgeTenant(tenantId);
+        await purgeLook(tenantId);
         return result;
       },
     },
@@ -113,17 +125,17 @@ export function addBundleWritePurge(
       ...data.themes,
       create: async (tenantId, theme, themeId) => {
         const result = await data.themes.create(tenantId, theme, themeId);
-        await purgeTenant(tenantId);
+        await purgeLook(tenantId);
         return result;
       },
       update: async (tenantId, themeId, theme) => {
         const result = await data.themes.update(tenantId, themeId, theme);
-        await purgeTenant(tenantId);
+        await purgeLook(tenantId);
         return result;
       },
       remove: async (tenantId, themeId) => {
         const result = await data.themes.remove(tenantId, themeId);
-        await purgeTenant(tenantId);
+        await purgeLook(tenantId);
         return result;
       },
     },

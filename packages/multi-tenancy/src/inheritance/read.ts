@@ -13,6 +13,8 @@ export async function readConfigRows(
     hooks: true,
     emailProvider: true,
     branding: true,
+    themes: true,
+    universalLoginTemplate: false,
     promptSettings: true,
   });
   const actions = await fetchAll<Action>(
@@ -35,5 +37,6 @@ export async function readConfigRows(
     if (row) hookCode.push(row);
   }
 
-  return { ...defaults, actions, hookCode };
+  const { universalLoginTemplate: _template, theme, ...rows } = defaults;
+  return { ...rows, theme: theme ?? null, actions, hookCode };
 }

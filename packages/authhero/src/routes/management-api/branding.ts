@@ -2,6 +2,7 @@ import { Bindings, Variables } from "../../types";
 import { managementValidationHook } from "../../errors/management-api-error";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  Branding,
   brandingSchema,
   themeSchema,
   LogTypes,
@@ -22,12 +23,80 @@ import { DEFAULT_THEME } from "../../constants/defaultTheme";
 import { locales } from "../../i18n";
 import { buildPreviewScreen, PREVIEW_SCREEN_IDS } from "./branding-preview";
 import { HTTPException } from "hono/http-exception";
+import {
+  applyEdits,
+  changedFields,
+  readInheritedBranding,
+  resolveInheritedBranding,
+  resolveInheritedTheme,
+} from "../../helpers/branding-inheritance";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
 const universalLoginTemplateSchema = z.object({
   body: z.string(),
 });
+const getInherited = defineRoute({
+  route: createRoute({
+    tags: ["branding"],
+    method: "get",
+    path: "/inherited",
+    request: {
+      headers: z.object({
+        "tenant-id": z.string().optional(),
+      }),
+    },
+    security: [
+      {
+        Bearer: ["read:branding"],
+      },
+    ],
+    responses: {
+      200: {
+        content: {
+          "application/json": {
+            schema: z.object({
+              control_plane_tenant_id: z.string().nullable(),
+              inherited: z.object({
+                branding: brandingSchema.nullable(),
+                theme: themeSchema.nullable(),
+                universal_login_template:
+                  universalLoginTemplateSchema.nullable(),
+              }),
+              own: z.object({
+                branding: z.boolean(),
+                theme: z.boolean(),
+                universal_login_template: z.boolean(),
+              }),
+            }),
+          },
+        },
+        description:
+          "AuthHero extension. The branding, default theme and universal login template this tenant inherits from its control plane, and which of them the tenant stores itself. Branding is merged field by field at runtime (terms and privacy links are not inherited). The theme and template are inherited whole; the tenant's own branding logo, colours, background and font win over an inherited theme. `control_plane_tenant_id` is null when the tenant inherits nothing, including when the control plane's branding has `scope: \"local\"`.",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const [inherited, branding, theme, template] = await Promise.all([
+      readInheritedBranding(ctx.env.data, tenantId),
+      ctx.env.data.branding.get(tenantId),
+      ctx.env.data.themes.get(tenantId, "default"),
+      ctx.env.data.universalLoginTemplates.get(tenantId).catch(() => null),
+    ]);
+    const { control_plane_tenant_id, ...values } = inherited;
+    return ctx.json({
+      control_plane_tenant_id,
+      inherited: values,
+      own: {
+        branding: !!branding,
+        theme: !!theme,
+        universal_login_template: !!template,
+      },
+    });
+  },
+});
+
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["branding"],
@@ -66,6 +135,16 @@ const getRoot = defineRoute({
   },
 });
 
+// A PATCH is sparse all the way down: a tenant that inherits its primary
+// colour can send only `colors.page_background`. `null` unsets `dark_mode`
+// and `dark_mode_toggle`, which have no empty-string form, so the value is
+// inherited again.
+const brandingPatchSchema = z.object(brandingSchema.shape).partial().extend({
+  colors: brandingSchema.shape.colors.unwrap().partial().optional(),
+  dark_mode: brandingSchema.shape.dark_mode.unwrap().nullable().optional(),
+  dark_mode_toggle: z.boolean().nullable().optional(),
+});
+
 const patchRoot = defineRoute({
   route: createRoute({
     tags: ["branding"],
@@ -78,7 +157,7 @@ const patchRoot = defineRoute({
       body: {
         content: {
           "application/json": {
-            schema: z.object(brandingSchema.shape).partial(),
+            schema: brandingPatchSchema,
           },
         },
       },
@@ -107,7 +186,8 @@ const patchRoot = defineRoute({
     // the diff is computed from.
     const existingBranding = await ctx.env.data.branding.get(tenantId);
 
-    await ctx.env.data.branding.set(tenantId, branding);
+    // The adapters store `null` as unset; the Branding type has no null.
+    await ctx.env.data.branding.set(tenantId, branding as Branding);
 
     // Return the updated branding (like Auth0 does)
     const updatedBranding = await ctx.env.data.branding.get(tenantId);
@@ -160,7 +240,12 @@ const getTemplatesUniversalLogin = defineRoute({
       return ctx.json(template);
     }
 
-    return ctx.json({ body: DEFAULT_UNIVERSAL_LOGIN_TEMPLATE });
+    // A child tenant renders with its control plane's template.
+    const { universal_login_template: inherited } = await readInheritedBranding(
+      ctx.env.data,
+      tenantId,
+    );
+    return ctx.json(inherited ?? { body: DEFAULT_UNIVERSAL_LOGIN_TEMPLATE });
   },
 });
 
@@ -321,11 +406,28 @@ const postTemplatesUniversalLoginPreview = defineRoute({
     } = ctx.req.valid("json");
     const tenantId = requireTenantId(ctx);
 
-    const [branding, theme, storedTemplate] = await Promise.all([
+    const [ownBranding, ownTheme, ownTemplate, inherited] = await Promise.all([
       ctx.env.data.branding.get(tenantId),
       ctx.env.data.themes.get(tenantId, "default"),
       ctx.env.data.universalLoginTemplates.get(tenantId).catch(() => null),
+      readInheritedBranding(ctx.env.data, tenantId),
     ]);
+    // Render what the login page renders: the tenant's own values over the
+    // ones it inherits from its control plane, then the built-in defaults.
+    const branding = resolveInheritedBranding(inherited.branding, ownBranding);
+    // The form sends effective values; the ones that differ from the stored
+    // ones are live edits of the tenant's own branding, which win over an
+    // inherited theme just as the saved values would.
+    const liveOwnBranding = applyEdits(
+      ownBranding,
+      changedFields(branding, brandingOverride),
+    );
+    const theme = resolveInheritedTheme(
+      inherited.theme,
+      ownTheme,
+      liveOwnBranding,
+    );
+    const storedTemplate = ownTemplate ?? inherited.universal_login_template;
 
     // Live form overrides win over stored values so the preview matches what
     // the admin is editing.
@@ -374,6 +476,7 @@ export const brandingRoutes = new OpenAPIHono<{
   Variables: Variables;
 }>({ defaultHook: managementValidationHook })
   .openapiRoutes([
+    getInherited,
     getRoot,
     patchRoot,
     getTemplatesUniversalLogin,

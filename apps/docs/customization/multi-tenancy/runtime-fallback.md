@@ -49,6 +49,38 @@ In multi-tenant applications, you often want to provide common defaults across a
 Connections are matched by **strategy** rather than by name. This means a tenant can create a connection with strategy "google" and leave the OAuth keys blank - the system will automatically inherit credentials from the control plane's Google connection.
 :::
 
+### Branding and Theme Fallbacks
+
+- `branding`, the `default` theme and the universal login template resolve in the order **child → control plane → built-in default**
+- Branding merges **field by field**: a child that only sets its primary colour keeps the control plane's logo, background and the rest. A field that is missing, `null` or `""` is inherited
+- The terms and privacy links (`terms_url`, `privacy_url`) are not inherited, since they point at the control plane's own legal pages
+- A dark variant (`favicon_url_dark`) is inherited only while the child has no light value of its own
+- A theme is inherited **as a whole row**. A child with its own theme keeps it as stored, including fields it left empty
+- Branding and the theme both set the logo, primary colour, page background and font, and the theme wins when the page renders. For a child without a theme of its own, the child's own branding values are written over the inherited theme (dropping the inherited dark variants of them). Whatever the child sets itself wins, in this order: **own theme → own branding → inherited theme → inherited branding → built-in default**
+- The universal login template is one body, so it is inherited whole
+- Writes always go to the child's own row; the control plane is never changed
+- The publishing fields `scope`, `override` and `enforce` are not inherited either; they describe the control plane's own row
+- When the auth server runs with a cache, a change to the control plane's branding or theme purges every cached client bundle, since every child may render with it. On the Cloudflare Cache API the purge is best effort (it cannot enumerate keys), so count on up to 15 minutes there
+
+Sharing is on by default, so all children of a control plane get the same look (powered-by logo, dark mode and so on) unless they set their own values. When each child should have its own look instead, set `scope: "local"` on the control plane's branding (in admin: Branding > Style > Child tenants > Not shared). Its branding, theme and universal login template are then not inherited, and children start from the built-in default.
+
+The management API reports what a tenant inherits with `GET /api/v2/branding/inherited` (an AuthHero extension):
+
+```json
+{
+  "control_plane_tenant_id": "main",
+  "inherited": { "branding": { ... }, "theme": { ... }, "universal_login_template": null },
+  "own": { "branding": true, "theme": false, "universal_login_template": false }
+}
+```
+
+::: warning Tenants with their own database
+A tenant with its own database (Workers for Platforms) reads the control plane's rows from the copies the defaults sync projects into it. The theme and the universal login template are projected only by versions with theme inheritance, so they are inherited after both the control plane and the tenant worker are upgraded and a new sync has run. Until then the tenant can show the control plane's branding over the built-in default theme. Later control plane changes also reach these tenants at the next sync, not at once.
+For a `synced` tenant the sync stores its own copies: branding merges field by field as above (without the legal links and publishing fields), and a theme the tenant already has is replaced only while the parent's branding is locked (`override: "none"` or `enforce: true`); otherwise the tenant's own theme is kept.
+:::
+
+`control_plane_tenant_id` is `null` when the tenant inherits nothing (no multi-tenancy, the control plane itself, opted out or `synced`). The admin UI uses it to mark inherited values and to reset an override: a branding field is reset by clearing it, a theme with `DELETE /api/v2/branding/themes/default` and a template with `DELETE /api/v2/branding/templates/universal-login`.
+
 ### Shared Social Authentication
 
 One of the most powerful features is the ability to provide social authentication (Google, Facebook, Apple, etc.) to all tenants without sharing sensitive client secrets:
@@ -354,10 +386,10 @@ providers) consult the resolver.
 
 Each tenant has a `config_sync` setting:
 
-| Value                                        | Behaviour                                                                                                                              |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `inherit-on-read` (default, also when unset) | The control plane's connections, hooks, email provider and system API scopes are merged in at request time, as described on this page. |
-| `synced`                                     | Only the tenant's **own database** is read. Nothing is merged from the control plane at request time.                                  |
+| Value                                        | Behaviour                                                                                                                                                                         |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inherit-on-read` (default, also when unset) | The control plane's connections, hooks, email provider, system API scopes, branding, theme and universal login template are merged in at request time, as described on this page. |
+| `synced`                                     | Only the tenant's **own database** is read. Nothing is merged from the control plane at request time.                                                                             |
 
 `synced` is for tenants whose config has been copied into their own database
 (see [syncing a resolved parent chain](./control-plane-defaults.md#syncing-a-resolved-parent-chain)),
@@ -473,6 +505,7 @@ Older versions of `authhero` exported `withMainTenantFallback`. It has been remo
 ### Before (removed)
 
 <!-- docs-imports-ignore -->
+
 ```typescript
 import { withMainTenantFallback } from "authhero";
 
