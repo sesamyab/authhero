@@ -1,0 +1,110 @@
+/**
+ * AuthHero default branding (#1866): the built-in look is served from the
+ * package itself, a tenant with no stored look gets all of it, and a tenant
+ * with stored values keeps them.
+ */
+import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import { brandAssetHandler } from "../../src/routes/universal-login/brand-assets";
+import {
+  DEFAULT_BRANDING,
+  brandingOrDefault,
+} from "../../src/constants/defaultBranding";
+import {
+  DEFAULT_THEME,
+  withDefaultDarkValues,
+} from "../../src/constants/defaultTheme";
+import { applyOrganizationBranding } from "../../src/helpers/organization-branding";
+
+function assetApp() {
+  const app = new Hono();
+  app.get("/u/brand/*", brandAssetHandler);
+  app.get("/u/fonts/*", brandAssetHandler);
+  return app;
+}
+
+describe("built-in brand assets", () => {
+  it("serves the logo, favicon and font that the defaults point at", async () => {
+    const app = assetApp();
+    for (const [url, type] of [
+      [DEFAULT_BRANDING.logo_url!, "image/svg+xml"],
+      [DEFAULT_BRANDING.favicon_url!, "image/svg+xml"],
+      [DEFAULT_THEME.fonts.font_url, "text/css; charset=utf-8"],
+      ["/u/fonts/familjen-grotesk-latin-wght-normal.woff2", "font/woff2"],
+    ] as const) {
+      const res = await app.request(url);
+      expect(res.status, url).toBe(200);
+      expect(res.headers.get("content-type")).toBe(type);
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    }
+    const css = await (await app.request(DEFAULT_THEME.fonts.font_url)).text();
+    expect(css).toContain('font-family: "ulp-font"');
+    const font = await app.request(
+      "/u/fonts/familjen-grotesk-latin-wght-normal.woff2",
+    );
+    const bytes = new Uint8Array(await font.arrayBuffer());
+    // woff2 signature "wOF2"
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("wOF2");
+  });
+
+  it("returns 404 for anything else", async () => {
+    const res = await assetApp().request("/u/brand/../../etc/passwd");
+    expect(res.status).toBe(404);
+  });
+
+  it("uses no external CDN", () => {
+    const urls = JSON.stringify([DEFAULT_BRANDING, DEFAULT_THEME]);
+    expect(urls).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe("brandingOrDefault", () => {
+  it("gives a tenant without any stored look the AuthHero branding", () => {
+    expect(brandingOrDefault(null, null)).toBe(DEFAULT_BRANDING);
+  });
+  it("keeps a tenant's own branding", () => {
+    const own = { colors: { primary: "#ff0000" } };
+    expect(brandingOrDefault(own, null)).toBe(own);
+  });
+  it("adds no logo to a tenant that stores only a theme", () => {
+    expect(brandingOrDefault(null, DEFAULT_THEME)).toBeNull();
+  });
+});
+
+describe("withDefaultDarkValues", () => {
+  it("leaves a theme with its own light palette alone", () => {
+    const theme = {
+      colors: { ...DEFAULT_THEME.colors, primary_button: "#7D68F4" },
+      page_background: { background_color: "#F8F9FB" },
+    };
+    expect(withDefaultDarkValues(theme)).toBe(theme);
+  });
+  it("fills unset dark values for the default palette, keeping set ones", () => {
+    const out = withDefaultDarkValues({
+      colors: DEFAULT_THEME.colors,
+      colors_dark: { primary_button: "#22d3ee", icons: "" },
+      page_background: { background_color: "#f5f5f4" },
+    });
+    expect(out?.colors_dark?.primary_button).toBe("#22d3ee");
+    expect(out?.colors_dark?.icons).toBe(DEFAULT_THEME.colors_dark!.icons);
+    expect(out?.page_background?.background_color_dark).toBe(
+      DEFAULT_THEME.page_background.background_color_dark,
+    );
+  });
+});
+
+describe("organization branding over the default theme", () => {
+  it("drops the dark variants of what the organization replaces", () => {
+    const { theme } = applyOrganizationBranding(null, DEFAULT_THEME, {
+      logo_url: "https://org.example/logo.png",
+      colors: { primary: "#ff0000", page_background: "#000033" },
+    });
+    expect(theme.colors.primary_button).toBe("#ff0000");
+    expect(theme.colors_dark?.primary_button).toBeUndefined();
+    expect(theme.colors_dark?.widget_background).toBe(
+      DEFAULT_THEME.colors_dark!.widget_background,
+    );
+    expect(theme.widget.logo_url_dark).toBeUndefined();
+    expect(theme.page_background.background_color_dark).toBeUndefined();
+  });
+});

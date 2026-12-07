@@ -52,6 +52,7 @@ import { ErrorPage } from "./error-page";
 import { TokenInfoPage } from "./token-info-page";
 import { exchangeInfoPageCode } from "./info-code-exchange";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
+import { brandingOrDefault } from "../../constants/defaultBranding";
 import { createTranslation, getAvailableLocales } from "../../i18n";
 import { resolveLanguage, resolveLocale } from "../../utils/locale";
 import { nanoid } from "nanoid";
@@ -944,6 +945,7 @@ const getInfo = defineRoute({
     } catch {
       // Fall back to default styling if branding fetch fails
     }
+    branding = brandingOrDefault(branding, theme);
 
     const resolvedTheme = theme ?? DEFAULT_THEME;
     const brandingWithFavicon = branding
@@ -1268,6 +1270,7 @@ const getEmailVerificationTicket = defineRoute({
     } catch {
       // Fall back to default styling if branding fetch fails
     }
+    branding = brandingOrDefault(branding, theme);
     const brandingWithFavicon = branding
       ? {
           ...branding,

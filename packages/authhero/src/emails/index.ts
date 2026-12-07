@@ -1,3 +1,4 @@
+import { DEFAULT_BRANDING } from "../constants/defaultBranding";
 import { Context } from "hono";
 import { nanoid } from "nanoid";
 import { t } from "i18next";
@@ -345,7 +346,8 @@ async function buildEmailContext(
 
   const branding = await ctx.env.data.branding.get(tenantId);
   const logo = branding?.logo_url || "";
-  const buttonColor = branding?.colors?.primary || "#7d68f4";
+  const buttonColor =
+    branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
   const options = {
     vendorName: tenant.friendly_name,
@@ -652,7 +654,8 @@ export async function sendCode(
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
   const logo = branding?.logo_url || "";
-  const buttonColor = branding?.colors?.primary || "#7d68f4";
+  const buttonColor =
+    branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
   const loginUrl = new URL(getUniversalLoginUrl(ctx.env));
 
@@ -887,7 +890,8 @@ export async function sendValidateEmailAddress(
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
   const logo = branding?.logo_url || "";
-  const buttonColor = branding?.colors?.primary || "#7d68f4";
+  const buttonColor =
+    branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
   const options = {
     vendorName: tenant.friendly_name,
@@ -1087,7 +1091,8 @@ export async function sendSignupValidateEmailAddress(
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
   const logo = branding?.logo_url || "";
-  const buttonColor = branding?.colors?.primary || "#7d68f4";
+  const buttonColor =
+    branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
   const options = {
     vendorName: tenant.friendly_name,

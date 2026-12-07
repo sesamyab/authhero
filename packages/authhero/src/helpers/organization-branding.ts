@@ -49,12 +49,28 @@ export function applyOrganizationBranding(
     ...(colors ? { colors } : {}),
   };
 
+  // Dark variants of what the organization replaces belong to the tenant's
+  // look (or the AuthHero default), so they go: the dark scheme then derives
+  // from the organization's values.
+  let colorsDark = theme.colors_dark;
+  if (primary && colorsDark) {
+    colorsDark = { ...colorsDark };
+    delete colorsDark.primary_button;
+    delete colorsDark.primary_button_label;
+    delete colorsDark.base_focus_color;
+    delete colorsDark.base_hover_color;
+  }
+  const widget = logoUrl
+    ? { ...theme.widget, logo_url: logoUrl, logo_url_dark: undefined }
+    : theme.widget;
+
   const mergedTheme: Theme = {
     ...theme,
     colors: primary
       ? { ...theme.colors, primary_button: primary }
       : theme.colors,
-    widget: logoUrl ? { ...theme.widget, logo_url: logoUrl } : theme.widget,
+    colors_dark: colorsDark,
+    widget,
     // A tenant background image would hide the organization's color, so the
     // org color replaces the whole background rather than tinting under it.
     page_background: pageBackground
@@ -62,6 +78,8 @@ export function applyOrganizationBranding(
           ...theme.page_background,
           background_color: pageBackground,
           background_image_url: "",
+          background_color_dark: undefined,
+          background_image_url_dark: undefined,
         }
       : theme.page_background,
   };

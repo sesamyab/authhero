@@ -4,6 +4,7 @@ import { Bindings, Variables } from "../../types";
 import { ErrorPage } from "./error-page";
 import { extractBrandingProps, resolveDarkMode } from "./u2-widget-page";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
+import { brandingOrDefault } from "../../constants/defaultBranding";
 
 import { defineRoute } from "../../utils/define-route";
 function mapErrorToMessage(error?: string, errorDescription?: string): string {
@@ -54,6 +55,7 @@ const getRoot = defineRoute({
     } catch {
       // Fall back to default styling
     }
+    branding = brandingOrDefault(branding, theme);
 
     const resolvedTheme = theme ?? DEFAULT_THEME;
     const brandingWithFavicon = branding

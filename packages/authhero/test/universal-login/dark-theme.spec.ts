@@ -61,12 +61,30 @@ function darkVarBlock(css: string): string {
   return m?.[1] ?? "";
 }
 
+/**
+ * A tenant's own stored theme without dark fields: the light palette that
+ * used to be the built-in default, saved by the tenant. It must keep the
+ * derived dark palette it always had.
+ */
+const { colors_dark: _unusedDark, ...defaultWithoutDark } = DEFAULT_THEME;
 const light = {
-  ...DEFAULT_THEME,
+  ...defaultWithoutDark,
   colors: {
     ...DEFAULT_THEME.colors,
+    base_focus_color: "#7D68F4",
+    base_hover_color: "#A091F2",
+    body_text: "#000000",
+    header: "#000000",
+    input_filled_text: "#000000",
     links_focused_components: "#7D68F4",
+    primary_button: "#7D68F4",
+    secondary_button_label: "#000000",
     widget_background: "#ffffff",
+  },
+  page_background: {
+    background_color: "#F8F9FB",
+    background_image_url: "",
+    page_layout: "center" as const,
   },
 };
 
@@ -139,6 +157,33 @@ describe("dark scheme fallback chain", () => {
     expect(css).not.toContain("*{display:none}");
     expect(darkVarBlock(css)).not.toContain("--ah-color-bg: red");
     expect(darkVarBlock(css)).toContain("--ah-color-text: #ffffff !important");
+  });
+});
+
+describe("AuthHero default dark theme", () => {
+  it("renders the designed dark palette for a tenant on the defaults", async () => {
+    const block = darkVarBlock(pageCss(await render(DEFAULT_THEME)));
+    expect(block).toContain("--ah-color-primary: #FFC93C !important");
+    expect(block).toContain("--ah-color-bg: #1C1C1F !important");
+    expect(block).toContain("--ah-color-text-on-primary: #18181B !important");
+  });
+
+  it("fills unset dark values from it while the light palette is the default", async () => {
+    const block = darkVarBlock(
+      pageCss(
+        await render({
+          ...DEFAULT_THEME,
+          colors_dark: { primary_button: "#22d3ee", widget_background: "" },
+        }),
+      ),
+    );
+    expect(block).toContain("--ah-color-primary: #22d3ee !important");
+    expect(block).toContain("--ah-color-bg: #1C1C1F !important");
+  });
+
+  it("is not used for a stored light palette of the tenant's own", async () => {
+    const block = darkVarBlock(pageCss(await render(light)));
+    expect(block).not.toContain("#FFC93C");
   });
 });
 
@@ -228,8 +273,15 @@ describe("resolveDarkPageInputs dark background", () => {
       { colors: { page_background: pageBackground as never } },
     ).darkBackground;
 
-  it("defaults to #111827 for the default light theme", () => {
-    expect(resolve(DEFAULT_THEME.page_background)).toBe("#111827");
+  it("uses the AuthHero dark background for the default light theme", () => {
+    expect(resolve(DEFAULT_THEME.page_background)).toBe("#111113");
+    const { background_color_dark: _unused, ...withoutDark } =
+      DEFAULT_THEME.page_background;
+    expect(resolve(withoutDark as Record<string, string>)).toBe("#111113");
+  });
+
+  it("defaults to #111827 for a stored light background of its own", () => {
+    expect(resolve(light.page_background)).toBe("#111827");
   });
 
   it("defaults to #111827 when nothing is configured (stock #f5f5f5)", () => {

@@ -9,7 +9,9 @@
  *
  * Fallback order per value in the dark scheme: explicit tenant dark field
  * (`theme.colors_dark`, `widget.logo_url_dark`, `page_background.*_dark`),
- * then the derived dark value, then the light value. All dark fields are an
+ * then the AuthHero dark default (only while the theme's light colours and
+ * page background are still the AuthHero defaults, see
+ * `withDefaultDarkValues`), then the derived dark value, then the light value. All dark fields are an
  * AuthHero extension of the Auth0 theme format and optional.
  */
 import {
@@ -23,6 +25,7 @@ import type {
   ColorsDark,
 } from "@authhero/widget/page-chrome";
 import { sanitizeCssColor } from "./sanitization-utils";
+import { withDefaultDarkValues } from "../../constants/defaultTheme";
 
 // Values end up inside a <style> block; keep anything that could close a
 // declaration or the block out, on top of the generic colour check.
@@ -135,7 +138,13 @@ export function resolveDarkPageInputs(
     background_image_url_dark?: string;
   },
 ): DarkPageInputs {
-  const pb = themePageBackground ?? theme?.page_background;
+  // A theme still on the AuthHero light palette gets the designed AuthHero
+  // dark palette for the dark values it leaves unset.
+  theme = withDefaultDarkValues(theme);
+  const pb = themePageBackground
+    ? withDefaultDarkValues({ page_background: themePageBackground })
+        ?.page_background
+    : theme?.page_background;
   const logo = theme?.widget?.logo_url || branding?.logo_url;
   const logoUrl = safeLogoUrl(logo);
   const logoUrlDark = logoUrl

@@ -12,8 +12,6 @@ type AuthLayoutProps = {
   client?: EnrichedClient | null;
 };
 
-const DEFAULT_BG = "https://assets.sesamy.com/images/login-bg.jpg";
-
 /**
  * AuthLayout - A responsive layout component for authentication pages
  * Supports three layout modes based on theme.page_background.page_layout:
@@ -30,12 +28,8 @@ const AuthLayout = ({
   const pageLayout = theme?.page_background?.page_layout || "center";
   const backgroundColor = theme?.page_background?.background_color || "#ffffff";
 
-  // Check if background_image_url is explicitly set (including empty string)
-  const backgroundImageUrl = theme?.page_background?.background_image_url;
-  const backgroundImage =
-    backgroundImageUrl !== undefined && backgroundImageUrl !== null
-      ? backgroundImageUrl
-      : DEFAULT_BG;
+  // No image unless the theme sets one; the background colour shows instead.
+  const backgroundImage = theme?.page_background?.background_image_url || "";
 
   // Determine if the background is a CSS gradient or a URL
   const isGradient =
