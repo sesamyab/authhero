@@ -24,7 +24,9 @@ export function BrandingFontHead({ url }: { url?: string }) {
       {head.kind === "font-face" ? (
         <style dangerouslySetInnerHTML={{ __html: head.css }} />
       ) : (
-        <link rel="stylesheet" href={head.href} />
+        // `head.href` is HTML-escaped for string templates; JSX escapes the
+        // attribute itself, so the validated raw URL goes in.
+        <link rel="stylesheet" href={url} />
       )}
     </>
   );

@@ -60,4 +60,23 @@ describe("AuthLayout", () => {
     expect(html).toContain("height:20px");
     expect(html).not.toContain("h-9");
   });
+
+  it("escapes a stylesheet URL with several query parameters once", () => {
+    const html = render({
+      title: "t",
+      theme: DEFAULT_THEME,
+      branding: { font: { url: "/font.css?sig=x&expires=y" } },
+    });
+    expect(html).toContain('href="/font.css?sig=x&amp;expires=y"');
+    expect(html).not.toContain("&amp;amp;");
+  });
+
+  it("drops a font URL the resolver rejects", () => {
+    const html = render({
+      title: "t",
+      theme: DEFAULT_THEME,
+      branding: { font: { url: "javascript:alert(1)" } },
+    });
+    expect(html).not.toContain("javascript:");
+  });
 });
