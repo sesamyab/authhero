@@ -37,3 +37,16 @@ describe("branding legal links (kysely)", () => {
     expect(branding?.privacy_url).toBeUndefined();
   });
 });
+
+describe("branding powered_by_logo_url (kysely)", () => {
+  it("round-trips the powered-by logo", async () => {
+    const data = await setup();
+    await data.branding.set("tenantId", {
+      powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
+    });
+    const branding = await data.branding.get("tenantId");
+    expect(branding?.powered_by_logo_url).toBe(
+      "/assets/brand/authhero-powered-by.svg",
+    );
+  });
+});
