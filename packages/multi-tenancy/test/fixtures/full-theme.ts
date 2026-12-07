@@ -45,8 +45,7 @@ export const fullTheme = (): Theme => ({
       bold: true,
       size: 100,
     },
-    font_url:
-      "https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Regular.woff2",
+    font_url: "https://fonts.example.com/brand-regular.woff2",
     input_labels: {
       bold: false,
       size: 100,
