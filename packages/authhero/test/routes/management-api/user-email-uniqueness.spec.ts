@@ -261,6 +261,101 @@ describe("management PATCH email uniqueness scoping", () => {
     ).not.toBeNull();
   });
 
+  it("does not absorb when the patch moves the target off the email provider", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-secondary",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+
+    await patchPrimary(managementClient, token, {
+      email: newEmail,
+      provider: "google-oauth2",
+    });
+
+    // The secondary is the only passwordless identity left for the address,
+    // so it must survive whatever the outcome of the patch.
+    expect(
+      await env.data.users.get(tenantId, "email|linked-secondary"),
+    ).not.toBeNull();
+  });
+
+  it("rejects before any write when the cascade could not rewrite a same-provider cluster-mate", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    // B already holds the new address (absorbable); C holds another address on
+    // the same provider, which the cascade could never move onto the new one.
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-b",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-c",
+      email: "third@example.com",
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(409);
+
+    // Nothing changed.
+    expect(await env.data.users.get(tenantId, "email|linked-b")).not.toBeNull();
+    const primary = await env.data.users.get(tenantId, primaryId);
+    expect(primary!.email).toBe("foo@example.com");
+    const c = await env.data.users.get(tenantId, "email|linked-c");
+    expect(c!.email).toBe("third@example.com");
+  });
+
+  it("does not absorb when a password is sent for a non-password connection", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-secondary",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+      connection: "email",
+      password: "Test1234!secure",
+    });
+    expect(res.status).toBe(400);
+
+    expect(
+      await env.data.users.get(tenantId, "email|linked-secondary"),
+    ).not.toBeNull();
+    const primary = await env.data.users.get(tenantId, primaryId);
+    expect(primary!.email).toBe("foo@example.com");
+  });
+
   it("does not absorb when another validation rejects the patch", async () => {
     const { managementApp, env } = await getTestServer();
     const managementClient = testClient(managementApp, env);

@@ -710,6 +710,49 @@ export function findRedundantPasswordlessClusterMates({
   );
 }
 
+/**
+ * Every secondary linked to `primaryUserId`, across all pages.
+ */
+export async function getAllLinkedUsers(
+  userAdapter: UserDataAdapter,
+  tenantId: string,
+  primaryUserId: string,
+): Promise<User[]> {
+  return listAllUsers(
+    userAdapter,
+    tenantId,
+    `linked_to:${escapeLuceneValue(primaryUserId)}`,
+  );
+}
+
+/**
+ * The cluster member, if any, that {@link cascadeEmailToLinkedIdentities} would
+ * be unable to rewrite once `target` holds the new address: an email-identified
+ * member on the same provider as `target` (the cascade would give it the same
+ * `(tenant_id, provider, email)` as the target and hit the unique index).
+ *
+ * Checked before any write, so such a change is rejected with a 409 instead of
+ * failing half-way through the cascade with the target already updated.
+ * `skipIds` are the rows the caller is about to remove.
+ */
+export function findCascadeCollision({
+  clusterMembers,
+  target,
+  skipIds,
+}: {
+  clusterMembers: User[];
+  target: Pick<User, "user_id" | "provider">;
+  skipIds: Set<string>;
+}): User | undefined {
+  return clusterMembers.find(
+    (member) =>
+      member.user_id !== target.user_id &&
+      !skipIds.has(member.user_id) &&
+      isEmailIdentifiedUser(member) &&
+      member.provider === target.provider,
+  );
+}
+
 interface CascadeEmailParams {
   userAdapter: UserDataAdapter;
   tenant_id: string;

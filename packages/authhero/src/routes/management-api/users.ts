@@ -17,6 +17,8 @@ import {
   cascadeEmailToLinkedIdentities,
   findEmailConflict,
   findRedundantPasswordlessClusterMates,
+  findCascadeCollision,
+  getAllLinkedUsers,
 } from "../../helpers/users";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { querySchema } from "../../types/auth0/Query";
@@ -952,16 +954,42 @@ const patchByUser_id = defineRoute({
         userFields.email,
       );
 
+      // Judge by the provider the write will store: PATCH may change it, and
+      // absorbing only holds while the target stays a passwordless identity.
+      const target = {
+        ...targetUser,
+        user_id: targetUserId,
+        provider: userFields.provider ?? targetUser.provider,
+      };
+
       // A linked passwordless identity that already carries the new address
       // is absorbed rather than blocking the change. See
       // findRedundantPasswordlessClusterMates.
-      const target = { ...targetUser, user_id: targetUserId };
       redundantClusterMates = findRedundantPasswordlessClusterMates({
         candidates: existingUsers,
         target,
         clusterRootId: user_id,
       });
       const redundantIds = new Set(redundantClusterMates.map((u) => u.user_id));
+
+      // The cascade below rewrites every email-identified cluster-mate to the
+      // new address. One on the target's provider can't take it (unique
+      // index), so reject before any write rather than fail half-way.
+      const clusterMembers = [
+        userToPatch,
+        ...(await getAllLinkedUsers(ctx.env.data.users, tenantId, user_id)),
+      ];
+      if (
+        findCascadeCollision({
+          clusterMembers,
+          target,
+          skipIds: redundantIds,
+        })
+      ) {
+        throw conflict.other(
+          "Another identity of this user on the same connection would share the new email address.",
+        );
+      }
 
       // Only a row that would compete for the same *login identifier* blocks the
       // change: same connection, and not a member of this user's own linked
@@ -1028,69 +1056,12 @@ const patchByUser_id = defineRoute({
       }
     }
 
-    // `blocked` is a cluster-level flag: login and refresh-token checks read
-    // the resolved primary, so a block written onto a linked identity (when
-    // `connection` targets one) would silently not block anything. Apply it to
-    // the cluster root; every other field stays on the targeted identity.
-    // Drop the redundant passwordless secondaries only now, after every
-    // validation above has passed, so a later 409 can't leave the cluster
-    // short an identity. They must go before the write: the target taking
-    // their address would otherwise hit the (tenant_id, provider, email)
-    // unique index.
-    for (const redundant of redundantClusterMates) {
-      await ctx.env.data.users.remove(tenantId, redundant.user_id);
-      await logMessage(ctx, tenantId, {
-        type: LogTypes.SUCCESS_API_OPERATION,
-        description: `Removed redundant linked identity ${redundant.user_id} absorbed by email change`,
-        targetType: "identity",
-        targetId: user_id,
-      });
-    }
-
-    const { blocked, ...identityFields } = userFields;
-    const blockOnRoot = blocked !== undefined && targetUserId !== user_id;
-
-    if (!blockOnRoot) {
-      await ctx.env.data.users.update(tenantId, targetUserId, userFields);
-    } else {
-      if (Object.keys(identityFields).length > 0) {
-        await ctx.env.data.users.update(tenantId, targetUserId, identityFields);
-      }
-      await ctx.env.data.users.update(tenantId, user_id, { blocked });
-    }
-
-    // Blocking a user terminates their sessions and refresh tokens (Auth0
-    // parity). Only fire on the transition into blocked, against the cluster
-    // root — and judged by the root's prior state, since that is where the
-    // flag lives — so a no-op re-block doesn't churn revocations.
-    if (blocked === true && !userToPatch.blocked) {
-      await revokeUserSessions(ctx, tenantId, user_id);
-    }
-
-    // Keep a merged user's login email consistent: when the email of one
-    // email-identified identity changes, propagate it to the cluster's other
-    // email-identified identities (username-password / passwordless-email) so a
-    // linked password account isn't left logging in with the old address. sms
-    // and social identifiers are never rewritten. `user_id` is the cluster root
-    // (patching a secondary is rejected with 404 above). See
-    // cascadeEmailToLinkedIdentities.
-    if (userFields.email && userFields.email !== targetUser.email) {
-      await cascadeEmailToLinkedIdentities({
-        userAdapter: ctx.env.data.users,
-        tenant_id: tenantId,
-        primaryUserId: user_id,
-        sourceUserId: targetUserId,
-        email: userFields.email,
-        email_verified:
-          userFields.email_verified ?? targetUser.email_verified ?? false,
-      });
-    }
-
+    // Resolve which identity owns the password before any write, so a
+    // request rejected here (400) has not already removed or updated rows.
+    let passwordIdentity: { provider: string; user_id: string } | undefined;
     if (password) {
       // When updating password with a connection specified, use that connection
       // Otherwise, look for Username-Password-Authentication in the primary user's identities
-      let passwordIdentity;
-
       if (connection) {
         // If connection is specified and it's a password connection, use the target user
         if (isPasswordConnection) {
@@ -1131,7 +1102,67 @@ const patchByUser_id = defineRoute({
           });
         }
       }
+    }
 
+    // Drop the redundant passwordless secondaries only now, after every
+    // validation above has passed, so a later 409 can't leave the cluster
+    // short an identity. They must go before the write: the target taking
+    // their address would otherwise hit the (tenant_id, provider, email)
+    // unique index.
+    for (const redundant of redundantClusterMates) {
+      await ctx.env.data.users.remove(tenantId, redundant.user_id);
+      await logMessage(ctx, tenantId, {
+        type: LogTypes.SUCCESS_API_OPERATION,
+        description: `Removed redundant linked identity ${redundant.user_id} absorbed by email change`,
+        targetType: "identity",
+        targetId: user_id,
+      });
+    }
+
+    // `blocked` is a cluster-level flag: login and refresh-token checks read
+    // the resolved primary, so a block written onto a linked identity (when
+    // `connection` targets one) would silently not block anything. Apply it to
+    // the cluster root; every other field stays on the targeted identity.
+    const { blocked, ...identityFields } = userFields;
+    const blockOnRoot = blocked !== undefined && targetUserId !== user_id;
+
+    if (!blockOnRoot) {
+      await ctx.env.data.users.update(tenantId, targetUserId, userFields);
+    } else {
+      if (Object.keys(identityFields).length > 0) {
+        await ctx.env.data.users.update(tenantId, targetUserId, identityFields);
+      }
+      await ctx.env.data.users.update(tenantId, user_id, { blocked });
+    }
+
+    // Blocking a user terminates their sessions and refresh tokens (Auth0
+    // parity). Only fire on the transition into blocked, against the cluster
+    // root — and judged by the root's prior state, since that is where the
+    // flag lives — so a no-op re-block doesn't churn revocations.
+    if (blocked === true && !userToPatch.blocked) {
+      await revokeUserSessions(ctx, tenantId, user_id);
+    }
+
+    // Keep a merged user's login email consistent: when the email of one
+    // email-identified identity changes, propagate it to the cluster's other
+    // email-identified identities (username-password / passwordless-email) so a
+    // linked password account isn't left logging in with the old address. sms
+    // and social identifiers are never rewritten. `user_id` is the cluster root
+    // (patching a secondary is rejected with 404 above). See
+    // cascadeEmailToLinkedIdentities.
+    if (userFields.email && userFields.email !== targetUser.email) {
+      await cascadeEmailToLinkedIdentities({
+        userAdapter: ctx.env.data.users,
+        tenant_id: tenantId,
+        primaryUserId: user_id,
+        sourceUserId: targetUserId,
+        email: userFields.email,
+        email_verified:
+          userFields.email_verified ?? targetUser.email_verified ?? false,
+      });
+    }
+
+    if (password && passwordIdentity) {
       const userId = `${passwordIdentity.provider}|${passwordIdentity.user_id}`;
 
       // Mark old password as not current (for password history)
