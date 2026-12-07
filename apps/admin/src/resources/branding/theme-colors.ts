@@ -93,7 +93,6 @@ export const DEFAULT_DARK_COLORS: Record<string, string> = {
   widget_border: "#3F3F46",
 };
 
-export const DEFAULT_PAGE_BACKGROUND = "#F5F5F4";
 /** Dark page background of the AuthHero default theme. */
 export const DEFAULT_PAGE_BACKGROUND_DARK = "#111113";
 
@@ -427,11 +426,6 @@ export function completeLightColors(
   return out;
 }
 
-const sameColor = (a: unknown, b: unknown) =>
-  typeof a === "string" &&
-  typeof b === "string" &&
-  a.toLowerCase() === b.toLowerCase();
-
 /**
  * The dark colours the login page renders, as the server resolves them
  * (`darkColorsWithDefaults` in authhero): the tenant's own dark values over
@@ -468,9 +462,4 @@ export function fallbackDarkPageBackground(pageBackground?: {
     return pageBackground.background_color || undefined;
   }
   return DEFAULT_PAGE_BACKGROUND_DARK;
-}
-
-/** Whether `value` is the AuthHero dark default for colour `key`. */
-export function isDefaultDarkColor(key: string, value: unknown): boolean {
-  return sameColor(value, DEFAULT_DARK_COLORS[key]);
 }
