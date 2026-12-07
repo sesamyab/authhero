@@ -68,6 +68,7 @@ import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveDarkPageInputs } from "./dark-theme";
 import { isDarkModeToggleEnabled } from "../../helpers/dark-mode";
+import { resolvePoweredByLogo } from "../../constants/defaultBranding";
 import { buildHash } from "../../build-hash";
 import { createTranslation, getLocaleDisplayName } from "../../i18n";
 import { resolveLocaleFromContext } from "../../utils/locale";
@@ -915,6 +916,7 @@ export async function renderWidgetPageResponse(
     opts.branding,
   );
   const darkModeToggle = isDarkModeToggleEnabled(opts.branding);
+  const poweredByLogo = resolvePoweredByLogo(opts.poweredByLogo, opts.branding);
   // Path and query of this request: the language picker links back to it
   // with `ui_locales` swapped, keeping `state` and everything else.
   // withUiLocales keeps only the path and query of it.
@@ -954,7 +956,7 @@ export async function renderWidgetPageResponse(
         darkModeToggle,
         language: opts.language,
         availableLanguages: opts.availableLanguages,
-        poweredBy: opts.poweredByLogo,
+        poweredBy: poweredByLogo,
         termsAndConditionsUrl: legal.termsAndConditionsUrl,
         privacyUrl: legal.privacyUrl,
         currentUrl,
@@ -1016,7 +1018,7 @@ export async function renderWidgetPageResponse(
       theme={opts.theme}
       themePageBackground={opts.theme?.page_background}
       clientName={opts.clientName}
-      poweredByLogo={opts.poweredByLogo}
+      poweredByLogo={poweredByLogo}
       language={opts.language}
       availableLanguages={opts.availableLanguages}
       termsAndConditionsUrl={legal.termsAndConditionsUrl}

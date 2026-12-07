@@ -9,7 +9,8 @@ The built-in defaults are now AuthHero's own look instead of the previous purple
 
 - Palette: ink (`#18181B`) text and primary buttons on white with a warm grey page (`#F5F5F4`) in light mode; saffron (`#FFC93C`) buttons, links and focus on zinc surfaces (`#1C1C1F` card, `#111113` page) in dark mode. `DEFAULT_THEME` now has explicit `colors_dark` and a dark page background.
 - Logo, favicon and font (Familjen Grotesk, SIL Open Font License) are served by the package itself at `/assets/brand/*` and `/assets/fonts/*` (next to tenant uploads, not tied to a login version), and ship in `dist/assets/assets/` for deployments that serve static assets. No external CDN is used.
-- A tenant that stores neither branding nor a theme now shows the AuthHero logo on the login and error pages.
+- A tenant that stores neither branding nor a theme now shows the AuthHero logo on the login and error pages, and a "Powered by AuthHero" mark in the login footer (`/assets/brand/authhero-powered-by.svg`, with a dark variant).
+- The u2 login footer now also shows `branding.powered_by_logo_url` when the deployment sets no `poweredByLogo` in code; `poweredByLogo` still wins.
 
 Dark mode is now opt-in, and nothing is derived from the light colours:
 

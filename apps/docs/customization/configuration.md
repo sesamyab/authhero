@@ -99,6 +99,8 @@ const config: AuthHeroConfig = {
 This option is different from `powered_by_logo_url` in the branding API. The `poweredByLogo` config option is set in code at initialization time and applies to all tenants, while the branding API field is stored in the database per tenant. Use this config option when you want to enforce a consistent powered-by logo across all tenants.
 :::
 
+When `poweredByLogo` is not set, the login page footer shows the tenant's `branding.powered_by_logo_url`. A tenant that stores no branding or theme gets the built-in "Powered by AuthHero" mark (`/assets/brand/authhero-powered-by.svg`, with a dark variant, linking to authhero.net). Set `poweredByLogo` to replace it for all tenants, or store branding on the tenant (or its control plane) to drop it.
+
 ### `codeExecutor` (optional)
 
 A code executor for running user-authored code hooks in a sandboxed environment. If not provided, code hooks are silently skipped.

@@ -3,6 +3,8 @@ import {
   AUTHHERO_FAVICON_PATH,
   AUTHHERO_FONT_CSS_PATH,
   AUTHHERO_LOGO_PATH,
+  AUTHHERO_POWERED_BY_DARK_PATH,
+  AUTHHERO_POWERED_BY_PATH,
 } from "../routes/brand-assets";
 import {
   DEFAULT_LIGHT_COLORS,
@@ -26,6 +28,7 @@ export const DEFAULT_BRANDING: Branding = {
   },
   logo_url: AUTHHERO_LOGO_PATH,
   favicon_url: AUTHHERO_FAVICON_PATH,
+  powered_by_logo_url: AUTHHERO_POWERED_BY_PATH,
   font: {
     url: AUTHHERO_FONT_CSS_PATH,
   },
@@ -43,4 +46,37 @@ export function brandingOrDefault<B extends Branding>(
 ): B | Branding | null {
   if (branding) return branding;
   return theme ? null : DEFAULT_BRANDING;
+}
+
+export type PoweredByLogo = {
+  url: string;
+  darkUrl?: string;
+  alt: string;
+  href?: string;
+  height?: number;
+};
+
+/**
+ * The powered-by mark of the login page footer: the deployment's
+ * `poweredByLogo` (set in code) wins, then the branding's
+ * `powered_by_logo_url` (the built-in defaults carry the AuthHero mark,
+ * with a dark variant and a link).
+ */
+export function resolvePoweredByLogo(
+  configured: PoweredByLogo | undefined,
+  branding: Branding | null | undefined,
+): PoweredByLogo | undefined {
+  if (configured) return configured;
+  const url = branding?.powered_by_logo_url;
+  if (!url) return undefined;
+  if (url === AUTHHERO_POWERED_BY_PATH) {
+    return {
+      url,
+      darkUrl: AUTHHERO_POWERED_BY_DARK_PATH,
+      alt: "Powered by AuthHero",
+      href: "https://authhero.net",
+      height: 20,
+    };
+  }
+  return { url, alt: "Powered by" };
 }

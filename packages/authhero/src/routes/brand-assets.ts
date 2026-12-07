@@ -9,6 +9,9 @@ import { BRAND_ASSETS } from "../assets/brand-assets";
 export const AUTHHERO_LOGO_PATH = "/assets/brand/authhero-logo.svg";
 export const AUTHHERO_FAVICON_PATH = "/assets/brand/authhero-favicon.svg";
 export const AUTHHERO_FONT_CSS_PATH = "/assets/fonts/familjen-grotesk.css";
+export const AUTHHERO_POWERED_BY_PATH = "/assets/brand/authhero-powered-by.svg";
+export const AUTHHERO_POWERED_BY_DARK_PATH =
+  "/assets/brand/authhero-powered-by-dark.svg";
 
 const decoded = new Map<string, ArrayBuffer>();
 
@@ -25,7 +28,7 @@ function bytesOf(path: string, base64: string): ArrayBuffer {
 }
 
 /**
- * Serves the built-in AuthHero logo, favicon and font (`/assets/brand/*`,
+ * Serves the built-in AuthHero logo, favicon, powered-by mark and font (`/assets/brand/*`,
  * `/assets/fonts/*`). The same files ship in `dist/assets/assets/` for
  * deployments that serve `dist/assets` as static assets in front of the worker.
  */

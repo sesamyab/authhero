@@ -9,6 +9,7 @@ import { createAssetsApp } from "../../src/routes/assets";
 import {
   DEFAULT_BRANDING,
   brandingOrDefault,
+  resolvePoweredByLogo,
 } from "../../src/constants/defaultBranding";
 import {
   DEFAULT_THEME,
@@ -29,6 +30,8 @@ describe("built-in brand assets", () => {
     for (const [url, type] of [
       [DEFAULT_BRANDING.logo_url!, "image/svg+xml"],
       [DEFAULT_BRANDING.favicon_url!, "image/svg+xml"],
+      [DEFAULT_BRANDING.powered_by_logo_url!, "image/svg+xml"],
+      ["/assets/brand/authhero-powered-by-dark.svg", "image/svg+xml"],
       [DEFAULT_THEME.fonts.font_url, "text/css; charset=utf-8"],
       ["/assets/fonts/familjen-grotesk-latin-wght-normal.woff2", "font/woff2"],
     ] as const) {
@@ -55,6 +58,26 @@ describe("built-in brand assets", () => {
   it("uses no external CDN", () => {
     const urls = JSON.stringify([DEFAULT_BRANDING, DEFAULT_THEME]);
     expect(urls).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe("resolvePoweredByLogo", () => {
+  it("gives the defaults the AuthHero mark with a dark variant and link", () => {
+    expect(resolvePoweredByLogo(undefined, DEFAULT_BRANDING)).toEqual({
+      url: "/assets/brand/authhero-powered-by.svg",
+      darkUrl: "/assets/brand/authhero-powered-by-dark.svg",
+      alt: "Powered by AuthHero",
+      href: "https://authhero.net",
+      height: 20,
+    });
+  });
+  it("lets the deployment's poweredByLogo win, and shows none without one", () => {
+    const configured = { url: "https://example.com/p.svg", alt: "Example" };
+    expect(resolvePoweredByLogo(configured, DEFAULT_BRANDING)).toBe(configured);
+    expect(resolvePoweredByLogo(undefined, { colors: {} })).toBeUndefined();
+    expect(
+      resolvePoweredByLogo(undefined, { powered_by_logo_url: "/own.svg" }),
+    ).toEqual({ url: "/own.svg", alt: "Powered by" });
   });
 });
 

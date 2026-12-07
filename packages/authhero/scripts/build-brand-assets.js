@@ -2,7 +2,7 @@
  * Embeds the AuthHero default brand assets (src/assets/brand) in
  * src/assets/brand-assets.ts, so the server can serve them at /assets/brand/*
  * and /assets/fonts/* without a static-file handler. build-assets.js copies the same
- * files to dist/assets/u/ for deployments that serve static assets directly.
+ * files to dist/assets/assets/ for deployments that serve static assets directly.
  */
 const fs = require("fs");
 const path = require("path");
