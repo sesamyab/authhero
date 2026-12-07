@@ -17,6 +17,7 @@ import {
   withDefaultDarkValues,
 } from "../../src/constants/defaultTheme";
 import { applyOrganizationBranding } from "../../src/helpers/organization-branding";
+import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
 
 /** The /assets app as the server mounts it. */
 function assetApp() {
@@ -33,7 +34,7 @@ describe("built-in brand assets", () => {
       [DEFAULT_BRANDING.favicon_url!, "image/svg+xml"],
       [DEFAULT_BRANDING.powered_by_logo_url!, "image/svg+xml"],
       ["/assets/brand/authhero-powered-by-dark.svg", "image/svg+xml"],
-      [DEFAULT_THEME.fonts.font_url, "text/css; charset=utf-8"],
+      [DEFAULT_BRANDING.font!.url, "text/css; charset=utf-8"],
       ["/assets/fonts/familjen-grotesk-latin-wght-normal.woff2", "font/woff2"],
     ] as const) {
       const res = await app.request(url);
@@ -41,7 +42,7 @@ describe("built-in brand assets", () => {
       expect(res.headers.get("content-type")).toBe(type);
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
     }
-    const css = await (await app.request(DEFAULT_THEME.fonts.font_url)).text();
+    const css = await (await app.request(DEFAULT_BRANDING.font!.url)).text();
     expect(css).toContain('font-family: "ulp-font"');
     const font = await app.request(
       "/assets/fonts/familjen-grotesk-latin-wght-normal.woff2",
@@ -121,6 +122,32 @@ describe("withBuiltInBranding", () => {
     expect(withBuiltInBranding(null, null, false)).toBeNull();
     const own = { colors: { primary: "#ff0000" } };
     expect(withBuiltInBranding(own, null, false)).toBe(own);
+  });
+});
+
+describe("font of a tenant without a stored theme", () => {
+  // The routes fall back to DEFAULT_THEME, whose font must not win over the
+  // branding's (the widget resolves the theme font first).
+  const font = (
+    branding: Parameters<typeof withBuiltInBranding>[0],
+    on = true,
+  ) =>
+    resolveCustomFontUrl(
+      DEFAULT_THEME,
+      withBuiltInBranding(branding, null, on),
+    );
+
+  it("uses the built-in font by default", () => {
+    expect(font(null)).toBe(DEFAULT_BRANDING.font!.url);
+  });
+
+  it("uses the tenant's branding font", () => {
+    expect(font({ font: { url: "/own.css" } })).toBe("/own.css");
+  });
+
+  it("loads no font when the built-in assets are off", () => {
+    expect(font(null, false)).toBeUndefined();
+    expect(font({ font: { url: "/own.css" } }, false)).toBe("/own.css");
   });
 });
 

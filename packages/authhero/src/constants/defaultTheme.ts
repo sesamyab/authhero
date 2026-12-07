@@ -83,7 +83,11 @@ export const DEFAULT_THEME: Theme = {
       bold: true,
       size: 100,
     },
-    font_url: AUTHHERO_FONT_CSS_PATH,
+    // Empty on purpose: the built-in font comes from `withBuiltInBranding`
+    // (as `branding.font.url`), so a tenant's own branding font wins over it
+    // and `builtInBranding: false` leaves it out. A theme font would win over
+    // both.
+    font_url: "",
     input_labels: {
       bold: false,
       size: 100,
