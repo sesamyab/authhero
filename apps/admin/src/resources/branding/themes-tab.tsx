@@ -246,9 +246,9 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   const warnings = contrastWarnings(palette);
   if (!warnings.length) return null;
   return (
-    <Alert>
+    <Alert className="border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-50">
       <AlertTriangle className="h-4 w-4" />
-      <AlertDescription>
+      <AlertDescription className="text-sky-900 dark:text-sky-100">
         <div className="font-medium">
           Low contrast in the {scheme} palette (WCAG)
         </div>
