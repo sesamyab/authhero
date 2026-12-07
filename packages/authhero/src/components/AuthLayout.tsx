@@ -4,6 +4,7 @@ import { PropsWithChildren } from "hono/jsx";
 import cn from "classnames";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
+import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
 import {
   resolvePoweredByLogo,
   type PoweredByLogo,
@@ -33,6 +34,7 @@ const AuthLayout = ({
   poweredByLogo,
 }: PropsWithChildren<AuthLayoutProps>) => {
   const poweredBy = resolvePoweredByLogo(poweredByLogo, branding);
+  const fontUrl = resolveCustomFontUrl(theme, branding);
   const pageLayout = theme?.page_background?.page_layout || "center";
   const backgroundColor = theme?.page_background?.background_color || "#ffffff";
 
@@ -106,9 +108,7 @@ const AuthLayout = ({
         {branding?.favicon_url && (
           <link rel="icon" type="image/x-icon" href={branding.favicon_url} />
         )}
-        {theme?.fonts?.font_url && (
-          <link rel="stylesheet" href={theme.fonts.font_url} />
-        )}
+        {fontUrl && <link rel="stylesheet" href={fontUrl} />}
       </head>
 
       <body>
