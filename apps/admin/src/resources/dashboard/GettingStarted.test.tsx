@@ -116,9 +116,8 @@ describe("isBrandingConfigured", () => {
   it("does not count the defaults the server answers with", () => {
     expect(
       isBrandingConfigured({
-        logo_url:
-          "https://assets.sesamy.com/static/images/sesamy/logos/sesamy_logo_black.svg",
-        colors: { primary: "#7D68F4" },
+        logo_url: "/u/brand/authhero-logo.svg",
+        colors: { primary: "#18181B" },
       }),
     ).toBe(false);
     expect(isBrandingConfigured({})).toBe(false);

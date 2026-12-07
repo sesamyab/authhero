@@ -30,7 +30,7 @@ function buildPreviewVars(
     tenant?.friendly_name || tenant?.name || tenant?.id || "Your tenant";
   const supportUrl = tenant?.support_url || "https://support.example.com";
   const logo = branding?.logo_url || "";
-  const primaryColor = branding?.colors?.primary || "#7d68f4";
+  const primaryColor = branding?.colors?.primary || "#18181b";
 
   return {
     tenant: {
