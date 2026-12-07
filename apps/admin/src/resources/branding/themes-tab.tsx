@@ -304,7 +304,7 @@ function Group({
     <section
       aria-labelledby={`theme-group-${id}`}
       data-group={id}
-      className="flex flex-col gap-4 rounded-md border p-3"
+      className="flex flex-col gap-4 rounded-md border bg-card p-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -336,7 +336,10 @@ function Collapsible({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <section data-group={id} className="flex flex-col gap-4">
+    <section
+      data-group={id}
+      className="flex flex-col gap-4 rounded-md border bg-card p-3"
+    >
       <button
         type="button"
         className="flex items-center gap-2 text-left text-base font-semibold"
