@@ -178,4 +178,18 @@ describe("transformBranding with inheritance", () => {
     );
     expect(result.themes).toMatchObject({ displayName: "Mine" });
   });
+
+  it("saves Always light over an inherited dark scheme", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding" },
+      inheritance(false),
+    );
+    // What the color scheme select writes for "Always light".
+    const result = transformBranding(
+      { ...previous, dark_mode: "light", dark_mode_toggle: false },
+      { previousData: previous },
+    );
+    expect(result.dark_mode).toBe("light");
+    expect(result.dark_mode_toggle).toBe(false);
+  });
 });

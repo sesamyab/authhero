@@ -400,10 +400,19 @@ function Collapsible({
       data-group={id}
       className="flex flex-col gap-4 rounded-md border bg-card p-3"
     >
-      <button
-        type="button"
-        className="flex items-center gap-2 text-left text-base font-semibold"
+      {/* Not a <button>: a locked (disabled) theme fieldset would disable
+          it, and the section should still open to show its values. */}
+      <div
+        role="button"
+        tabIndex={0}
+        className="flex cursor-pointer items-center gap-2 text-left text-base font-semibold"
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
         aria-expanded={open}
         aria-controls={`theme-${id}`}
       >
@@ -413,7 +422,7 @@ function Collapsible({
           <ChevronRight className="h-4 w-4" />
         )}
         {title}
-      </button>
+      </div>
       <div
         id={`theme-${id}`}
         className={open ? "flex flex-col gap-4" : "hidden"}

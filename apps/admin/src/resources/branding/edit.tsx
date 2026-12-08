@@ -28,6 +28,7 @@ import {
   INHERITANCE_KEY,
   OWN_KEY,
   getInheritance,
+  getOwn,
   getPath,
 } from "./inheritance";
 import { ThemesTab } from "./themes-tab";
@@ -172,8 +173,9 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
 /**
  * One select for both `dark_mode` and `dark_mode_toggle`. The "On" choices
  * let visitors switch scheme; the "Always" ones lock it, which also hides the
- * theme switch from the page template. Off is stored as an unset `dark_mode`
- * (sent as null), leaving the toggle alone since it has no effect then.
+ * theme switch from the page template. "Always light" is stored as a locked
+ * light scheme (`light` + toggle off) rather than an unset `dark_mode`, which
+ * a child tenant would fill from its control plane's scheme.
  */
 const CHECK_DARK = " Check the dark colors under Theme.";
 /** What the selected colour scheme does, under the select. */
@@ -201,14 +203,12 @@ function DarkModeSelect() {
       emptyValue="off"
       format={(v: string | null | undefined) => darkModeChoice(v, toggle)}
       parse={(v: DarkModeChoice) =>
-        v === "off" ? "" : v.replace(/^always-/, "")
+        v === "off" ? "light" : v.replace(/^always-/, "")
       }
       onChange={(v: string) => {
-        if (v !== "off") {
-          setValue("dark_mode_toggle", !v.startsWith("always-"), {
-            shouldDirty: true,
-          });
-        }
+        setValue("dark_mode_toggle", v !== "off" && !v.startsWith("always-"), {
+          shouldDirty: true,
+        });
       }}
       helperText={DARK_MODE_HELP[choice]}
       choices={[
@@ -397,13 +397,16 @@ function BrandingRawJson() {
     [BUILT_IN_KEY]: _builtIn,
     ...stored
   } = record;
-  const data = inheritance
-    ? {
-        id: record.id,
-        ...inheritance.own_branding,
-        ...(inheritance.own.theme ? { themes: record.themes } : {}),
-      }
-    : stored;
+  // A theme the tenant doesn't store (inherited, or the built-in default
+  // the API fills in) is left out.
+  const ownsTheme = getOwn(record)?.theme !== false;
+  const { themes, ...storedBranding } = stored;
+  const data = {
+    ...(inheritance
+      ? { id: record.id, ...inheritance.own_branding }
+      : storedBranding),
+    ...(ownsTheme ? { themes } : {}),
+  };
   return (
     <div className="flex flex-col gap-2">
       {inheritance && (

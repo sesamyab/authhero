@@ -145,7 +145,7 @@ describe("ThemesTab grouping", () => {
 
   it("keeps the Auth0 compatibility fields last and collapsed, but mounted", () => {
     render(<Harness />);
-    const toggle = screen.getByText("Auth0 compatibility").closest("button")!;
+    const toggle = screen.getByRole("button", { name: "Auth0 compatibility" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const body = document.getElementById("theme-auth0-compat")!;
     expect(body.className).toContain("hidden");
@@ -247,6 +247,16 @@ describe("ThemesTab read-only", () => {
       'input[name="themes.colors.primary_button"], input',
     )!;
     expect(input.matches(":disabled")).toBe(true);
+  });
+
+  it("still opens the Auth0 compatibility section", () => {
+    render(<Harness readOnly />);
+    const toggle = screen.getByRole("button", { name: "Auth0 compatibility" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      document.getElementById("theme-auth0-compat")!.className,
+    ).not.toContain("hidden");
   });
 
   it("leaves the fields editable otherwise", () => {
