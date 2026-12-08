@@ -168,6 +168,40 @@ describe("scope-claims helper", () => {
       expect(getStandardClaim(user, "email_verified")).toBe(false);
     });
 
+    it("does not let a social identity vouch for the primary's address", () => {
+      const user: User = {
+        ...clusterUser,
+        identities: [
+          {
+            provider: "google-oauth2",
+            connection: "google-oauth2",
+            user_id: "social",
+            isSocial: true,
+            email: "person@example.com",
+            email_verified: true,
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "email_verified")).toBe(false);
+    });
+
+    it("counts a verified linked database identity", () => {
+      const user: User = {
+        ...clusterUser,
+        identities: [
+          {
+            provider: "auth2",
+            connection: "Username-Password-Authentication",
+            user_id: "db",
+            isSocial: false,
+            email: "person@example.com",
+            email_verified: true,
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "email_verified")).toBe(true);
+    });
+
     it("falls back to a linked database identity's username for preferred_username", () => {
       expect(getStandardClaim(clusterUser, "preferred_username")).toBe(
         "person",

@@ -41,6 +41,20 @@ function identityEmailVerified(identity: Identity): boolean {
 }
 
 /**
+ * Identities whose `email_verified` AuthHero proved itself: the passwordless
+ * `email` connection (a code or link sent to the address) and database
+ * identities (verification email/code). Social and enterprise identities only
+ * relay what their IdP asserts, and an explicitly linked one is not vetted, so
+ * they don't vouch for the primary's address.
+ */
+function isAuthHeroVerifiedIdentity(identity: Identity): boolean {
+  return (
+    identity.provider === "email" ||
+    isUsernamePasswordProvider(identity.provider)
+  );
+}
+
+/**
  * True when a linked identity verified the primary's own address. Only the
  * same address counts: a verified address must never vouch for another one.
  */
@@ -50,6 +64,7 @@ function linkedIdentityEmailVerified(user: User): boolean {
   return (user.identities ?? []).some((identity) => {
     const linkedEmail = identityEmail(identity);
     return (
+      isAuthHeroVerifiedIdentity(identity) &&
       linkedEmail !== undefined &&
       normalizeEmail(linkedEmail) === email &&
       identityEmailVerified(identity)
