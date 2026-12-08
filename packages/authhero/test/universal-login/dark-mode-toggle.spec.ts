@@ -193,3 +193,57 @@ describe("full-document template with dark_mode_toggle", () => {
     expect(html).not.toContain(FIXED);
   });
 });
+
+describe("dark-mode runtime script", () => {
+  /** Runs the page's inline `__ahDarkMode` script against a fake widget. */
+  function runRuntime(html: string, htmlClass: string) {
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((m) => m[1]!)
+      .find((s) => s.includes("window.__ahDarkMode=function"));
+    expect(script).toBeDefined();
+    const props = new Map<string, string>();
+    const widget = {
+      style: {
+        getPropertyValue: (k: string) => props.get(k) ?? "",
+        setProperty: (k: string, v: string) => props.set(k, v),
+        removeProperty: (k: string) => props.delete(k),
+      },
+    };
+    // The server renders the light colours on the widget.
+    props.set("--ah-color-primary", "#18181B");
+    const win: Record<string, unknown> = {};
+    const doc = {
+      cookie: "",
+      querySelector: () => widget,
+      documentElement: {
+        classList: { contains: (c: string) => c === htmlClass },
+      },
+    };
+    new Function("window", "document", "localStorage", script!)(win, doc, {
+      getItem: () => null,
+      removeItem: () => {},
+    });
+    return { props, setMode: win.__ahDarkMode as (m: string) => void };
+  }
+
+  it("keeps the server-rendered light colours in light mode", async () => {
+    const html = await render(
+      { dark_mode: "auto", colors: { primary: "#18181B" } },
+      undefined,
+    );
+    const { props } = runRuntime(html, "ah-light-mode");
+    expect(props.get("--ah-color-primary")).toBe("#18181B");
+  });
+
+  it("restores the light colours after switching dark and back", async () => {
+    const html = await render(
+      { dark_mode: "auto", colors: { primary: "#18181B" } },
+      undefined,
+    );
+    const { props, setMode } = runRuntime(html, "ah-light-mode");
+    setMode("dark");
+    expect(props.get("--ah-color-primary")).not.toBe("#18181B");
+    setMode("light");
+    expect(props.get("--ah-color-primary")).toBe("#18181B");
+  });
+});

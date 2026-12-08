@@ -201,6 +201,7 @@ export function AssetUrlInput({
           size="sm"
           className="h-auto p-0 text-muted-foreground hover:text-foreground"
           disabled={uploading}
+          data-upload
           onClick={() => fileRef.current?.click()}
         >
           {uploading ? (

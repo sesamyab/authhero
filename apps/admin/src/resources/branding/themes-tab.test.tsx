@@ -23,6 +23,20 @@ vi.mock("./asset-url-input", () => ({
   },
 }));
 vi.mock("./themes-raw", () => ({ ThemesRawEditor: () => null }));
+vi.mock("./unit-input", () => ({
+  UnitInput: ({
+    source,
+    boldSource,
+  }: {
+    source: string;
+    boldSource?: string;
+  }) => (
+    <>
+      <input data-testid={source} />
+      {boldSource && <input data-testid={boldSource} />}
+    </>
+  ),
+}));
 vi.mock("@/components/admin", () => {
   const Stub = ({ source }: { source: string }) => (
     <input data-testid={source} />
@@ -61,8 +75,10 @@ function Location() {
 }
 function Harness({
   onSchemeChange,
+  readOnly,
 }: {
   onSchemeChange?: (s: "light" | "dark") => void;
+  readOnly?: boolean;
 }) {
   form = useForm<Record<string, unknown>>({
     defaultValues: { themes: { colors: { ...light } } },
@@ -71,7 +87,7 @@ function Harness({
     <MemoryRouter>
       <Location />
       <FormProvider {...form}>
-        <ThemesTab onSchemeChange={onSchemeChange} />
+        <ThemesTab onSchemeChange={onSchemeChange} readOnly={readOnly} />
       </FormProvider>
     </MemoryRouter>
   );
@@ -93,7 +109,6 @@ describe("ThemesTab grouping", () => {
       "widget",
       "controls",
       "typography",
-      "other",
       "auth0-compat",
     ]);
 
@@ -112,7 +127,6 @@ describe("ThemesTab grouping", () => {
     has("typography", "themes.fonts.font_url");
     has("typography", "themes.fonts.title.size");
     has("typography", "themes.fonts.links_style");
-    has("other", "themes.colors.captcha_widget_theme");
     has("auth0-compat", "themes.widget.header_text_alignment");
   });
 
@@ -144,13 +158,13 @@ describe("ThemesTab grouping", () => {
     expect(body.className).not.toContain("hidden");
   });
 
-  it("keeps the logo placement and links to the Universal Login template", () => {
+  it("links the page group to the Universal Login template", () => {
     render(<Harness />);
     expect(
-      within(group("page")).getByTestId(
+      within(group("page")).queryByTestId(
         "themes.page_background.logo_placement",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     fireEvent.click(
       within(group("page")).getByText("Universal Login template"),
     );
@@ -187,9 +201,7 @@ describe("ThemesTab colors", () => {
       Object.values(form.getValues("themes.colors_dark") ?? {}).filter(Boolean),
     ).toEqual([]);
     expect(screen.queryByText(/Generate/)).toBeNull();
-    expect(
-      screen.getByText(/nothing is derived from the light colors/),
-    ).toBeTruthy();
+    expect(screen.getByText(/not your light colors/)).toBeTruthy();
   });
 
   it("survives setting and clearing a theme logo (stable hook order)", () => {
@@ -216,12 +228,29 @@ describe("ThemesTab colors", () => {
     fireEvent.change(screen.getByTestId("themes.colors_dark.input_border"), {
       target: { value: "#0000FF" },
     });
-    fireEvent.click(
-      screen.getByLabelText("Reset general dark colors to default"),
-    );
+    fireEvent.click(screen.getByLabelText("Reset general dark colors"));
     expect(form.getValues("themes.colors_dark.primary_button")).toBe("");
     expect(form.getValues("themes.colors_dark.icons")).toBe("");
     // Another group's override is left alone.
     expect(form.getValues("themes.colors_dark.input_border")).toBe("#0000FF");
+  });
+});
+
+describe("ThemesTab read-only", () => {
+  it("disables every field of an inherited theme", () => {
+    render(<Harness readOnly />);
+    const fieldset = screen.getByRole("group", {
+      name: "Inherited theme (read-only)",
+    }) as HTMLFieldSetElement;
+    expect(fieldset.disabled).toBe(true);
+    const input = fieldset.querySelector<HTMLInputElement>(
+      'input[name="themes.colors.primary_button"], input',
+    )!;
+    expect(input.matches(":disabled")).toBe(true);
+  });
+
+  it("leaves the fields editable otherwise", () => {
+    render(<Harness />);
+    expect(document.querySelector("fieldset")?.disabled).toBe(false);
   });
 });

@@ -363,9 +363,10 @@ function buildFixedModeScript(mode: "light" | "dark"): string {
 function buildDarkModeRuntimeScript(darkVarsJson: string): string {
   return `(function(){
 try{var p=localStorage.getItem('ah-dark-mode');if(p!==null&&!document.cookie.match(/ah-dark-mode=/)){var v=p==='1'?'dark':'light';document.cookie='ah-dark-mode='+v+';path=/;max-age=31536000;SameSite=Lax';localStorage.removeItem('ah-dark-mode')}}catch(e){}
-var dv=${darkVarsJson};
-function apply(w){for(var k in dv)w.style.setProperty(k,dv[k])}
-function remove(w){for(var k in dv)w.style.removeProperty(k)}
+var dv=${darkVarsJson};var lv=null;
+function snap(w){if(lv)return;lv={};for(var k in dv)lv[k]=w.style.getPropertyValue(k)}
+function apply(w){snap(w);for(var k in dv)w.style.setProperty(k,dv[k])}
+function remove(w){snap(w);for(var k in dv){if(lv[k])w.style.setProperty(k,lv[k]);else w.style.removeProperty(k)}}
 window.__ahDarkMode=function(mode){
 var w=document.querySelector('authhero-widget');if(!w)return;
 if(mode==='dark'){apply(w)}

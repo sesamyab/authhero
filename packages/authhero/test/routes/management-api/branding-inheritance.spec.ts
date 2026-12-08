@@ -262,6 +262,23 @@ describe("branding inheritance in the management API", () => {
     expect(html).toContain("#c0ffee");
   });
 
+  it("previews sparse colors without primary, keeping the inherited primary", async () => {
+    const { request, env } = await setup();
+    await env.data.branding.set(CP, { colors: { primary: "#123abc" } });
+    const response = await request(
+      CHILD,
+      "/templates/universal-login/preview",
+      {
+        method: "POST",
+        body: { branding: { colors: { page_background: "#abcdef" } } },
+      },
+    );
+    expect(response.status).toBe(200);
+    const html = (await response.text()).toLowerCase();
+    expect(html).toContain("#abcdef");
+    expect(html).toContain("--ah-color-primary: #123abc");
+  });
+
   it("previews a cleared logo with the inherited theme's logo", async () => {
     const { request, env } = await setup();
     await env.data.themes.create(

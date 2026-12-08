@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRecordContext } from "ra-core";
-import { useWatch } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  BooleanInput,
+  Breadcrumb,
+  BreadcrumbPage,
   Edit,
-  SelectInput,
   SimpleForm,
   TextInput,
 } from "@/components/admin";
+import { SelectInput } from "./select-input";
+import { UnitInput } from "./unit-input";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
@@ -21,16 +23,26 @@ import {
   builtInAssetsApply,
   usesBuiltInColor,
 } from "./built-in";
-import { getInheritance, getPath } from "./inheritance";
-import { ThemesTab, UniversalLoginLink } from "./themes-tab";
+import {
+  BUILT_IN_KEY,
+  INHERITANCE_KEY,
+  OWN_KEY,
+  getInheritance,
+  getPath,
+} from "./inheritance";
+import { ThemesTab } from "./themes-tab";
+import { darkModeChoice, type DarkModeChoice } from "./dark-mode";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
 import { BrandingPreview } from "./preview";
-import { RawJsonTab } from "@/common/RawJsonTab";
+import { JsonOutput } from "@/common/JsonOutput";
 import {
   BrandingSharingField,
   InheritedLabel,
   InheritedRowNotice,
+  useInheritsRow,
+  useThemeLabel,
+  useThemeSource,
 } from "./inherited-field";
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
@@ -42,18 +54,78 @@ function builtInSwatch(builtIn: boolean, color: string) {
     : {};
 }
 
+/**
+ * The theme's value shown in a Style colour field it overrides (a theme wins
+ * over branding at runtime), with a note when the field's own value is unused.
+ */
+function themeSwatch(
+  themeValue: string | undefined,
+  ownValue: string | undefined,
+  what: string,
+  themeLabel: string,
+  inheritedFrom?: string,
+) {
+  if (!themeValue) return undefined;
+  const theme = inheritedFrom
+    ? `the ${what} of the theme inherited from ${inheritedFrom}`
+    : `the theme's ${what}`;
+  return {
+    effectiveValue: themeValue,
+    effectiveLabel: themeLabel,
+    helperText: ownValue
+      ? `Not used: ${theme} wins. Change it on the Theme tab.`
+      : `${theme.charAt(0).toUpperCase()}${theme.slice(1)}. Change it on the Theme tab.`,
+  };
+}
+
 function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
-  const type = useWatch({ name: "colors.page_background.type" }) as
-    | string
-    | undefined;
+  const [type, themeColor, themeImage, start] = useWatch({
+    name: [
+      "colors.page_background.type",
+      "themes.page_background.background_color",
+      "themes.page_background.background_image_url",
+      "colors.page_background.start",
+    ],
+  }) as (string | undefined)[];
+  const inheritedStart = getPath(
+    getInheritance(useRecordContext())?.inherited.branding,
+    "colors.page_background.start",
+  );
   const isGradient = type === "linear-gradient" || type === "gradient";
+  const startLabel = isGradient ? "Start color" : "Color";
+  const themeLabel = useThemeLabel();
+  const { inherited: themeInherited, from } = useThemeSource();
+  // As at runtime: the tenant's own background wins over an inherited theme.
+  const ownStart = !!start && start !== inheritedStart;
+  const ownWins = themeInherited && ownStart && !!(themeColor || themeImage);
+  const themeWins = !!(themeColor || themeImage) && !ownWins;
+  // While the theme's colour wins and the tenant has no start colour of its
+  // own, the field shows the theme's and an "Inherited" pill is beside the point.
+  const plainStartLabel = !!themeColor && themeWins && !ownStart;
 
   return (
     <div className="flex flex-col gap-3 rounded-md border p-3">
-      <div className="text-sm font-medium">Page Background</div>
+      <div className="text-sm font-medium">Page background</div>
+      {ownWins && (
+        <p className="text-xs text-muted-foreground">
+          This tenant&apos;s page background wins over the one in {from}
+          &apos;s theme.
+        </p>
+      )}
+      {themeWins && (
+        <p className="text-xs text-muted-foreground">
+          {from
+            ? `The page background of the theme inherited from ${from}`
+            : "The theme's page background"}
+          {themeImage ? " (with its background image)" : ""} is used. Change it
+          on the Theme tab; the values below only apply where the theme leaves
+          it empty.
+        </p>
+      )}
       <SelectInput
         source="colors.page_background.type"
         label="Type"
+        emptyText="Solid"
         choices={[
           { id: "solid", name: "Solid" },
           { id: "linear-gradient", name: "Gradient" },
@@ -61,11 +133,19 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
       />
       <ColorInput
         source="colors.page_background.start"
-        {...builtInSwatch(builtIn, BUILT_IN_PAGE_BACKGROUND_COLOR)}
+        {...(themeColor && themeWins
+          ? { effectiveValue: themeColor, effectiveLabel: themeLabel }
+          : themeWins
+            ? {}
+            : builtInSwatch(builtIn, BUILT_IN_PAGE_BACKGROUND_COLOR))}
         label={
-          <InheritedLabel source="colors.page_background.start">
-            {isGradient ? "Start color" : "Color"}
-          </InheritedLabel>
+          plainStartLabel ? (
+            startLabel
+          ) : (
+            <InheritedLabel source="colors.page_background.start">
+              {startLabel}
+            </InheritedLabel>
+          )
         }
       />
       {isGradient && (
@@ -78,10 +158,10 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
               </InheritedLabel>
             }
           />
-          <TextInput
+          <UnitInput
             source="colors.page_background.angle_deg"
-            label="Gradient angle (deg)"
-            type="number"
+            label="Gradient angle"
+            unit="°"
           />
         </>
       )}
@@ -89,21 +169,73 @@ function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
   );
 }
 
-function StyleTab() {
+/**
+ * One select for both `dark_mode` and `dark_mode_toggle`. The "On" choices
+ * let visitors switch scheme; the "Always" ones lock it, which also hides the
+ * theme switch from the page template. Off is stored as an unset `dark_mode`
+ * (sent as null), leaving the toggle alone since it has no effect then.
+ */
+const CHECK_DARK = " Check the dark colors under Theme.";
+/** What the selected colour scheme does, under the select. */
+const DARK_MODE_HELP: Record<DarkModeChoice, string> = {
+  off: "No dark scheme and no theme switch. The On choices add a switch so visitors can pick light or dark; the other Always choices lock the scheme.",
+  auto: `Follows the visitor's system, with a theme switch to change it.${CHECK_DARK}`,
+  light: `Starts light, with a theme switch to change it.${CHECK_DARK}`,
+  dark: `Starts dark, with a theme switch to change it.${CHECK_DARK}`,
+  "always-auto": `Follows the visitor's system, with no theme switch.${CHECK_DARK}`,
+  "always-dark": `Always dark, with no theme switch.${CHECK_DARK}`,
+};
+
+function DarkModeSelect() {
+  const toggle = useWatch({ name: "dark_mode_toggle" }) as
+    | boolean
+    | null
+    | undefined;
   const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
+  const choice = darkModeChoice(darkMode, toggle);
+  const { setValue } = useFormContext();
+  return (
+    <SelectInput
+      source="dark_mode"
+      label={<InheritedLabel source="dark_mode">Color scheme</InheritedLabel>}
+      emptyValue="off"
+      format={(v: string | null | undefined) => darkModeChoice(v, toggle)}
+      parse={(v: DarkModeChoice) =>
+        v === "off" ? "" : v.replace(/^always-/, "")
+      }
+      onChange={(v: string) => {
+        if (v !== "off") {
+          setValue("dark_mode_toggle", !v.startsWith("always-"), {
+            shouldDirty: true,
+          });
+        }
+      }}
+      helperText={DARK_MODE_HELP[choice]}
+      choices={[
+        { id: "off", name: "Always light" },
+        { id: "auto", name: "On, follow the visitor's system" },
+        { id: "light", name: "On, start light" },
+        { id: "dark", name: "On, start dark" },
+        { id: "always-auto", name: "Always follow the visitor's system" },
+        { id: "always-dark", name: "Always dark" },
+      ]}
+    />
+  );
+}
+
+function StyleTab() {
   // Empty asset fields show the built-in AuthHero asset the login page uses
   // for them; empty colours show the built-in theme's while no theme is set.
   const record = useRecordContext();
-  // From the stored record, not the live form value, so the switch stays
-  // put (and the click can be undone) after it is turned back on.
-  const lockStored = record?.dark_mode_toggle === false;
   const builtInPrimary = usesBuiltInColor(record, "colors.primary");
   const builtInPageBackground = usesBuiltInColor(
     record,
     "colors.page_background.start",
   );
   const builtInAssets = builtInAssetsApply(record);
-  const inheritedBranding = getInheritance(record)?.inherited.branding;
+  const inheritance = getInheritance(record);
+  const inheritedBranding = inheritance?.inherited.branding;
+  const inheritedFrom = inheritance?.control_plane_tenant_id ?? undefined;
   // A theme's logo and font win over the branding's (and the built-in ones).
   const themeLogo = useWatch({ name: "themes.widget.logo_url" }) as
     | string
@@ -111,10 +243,33 @@ function StyleTab() {
   const themeFont = useWatch({ name: "themes.fonts.font_url" }) as
     | string
     | undefined;
-  // What an empty field renders as: the control plane's value (after a
-  // Clear), else the built-in asset.
+  const [themePrimary, primary] = useWatch({
+    name: ["themes.colors.primary_button", "colors.primary"],
+  }) as (string | undefined)[];
+  // The tenant's own primary, not one it shows because it inherits it.
+  const ownPrimary =
+    primary && primary !== getPath(inheritedBranding, "colors.primary")
+      ? primary
+      : undefined;
+  const themeLabel = useThemeLabel();
+  const { inherited: themeInherited, from: themeFrom } = useThemeSource();
+  // As at runtime: the tenant's own primary wins over an inherited theme.
+  const ownPrimaryWins = themeInherited && !!ownPrimary && !!themePrimary;
+  const primarySwatch = ownPrimaryWins
+    ? undefined
+    : themeSwatch(
+        themePrimary,
+        ownPrimary,
+        "primary button color",
+        themeLabel,
+        themeFrom,
+      );
+  // What an empty field renders as: the theme's value, else the control
+  // plane's (after a Clear), else the built-in asset.
   const fallback = (path: string, url: string, themeOverride?: string) => {
-    if (themeOverride) return {};
+    if (themeOverride) {
+      return { fallbackValue: themeOverride, fallbackLabel: themeLabel };
+    }
     const inherited = getPath(inheritedBranding, path);
     if (typeof inherited === "string" && inherited !== "") {
       return { fallbackValue: inherited, fallbackLabel: "Inherited" };
@@ -126,20 +281,35 @@ function StyleTab() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
-      <ColorInput
-        source="colors.primary"
-        {...builtInSwatch(builtInPrimary, BUILT_IN_PRIMARY_COLOR)}
-        label={
-          <InheritedLabel source="colors.primary">Primary color</InheritedLabel>
-        }
-      />
+      <div className="flex flex-col gap-4 rounded-md border p-3">
+        <div className="text-sm font-medium">Colors</div>
+        <ColorInput
+          source="colors.primary"
+          {...(primarySwatch ??
+            (ownPrimaryWins
+              ? {
+                  helperText: `Wins over the primary button color of ${themeFrom}'s theme.`,
+                }
+              : builtInSwatch(builtInPrimary, BUILT_IN_PRIMARY_COLOR)))}
+          label={
+            // While the theme's colour wins, an inherited branding primary
+            // is beside the point: the field shows the theme's.
+            primarySwatch && !ownPrimary ? (
+              "Primary color"
+            ) : (
+              <InheritedLabel source="colors.primary">
+                Primary color
+              </InheritedLabel>
+            )
+          }
+        />
+        <DarkModeSelect />
+      </div>
       <PageBackgroundFields builtIn={builtInPageBackground} />
       <div className="flex flex-col gap-4 rounded-md border p-3">
         <div className="text-sm font-medium">Assets</div>
         <p className="text-xs text-muted-foreground">
-          When a theme exists it wins: the logo and page background below are
-          only used where the Themes tab leaves them empty. Edit light and dark
-          variants of the logo and background on the Themes tab.
+          The dark logo and the background images are edited on the Theme tab.
         </p>
         <AssetUrlInput
           source="favicon_url"
@@ -195,6 +365,8 @@ function StyleTab() {
           Default terms and privacy links shown on the login page. An
           application can override them with its own terms of service and
           privacy policy URLs.
+          {inheritedFrom &&
+            ` They are not inherited from ${inheritedFrom}: each tenant sets its own.`}
         </p>
         <TextInput
           source="terms_url"
@@ -207,37 +379,40 @@ function StyleTab() {
           parse={keepEmptyString}
         />
       </div>
-      <div className="flex flex-col gap-4 rounded-md border p-3">
-        <div className="text-sm font-medium">Color scheme</div>
-        <SelectInput
-          source="dark_mode"
-          label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
-          emptyText="Off (light only)"
-          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its dark colors under Themes."
-          choices={[
-            { id: "auto", name: "On, follow the visitor's system" },
-            { id: "light", name: "On, start light" },
-            { id: "dark", name: "On, start dark" },
-          ]}
-        />
-        {/* Also shown for a stored `false` with dark mode off, so a lock
-            set earlier stays visible and can be undone. */}
-        {(darkMode || lockStored) && (
-          <BooleanInput
-            source="dark_mode_toggle"
-            label="Let visitors choose light or dark"
-            // Unset means enabled while dark mode is on, matching the server.
-            // BooleanInput otherwise defaults a missing value to false.
-            defaultValue={true}
-            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden."
-          />
-        )}
+    </div>
+  );
+}
+
+/**
+ * The branding as the tenant stores it: without the form's bookkeeping and,
+ * for a tenant that inherits, without the values it inherits.
+ */
+function BrandingRawJson() {
+  const record = useRecordContext();
+  if (!record) return null;
+  const inheritance = getInheritance(record);
+  const {
+    [INHERITANCE_KEY]: _inheritance,
+    [OWN_KEY]: _own,
+    [BUILT_IN_KEY]: _builtIn,
+    ...stored
+  } = record;
+  const data = inheritance
+    ? {
+        id: record.id,
+        ...inheritance.own_branding,
+        ...(inheritance.own.theme ? { themes: record.themes } : {}),
+      }
+    : stored;
+  return (
+    <div className="flex flex-col gap-2">
+      {inheritance && (
         <p className="text-xs text-muted-foreground">
-          To only hide the theme switch and keep visitors&apos; choices, remove
-          it from the{" "}
-          <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+          What this tenant stores. Values it inherits from{" "}
+          {inheritance.control_plane_tenant_id} are left out.
         </p>
-      </div>
+      )}
+      <JsonOutput data={data} filename="branding" />
     </div>
   );
 }
@@ -266,7 +441,7 @@ function PreviewColumn({
       {reusesLightLogo && (
         <p role="note" className="text-xs text-muted-foreground">
           The dark preview uses the light logo. A dark logo is hard to see on a
-          dark card; set one under Themes &gt; Page &gt; Logo URL (dark).
+          dark card; set one under Theme &gt; Page &gt; Logo URL (dark).
         </p>
       )}
     </div>
@@ -279,6 +454,17 @@ function BrandingFormContent() {
   // Below `lg` there is no room for the side column, so the preview is
   // stacked under the tabs behind a toggle instead.
   const [showStackedPreview, setShowStackedPreview] = useState(false);
+  // An inherited theme or template is read-only until "Customize".
+  const [customizeTheme, setCustomizeTheme] = useState(false);
+  const [customizeTemplate, setCustomizeTemplate] = useState(false);
+  const inheritsTheme = useInheritsRow("theme");
+  const inheritsTemplate = useInheritsRow("template");
+  // Back to inheriting (after "Reset to inherited"): lock the tab again.
+  useEffect(() => {
+    if (inheritsTheme) setCustomizeTheme(false);
+  }, [inheritsTheme]);
+  const themeLocked = inheritsTheme && !customizeTheme;
+  const templateLocked = inheritsTemplate && !customizeTemplate;
   return (
     <div className="flex w-full gap-6 [&_input:not([type=color])]:bg-white dark:[&_input:not([type=color])]:bg-input/30 [&_button[data-slot=select-trigger]]:bg-white dark:[&_button[data-slot=select-trigger]]:bg-input/30 [&_div.rounded-md.border.p-3]:bg-white dark:[&_div.rounded-md.border.p-3]:bg-transparent dark:[&_.text-muted-foreground]:text-foreground/80 dark:[&_div.border]:border-foreground/25 dark:[&_input]:border-foreground/30 dark:[&_button[data-slot=select-trigger]]:border-foreground/30 [&_h3]:text-foreground [&_h4]:text-foreground [&_label]:text-foreground">
       <div className="min-w-0 flex-1">
@@ -304,9 +490,9 @@ function BrandingFormContent() {
           )}
         </div>
         <UrlTabs defaultValue="style">
-          <TabsList className="h-auto max-w-full flex-wrap justify-start">
+          <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
             <TabsTrigger value="style">Style</TabsTrigger>
-            <TabsTrigger value="themes">Themes</TabsTrigger>
+            <TabsTrigger value="themes">Theme</TabsTrigger>
             <TabsTrigger value="universal-login">Universal Login</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
@@ -314,15 +500,23 @@ function BrandingFormContent() {
             <StyleTab />
           </TabsContent>
           <TabsContent value="themes" className="mt-4">
-            <InheritedRowNotice kind="theme" />
-            <ThemesTab onSchemeChange={setScheme} />
+            <InheritedRowNotice
+              kind="theme"
+              locked={themeLocked}
+              onCustomize={() => setCustomizeTheme(true)}
+            />
+            <ThemesTab onSchemeChange={setScheme} readOnly={themeLocked} />
           </TabsContent>
           <TabsContent value="universal-login" className="mt-4">
-            <InheritedRowNotice kind="template" />
-            <UniversalLoginTab />
+            <InheritedRowNotice
+              kind="template"
+              locked={templateLocked}
+              onCustomize={() => setCustomizeTemplate(true)}
+            />
+            <UniversalLoginTab readOnly={templateLocked} />
           </TabsContent>
           <TabsContent value="raw" className="mt-4">
-            <RawJsonTab />
+            <BrandingRawJson />
           </TabsContent>
         </UrlTabs>
       </div>
@@ -342,7 +536,16 @@ export function BrandingEdit() {
       redirect={false}
       title="Branding"
       transform={transformBranding}
+      // Branding is a per-tenant singleton with no DELETE endpoint, so the
+      // default Delete action only produced a 404.
+      actions={false}
+      // A singleton has no list to go back to and its id ("branding") means
+      // nothing to the user, so the breadcrumb is just the page name.
+      disableBreadcrumb
     >
+      <Breadcrumb>
+        <BreadcrumbPage>Branding</BreadcrumbPage>
+      </Breadcrumb>
       <SimpleForm className="max-w-none">
         <BrandingFormContent />
       </SimpleForm>
