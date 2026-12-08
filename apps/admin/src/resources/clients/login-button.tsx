@@ -17,7 +17,7 @@ interface CustomDomainRecord {
 // The auth server the admin is connected to also serves /authorize, so the
 // tenant's API base (with its subdomain when the domain config uses them) is
 // the login base when the tenant has no ready custom domain.
-function getTokenBaseUrl(tenantId: string): string | null {
+export function getTokenBaseUrl(tenantId: string): string | null {
   const domain = getSelectedDomainFromStorage();
   const base = resolveTenantApiBase(tenantId, domain || undefined);
   return base ? base.replace(/\/+$/, "") : null;

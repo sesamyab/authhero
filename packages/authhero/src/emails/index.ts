@@ -63,6 +63,20 @@ function resolveTenantId(ctx: RequestContext, tenantId?: string): string {
   return resolved;
 }
 
+/**
+ * The email footer copyright line. Falls back to the tenant id when the
+ * tenant has no friendly name, so the line never renders as "© . ...".
+ */
+function copyrightLine(
+  tenant: { id: string; friendly_name?: string },
+  options: Record<string, unknown>,
+): string {
+  return t("copyright", {
+    ...options,
+    vendorName: tenant.friendly_name || tenant.id,
+  });
+}
+
 // 5 days, matches the Auth0 default for email-verification tickets and the
 // management API's POST /api/v2/tickets/email-verification.
 const EMAIL_VERIFICATION_TICKET_TTL_SEC = 432000;
@@ -518,7 +532,7 @@ export async function sendResetPassword(
     supportInfo: t("support_info", options),
     contact_us: t("contact_us", options),
     contactUs: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
     tenantName: tenant.friendly_name,
   };
 
@@ -592,7 +606,7 @@ export async function sendResetPasswordCode(
     supportInfo: t("support_info", options),
     contact_us: t("contact_us", options),
     contactUs: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -694,7 +708,7 @@ export async function sendCode(
       support_info: t("support_info", options),
       contactUs: t("contact_us", options),
       contact_us: t("contact_us", options),
-      copyright: t("copyright", options),
+      copyright: copyrightLine(tenant, options),
     };
 
     await sendTemplatedEmail(ctx, {
@@ -813,7 +827,7 @@ export async function sendLink(
       support_info: t("support_info", options),
       contactUs: t("contact_us", options),
       contact_us: t("contact_us", options),
-      copyright: t("copyright", options),
+      copyright: copyrightLine(tenant, options),
     };
 
     await sendTemplatedEmail(ctx, {
@@ -954,7 +968,7 @@ export async function sendValidateEmailAddress(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -1033,7 +1047,7 @@ export async function sendEmailVerificationCode(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -1127,7 +1141,7 @@ export async function sendSignupValidateEmailAddress(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   await sendTemplatedEmail(ctx, {
@@ -1217,7 +1231,7 @@ export async function sendInvitation(
     support_info: t("support_info", tOpts),
     contactUs: t("contact_us", tOpts),
     contact_us: t("contact_us", tOpts),
-    copyright: t("copyright", tOpts),
+    copyright: copyrightLine(tenant, tOpts),
   };
 
   await sendTemplatedEmail(
@@ -1348,7 +1362,7 @@ export async function sendTestEmail(
     }),
     support_info: t("support_info", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   const liquid = getLiquid();

@@ -106,6 +106,25 @@ describe("Email Functions", () => {
       expect(email.data.logo).toBe("");
       expect(email.data.buttonColor).toBe("#18181B");
     });
+
+    it("uses the tenant name in the copyright line and no fallback support URL", async () => {
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.data.copyright).toBe("© Test Tenant. All rights reserved.");
+      expect(email.data.supportUrl).toBe("");
+    });
+
+    it("falls back to the tenant id in the copyright line when the tenant has no name", async () => {
+      await testServer.env.data.tenants.update("tenantId", {
+        friendly_name: "",
+      });
+
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.data.copyright).toBe("© tenantId. All rights reserved.");
+    });
   });
 
   describe("sendCode", () => {
