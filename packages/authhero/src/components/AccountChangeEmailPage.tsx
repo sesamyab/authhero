@@ -63,7 +63,7 @@ const AccountChangeEmailPage: FC<Props> = (params) => {
             <Icon className="text-xs" name="arrow-right" />
           </Button>
           <div className="my-4 flex space-x-2 text-sm text-[#B2B2B2]">
-            <span className="uicon-info-bubble text-base"></span>
+            <Icon className="text-base" name="info-bubble" />
             <div className="text-sm text-gray-300 md:text-sm">
               {i18next.t("new_email_code_info")}
             </div>
