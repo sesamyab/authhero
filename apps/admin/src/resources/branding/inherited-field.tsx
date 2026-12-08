@@ -37,6 +37,7 @@ export function InheritedLabel({
   const inheritance = getInheritance(record);
   const value = useWatch({ name: source });
   const favicon = useWatch({ name: "favicon_url" });
+  const toggle = useWatch({ name: "dark_mode_toggle" });
   const { setValue } = useFormContext();
   let inherited = inheritance
     ? getPath(inheritance.inherited.branding, source)
@@ -55,8 +56,15 @@ export function InheritedLabel({
 
   if (!inheritance || isUnset(inherited)) return <>{children}</>;
 
+  // The color scheme and its theme switch are one choice: an overridden
+  // switch (unset means on) overrides the scheme too.
+  const switchOverridden =
+    source === "dark_mode" &&
+    (toggle !== false) !==
+      (getPath(inheritance.inherited.branding, "dark_mode_toggle") !== false);
   const isInherited =
-    isUnset(value) || JSON.stringify(value) === JSON.stringify(inherited);
+    !switchOverridden &&
+    (isUnset(value) || JSON.stringify(value) === JSON.stringify(inherited));
   return (
     <span className="inline-flex items-center gap-2">
       {children}
