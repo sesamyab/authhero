@@ -168,6 +168,29 @@ describe("scope-claims helper", () => {
       expect(getStandardClaim(user, "email_verified")).toBe(false);
     });
 
+    it("ignores the primary's own (possibly stale) identity entry", () => {
+      // A login-time profile sync can flip the primary's email_verified to
+      // false while `identities` still holds the earlier `true`.
+      const user: User = {
+        ...clusterUser,
+        user_id: "email|primary",
+        provider: "email",
+        connection: "email",
+        email_verified: false,
+        identities: [
+          {
+            provider: "email",
+            connection: "email",
+            user_id: "primary",
+            isSocial: false,
+            email: "person@example.com",
+            email_verified: true,
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "email_verified")).toBe(false);
+    });
+
     it("does not let a social identity vouch for the primary's address", () => {
       const user: User = {
         ...clusterUser,

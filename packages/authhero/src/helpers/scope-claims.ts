@@ -41,6 +41,21 @@ function identityEmailVerified(identity: Identity): boolean {
 }
 
 /**
+ * The cluster's linked identities, without the primary's own entry. Adapters
+ * list the primary first in `user.identities`, and that entry can be stale:
+ * a login-time profile sync updates the user's fields but keeps the identity
+ * array it loaded (see `getOrCreateUserByProvider`). The primary's own values
+ * come from `user` itself.
+ */
+function linkedIdentities(user: User): Identity[] {
+  return (user.identities ?? []).filter(
+    (identity) =>
+      !(identity as { isPrimary?: boolean }).isPrimary &&
+      `${identity.provider}|${identity.user_id}` !== user.user_id,
+  );
+}
+
+/**
  * Identities whose `email_verified` AuthHero proved itself: the passwordless
  * `email` connection (a code or link sent to the address) and database
  * identities (verification email/code). Social and enterprise identities only
@@ -61,7 +76,7 @@ function isAuthHeroVerifiedIdentity(identity: Identity): boolean {
 function linkedIdentityEmailVerified(user: User): boolean {
   if (!user.email) return false;
   const email = normalizeEmail(user.email);
-  return (user.identities ?? []).some((identity) => {
+  return linkedIdentities(user).some((identity) => {
     const linkedEmail = identityEmail(identity);
     return (
       isAuthHeroVerifiedIdentity(identity) &&
@@ -74,7 +89,7 @@ function linkedIdentityEmailVerified(user: User): boolean {
 
 /** The username of a linked database (username-password) identity, if any. */
 function linkedIdentityUsername(user: User): string | undefined {
-  return (user.identities ?? []).find(
+  return linkedIdentities(user).find(
     (identity) =>
       isUsernamePasswordProvider(identity.provider) && identity.username,
   )?.username;
