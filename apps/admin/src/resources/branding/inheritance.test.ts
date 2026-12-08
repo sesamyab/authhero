@@ -215,6 +215,23 @@ describe("transformBranding with inheritance", () => {
   });
 });
 
+describe("theme switch defaults to on", () => {
+  it("keeps following the control plane's scheme when the tenant stores the switch on", () => {
+    // main stores `auto` without a switch value, which means on.
+    const previous = applyBrandingInheritance(
+      { id: "branding", dark_mode_toggle: true },
+      inheritance(true),
+    );
+    const result = transformBranding(
+      { ...previous, logo_url: "https://child.example/logo.svg" },
+      { previousData: previous },
+    );
+    expect(result.logo_url).toBe("https://child.example/logo.svg");
+    expect(result.dark_mode).toBeUndefined();
+    expect(result.dark_mode_toggle ?? null).toBeNull();
+  });
+});
+
 describe("brandingAfterSave", () => {
   it("makes the saved values the tenant's own, so Reset can clear them", () => {
     const previous = applyBrandingInheritance(

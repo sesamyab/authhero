@@ -183,7 +183,12 @@ export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
   const strip = (value: Obj, inherited: Obj, own: Obj): Obj => {
     const out: Obj = {};
     for (const [key, v] of Object.entries(value)) {
-      const parent = inherited[key];
+      // An unset theme switch is on, as in the label and at runtime: a
+      // stored `true` is then the inherited value, not an override.
+      const parent =
+        key === "dark_mode_toggle" && isUnset(inherited[key])
+          ? true
+          : inherited[key];
       const mine = own[key];
       if (isObj(v) && isObj(parent)) {
         const nested = strip(v, parent, isObj(mine) ? mine : {});
