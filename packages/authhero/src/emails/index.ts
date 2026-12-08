@@ -432,7 +432,9 @@ async function sendTemplatedEmail(
     tenant: {
       id: params.tenant.id,
       friendly_name: params.tenant.friendly_name,
-      support_url: params.tenant.support_url || "",
+      // null, not "": an empty string is truthy in Liquid, so
+      // `{% if tenant.support_url %}` would render an empty link.
+      support_url: params.tenant.support_url || null,
     },
     branding: {
       logo: params.branding.logo,
@@ -1308,7 +1310,7 @@ export async function sendTestEmail(
     tenant: {
       id: tenant.id,
       friendly_name: tenant.friendly_name,
-      support_url: tenant.support_url || "",
+      support_url: tenant.support_url || null,
     },
     branding: {
       logo,

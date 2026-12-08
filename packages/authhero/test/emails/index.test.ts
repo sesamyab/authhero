@@ -115,6 +115,26 @@ describe("Email Functions", () => {
       expect(email.data.supportUrl).toBe("");
     });
 
+    it("leaves the support sentence out when the tenant has no support URL", async () => {
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.html).not.toContain("Contact us");
+      expect(email.html).not.toContain('href=""');
+    });
+
+    it("links to the tenant's support URL when it has one", async () => {
+      await testServer.env.data.tenants.update("tenantId", {
+        support_url: "https://support.example.com",
+      });
+
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.html).toContain('href="https://support.example.com"');
+      expect(email.html).toContain("Contact us");
+    });
+
     it("falls back to the tenant id in the copyright line when the tenant has no name", async () => {
       await testServer.env.data.tenants.update("tenantId", {
         friendly_name: "",

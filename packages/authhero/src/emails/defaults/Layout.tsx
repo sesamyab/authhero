@@ -55,9 +55,11 @@ export function Layout({ preview, children }: LayoutProps) {
             </Section>
             {`{% endunless %}`}
 
+            {/* The support sentence only makes sense with a link to follow. */}
+            {`{% if tenant.support_url %}`}
             <Section className="px-6 pt-4 pb-8">
               <Text className="text-xs text-zinc-500 italic m-0">
-                {"{{ support_info }}"} {`{% if tenant.support_url %}`}
+                {"{{ support_info }}"}{" "}
                 <Link
                   href={"{{ tenant.support_url }}"}
                   style={{ color: "{{ branding.primary_color }}" }}
@@ -65,9 +67,12 @@ export function Layout({ preview, children }: LayoutProps) {
                 >
                   {"{{ contact_us }}"}
                 </Link>
-                {`{% endif %}`}.
+                .
               </Text>
             </Section>
+            {`{% else %}`}
+            <Section className="pb-4" />
+            {`{% endif %}`}
           </Container>
 
           {`{% if footer.address %}`}
