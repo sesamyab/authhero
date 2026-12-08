@@ -327,6 +327,53 @@ describe("management PATCH email uniqueness scoping", () => {
     expect(c!.email).toBe("third@example.com");
   });
 
+  it("rejects before any write when the cascade would collide with another user's row", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    // B is absorbable; the linked auth2 identity is a cascade destination, and
+    // an unrelated auth2 user already holds the new address on that provider.
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-b",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|linked-password",
+      email: "foo@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|someone-else",
+      email: newEmail,
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(409);
+
+    // Nothing changed.
+    expect(await env.data.users.get(tenantId, "email|linked-b")).not.toBeNull();
+    const primary = await env.data.users.get(tenantId, primaryId);
+    expect(primary!.email).toBe("foo@example.com");
+    const linked = await env.data.users.get(tenantId, "auth2|linked-password");
+    expect(linked!.email).toBe("foo@example.com");
+  });
+
   it("does not absorb when a password is sent for a non-password connection", async () => {
     const { managementApp, env } = await getTestServer();
     const managementClient = testClient(managementApp, env);

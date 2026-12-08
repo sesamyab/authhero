@@ -973,21 +973,28 @@ const patchByUser_id = defineRoute({
       const redundantIds = new Set(redundantClusterMates.map((u) => u.user_id));
 
       // The cascade below rewrites every email-identified cluster-mate to the
-      // new address. One on the target's provider can't take it (unique
-      // index), so reject before any write rather than fail half-way.
+      // new address. If any of those writes would hit the unique index —
+      // against the target itself or another user's row on the same provider —
+      // reject before any write rather than fail half-way. See
+      // findCascadeCollision.
       const clusterMembers = [
         userToPatch,
         ...(await getAllLinkedUsers(ctx.env.data.users, tenantId, user_id)),
       ];
-      if (
-        findCascadeCollision({
-          clusterMembers,
-          target,
-          skipIds: redundantIds,
-        })
-      ) {
+      const cascadeCollision = findCascadeCollision({
+        clusterMembers,
+        existingUsers,
+        target,
+        skipIds: redundantIds,
+      });
+      if (cascadeCollision?.reason === "cluster") {
         throw conflict.other(
           "Another identity of this user on the same connection would share the new email address.",
+        );
+      }
+      if (cascadeCollision) {
+        throw conflict.other(
+          "Another user with the same email address already exists.",
         );
       }
 

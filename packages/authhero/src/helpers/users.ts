@@ -726,31 +726,53 @@ export async function getAllLinkedUsers(
 }
 
 /**
- * The cluster member, if any, that {@link cascadeEmailToLinkedIdentities} would
- * be unable to rewrite once `target` holds the new address: an email-identified
- * member on the same provider as `target` (the cascade would give it the same
- * `(tenant_id, provider, email)` as the target and hit the unique index).
+ * Why {@link cascadeEmailToLinkedIdentities} would fail to rewrite a cluster
+ * member onto the new address, if it would. Every email-identified cluster
+ * member other than `target` (and the rows the caller is about to remove,
+ * `skipIds`) is a cascade destination, and a destination's write hits the
+ * `(tenant_id, provider, email)` unique index when its provider already holds
+ * the new address:
+ *
+ * - `"cluster"` — the destination is on the target's own provider, so it would
+ *   collide with the target itself.
+ * - `"other-user"` — a row outside the cluster (`existingUsers`, every row that
+ *   already carries the new address) is on the destination's provider.
  *
  * Checked before any write, so such a change is rejected with a 409 instead of
- * failing half-way through the cascade with the target already updated.
- * `skipIds` are the rows the caller is about to remove.
+ * failing half-way through the cascade with rows already removed or updated —
+ * a state a retry can't repair, since the target already holds the address and
+ * the cascade is skipped.
  */
 export function findCascadeCollision({
   clusterMembers,
+  existingUsers,
   target,
   skipIds,
 }: {
   clusterMembers: User[];
+  existingUsers: User[];
   target: Pick<User, "user_id" | "provider">;
   skipIds: Set<string>;
-}): User | undefined {
-  return clusterMembers.find(
-    (member) =>
-      member.user_id !== target.user_id &&
-      !skipIds.has(member.user_id) &&
-      isEmailIdentifiedUser(member) &&
-      member.provider === target.provider,
+}): { destination: User; reason: "cluster" | "other-user" } | undefined {
+  const clusterIds = new Set(clusterMembers.map((u) => u.user_id));
+  const outsideProviders = new Set(
+    existingUsers
+      .filter((u) => !clusterIds.has(u.user_id) && !skipIds.has(u.user_id))
+      .map((u) => u.provider),
   );
+
+  for (const member of clusterMembers) {
+    if (member.user_id === target.user_id) continue;
+    if (skipIds.has(member.user_id)) continue;
+    if (!isEmailIdentifiedUser(member)) continue;
+    if (member.provider === target.provider) {
+      return { destination: member, reason: "cluster" };
+    }
+    if (outsideProviders.has(member.provider)) {
+      return { destination: member, reason: "other-user" };
+    }
+  }
+  return undefined;
 }
 
 interface CascadeEmailParams {
