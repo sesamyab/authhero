@@ -238,7 +238,7 @@ const DNS_LABEL_REGEX = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * Derives the per-tenant management API base URL by prefixing the tenant id
- * as a subdomain: `https://api.example.com` → `https://kvartal.api.example.com`.
+ * as a subdomain: `https://api.example.com` → `https://acme.api.example.com`.
  *
  * Returns `null` when the URL can't take a tenant subdomain — loopback hosts
  * (local dev keeps using the apex + `tenant-id` header), IP addresses, or a

@@ -14,7 +14,7 @@ import {
 
 const PARAMS = {
   operation_id: "op_1",
-  tenant_id: "kvartal",
+  tenant_id: "acme",
   kind: "provision" as const,
 };
 
@@ -54,7 +54,7 @@ function fakeProvisionerSteps(): TenantProvisionerSteps & {
 
 async function seedOperation(stores: ReturnType<typeof fakeStores>) {
   const op = await stores.tenantOperations.create({
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     kind: "provision",
     engine: "cloudflare-workflows",
   });
@@ -71,7 +71,7 @@ function baseDeps(
 } {
   const stores = fakeStores();
   const tenants = fakeTenants([
-    { id: "kvartal", deployment_type: "wfp", provisioning_state: "pending" },
+    { id: "acme", deployment_type: "wfp", provisioning_state: "pending" },
   ]);
   return {
     steps: fakeProvisionerSteps(),
@@ -120,10 +120,10 @@ describe("runProvisionOperation", () => {
       "mark-ready:succeeded",
     ]);
 
-    expect(deps.tenants.store.get("kvartal")).toMatchObject({
+    expect(deps.tenants.store.get("acme")).toMatchObject({
       provisioning_state: "ready",
       d1_database_id: "db_x",
-      worker_script_name: "kvartal",
+      worker_script_name: "acme",
       worker_version: "v1.2.3",
       database_version: "0001.sql",
     });
@@ -142,7 +142,7 @@ describe("runProvisionOperation", () => {
       /sync-defaults seed reported 1 error/,
     );
 
-    const tenant = deps.tenants.store.get("kvartal");
+    const tenant = deps.tenants.store.get("acme");
     expect(tenant?.provisioning_state).toBe("failed");
     expect(tenant?.provisioning_error).toMatch(/sync-defaults seed/);
     // Resource ids persisted for a later re-provision.
@@ -172,7 +172,7 @@ describe("runProvisionOperation", () => {
     await runProvisionOperation(deps, PARAMS, step);
 
     expect(attempts).toBe(3);
-    expect(deps.tenants.store.get("kvartal")?.provisioning_state).toBe("ready");
+    expect(deps.tenants.store.get("acme")?.provisioning_state).toBe("ready");
     expect(deps.stores.operations.get("op_1")?.status).toBe("succeeded");
   });
 
@@ -189,7 +189,7 @@ describe("runProvisionOperation", () => {
       /0 keys/,
     );
 
-    const tenant = deps.tenants.store.get("kvartal");
+    const tenant = deps.tenants.store.get("acme");
     expect(tenant?.provisioning_state).toBe("failed");
     expect(tenant?.provisioning_error).toMatch(/0 keys/);
     expect(deps.stores.operations.get("op_1")?.status).toBe("failed");
@@ -255,7 +255,7 @@ describe("runProvisionOperation", () => {
 
   it("skips non-wfp tenants without touching Cloudflare", async () => {
     const deps = baseDeps({
-      tenants: fakeTenants([{ id: "kvartal", deployment_type: "shared" }]),
+      tenants: fakeTenants([{ id: "acme", deployment_type: "shared" }]),
     });
     await seedOperation(deps.stores);
     const step = fakeStepRunner();

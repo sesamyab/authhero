@@ -21,7 +21,7 @@ export function pemToBuffer(pem: string): ArrayBuffer {
 export async function getCertificate() {
   if (!signingKey) {
     signingKey = await createX509Certificate({
-      name: "CN=sesamy",
+      name: "CN=authhero",
     });
   }
 

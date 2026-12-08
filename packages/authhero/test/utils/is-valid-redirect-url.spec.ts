@@ -108,8 +108,8 @@ describe("isValidRedirectUrl", () => {
 
         expect(
           isValidRedirectUrl(
-            "https://api.sesamy.com/callback",
-            ["https://*.sesamy.com/callback"],
+            "https://api.example.com/callback",
+            ["https://*.example.com/callback"],
             { allowSubDomainWildcards: true },
           ),
         ).toBe(true);
@@ -136,8 +136,8 @@ describe("isValidRedirectUrl", () => {
         // Test the specific Vercel case with exact path
         expect(
           isValidRedirectUrl(
-            "https://account-drr49y1tn.vercel.sesamy.dev/subscriptions/kvartal",
-            ["https://*.vercel.sesamy.dev/subscriptions/kvartal"],
+            "https://account-drr49y1tn.vercel.example.com/subscriptions/acme",
+            ["https://*.vercel.example.com/subscriptions/acme"],
             { allowSubDomainWildcards: true },
           ),
         ).toBe(true);
@@ -174,16 +174,16 @@ describe("isValidRedirectUrl", () => {
 
         expect(
           isValidRedirectUrl(
-            "https://api.sesamy.com/callback",
-            ["https://*.sesamy.com/callback"],
+            "https://api.example.com/callback",
+            ["https://*.example.com/callback"],
             { allowSubDomainWildcards: false },
           ),
         ).toBe(false);
 
         expect(
           isValidRedirectUrl(
-            "https://account-drr49y1tn.vercel.sesamy.dev/subscriptions/kvartal",
-            ["https://*.vercel.sesamy.dev/subscriptions/kvartal"],
+            "https://account-drr49y1tn.vercel.example.com/subscriptions/acme",
+            ["https://*.vercel.example.com/subscriptions/acme"],
           ),
         ).toBe(false);
       });

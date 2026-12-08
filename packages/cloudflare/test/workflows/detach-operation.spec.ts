@@ -32,14 +32,14 @@ async function seed(
   input?: Record<string, unknown>,
 ) {
   const op = await stores.tenantOperations.create({
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     kind: "detach",
     engine: "cloudflare-workflows",
     input,
   });
   return {
     operation_id: op.id,
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     kind: "detach" as const,
   };
 }
@@ -63,7 +63,7 @@ describe("runDetachOperation", () => {
       step,
     );
 
-    expect(calls).toEqual([["kvartal", { dryRun: false, clean: false }]]);
+    expect(calls).toEqual([["acme", { dryRun: false, clean: false }]]);
     expect(step.calls.map((c) => c.name)).toEqual([
       "mark-running",
       "detach",

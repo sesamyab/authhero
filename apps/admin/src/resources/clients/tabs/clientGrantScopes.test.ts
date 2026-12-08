@@ -8,7 +8,7 @@ import {
 } from "./clientGrantScopes";
 
 const server: ResourceServerLike = {
-  identifier: "urn:sesamy",
+  identifier: "urn:example",
   scopes: [
     { value: "users:read", description: "Read users" },
     { permission_name: "entitlements:read", description: "Read entitlements" },
@@ -36,7 +36,7 @@ describe("definedScopesByAudience", () => {
       { identifier: "urn:other", scopes: [{ value: "a" }] },
     ]);
 
-    expect(map.get("urn:sesamy")).toEqual(
+    expect(map.get("urn:example")).toEqual(
       new Set(["users:read", "entitlements:read"]),
     );
     expect(map.get("urn:other")).toEqual(new Set(["a"]));

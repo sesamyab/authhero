@@ -44,14 +44,14 @@ async function seed(
   input?: Record<string, unknown>,
 ) {
   const op = await stores.tenantOperations.create({
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     kind: "sync-defaults",
     engine: "cloudflare-workflows",
     input,
   });
   return {
     operation_id: op.id,
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     kind: "sync-defaults" as const,
   };
 }
@@ -76,7 +76,7 @@ describe("runSyncDefaultsOperation", () => {
     );
 
     expect(calls).toEqual([
-      ["kvartal", { dryRun: false, force: false, prune: false }],
+      ["acme", { dryRun: false, force: false, prune: false }],
     ]);
     expect(step.calls.map((c) => c.name)).toEqual([
       "mark-running",
@@ -217,7 +217,7 @@ describe("runSyncDefaultsOperation", () => {
         },
         {
           operation_id: "op_missing",
-          tenant_id: "kvartal",
+          tenant_id: "acme",
           kind: "sync-defaults",
         },
         fakeStepRunner(),

@@ -53,26 +53,26 @@ function verifier() {
 describe("createProvisionVerifier", () => {
   it("resolves when keys and the tenant row exist", async () => {
     mockQueryResult(2, 1);
-    await expect(verifier()(DB_ID, "kvartal")).resolves.toBeUndefined();
+    await expect(verifier()(DB_ID, "acme")).resolves.toBeUndefined();
     expect(capturedSql[0]).toContain("FROM keys");
-    expect(capturedSql[0]).toContain("FROM tenants WHERE id = 'kvartal'");
+    expect(capturedSql[0]).toContain("FROM tenants WHERE id = 'acme'");
   });
 
   it("throws naming the keys check when the keys table is empty", async () => {
     mockQueryResult(0, 1);
-    await expect(verifier()(DB_ID, "kvartal")).rejects.toThrow(
+    await expect(verifier()(DB_ID, "acme")).rejects.toThrow(
       /at least 1 signing key/,
     );
   });
 
   it("throws naming the tenant row when it is missing", async () => {
     mockQueryResult(3, 0);
-    const error = await verifier()(DB_ID, "kvartal")
+    const error = await verifier()(DB_ID, "acme")
       .then(() => null)
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TenantProvisionVerificationError);
     if (error instanceof TenantProvisionVerificationError) {
-      expect(error.message).toMatch(/tenant row "kvartal" missing/);
+      expect(error.message).toMatch(/tenant row "acme" missing/);
       expect(error.checks).toEqual({ keyCount: 3, tenantRowCount: 0 });
     }
   });
@@ -90,6 +90,6 @@ describe("createProvisionVerifier", () => {
         () => HttpResponse.json({ success: false }, { status: 500 }),
       ),
     );
-    await expect(verifier()(DB_ID, "kvartal")).rejects.toThrow();
+    await expect(verifier()(DB_ID, "acme")).rejects.toThrow();
   });
 });

@@ -106,6 +106,45 @@ describe("Email Functions", () => {
       expect(email.data.logo).toBe("");
       expect(email.data.buttonColor).toBe("#18181B");
     });
+
+    it("uses the tenant name in the copyright line and no fallback support URL", async () => {
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.data.copyright).toBe("© Test Tenant. All rights reserved.");
+      expect(email.data.supportUrl).toBe("");
+    });
+
+    it("leaves the support sentence out when the tenant has no support URL", async () => {
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.html).not.toContain("Contact us");
+      expect(email.html).not.toContain('href=""');
+    });
+
+    it("links to the tenant's support URL when it has one", async () => {
+      await testServer.env.data.tenants.update("tenantId", {
+        support_url: "https://support.example.com",
+      });
+
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.html).toContain('href="https://support.example.com"');
+      expect(email.html).toContain("Contact us");
+    });
+
+    it("falls back to the tenant id in the copyright line when the tenant has no name", async () => {
+      await testServer.env.data.tenants.update("tenantId", {
+        friendly_name: "",
+      });
+
+      await sendResetPassword(ctx, "user@example.com", nanoid(), nanoid());
+
+      const email = testServer.getSentEmails()[0];
+      expect(email.data.copyright).toBe("© tenantId. All rights reserved.");
+    });
   });
 
   describe("sendCode", () => {

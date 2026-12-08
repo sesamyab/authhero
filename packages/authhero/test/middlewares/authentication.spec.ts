@@ -609,15 +609,15 @@ describe("createAuthMiddleware", () => {
       const token = await createToken({
         user_id: "user123",
         permissions: ["read:users"],
-        aud: "https://sesamy.token.example.com/v2/api/",
-        tenant_id: "sesamy",
+        aud: "https://tenant-a.token.example.com/v2/api/",
+        tenant_id: "tenant-a",
       });
 
       mockCtx.req.header.mockReturnValue(`Bearer ${token}`);
 
       const result = await middleware(mockCtx, mockNext);
 
-      expect(resolver).toHaveBeenCalledWith({ tenant_id: "sesamy" });
+      expect(resolver).toHaveBeenCalledWith({ tenant_id: "tenant-a" });
       expect(mockNext).toHaveBeenCalled();
       expect(result).toBe("next-response");
     });
@@ -720,14 +720,14 @@ describe("createAuthMiddleware", () => {
       const token = await createToken({
         user_id: "user123",
         permissions: ["read:users"],
-        tenant_id: "sesamy",
+        tenant_id: "tenant-a",
       });
 
       mockCtx.req.header.mockReturnValue(`Bearer ${token}`);
 
       const result = await middleware(mockCtx, mockNext);
 
-      expect(resolver).toHaveBeenCalledWith({ tenant_id: "sesamy" });
+      expect(resolver).toHaveBeenCalledWith({ tenant_id: "tenant-a" });
       expect(mockNext).toHaveBeenCalled();
       expect(result).toBe("next-response");
     });
@@ -741,7 +741,7 @@ describe("createAuthMiddleware", () => {
       const token = await createToken({
         user_id: "user123",
         permissions: ["read:users"],
-        tenant_id: "sesamy",
+        tenant_id: "tenant-a",
       });
 
       mockCtx.req.header.mockReturnValue(`Bearer ${token}`);

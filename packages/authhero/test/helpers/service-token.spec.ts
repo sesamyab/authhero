@@ -131,7 +131,7 @@ describe("createServiceToken", () => {
   });
 
   it("allows overriding azp via customClaims for downstream attribution", async () => {
-    // Regression: the sesamy entitlements hook mints service tokens with
+    // Regression: an entitlements hook mints service tokens with
     // customClaims { azp: vendorId, vendor_id: vendorId } so the entitlements
     // API attributes the call to the vendor. 9.1.1 briefly reserved `azp` on
     // internal mints, which made every such mint throw and silently dropped
@@ -161,7 +161,7 @@ describe("createClientServiceToken", () => {
   it("mints a JWT bound to the named client and granted scope", async () => {
     const { env } = await setupClientWithGrant({
       clientId: "auth-email-sender",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["email:queue", "email:read"],
     });
     const ctx = makeCtx(env);
@@ -169,7 +169,7 @@ describe("createClientServiceToken", () => {
     const result = await createClientServiceToken(ctx, TENANT_ID, {
       clientId: "auth-email-sender",
       scope: "email:queue",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       expiresInSeconds: 60,
     });
 
@@ -181,7 +181,7 @@ describe("createClientServiceToken", () => {
     const payload = parsed!.payload as Record<string, unknown>;
     expect(payload.sub).toBe("auth-email-sender");
     expect(payload.azp).toBe("auth-email-sender");
-    expect(payload.aud).toBe("urn:sesamy");
+    expect(payload.aud).toBe("urn:example");
     expect(payload.scope).toBe("email:queue");
     expect(payload.tenant_id).toBe(TENANT_ID);
     expect(payload.gty).toBe("client_credentials");
@@ -214,7 +214,7 @@ describe("createClientServiceToken", () => {
       createClientServiceToken(ctx, TENANT_ID, {
         clientId: "missing",
         scope: "email:queue",
-        audience: "urn:sesamy",
+        audience: "urn:example",
       }),
     ).rejects.toThrow(/Client not found/);
   });
@@ -240,7 +240,7 @@ describe("createClientServiceToken", () => {
     });
     await env.data.clientGrants.create(CONTROL_PLANE_TENANT_ID, {
       client_id: "auth-email-sender",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scope: ["email:queue"],
     });
     env.data.multiTenancyConfig = {
@@ -255,7 +255,7 @@ describe("createClientServiceToken", () => {
       {
         clientId: "auth-email-sender",
         scope: "email:queue",
-        audience: "urn:sesamy",
+        audience: "urn:example",
       },
       { allowControlPlaneFallback: true },
     );
@@ -265,7 +265,7 @@ describe("createClientServiceToken", () => {
       unknown
     >;
     expect(payload.sub).toBe("auth-email-sender");
-    expect(payload.aud).toBe("urn:sesamy");
+    expect(payload.aud).toBe("urn:example");
     expect(payload.scope).toBe("email:queue");
     // The token is minted in the tenant where the client actually lives.
     expect(payload.tenant_id).toBe(CONTROL_PLANE_TENANT_ID);
@@ -295,7 +295,7 @@ describe("createClientServiceToken", () => {
     });
     await env.data.clientGrants.create(CONTROL_PLANE_TENANT_ID, {
       client_id: "auth-email-sender",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scope: ["email:queue"],
     });
     env.data.multiTenancyConfig = {
@@ -307,7 +307,7 @@ describe("createClientServiceToken", () => {
       createClientServiceToken(ctx, TENANT_ID, {
         clientId: "auth-email-sender",
         scope: "email:queue",
-        audience: "urn:sesamy",
+        audience: "urn:example",
       }),
     ).rejects.toThrow(/Client not found/);
   });
@@ -345,7 +345,7 @@ describe("createClientServiceToken", () => {
         {
           clientId: "auth-email-sender",
           scope: "email:queue",
-          audience: "urn:sesamy",
+          audience: "urn:example",
         },
         { allowControlPlaneFallback: true },
       ),
@@ -375,7 +375,7 @@ describe("createClientServiceToken", () => {
   it("rejects when no grant matches the requested audience", async () => {
     const { env } = await setupClientWithGrant({
       clientId: "with-grant",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["api:write"],
     });
     const ctx = makeCtx(env);
@@ -391,7 +391,7 @@ describe("createClientServiceToken", () => {
   it("rejects requested scopes outside the grant", async () => {
     const { env } = await setupClientWithGrant({
       clientId: "scoped",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["email:queue"],
     });
     const ctx = makeCtx(env);
@@ -399,7 +399,7 @@ describe("createClientServiceToken", () => {
       createClientServiceToken(ctx, TENANT_ID, {
         clientId: "scoped",
         scope: "email:queue email:admin",
-        audience: "urn:sesamy",
+        audience: "urn:example",
       }),
     ).rejects.toThrow(/not authorized for scope\(s\): email:admin/);
   });
@@ -427,14 +427,14 @@ describe("createClientServiceToken", () => {
   it("drops reserved claims from customClaims instead of failing the mint", async () => {
     const { env } = await setupClientWithGrant({
       clientId: "with-claims",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["email:queue"],
     });
     const ctx = makeCtx(env);
     const result = await createClientServiceToken(ctx, TENANT_ID, {
       clientId: "with-claims",
       scope: "email:queue",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       customClaims: { sub: "hacker" },
     });
     const payload = parseJWT(result.access_token)!.payload as Record<
@@ -449,14 +449,14 @@ describe("createClientServiceToken", () => {
     // stay the registered client id.
     const { env } = await setupClientWithGrant({
       clientId: "azp-locked",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["email:queue"],
     });
     const ctx = makeCtx(env);
     const result = await createClientServiceToken(ctx, TENANT_ID, {
       clientId: "azp-locked",
       scope: "email:queue",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       customClaims: { azp: "spoofed" },
     });
     const payload = parseJWT(result.access_token)!.payload as Record<
@@ -469,14 +469,14 @@ describe("createClientServiceToken", () => {
   it("merges non-reserved customClaims into the JWT", async () => {
     const { env } = await setupClientWithGrant({
       clientId: "with-extra",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       scopes: ["email:queue"],
     });
     const ctx = makeCtx(env);
     const result = await createClientServiceToken(ctx, TENANT_ID, {
       clientId: "with-extra",
       scope: "email:queue",
-      audience: "urn:sesamy",
+      audience: "urn:example",
       customClaims: { request_id: "req-123" },
     });
     const payload = parseJWT(result.access_token)!.payload as Record<

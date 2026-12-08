@@ -134,7 +134,7 @@ describe("role permissions adapter", () => {
         values: () => ({
           execute: async () => {
             throw new Error(
-              "target: authhero.-.primary: vttablet: rpc error: code = AlreadyExists desc = Duplicate entry 'sesamy-role-urn:authhero:management-read:custom_domains' for key 'PRIMARY' (errno 1062) (sqlstate 23000)",
+              "target: authhero.-.primary: vttablet: rpc error: code = AlreadyExists desc = Duplicate entry 'tenant-a-role-urn:authhero:management-read:custom_domains' for key 'PRIMARY' (errno 1062) (sqlstate 23000)",
             );
           },
         }),
@@ -142,7 +142,7 @@ describe("role permissions adapter", () => {
     };
 
     const result = await assign(planetScaleDb as never)(
-      "sesamy",
+      "tenant-a",
       "IBQxjdT6ZbGR2dU8zpdbr",
       [
         {

@@ -7,13 +7,13 @@ function operation(overrides: Partial<TenantOperation> = {}): TenantOperation {
   const now = new Date().toISOString();
   return {
     id: "op_abc123",
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     rollout_id: null,
     kind: "provision",
     status: "pending",
     current_step: null,
     engine: "cloudflare-workflows",
-    engine_instance_id: "op-provision-kvartal-op_abc123",
+    engine_instance_id: "op-provision-acme-op_abc123",
     target_worker_version: null,
     target_database_version: null,
     error: null,
@@ -34,12 +34,12 @@ describe("createCloudflareWorkflowsExecutor", () => {
 
     expect(binding.created).toHaveLength(1);
     const { id, params } = binding.created[0]!;
-    expect(id).toBe("op-provision-kvartal-op_abc123");
+    expect(id).toBe("op-provision-acme-op_abc123");
     expect(id.length).toBeLessThanOrEqual(64);
     expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
     expect(JSON.parse(JSON.stringify(params))).toEqual({
       operation_id: "op_abc123",
-      tenant_id: "kvartal",
+      tenant_id: "acme",
       kind: "provision",
     });
   });
@@ -50,7 +50,7 @@ describe("createCloudflareWorkflowsExecutor", () => {
 
     await executor.start(operation({ engine_instance_id: null }));
 
-    expect(binding.created[0]!.id).toBe("op-provision-kvartal-op_abc123");
+    expect(binding.created[0]!.id).toBe("op-provision-acme-op_abc123");
   });
 
   it("treats a duplicate instance id as success", async () => {
@@ -79,7 +79,7 @@ describe("createCloudflareWorkflowsExecutor", () => {
     await executor.start(
       operation({
         kind: "sync-defaults",
-        engine_instance_id: "op-sync-defaults-kvartal-op_abc123",
+        engine_instance_id: "op-sync-defaults-acme-op_abc123",
         input: { dry_run: true },
       }),
     );
@@ -88,7 +88,7 @@ describe("createCloudflareWorkflowsExecutor", () => {
     // The input stays in the operation row; only ids cross to the engine.
     expect(JSON.parse(JSON.stringify(binding.created[0]!.params))).toEqual({
       operation_id: "op_abc123",
-      tenant_id: "kvartal",
+      tenant_id: "acme",
       kind: "sync-defaults",
     });
   });
@@ -100,14 +100,14 @@ describe("createCloudflareWorkflowsExecutor", () => {
     await executor.start(
       operation({
         kind: "detach",
-        engine_instance_id: "op-detach-kvartal-op_abc123",
+        engine_instance_id: "op-detach-acme-op_abc123",
         input: { dry_run: true, clean: true },
       }),
     );
 
     expect(JSON.parse(JSON.stringify(binding.created[0]!.params))).toEqual({
       operation_id: "op_abc123",
-      tenant_id: "kvartal",
+      tenant_id: "acme",
       kind: "detach",
     });
   });

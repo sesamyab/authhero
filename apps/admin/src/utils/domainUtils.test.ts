@@ -326,8 +326,8 @@ describe("buildUrlWithProtocol", () => {
 
 describe("deriveTenantSubdomainUrl", () => {
   it("prefixes the tenant id as a subdomain", () => {
-    expect(deriveTenantSubdomainUrl("https://api.example.com", "kvartal")).toBe(
-      "https://kvartal.api.example.com/",
+    expect(deriveTenantSubdomainUrl("https://api.example.com", "acme")).toBe(
+      "https://acme.api.example.com/",
     );
   });
 
@@ -335,34 +335,32 @@ describe("deriveTenantSubdomainUrl", () => {
     expect(
       deriveTenantSubdomainUrl(
         "https://api.example.com:8443/some/path",
-        "kvartal",
+        "acme",
       ),
-    ).toBe("https://kvartal.api.example.com:8443/some/path");
+    ).toBe("https://acme.api.example.com:8443/some/path");
   });
 
   it("lowercases the tenant id (DNS labels are case-insensitive)", () => {
-    expect(deriveTenantSubdomainUrl("https://api.example.com", "Kvartal")).toBe(
-      "https://kvartal.api.example.com/",
+    expect(deriveTenantSubdomainUrl("https://api.example.com", "Acme")).toBe(
+      "https://acme.api.example.com/",
     );
   });
 
   it("returns null for loopback hosts (local dev keeps the header path)", () => {
-    expect(deriveTenantSubdomainUrl("http://localhost:3000", "kvartal")).toBe(
+    expect(deriveTenantSubdomainUrl("http://localhost:3000", "acme")).toBe(
       null,
     );
-    expect(deriveTenantSubdomainUrl("http://127.0.0.1:3000", "kvartal")).toBe(
+    expect(deriveTenantSubdomainUrl("http://127.0.0.1:3000", "acme")).toBe(
       null,
     );
   });
 
   it("returns null for IPv4 hosts", () => {
-    expect(deriveTenantSubdomainUrl("https://10.0.0.5", "kvartal")).toBe(null);
+    expect(deriveTenantSubdomainUrl("https://10.0.0.5", "acme")).toBe(null);
   });
 
   it("returns null for IPv6 hosts", () => {
-    expect(deriveTenantSubdomainUrl("https://[::1]:3000", "kvartal")).toBe(
-      null,
-    );
+    expect(deriveTenantSubdomainUrl("https://[::1]:3000", "acme")).toBe(null);
   });
 
   it("returns null for tenant ids that aren't valid DNS labels", () => {
@@ -379,6 +377,6 @@ describe("deriveTenantSubdomainUrl", () => {
   });
 
   it("returns null for an unparseable base url", () => {
-    expect(deriveTenantSubdomainUrl("not a url", "kvartal")).toBe(null);
+    expect(deriveTenantSubdomainUrl("not a url", "acme")).toBe(null);
   });
 });

@@ -63,6 +63,20 @@ function resolveTenantId(ctx: RequestContext, tenantId?: string): string {
   return resolved;
 }
 
+/**
+ * The email footer copyright line. Falls back to the tenant id when the
+ * tenant has no friendly name, so the line never renders as "© . ...".
+ */
+function copyrightLine(
+  tenant: { id: string; friendly_name?: string },
+  options: Record<string, unknown>,
+): string {
+  return t("copyright", {
+    ...options,
+    vendorName: tenant.friendly_name || tenant.id,
+  });
+}
+
 // 5 days, matches the Auth0 default for email-verification tickets and the
 // management API's POST /api/v2/tickets/email-verification.
 const EMAIL_VERIFICATION_TICKET_TTL_SEC = 432000;
@@ -418,7 +432,9 @@ async function sendTemplatedEmail(
     tenant: {
       id: params.tenant.id,
       friendly_name: params.tenant.friendly_name,
-      support_url: params.tenant.support_url || "",
+      // null, not "": an empty string is truthy in Liquid, so
+      // `{% if tenant.support_url %}` would render an empty link.
+      support_url: params.tenant.support_url || null,
     },
     branding: {
       logo: params.branding.logo,
@@ -491,7 +507,7 @@ export async function sendResetPassword(
   const { tenant, logo, buttonColor, options } = emailContext;
   language = emailContext.language;
 
-  // the auth0 link looks like this:  https://auth.sesamy.dev/u/reset-verify?ticket={ticket}#
+  // the auth0 link looks like this:  https://auth.example.com/u/reset-verify?ticket={ticket}#
   const passwordResetUrl = `${getUniversalLoginUrl(ctx.env, undefined, routePrefix)}reset-password?state=${state}&code=${code}`;
 
   const data: Record<string, string> = {
@@ -500,7 +516,7 @@ export async function sendResetPassword(
     vendorName: tenant.friendly_name,
     logo,
     passwordResetUrl,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     password_reset_title: t("password_reset_title", options),
     passwordResetTitle: t("password_reset_title", options),
@@ -518,7 +534,7 @@ export async function sendResetPassword(
     supportInfo: t("support_info", options),
     contact_us: t("contact_us", options),
     contactUs: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
     tenantName: tenant.friendly_name,
   };
 
@@ -571,7 +587,7 @@ export async function sendResetPasswordCode(
     code,
     vendorName: tenant.friendly_name,
     logo,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("password_reset_title", options),
     password_reset_title: t("password_reset_title", options),
@@ -592,7 +608,7 @@ export async function sendResetPasswordCode(
     supportInfo: t("support_info", options),
     contact_us: t("contact_us", options),
     contactUs: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -694,7 +710,7 @@ export async function sendCode(
       support_info: t("support_info", options),
       contactUs: t("contact_us", options),
       contact_us: t("contact_us", options),
-      copyright: t("copyright", options),
+      copyright: copyrightLine(tenant, options),
     };
 
     await sendTemplatedEmail(ctx, {
@@ -813,7 +829,7 @@ export async function sendLink(
       support_info: t("support_info", options),
       contactUs: t("contact_us", options),
       contact_us: t("contact_us", options),
-      copyright: t("copyright", options),
+      copyright: copyrightLine(tenant, options),
     };
 
     await sendTemplatedEmail(ctx, {
@@ -942,7 +958,7 @@ export async function sendValidateEmailAddress(
     vendorName: tenant.friendly_name,
     logo,
     emailValidationUrl,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("welcome_to_your_account", options),
     welcome_to_your_account: t("welcome_to_your_account", options),
@@ -954,7 +970,7 @@ export async function sendValidateEmailAddress(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -1033,7 +1049,7 @@ export async function sendEmailVerificationCode(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   try {
@@ -1115,7 +1131,7 @@ export async function sendSignupValidateEmailAddress(
     setPassword: t("set_password", options),
     registerPasswordAccount: t("register_password_account", options),
     clickToSignUpDescription: t("click_to_sign_up_description", options),
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("welcome_to_your_account", options),
     welcome_to_your_account: t("welcome_to_your_account", options),
@@ -1127,7 +1143,7 @@ export async function sendSignupValidateEmailAddress(
     support_info: t("support_info", options),
     contactUs: t("contact_us", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   await sendTemplatedEmail(ctx, {
@@ -1217,7 +1233,7 @@ export async function sendInvitation(
     support_info: t("support_info", tOpts),
     contactUs: t("contact_us", tOpts),
     contact_us: t("contact_us", tOpts),
-    copyright: t("copyright", tOpts),
+    copyright: copyrightLine(tenant, tOpts),
   };
 
   await sendTemplatedEmail(
@@ -1294,7 +1310,7 @@ export async function sendTestEmail(
     tenant: {
       id: tenant.id,
       friendly_name: tenant.friendly_name,
-      support_url: tenant.support_url || "",
+      support_url: tenant.support_url || null,
     },
     branding: {
       logo,
@@ -1348,7 +1364,7 @@ export async function sendTestEmail(
     }),
     support_info: t("support_info", options),
     contact_us: t("contact_us", options),
-    copyright: t("copyright", options),
+    copyright: copyrightLine(tenant, options),
   };
 
   const liquid = getLiquid();

@@ -488,7 +488,7 @@ describe("update for the settings resource", () => {
 describe("tenant settings and the control plane's sync fields", () => {
   const CP_STATUS = {
     tenant_id: TENANT_ID,
-    parent_tenant_id: "sesamy",
+    parent_tenant_id: "control-plane",
     config_sync: "synced",
   };
 
@@ -536,7 +536,7 @@ describe("tenant settings and the control plane's sync fields", () => {
 
     expect(data).toMatchObject({
       config_sync: "synced",
-      parent_tenant_id: "sesamy",
+      parent_tenant_id: "control-plane",
       _control_plane_sync: true,
     });
     expect(calls[0]!.url).toBe(
@@ -615,7 +615,7 @@ describe("tenant settings and the control plane's sync fields", () => {
       id: "settings",
       friendly_name: "Tenant",
       config_sync: "synced",
-      parent_tenant_id: "sesamy",
+      parent_tenant_id: "control-plane",
       _control_plane_sync: true,
     };
 
@@ -633,7 +633,7 @@ describe("tenant settings and the control plane's sync fields", () => {
     });
     expect(result.data).toMatchObject({
       config_sync: "synced",
-      parent_tenant_id: "sesamy",
+      parent_tenant_id: "control-plane",
     });
   });
 
@@ -645,7 +645,7 @@ describe("tenant settings and the control plane's sync fields", () => {
       body: "",
       json: url.endsWith("/config-sync")
         ? CP_STATUS
-        : { ...CP_STATUS, config_sync, parent_tenant_id: "sesamy" },
+        : { ...CP_STATUS, config_sync, parent_tenant_id: "control-plane" },
     });
     const change = (client: ReturnType<typeof answer>) =>
       auth0DataProvider(API_URL, client, TENANT_ID).update("settings", {
@@ -659,7 +659,7 @@ describe("tenant settings and the control plane's sync fields", () => {
         data: {
           id: "settings",
           config_sync: "inherit-on-read",
-          parent_tenant_id: "sesamy",
+          parent_tenant_id: "control-plane",
           _control_plane_sync: true,
         },
       });
@@ -745,7 +745,7 @@ describe("tenant settings and the control plane's sync fields", () => {
       previousData: {
         id: "settings",
         config_sync: "synced",
-        parent_tenant_id: "sesamy",
+        parent_tenant_id: "control-plane",
         _control_plane_sync: true,
       },
       data: {

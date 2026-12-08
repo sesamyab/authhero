@@ -186,17 +186,21 @@ describe("theme logo placement", () => {
       ...baseTheme,
       page_background: { ...pageBackground, logo_placement: "chip" },
     });
-    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual({
-      ...pageBackground,
-      logo_placement: "chip",
-    });
+    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual(
+      {
+        ...pageBackground,
+        logo_placement: "chip",
+      },
+    );
 
     await data.themes.update(tenantId, themeId, {
       page_background: { ...pageBackground, logo_placement: "none" },
     });
-    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual({
-      ...pageBackground,
-      logo_placement: "none",
-    });
+    expect((await data.themes.get(tenantId, themeId))?.page_background).toEqual(
+      {
+        ...pageBackground,
+        logo_placement: "none",
+      },
+    );
   });
 });

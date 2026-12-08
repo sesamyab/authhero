@@ -68,11 +68,11 @@ function getWildcardDomain(host: string) {
   // Ensure it has at least two parts (subdomain  domain)
   if (parts.length > 2) {
     // Join the last two parts to get the main domain
-    return `.${parts.slice(-2).join(".")}`; // For example, '.sesamy.com'
+    return `.${parts.slice(-2).join(".")}`; // For example, '.example.com'
   }
 
   // For a case like 'domain.com' without subdomains
-  return `.${hostname}`; // Just return the domain itself (e.g., '.sesamy.com')
+  return `.${hostname}`; // Just return the domain itself (e.g., '.example.com')
 }
 
 /**

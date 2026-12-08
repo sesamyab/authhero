@@ -515,10 +515,10 @@ describe("RFC 7592 client configuration endpoint", () => {
 });
 
 describe("POST /oidc/register — client_grants provisioning", () => {
-  async function seedSesamyApi(env: Bindings) {
+  async function seedExampleApi(env: Bindings) {
     await env.data.resourceServers.create("tenantId", {
-      name: "Sesamy API",
-      identifier: "https://api.sesamy.com",
+      name: "Example API",
+      identifier: "https://api.example.com",
       scopes: [
         { value: "paywalls:read" },
         { value: "products:read" },
@@ -574,12 +574,12 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("creates a client_grants row when audience and scope are pre-bound on the IAT", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const iat = await mintIat(env, {
       sub: "email|userId",
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read products:read",
         grant_types: ["client_credentials"],
       },
@@ -600,18 +600,18 @@ describe("POST /oidc/register — client_grants provisioning", () => {
 
     const client_grants = await grantsFor(env, body.client_id);
     expect(client_grants).toHaveLength(1);
-    expect(client_grants[0].audience).toBe("https://api.sesamy.com");
+    expect(client_grants[0].audience).toBe("https://api.example.com");
     expect(client_grants[0].scope).toEqual(["paywalls:read", "products:read"]);
   });
 
   it("accepts a request that repeats the pinned audience and scope", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const iat = await mintIat(env, {
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read",
         grant_types: ["client_credentials"],
       },
@@ -623,7 +623,7 @@ describe("POST /oidc/register — client_grants provisioning", () => {
       {
         client_name: "Repeats pins",
         grant_types: ["client_credentials"],
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read",
       },
       iat,
@@ -638,14 +638,14 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("rejects audience and scope in the request body on open registration", async () => {
     const { oauthApp, env } = await getTestServer();
     await enableDcr(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
     const before = await clientCount(env);
 
     const response = await register(oauthApp, env, {
       client_name: "Open M2M",
       grant_types: ["client_credentials"],
       token_endpoint_auth_method: "client_secret_basic",
-      audience: "https://api.sesamy.com",
+      audience: "https://api.example.com",
       scope: "paywalls:read",
     });
     expect(response.status).toBe(400);
@@ -660,7 +660,7 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("rejects an audience in the request body when the IAT does not pin one", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
     const before = await clientCount(env);
 
     const iat = await mintIat(env, {
@@ -672,7 +672,7 @@ describe("POST /oidc/register — client_grants provisioning", () => {
       {
         client_name: "Picks its own API",
         grant_types: ["client_credentials"],
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
       },
       iat,
     );
@@ -684,12 +684,12 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("rejects scope in the request body when the IAT pins only the audience", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
     const before = await clientCount(env);
 
     const iat = await mintIat(env, {
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         grant_types: ["client_credentials"],
       },
     });
@@ -769,7 +769,7 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("rejects scope without audience", async () => {
     const { oauthApp, env } = await getTestServer();
     await enableDcr(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const response = await register(oauthApp, env, {
       client_name: "Bad",
@@ -801,11 +801,11 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("rejects a pinned scope not defined on the resource server", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const iat = await mintIat(env, {
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read root:everything",
         grant_types: ["client_credentials"],
       },
@@ -832,11 +832,11 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("DELETE removes the client's grants alongside the soft-delete", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const iat = await mintIat(env, {
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read",
         grant_types: ["client_credentials"],
       },
@@ -872,11 +872,11 @@ describe("POST /oidc/register — client_grants provisioning", () => {
   it("end-to-end: registered client can mint an access token with the pinned scopes via client_credentials", async () => {
     const { oauthApp, env } = await getTestServer();
     await requireIat(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
 
     const iat = await mintIat(env, {
       constraints: {
-        audience: "https://api.sesamy.com",
+        audience: "https://api.example.com",
         scope: "paywalls:read products:read",
         grant_types: ["client_credentials"],
       },
@@ -905,7 +905,7 @@ describe("POST /oidc/register — client_grants provisioning", () => {
           grant_type: "client_credentials",
           client_id,
           client_secret,
-          audience: "https://api.sesamy.com",
+          audience: "https://api.example.com",
         }).toString(),
       },
       env,

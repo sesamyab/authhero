@@ -23,8 +23,7 @@ describe("findOrganizationForTenant", () => {
 
   it("matches case-insensitively when the org name differs in case", () => {
     expect(
-      findOrganizationForTenant([{ id: "org_x", name: "Kvartal" }], "kvartal")
-        ?.id,
+      findOrganizationForTenant([{ id: "org_x", name: "Acme" }], "acme")?.id,
     ).toBe("org_x");
   });
 

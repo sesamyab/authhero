@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { useTenantId } from "@/TenantContext";
 import type { AuthHeroDataProvider } from "../../auth0DataProvider";
 import { getClientShape } from "./shape";
+import { resolveTenantApiBase } from "@/dataProvider";
+import { getSelectedDomainFromStorage } from "@/utils/domainUtils";
+import { getConfigValue } from "@/utils/runtimeConfig";
 
 interface CustomDomainRecord {
   id: string;
@@ -12,9 +15,15 @@ interface CustomDomainRecord {
   status?: string;
 }
 
-function getTokenBaseUrl(tenantId: string): string {
-  const tld = window.location.hostname.endsWith(".com") ? "com" : "dev";
-  return `https://${tenantId}.token.sesamy.${tld}`;
+// The auth server the admin is connected to also serves /authorize, so the
+// tenant's API base (with its subdomain when the domain config uses them) is
+// the login base when the tenant has no ready custom domain.
+export function getTokenBaseUrl(tenantId: string): string | null {
+  // Same precedence as the admin's root: the configured domain, else the one
+  // picked in the domain selector.
+  const domain = getConfigValue("domain") || getSelectedDomainFromStorage();
+  const base = resolveTenantApiBase(tenantId, domain || undefined);
+  return base ? base.replace(/\/+$/, "") : null;
 }
 
 function buildAuthorizeUrl(baseUrl: string, clientId: string): string {

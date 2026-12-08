@@ -31,7 +31,7 @@ export interface ProxyAppOptions {
   //
   // ```ts
   // defaultHandlers: [
-  //   { type: "http", options: { upstream_url: "https://auth2.sesamy.com" } },
+  //   { type: "http", options: { upstream_url: "https://auth.example.com" } },
   // ]
   // ```
   defaultHandlers?: ProxyRouteHandlerSpec[];

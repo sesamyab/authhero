@@ -389,14 +389,14 @@ describe("GET /hosts/:host route", () => {
     // Caller proxies through to the control plane on a tenant subdomain.
     // The token was minted by that subdomain (iss = subdomain), so the
     // verifier must accept it even though it doesn't match env.ISSUER.
-    const tenantHost = "sesamy.token.sesamy.com";
+    const tenantHost = "acme.token.example.com";
     const tenantIssuer = `https://${tenantHost}/`;
     const tenantKeyset = await createTestKeyset({
       jwksUrl: `https://${tenantHost}/.well-known/jwks.json`,
     });
     const app = createProxyControlPlaneApp({
       resolveHost: async () => ({
-        tenant_id: "sesamy",
+        tenant_id: "acme",
         custom_domain_id: "cd-1",
         domain: "login.parcferme.no",
         routes: [],
@@ -464,7 +464,7 @@ describe("GET /hosts/:host route", () => {
       {
         headers: {
           authorization: auth,
-          "x-forwarded-host": "sesamy.token.sesamy.com",
+          "x-forwarded-host": "acme.token.example.com",
         },
       },
       envWithIssuer(),

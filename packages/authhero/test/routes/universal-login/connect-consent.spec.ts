@@ -150,7 +150,7 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
       domain: "publisher.com",
       return_to: "https://publisher.com/wp-admin/connect-callback",
       state: "csrf-abc",
-      audience: "https://api.sesamy.com",
+      audience: "https://api.example.com",
       scope: "paywalls:read products:read",
     }).toString();
     const response = await oauthApp.request(
@@ -166,10 +166,10 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
     return stateId;
   }
 
-  async function seedSesamyApi(env: Bindings) {
+  async function seedExampleApi(env: Bindings) {
     await env.data.resourceServers.create("tenantId", {
-      name: "Sesamy API",
-      identifier: "https://api.sesamy.com",
+      name: "Example API",
+      identifier: "https://api.example.com",
       scopes: [{ value: "paywalls:read" }, { value: "products:read" }],
     });
   }
@@ -177,7 +177,7 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
   it("renders the resource server name on the consent screen when audience is set", async () => {
     const { oauthApp, u2App, env } = await getTestServer();
     await enableConnectFlow(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
     const stateId = await startConnectFlowWithAudience(oauthApp, env);
     const session = await createUserSession(env);
 
@@ -194,14 +194,14 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
     );
     expect(response.status).toBe(200);
     const body = await response.text();
-    expect(body).toContain("Sesamy API");
+    expect(body).toContain("Example API");
     expect(body).toContain("paywalls:read products:read");
   });
 
   it("POST consent binds audience and scope into the IAT constraints", async () => {
     const { oauthApp, u2App, env } = await getTestServer();
     await enableConnectFlow(env);
-    await seedSesamyApi(env);
+    await seedExampleApi(env);
     await grantCreateClientsOnRequestTenant(env);
     const stateId = await startConnectFlowWithAudience(oauthApp, env);
     const session = await createUserSession(env);
@@ -231,7 +231,7 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
     expect(stored!.constraints).toMatchObject({
       domain: "publisher.com",
       grant_types: ["client_credentials"],
-      audience: "https://api.sesamy.com",
+      audience: "https://api.example.com",
       scope: "paywalls:read products:read",
     });
   });
