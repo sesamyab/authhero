@@ -493,6 +493,64 @@ interface LinkUserToParams {
  * Returns the cluster root `userId` was actually linked to, which may differ
  * from the requested `primaryId`.
  */
+/**
+ * Identities whose `email_verified` AuthHero proved itself: the passwordless
+ * `email` connection (a code or link sent to the address) and database
+ * identities (verification email or code). Social and enterprise identities
+ * only relay what their IdP asserts, and an explicitly linked one is not
+ * vetted, so they never vouch for another identity's address.
+ */
+function isAuthHeroVerifiedIdentity(user: Pick<User, "provider">): boolean {
+  return user.provider === "email" || isUsernamePasswordProvider(user.provider);
+}
+
+/**
+ * Mark the cluster root's email verified when one of its linked identities has
+ * verified the root's own address.
+ *
+ * Linked identities are separate rows, and tokens, profiles and hooks all read
+ * the root. Without this, a fact proven on a secondary never reaches it: an
+ * imported, unverified primary stays `email_verified: false` after its owner
+ * signs in with a passwordless code (a new verified `email` identity linked
+ * under it) or verifies the linked password identity with a code. Relying
+ * parties that require a verified email then keep refusing that user.
+ *
+ * Only the same address counts (a verified address must never vouch for
+ * another one), and only identities AuthHero verified itself
+ * ({@link isAuthHeroVerifiedIdentity}). Never clears the flag. Called from the
+ * two places a secondary's verification can newly apply to a root: linking
+ * ({@link linkUserTo}) and updating a user's email or verification.
+ */
+export async function propagateEmailVerificationToRoot({
+  userAdapter,
+  tenant_id,
+  rootId,
+}: {
+  userAdapter: UserDataAdapter;
+  tenant_id: string;
+  rootId: string;
+}): Promise<void> {
+  const root = await userAdapter.get(tenant_id, rootId);
+  if (!root || root.linked_to || root.email_verified || !root.email) return;
+
+  const email = normalizeEmail(root.email);
+  const secondaries = await listAllUsers(
+    userAdapter,
+    tenant_id,
+    `linked_to:${escapeLuceneValue(rootId)}`,
+  );
+  const verifiedBySecondary = secondaries.some(
+    (secondary) =>
+      isAuthHeroVerifiedIdentity(secondary) &&
+      secondary.email_verified === true &&
+      !!secondary.email &&
+      normalizeEmail(secondary.email) === email,
+  );
+  if (verifiedBySecondary) {
+    await userAdapter.update(tenant_id, rootId, { email_verified: true });
+  }
+}
+
 export async function linkUserTo({
   userAdapter,
   tenant_id,
@@ -525,6 +583,11 @@ export async function linkUserTo({
       );
       await repointSecondaries(userAdapter, tenant_id, userId, primaryId);
       await userAdapter.update(tenant_id, userId, { linked_to: primaryId });
+      await propagateEmailVerificationToRoot({
+        userAdapter,
+        tenant_id,
+        rootId: primaryId,
+      });
       return primaryId;
     }
 
@@ -538,6 +601,10 @@ export async function linkUserTo({
   await repointSecondaries(userAdapter, tenant_id, userId, rootId);
 
   await userAdapter.update(tenant_id, userId, { linked_to: rootId });
+
+  // The newly linked identity (and any secondaries that moved with it) may
+  // have verified the root's address.
+  await propagateEmailVerificationToRoot({ userAdapter, tenant_id, rootId });
 
   return rootId;
 }

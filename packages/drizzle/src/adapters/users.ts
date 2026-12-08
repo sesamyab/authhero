@@ -162,16 +162,6 @@ function userToIdentity(sqlUser: any, isPrimary: boolean) {
     isSocial: !!sqlUser.is_social,
   };
 
-  // Same top-level fields as the kysely and dynamodb adapters, so consumers
-  // (e.g. scope claims reading a linked identity's username) see one shape.
-  for (const key of ["email", "phone_number", "username"] as const) {
-    if (sqlUser[key] != null && sqlUser[key] !== "")
-      identity[key] = sqlUser[key];
-  }
-  for (const key of ["email_verified", "phone_verified"] as const) {
-    if (sqlUser[key] != null) identity[key] = Boolean(sqlUser[key]);
-  }
-
   if (isPrimary) {
     identity.isPrimary = true;
   } else {

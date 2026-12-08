@@ -17,7 +17,12 @@ import {
 import { runPreUserActions } from "./lifecycle-codehooks";
 import { isTemplateHook, handleTemplateHook } from "./templatehooks";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
-import { compareUsersByAge, linkUserTo } from "../helpers/users";
+import {
+  compareUsersByAge,
+  linkUserTo,
+  propagateEmailVerificationToRoot,
+  resolveClusterRootId,
+} from "../helpers/users";
 import { normalizeEmail, withNormalizedEmail } from "../utils/email";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
 import {
@@ -197,6 +202,20 @@ export function createUserUpdateHooks(
       if (!updated) {
         throw new JSONHTTPException(404, {
           message: "User not found",
+        });
+      }
+
+      // A verified secondary, or a root whose address changed to one a
+      // verified secondary holds, may newly vouch for the root's address. An
+      // explicit `email_verified: false` is left alone.
+      if (
+        updates.email_verified === true ||
+        ("email" in updates && updates.email_verified !== false)
+      ) {
+        await propagateEmailVerificationToRoot({
+          userAdapter: trxData.users,
+          tenant_id,
+          rootId: await resolveClusterRootId(trxData.users, tenant_id, user_id),
         });
       }
 
