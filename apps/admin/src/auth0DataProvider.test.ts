@@ -538,7 +538,7 @@ describe("update for the branding resource", () => {
 });
 
 describe("update for the branding resource when re-reading fails", () => {
-  it("reports the save and shows the edits on the previous record", async () => {
+  it("reports the save with the saved row", async () => {
     managementClient.branding.update.mockResolvedValue({ dark_mode: "dark" });
     managementClient.branding.themes.getDefault.mockRejectedValue(
       Object.assign(new Error("boom"), { statusCode: 500 }),
@@ -556,10 +556,7 @@ describe("update for the branding resource when re-reading fails", () => {
       data: { id: "branding", colors: { primary: "#222222" } },
     });
 
-    expect(result.data).toMatchObject({
-      id: "branding",
-      colors: { primary: "#222222", page_background: { type: "solid" } },
-    });
+    expect(result.data).toMatchObject({ id: "branding", dark_mode: "dark" });
   });
 });
 

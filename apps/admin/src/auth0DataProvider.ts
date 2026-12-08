@@ -1,8 +1,10 @@
 import { fetchUtils, type DataProvider, type UpdateParams } from "ra-core";
-import { applyBrandingInheritance } from "./resources/branding/inheritance";
+import {
+  applyBrandingInheritance,
+  brandingAfterSave,
+} from "./resources/branding/inheritance";
 import { createManagementClient, resolveAccessToken } from "./authProvider";
 import { ManagementClient, type Management } from "auth0";
-import mergeWith from "lodash/mergeWith";
 import { unflattenDomainMetadata } from "./components/custom-domains/domainMetadataUtils";
 import {
   EMAIL_TEMPLATE_DEFINITIONS,
@@ -2582,17 +2584,15 @@ export default (
             )) as ApiRecord,
           };
         } catch (error) {
-          // The save went through; only re-reading failed. Report the save,
-          // showing the edits on the previous record (which keeps its
-          // inheritance details), rather than a failure that invites a retry.
+          // The save went through; only re-reading failed. Report the save
+          // with the saved row and the last known inherited values, rather
+          // than a failure that invites a retry.
           console.error("Failed to re-read branding after saving", error);
           return {
-            data: mergeWith(
-              {},
+            data: brandingAfterSave(
               params.previousData,
-              cleanParams.data,
-              (_: unknown, edit: unknown) =>
-                Array.isArray(edit) ? edit : undefined,
+              brandingResult as Record<string, unknown>,
+              savedThemes,
             ) as ApiRecord,
           };
         }

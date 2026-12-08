@@ -121,6 +121,47 @@ export function applyBrandingInheritance(
   };
 }
 
+/**
+ * The form record after a save whose re-read failed: the saved row (the
+ * tenant's own) with the last known inherited values merged in, and the
+ * ownership updated (the tenant now stores branding, and a theme if one was
+ * saved), so Raw JSON and Reset see the saved values as the tenant's own.
+ */
+export function brandingAfterSave(
+  previous: Obj,
+  saved: Obj,
+  savedThemes?: unknown,
+): Obj {
+  const record = {
+    ...saved,
+    themes: savedThemes ?? previous.themes,
+    id: previous.id ?? "branding",
+  };
+  const ownBefore = getOwn(previous);
+  if (!ownBefore) return record;
+  const own = {
+    ...ownBefore,
+    branding: true,
+    theme: ownBefore.theme || savedThemes !== undefined,
+  };
+  const inheritance = getInheritance(previous);
+  return applyBrandingInheritance(
+    record,
+    inheritance
+      ? { ...inheritance, own }
+      : {
+          control_plane_tenant_id: null,
+          inherited: {
+            branding: null,
+            theme: null,
+            universal_login_template: null,
+          },
+          own,
+          built_in_branding: previous[BUILT_IN_KEY] !== false,
+        },
+  );
+}
+
 const DARK_MODE_PAIR = ["dark_mode", "dark_mode_toggle"] as const;
 
 /**

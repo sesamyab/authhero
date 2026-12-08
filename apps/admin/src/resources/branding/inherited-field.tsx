@@ -86,6 +86,16 @@ export function InheritedLabel({
                 shouldDirty: true,
                 shouldTouch: true,
               });
+              // The color scheme and its theme switch are one choice: reset
+              // both (null unsets a switch the control plane doesn't set).
+              if (source === "dark_mode") {
+                setValue(
+                  "dark_mode_toggle",
+                  getPath(inheritance.inherited.branding, "dark_mode_toggle") ??
+                    null,
+                  { shouldDirty: true },
+                );
+              }
             }}
           >
             Reset
