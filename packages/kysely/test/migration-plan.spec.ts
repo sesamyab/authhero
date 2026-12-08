@@ -66,7 +66,7 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last five migrations are rolled back together: a pending migration
+    // The last six migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
@@ -74,6 +74,7 @@ describe("planMigrations", () => {
       "2026-11-24T13:00:00_branding_legal_links",
       "2026-12-01T12:00:00_branding_dark_mode_toggle",
       "2026-12-01T13:00:00_theme_logo_placement",
+      "2026-12-07T12:00:00_branding_powered_by_logo",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -201,9 +202,11 @@ describe("2026-12-01T13:00:00_theme_logo_placement", () => {
     const migration = migrations["2026-12-01T13:00:00_theme_logo_placement"];
     const column = "page_background_logo_placement";
     const columnInfo = async () =>
-      (await sql<{ notnull: number }>`
+      (
+        await sql<{ notnull: number }>`
         SELECT "notnull" FROM pragma_table_info('themes') WHERE name = ${column}
-      `.execute(db)).rows;
+      `.execute(db)
+      ).rows;
 
     expect(await columnInfo()).toEqual([{ notnull: 0 }]);
     await migration.down(db);
@@ -211,6 +214,25 @@ describe("2026-12-01T13:00:00_theme_logo_placement", () => {
     await migration.up(db);
     await expect(migration.up(db)).resolves.toBeUndefined();
     expect(await columnInfo()).toEqual([{ notnull: 0 }]);
+    await db.destroy();
+  });
+});
+
+describe("2026-12-07T12:00:00_branding_powered_by_logo", () => {
+  it("adds the powered_by_logo_url column, and can be rolled back and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const name = "2026-12-07T12:00:00_branding_powered_by_logo";
+    expect(await columnNames(db, "branding")).toContain("powered_by_logo_url");
+
+    await migrations[name].down(db);
+    expect(await columnNames(db, "branding")).not.toContain(
+      "powered_by_logo_url",
+    );
+
+    await migrations[name].up(db);
+    await expect(migrations[name].up(db)).resolves.toBeUndefined();
+    expect(await columnNames(db, "branding")).toContain("powered_by_logo_url");
     await db.destroy();
   });
 });

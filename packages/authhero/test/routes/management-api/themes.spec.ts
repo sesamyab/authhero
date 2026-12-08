@@ -134,8 +134,7 @@ describe("themes", () => {
       fonts: {
         body_text: { bold: false, size: 16 },
         buttons_text: { bold: false, size: 16 },
-        font_url:
-          "https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Regular.woff2",
+        font_url: "https://fonts.example.com/brand-regular.woff2",
         input_labels: { bold: false, size: 14 },
         links: { bold: false, size: 16 },
         links_style: "normal" as const,

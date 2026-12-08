@@ -4,6 +4,11 @@ import { Bindings, Variables } from "../../types";
 import { ErrorPage } from "./error-page";
 import { extractBrandingProps, resolveDarkMode } from "./u2-widget-page";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+  withDomainFavicon,
+} from "../../constants/defaultBranding";
 
 import { defineRoute } from "../../utils/define-route";
 function mapErrorToMessage(error?: string, errorDescription?: string): string {
@@ -54,16 +59,19 @@ const getRoot = defineRoute({
     } catch {
       // Fall back to default styling
     }
+    branding = withBuiltInBranding(
+      branding,
+      theme,
+      builtInBrandingEnabled(ctx.env),
+    );
 
     const resolvedTheme = theme ?? DEFAULT_THEME;
-    const brandingWithFavicon = branding
-      ? {
-          ...branding,
-          favicon_url: ctx.var?.custom_domain
-            ? branding.favicon_url
-            : undefined,
-        }
-      : null;
+    // A tenant's favicon only on its custom domain; the built-in one elsewhere.
+    const brandingWithFavicon = withDomainFavicon(
+      branding,
+      ctx.var?.custom_domain,
+      builtInBrandingEnabled(ctx.env),
+    );
 
     const message = mapErrorToMessage(error, error_description);
     const darkMode = resolveDarkMode(ctx, brandingWithFavicon);

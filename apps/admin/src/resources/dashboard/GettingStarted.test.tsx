@@ -116,12 +116,15 @@ describe("isBrandingConfigured", () => {
   it("does not count the defaults the server answers with", () => {
     expect(
       isBrandingConfigured({
-        logo_url:
-          "https://assets.sesamy.com/static/images/sesamy/logos/sesamy_logo_black.svg",
-        colors: { primary: "#7D68F4" },
+        logo_url: "/assets/brand/authhero-logo.svg",
+        colors: { primary: "#18181B" },
       }),
     ).toBe(false);
     expect(isBrandingConfigured({})).toBe(false);
+    // The previous default, which older admins saved as the tenant's own.
+    expect(isBrandingConfigured({ colors: { primary: "#7D68F4" } })).toBe(
+      false,
+    );
   });
 
   it("counts a logo or a primary color of the tenant's own", () => {

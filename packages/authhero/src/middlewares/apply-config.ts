@@ -50,6 +50,10 @@ export function applyConfigMiddleware(
       ctx.env.poweredByLogo = config.poweredByLogo;
     }
 
+    if (config.builtInBranding !== undefined) {
+      ctx.env.builtInBranding = config.builtInBranding;
+    }
+
     if (ctx.env.codeExecutor == null && config.codeExecutor) {
       ctx.env.codeExecutor = config.codeExecutor;
     }

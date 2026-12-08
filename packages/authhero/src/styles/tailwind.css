@@ -1,28 +1,6 @@
-/* @import "./fonts.css"; */
-@font-face {
-  font-display: swap;
-  font-family: "KHTeka";
-  font-style: normal;
-  font-weight: 400;
-  src: url("https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Regular.woff2")
-    format("woff2");
-}
-@font-face {
-  font-display: swap;
-  font-family: "KHTeka";
-  font-style: normal;
-  font-weight: 500;
-  src: url("https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Medium.woff2")
-    format("woff2");
-}
-@font-face {
-  font-display: swap;
-  font-family: "KHTeka";
-  font-style: normal;
-  font-weight: 600;
-  src: url("https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Bold.woff2")
-    format("woff2");
-}
+/* No @font-face here: the page loads the branding font (the built-in
+   AuthHero one unless turned off), registered as "ulp-font", the first
+   family of the sans stack. */
 
 /* TODO: Replace this with better icon handling */
 @font-face {
@@ -145,8 +123,8 @@
 }
 
 :root {
-  --primary-color: #7d68f4;
-  --primary-hover: #9786f6; /* Lightened version of #7d68f4 by 20% */
+  --primary-color: #18181b;
+  --primary-hover: #3f3f46;
   --text-on-primary: #ffffff;
 }
 

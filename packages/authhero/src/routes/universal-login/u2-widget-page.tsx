@@ -67,6 +67,8 @@ import { withTenantLegalDefaults } from "./legal-links";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveDarkPageInputs } from "./dark-theme";
+import { isDarkModeToggleEnabled } from "../../helpers/dark-mode";
+import { resolvePoweredByLogo } from "../../constants/defaultBranding";
 import { buildHash } from "../../build-hash";
 import { createTranslation, getLocaleDisplayName } from "../../i18n";
 import { resolveLocaleFromContext } from "../../utils/locale";
@@ -82,23 +84,16 @@ import { detectEmbeddedBrowser } from "../../utils/embedded-browser";
 // Types
 // ---------------------------------------------------------------------------
 
-/**
- * Whether users may switch light/dark mode. Unset means yes, so existing
- * tenants keep the toggle.
- */
-export function isDarkModeToggleEnabled(
-  branding: Pick<Branding, "dark_mode_toggle"> | null | undefined,
-): boolean {
-  return branding?.dark_mode_toggle !== false;
-}
+export { isDarkModeToggleEnabled };
 
 /**
  * Resolve the dark-mode preference for the current request.
  *
- * Priority: per-user `ah-dark-mode` cookie > tenant `branding.dark_mode` > "auto".
+ * Priority: per-user `ah-dark-mode` cookie > tenant `branding.dark_mode` >
+ * "light" (dark mode is off by default).
  * The cookie lets a user override the tenant default for the rest of their
- * session. When the tenant turned the toggle off (`dark_mode_toggle: false`)
- * the cookie is ignored, so the tenant's scheme always applies.
+ * session. While the switch is hidden (see `isDarkModeToggleEnabled`) the
+ * cookie is ignored, so the tenant's scheme always applies.
  */
 export function resolveDarkMode(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -119,7 +114,7 @@ export function resolveDarkMode(
   ) {
     return fromBranding;
   }
-  return "auto";
+  return "light";
 }
 
 export type WidgetPageProps = {
@@ -490,7 +485,7 @@ export function WidgetPage({
   availableLanguages,
   termsAndConditionsUrl,
   privacyUrl,
-  darkMode = "auto",
+  darkMode = "light",
   darkModeToggle = true,
   logoPosition,
   currentUrl,
@@ -921,6 +916,7 @@ export async function renderWidgetPageResponse(
     opts.branding,
   );
   const darkModeToggle = isDarkModeToggleEnabled(opts.branding);
+  const poweredByLogo = resolvePoweredByLogo(opts.poweredByLogo, opts.branding);
   // Path and query of this request: the language picker links back to it
   // with `ui_locales` swapped, keeping `state` and everything else.
   // withUiLocales keeps only the path and query of it.
@@ -956,11 +952,11 @@ export async function renderWidgetPageResponse(
         logoUrl: darkInputs.logoUrl,
         logoUrlDark: darkInputs.logoUrlDark,
         clientName: opts.clientName,
-        darkMode: opts.darkMode ?? ("auto" as DarkModePreference),
+        darkMode: opts.darkMode ?? ("light" as DarkModePreference),
         darkModeToggle,
         language: opts.language,
         availableLanguages: opts.availableLanguages,
-        poweredBy: opts.poweredByLogo,
+        poweredBy: poweredByLogo,
         termsAndConditionsUrl: legal.termsAndConditionsUrl,
         privacyUrl: legal.privacyUrl,
         currentUrl,
@@ -1022,7 +1018,7 @@ export async function renderWidgetPageResponse(
       theme={opts.theme}
       themePageBackground={opts.theme?.page_background}
       clientName={opts.clientName}
-      poweredByLogo={opts.poweredByLogo}
+      poweredByLogo={poweredByLogo}
       language={opts.language}
       availableLanguages={opts.availableLanguages}
       termsAndConditionsUrl={legal.termsAndConditionsUrl}

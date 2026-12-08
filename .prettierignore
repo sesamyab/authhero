@@ -9,6 +9,7 @@ packages/ui-widget/www
 packages/ui-widget/src/components.d.ts
 packages/authhero/src/generated
 packages/authhero/src/styles/tailwind.ts
+packages/authhero/src/assets/brand-assets.ts
 packages/authhero/src/client/client-bundle.ts
 packages/authhero/src/emails/defaults/compiled.ts
 

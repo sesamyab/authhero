@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OWN_KEY } from "./inheritance";
 import { transformBranding } from "./transform";
 
 type Themes = {
@@ -94,17 +95,27 @@ describe("transformBranding clearing", () => {
     expect(out).toEqual({});
   });
 
-  it("leaves enums and numbers alone when cleared", () => {
+  it("leaves enums and numbers alone when cleared, but unsets dark mode", () => {
     const out = transformBranding(
-      { dark_mode: null, themes: { borders: { button_border_radius: null } } },
+      {
+        dark_mode: null,
+        themes: {
+          page_background: { page_layout: null },
+          borders: { button_border_radius: null },
+        },
+      },
       {
         previousData: {
           dark_mode: "dark",
-          themes: { borders: { button_border_radius: 8 } },
+          themes: {
+            page_background: { page_layout: "left" },
+            borders: { button_border_radius: 8 },
+          },
         },
       },
     );
-    expect(out).toEqual({});
+    // dark_mode has a null form in the API; other enums and numbers don't.
+    expect(out).toEqual({ dark_mode: null });
   });
 
   it("still drops font when it never had a url, keeps a clear when it did", () => {
@@ -143,6 +154,59 @@ describe("transformBranding light palette", () => {
       { themes: { colors: { ...fullLight, icons: null } } },
       { previousData: { themes: { colors: fullLight } } },
     );
-    expect(themesOf(out).colors.icons).toBe("#666666");
+    expect(themesOf(out).colors.icons).toBe("#71717A");
+  });
+});
+
+describe("transformBranding without a stored theme", () => {
+  const own = (theme: boolean) => ({
+    branding: false,
+    theme,
+    universal_login_template: false,
+  });
+  const previous = (theme: boolean) => ({
+    id: "branding",
+    colors: { primary: "#7d68f4" },
+    themes: { colors: { ...fullLight }, widget: { logo_url: "/default.svg" } },
+    [OWN_KEY]: own(theme),
+  });
+
+  it("does not store the built-in theme when it is unchanged", () => {
+    const result = transformBranding(
+      { ...previous(false), colors: { primary: "#123456" } },
+      { previousData: previous(false) },
+    );
+    expect(result.themes).toBeUndefined();
+    expect(result.colors).toEqual({ primary: "#123456" });
+    expect(result[OWN_KEY]).toBeUndefined();
+  });
+
+  it("stores the theme once it is edited, or when the tenant has its own", () => {
+    const edited = {
+      ...previous(false),
+      themes: { ...previous(false).themes, widget: { logo_url: "/mine.svg" } },
+    };
+    expect(
+      themesOf(transformBranding(edited, { previousData: previous(false) }))
+        .widget?.logo_url,
+    ).toBe("/mine.svg");
+    expect(
+      transformBranding(previous(true), { previousData: previous(true) })
+        .themes,
+    ).toBeDefined();
+  });
+});
+
+describe("transformBranding dark mode Off", () => {
+  it("unsets a stored dark mode with null", () => {
+    const out = transformBranding(
+      { dark_mode: "" },
+      { previousData: { dark_mode: "dark" } },
+    );
+    expect(out.dark_mode).toBeNull();
+  });
+  it("sends nothing when dark mode was already off", () => {
+    const out = transformBranding({ dark_mode: "" }, { previousData: {} });
+    expect("dark_mode" in out).toBe(false);
   });
 });

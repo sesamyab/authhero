@@ -40,6 +40,7 @@ import * as selfServiceSso from "./2026-11-20T12:00:00_self_service_sso";
 import * as clientRegistrationTokenInvites from "./2026-11-23T12:00:00_client_registration_token_invites";
 import * as themeDark from "./2026-11-24T12:00:00_theme_dark";
 import * as brandingLegalLinks from "./2026-11-24T13:00:00_branding_legal_links";
+import * as brandingPoweredByLogo from "./2026-12-07T12:00:00_branding_powered_by_logo";
 import * as brandingDarkModeToggle from "./2026-12-01T12:00:00_branding_dark_mode_toggle";
 import * as themeLogoPlacement from "./2026-12-01T13:00:00_theme_logo_placement";
 
@@ -76,4 +77,5 @@ export default {
   "2026-11-24T13:00:00_branding_legal_links": brandingLegalLinks,
   "2026-12-01T12:00:00_branding_dark_mode_toggle": brandingDarkModeToggle,
   "2026-12-01T13:00:00_theme_logo_placement": themeLogoPlacement,
+  "2026-12-07T12:00:00_branding_powered_by_logo": brandingPoweredByLogo,
 };

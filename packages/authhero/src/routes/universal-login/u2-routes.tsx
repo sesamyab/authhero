@@ -52,6 +52,11 @@ import { ErrorPage } from "./error-page";
 import { TokenInfoPage } from "./token-info-page";
 import { exchangeInfoPageCode } from "./info-code-exchange";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+  withDomainFavicon,
+} from "../../constants/defaultBranding";
 import { createTranslation, getAvailableLocales } from "../../i18n";
 import { resolveLanguage, resolveLocale } from "../../utils/locale";
 import { nanoid } from "nanoid";
@@ -944,19 +949,19 @@ const getInfo = defineRoute({
     } catch {
       // Fall back to default styling if branding fetch fails
     }
+    branding = withBuiltInBranding(
+      branding,
+      theme,
+      builtInBrandingEnabled(ctx.env),
+    );
 
     const resolvedTheme = theme ?? DEFAULT_THEME;
-    const brandingWithFavicon = branding
-      ? {
-          ...branding,
-          favicon_url: ctx.var?.custom_domain
-            ? branding.favicon_url
-            : undefined,
-          favicon_url_dark: ctx.var?.custom_domain
-            ? branding.favicon_url_dark
-            : undefined,
-        }
-      : null;
+    // A tenant's favicon only on its custom domain; the built-in one elsewhere.
+    const brandingWithFavicon = withDomainFavicon(
+      branding,
+      ctx.var?.custom_domain,
+      builtInBrandingEnabled(ctx.env),
+    );
     const darkMode = resolveDarkMode(ctx, brandingWithFavicon);
 
     const brandingProps = extractBrandingProps(brandingWithFavicon);
@@ -1268,17 +1273,17 @@ const getEmailVerificationTicket = defineRoute({
     } catch {
       // Fall back to default styling if branding fetch fails
     }
-    const brandingWithFavicon = branding
-      ? {
-          ...branding,
-          favicon_url: ctx.var?.custom_domain
-            ? branding.favicon_url
-            : undefined,
-          favicon_url_dark: ctx.var?.custom_domain
-            ? branding.favicon_url_dark
-            : undefined,
-        }
-      : null;
+    branding = withBuiltInBranding(
+      branding,
+      theme,
+      builtInBrandingEnabled(ctx.env),
+    );
+    // A tenant's favicon only on its custom domain; the built-in one elsewhere.
+    const brandingWithFavicon = withDomainFavicon(
+      branding,
+      ctx.var?.custom_domain,
+      builtInBrandingEnabled(ctx.env),
+    );
     const pageProps = {
       branding: extractBrandingProps(brandingWithFavicon),
       theme: theme ?? DEFAULT_THEME,

@@ -13,6 +13,10 @@
 type Obj = Record<string, unknown>;
 
 export const INHERITANCE_KEY = "__inheritance";
+/** Which of branding and theme the tenant stores, for any tenant. */
+export const OWN_KEY = "__own";
+/** Whether the built-in AuthHero assets fill unset fields. */
+export const BUILT_IN_KEY = "__built_in";
 
 export interface BrandingInheritance {
   control_plane_tenant_id: string | null;
@@ -26,6 +30,8 @@ export interface BrandingInheritance {
     theme: boolean;
     universal_login_template: boolean;
   };
+  /** False when the deployment turned off the built-in AuthHero assets. */
+  built_in_branding?: boolean;
   /** The tenant's own branding row as stored (`{}` when it has none). */
   own_branding: Obj;
 }
@@ -61,6 +67,15 @@ export function getPath(obj: unknown, path: string): unknown {
     .reduce<unknown>((acc, key) => (isObj(acc) ? acc[key] : undefined), obj);
 }
 
+/** Which of branding and theme the tenant stores; undefined when unknown. */
+export function getOwn(
+  record: unknown,
+): BrandingInheritance["own"] | undefined {
+  const value = isObj(record) ? record[OWN_KEY] : undefined;
+  if (isObj(value)) return value as BrandingInheritance["own"];
+  return getInheritance(record)?.own;
+}
+
 export function getInheritance(
   record: unknown,
 ): BrandingInheritance | undefined {
@@ -79,10 +94,15 @@ export function applyBrandingInheritance(
   record: Obj,
   inheritance: Omit<BrandingInheritance, "own_branding"> | null | undefined,
 ): Obj {
-  if (!inheritance?.control_plane_tenant_id) return record;
+  if (!inheritance) return record;
+  // Servers before `built_in_branding` always filled in the built-in assets.
+  const builtIn = inheritance.built_in_branding !== false;
+  if (!inheritance.control_plane_tenant_id) {
+    return { ...record, [OWN_KEY]: inheritance.own, [BUILT_IN_KEY]: builtIn };
+  }
   const { themes, id, ...branding } = record;
-  // Without its own row the API answers with built-in defaults, which are
-  // not what the tenant renders with.
+  // Without its own row the API answers `{}` (older servers answered with
+  // the built-in defaults, which are not what the tenant renders with).
   const ownBranding = inheritance.own.branding ? branding : {};
   // As at runtime: a dark favicon is only inherited while the tenant has no
   // light one of its own.
@@ -96,6 +116,8 @@ export function applyBrandingInheritance(
     id,
     themes,
     [INHERITANCE_KEY]: { ...inheritance, own_branding: ownBranding },
+    [OWN_KEY]: inheritance.own,
+    [BUILT_IN_KEY]: builtIn,
   };
 }
 
@@ -106,7 +128,12 @@ export function applyBrandingInheritance(
  * "Reset" clears an override).
  */
 export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
-  const { [INHERITANCE_KEY]: _ignored, ...rest } = data;
+  const {
+    [INHERITANCE_KEY]: _ignored,
+    [OWN_KEY]: _own,
+    [BUILT_IN_KEY]: _builtIn,
+    ...rest
+  } = data;
   const inheritance = getInheritance(previous);
   if (!inheritance?.inherited.branding) return rest;
 

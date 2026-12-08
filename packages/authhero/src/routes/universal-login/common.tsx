@@ -23,6 +23,11 @@ import { resolveLoginSessionTenant } from "../../helpers/login-session-tenant";
 import { ssrfFetchOptionsFromEnv } from "../../utils/ssrf-fetch";
 import { hasValidContinuationScope } from "../../authentication-flows/common";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
+import {
+  builtInBrandingEnabled,
+  withBuiltInBranding,
+  withDomainFavicon,
+} from "../../constants/defaultBranding";
 import { applyOrganizationBranding } from "../../helpers/organization-branding";
 import { resolveEmbedLogin } from "./embed";
 
@@ -150,18 +155,21 @@ export async function initJSXRoute(
   // Fall back to DEFAULT_THEME when no theme is stored in the database, then
   // let the organization's branding override the tenant's (Auth0 behavior).
   const { branding, theme } = applyOrganizationBranding(
-    tenantBranding,
+    withBuiltInBranding(
+      tenantBranding,
+      themeResult,
+      builtInBrandingEnabled(env),
+    ),
     themeResult ?? DEFAULT_THEME,
     organization?.branding,
   );
 
-  // Only include favicon_url when on a custom domain
-  const brandingWithFavicon = branding
-    ? {
-        ...branding,
-        favicon_url: ctx.var.custom_domain ? branding.favicon_url : undefined,
-      }
-    : null;
+  // A tenant's favicon only on its custom domain; the built-in one elsewhere.
+  const brandingWithFavicon = withDomainFavicon(
+    branding,
+    ctx.var.custom_domain,
+    builtInBrandingEnabled(env),
+  );
 
   // Pick the classic /u language from ui_locales, restricted to both the
   // i18next catalogue and the tenant's enabled_locales. Unlike u2 this flow

@@ -2,11 +2,13 @@ import { Branding, Theme } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
 import AppLogo from "./AppLogo";
 import Footer from "./Footer";
-import Icon from "./Icon";
 import { PropsWithChildren } from "hono/jsx";
 import { lighten, getContrastTextColor } from "../utils/color";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
+import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
+import { BrandingFontHead } from "./BrandingFontHead";
+import { DEFAULT_PAGE_BACKGROUND_COLOR } from "../constants/defaultTheme";
 
 type LayoutProps = {
   title: string;
@@ -49,8 +51,6 @@ const globalDocStyle = (theme: Theme | null, branding: Branding | null) => {
   `;
 };
 
-const DEFAULT_BG = "https://assets.sesamy.com/images/login-bg.jpg";
-
 const Layout = ({
   title,
   children,
@@ -58,8 +58,13 @@ const Layout = ({
   branding,
   client,
 }: PropsWithChildren<LayoutProps>) => {
+  const backgroundImageUrl = theme?.page_background?.background_image_url;
   const inlineStyles = {
-    backgroundImage: `url(${theme?.page_background?.background_image_url || DEFAULT_BG})`,
+    backgroundColor:
+      theme?.page_background?.background_color || DEFAULT_PAGE_BACKGROUND_COLOR,
+    ...(backgroundImageUrl
+      ? { backgroundImage: `url(${backgroundImageUrl})` }
+      : {}),
   };
 
   return (
@@ -68,27 +73,7 @@ const Layout = ({
         <title>{title}</title>
         <meta charset="UTF-8" />
         <meta name="robots" content="noindex, follow" />
-        <link
-          rel="preload"
-          href="https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Regular.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Medium.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="https://assets.sesamy.com/fonts/khteka/WOFF2/KHTeka-Bold.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
+        <BrandingFontHead url={resolveCustomFontUrl(theme, branding)} />
         <link rel="stylesheet" href={`/u/css/tailwind.css?v=${buildHash}`} />
         <meta
           name="viewport"
@@ -119,11 +104,7 @@ const Layout = ({
               </div>
 
               <div className="flex w-full items-center px-6 pb-8 pt-4 justify-between">
-                <div className="flex justify-center leading-[0]">
-                  <a href="https://sesamy.com" target="_blank" rel="noreferrer">
-                    <Icon name="sesamy" className="text-xl text-white" />
-                  </a>
-                </div>
+                <div />
                 <div className="flex justify-center space-x-2 text-xs text-white sm:justify-normal md:text-xs">
                   {/* For now, we'll comment out the support URL since it's not in Theme or Branding schema yet */}
                   {/* You might want to add supportUrl to the Theme or Branding schema */}

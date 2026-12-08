@@ -188,9 +188,11 @@ A logo in a bar replaces the widget's own logo, so it never shows twice. It uses
 
 `theme.page_background.logo_placement` predates templates. The API still accepts it, and `"chip"` still hides the widget's own logo, but the default template no longer adds a header for it. To show the logo in a header, use the **Flat with header** layout or put `{% authhero:logo %}` in your own `{% authhero:bar position="top" %}`.
 
-## Locking the color scheme
+## Dark mode and locking the color scheme
 
-`branding.dark_mode` sets the default scheme (`auto`, `light` or `dark`), and by default users can still switch it with the theme switch. Their choice is kept in an `ah-dark-mode` cookie and wins over the tenant default.
+Dark mode is off by default: with `branding.dark_mode` unset the login page is light and the theme switch is hidden. Setting `branding.dark_mode` to `auto`, `light` or `dark` turns dark mode on and sets the default scheme, and users can then switch it with the theme switch. Their choice is kept in an `ah-dark-mode` cookie and wins over the tenant default.
+
+In the dark scheme, every colour the theme leaves unset in `colors_dark` comes from the AuthHero dark palette; nothing is derived from the light colours. Set the dark colours that go with your brand (Branding > Themes > Dark in the admin, which also warns about low contrast).
 
 To lock the scheme, set `branding.dark_mode_toggle: false`. The cookie is then ignored, so `dark_mode` always applies (`light` is always light, `dark` is always dark, and `auto` follows the visitor's OS setting), and the theme switch is hidden on every template.
 

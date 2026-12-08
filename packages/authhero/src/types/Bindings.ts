@@ -85,6 +85,10 @@ export type Bindings = {
     height?: number;
   };
 
+  // Set via init({ builtInBranding: false }) to turn off the built-in
+  // AuthHero assets that fill unset branding fields.
+  builtInBranding?: boolean;
+
   // Optional code executor for user-authored code hooks
   // Set via init({ codeExecutor: ... })
   codeExecutor?: CodeExecutor;

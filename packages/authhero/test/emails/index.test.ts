@@ -104,7 +104,7 @@ describe("Email Functions", () => {
 
       const email = sentEmails[0];
       expect(email.data.logo).toBe("");
-      expect(email.data.buttonColor).toBe("#7d68f4");
+      expect(email.data.buttonColor).toBe("#18181B");
     });
   });
 

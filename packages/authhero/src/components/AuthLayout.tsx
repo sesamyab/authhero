@@ -4,15 +4,21 @@ import { PropsWithChildren } from "hono/jsx";
 import cn from "classnames";
 import i18next from "i18next";
 import { buildHash } from "../build-hash";
+import { resolveCustomFontUrl } from "@authhero/widget/page-chrome";
+import { BrandingFontHead } from "./BrandingFontHead";
+import {
+  resolvePoweredByLogo,
+  type PoweredByLogo,
+} from "../constants/defaultBranding";
 
 type AuthLayoutProps = {
   title: string;
   theme?: Theme | null;
   branding?: Branding | null;
   client?: EnrichedClient | null;
+  /** The deployment's `poweredByLogo`; wins over the branding's. */
+  poweredByLogo?: PoweredByLogo;
 };
-
-const DEFAULT_BG = "https://assets.sesamy.com/images/login-bg.jpg";
 
 /**
  * AuthLayout - A responsive layout component for authentication pages
@@ -26,16 +32,20 @@ const AuthLayout = ({
   children,
   theme,
   branding,
+  poweredByLogo,
 }: PropsWithChildren<AuthLayoutProps>) => {
+  const poweredBy = resolvePoweredByLogo(poweredByLogo, branding);
+  const fontUrl = resolveCustomFontUrl(theme, branding);
+  // The resolved height wins over the default h-9.
+  const poweredByStyle = poweredBy?.height
+    ? { height: `${poweredBy.height}px` }
+    : undefined;
+  const poweredByHeight = poweredByStyle ? "" : "h-9 ";
   const pageLayout = theme?.page_background?.page_layout || "center";
   const backgroundColor = theme?.page_background?.background_color || "#ffffff";
 
-  // Check if background_image_url is explicitly set (including empty string)
-  const backgroundImageUrl = theme?.page_background?.background_image_url;
-  const backgroundImage =
-    backgroundImageUrl !== undefined && backgroundImageUrl !== null
-      ? backgroundImageUrl
-      : DEFAULT_BG;
+  // No image unless the theme sets one; the background colour shows instead.
+  const backgroundImage = theme?.page_background?.background_image_url || "";
 
   // Determine if the background is a CSS gradient or a URL
   const isGradient =
@@ -104,29 +114,37 @@ const AuthLayout = ({
         {branding?.favicon_url && (
           <link rel="icon" type="image/x-icon" href={branding.favicon_url} />
         )}
-        {theme?.fonts?.font_url && (
-          <link rel="stylesheet" href={theme.fonts.font_url} />
-        )}
+        <BrandingFontHead url={fontUrl} />
       </head>
 
       <body>
         <div className={containerClasses} style={inlineStyles}>
           <div className={contentWrapperClasses}>
             {children}
-            {branding?.powered_by_logo_url && (
+            {poweredBy && (
               <div className="mt-5 text-left">
-                <a
-                  href="https://authhero.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-block"
-                >
+                {poweredBy.href ? (
+                  <a
+                    href={poweredBy.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block"
+                  >
+                    <img
+                      src={poweredBy.url}
+                      alt={poweredBy.alt}
+                      style={poweredByStyle}
+                      className={`${poweredByHeight}opacity-60 hover:opacity-100 transition-opacity`}
+                    />
+                  </a>
+                ) : (
                   <img
-                    src={branding.powered_by_logo_url}
-                    alt="Powered by"
-                    className="h-9 opacity-60 hover:opacity-100 transition-opacity"
+                    src={poweredBy.url}
+                    alt={poweredBy.alt}
+                    style={poweredByStyle}
+                    className={`${poweredByHeight}opacity-60`}
                   />
-                </a>
+                )}
               </div>
             )}
           </div>

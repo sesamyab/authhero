@@ -106,4 +106,28 @@ describe("ColorInput", () => {
     const { container } = render(<Harness value="#7D68F4" />);
     expect(container.querySelector("[data-empty]")).toBeNull();
   });
+
+  it("offers a reset for a stored value equal to the default", () => {
+    function WithDefault({ value }: { value: string }) {
+      form = useForm<Record<string, unknown>>({ defaultValues: { c: value } });
+      return (
+        <FormProvider {...form}>
+          <ColorInput
+            source="c"
+            label="Colour"
+            clearable
+            effectiveValue="#18181B"
+            effectiveLabel="Default"
+          />
+        </FormProvider>
+      );
+    }
+    render(<WithDefault value="#18181b" />);
+    expect(screen.getByTestId("color-source").textContent).toBe("Default");
+    fireEvent.click(screen.getByLabelText("Reset Colour to default"));
+    expect(form.getValues("c")).toBe("");
+    cleanup();
+    render(<WithDefault value="" />);
+    expect(screen.queryByLabelText("Reset Colour to default")).toBeNull();
+  });
 });

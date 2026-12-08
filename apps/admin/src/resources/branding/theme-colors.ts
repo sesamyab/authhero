@@ -2,11 +2,10 @@
  * Pure colour helpers for the branding editor: validation, WCAG contrast,
  * and the derivations that let a small "core" palette fill the full one.
  *
- * Dark derivation is an admin-side approximation of the server's derived dark
- * palette (`DARK_MODE_CSS_VARS` in `packages/ui-widget/src/page-chrome`). The
- * admin does not depend on `@authhero/widget`, so the constants are mirrored
- * here. It only seeds the "Generate dark from light" action; the server still
- * resolves any unset dark field itself.
+ * The dark helpers show what an unset dark field renders as: the AuthHero
+ * dark palette (`DEFAULT_DARK_COLORS` in packages/authhero), mirrored
+ * here because the admin does not depend on the server packages. The server
+ * still resolves any unset dark field itself.
  */
 
 export type ThemeColors = Record<string, string | undefined>;
@@ -43,30 +42,58 @@ export const ALL_COLOR_KEYS = [
   "widget_border",
 ] as const;
 
-/** Mirrors DEFAULT_THEME.colors in authhero (used to fill missing values). */
+/**
+ * Mirrors `DEFAULT_LIGHT_COLORS` in authhero (constants/defaultTheme.ts), the
+ * AuthHero palette: ink text and buttons on white.
+ */
 export const DEFAULT_LIGHT_COLORS: Record<string, string> = {
-  base_focus_color: "#7D68F4",
-  base_hover_color: "#A091F2",
-  body_text: "#000000",
-  error: "#FC5A5A",
-  header: "#000000",
-  icons: "#666666",
+  base_focus_color: "#18181B",
+  base_hover_color: "#3F3F46",
+  body_text: "#18181B",
+  error: "#DC2626",
+  header: "#18181B",
+  icons: "#71717A",
   input_background: "#FFFFFF",
-  input_border: "#8E8CA0",
-  input_filled_text: "#000000",
-  input_labels_placeholders: "#88869F",
-  links_focused_components: "#7D68F4",
-  primary_button: "#7D68F4",
+  input_border: "#8A8A93",
+  input_filled_text: "#18181B",
+  input_labels_placeholders: "#71717A",
+  links_focused_components: "#18181B",
+  primary_button: "#18181B",
   primary_button_label: "#FFFFFF",
-  secondary_button_border: "#8E8CA0",
-  secondary_button_label: "#000000",
-  success: "#36BF76",
+  secondary_button_border: "#8A8A93",
+  secondary_button_label: "#18181B",
+  success: "#16A34A",
   widget_background: "#FFFFFF",
-  widget_border: "#8E8CA0",
+  widget_border: "#E4E4E7",
 };
 
-export const DEFAULT_PAGE_BACKGROUND = "#F8F9FB";
-export const DEFAULT_DARK_PAGE_BACKGROUND = "#111827";
+/**
+ * Mirrors `DEFAULT_DARK_COLORS` in authhero: the designed AuthHero dark
+ * palette, saffron on zinc.
+ */
+export const DEFAULT_DARK_COLORS: Record<string, string> = {
+  base_focus_color: "#FFC93C",
+  base_hover_color: "#FFD666",
+  body_text: "#FAFAFA",
+  error: "#F87171",
+  header: "#FAFAFA",
+  icons: "#A1A1AA",
+  input_background: "#27272A",
+  input_border: "#71717A",
+  input_filled_text: "#FAFAFA",
+  input_labels_placeholders: "#A1A1AA",
+  links_focused_components: "#FFC93C",
+  primary_button: "#FFC93C",
+  primary_button_label: "#18181B",
+  secondary_button_border: "#71717A",
+  secondary_button_label: "#FAFAFA",
+  success: "#4ADE80",
+  widget_background: "#1C1C1F",
+  widget_border: "#3F3F46",
+};
+
+/** Dark page background of the AuthHero default theme. */
+export const DEFAULT_PAGE_BACKGROUND_DARK = "#111113";
 
 // ---------------------------------------------------------------------------
 // Parsing and validation
@@ -200,7 +227,7 @@ export function validateColor(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   return isValidColor(value)
     ? undefined
-    : "Not a valid colour. Use a hex value such as #7D68F4.";
+    : "Not a valid colour. Use a hex value such as #18181B.";
 }
 
 function toHexString([r, g, b]: [number, number, number]): string {
@@ -256,6 +283,21 @@ export function pickLabelColor(bg: string): string {
   const white = contrastRatio("#FFFFFF", bg);
   if (white === null) return "#FFFFFF";
   return white >= 3 ? "#FFFFFF" : "#000000";
+}
+
+/**
+ * The label the login page puts on a dark-scheme button of colour `bg`
+ * (`pickLabelColor` in packages/ui-widget/src/page-chrome/colors.ts; keep in
+ * step): white on mid-tones, unless only black reaches 4.5:1.
+ */
+export function pickDarkLabelColor(bg: string): string {
+  const BIAS = 1.35;
+  const white = contrastRatio("#FFFFFF", bg);
+  const black = contrastRatio("#000000", bg);
+  if (white === null || black === null) return "#FFFFFF";
+  if (white < 4.5 && black >= 4.5) return "#000000";
+  if (black < 4.5 && white >= 4.5) return "#FFFFFF";
+  return black > white * BIAS ? "#000000" : "#FFFFFF";
 }
 
 // ---------------------------------------------------------------------------
@@ -398,47 +440,44 @@ export function completeLightColors(
   return out;
 }
 
-const DARK_BASE: Record<string, string> = {
-  body_text: "#F9FAFB",
-  header: "#F9FAFB",
-  input_filled_text: "#F9FAFB",
-  secondary_button_label: "#F9FAFB",
-  input_labels_placeholders: "#C1C7D0",
-  widget_background: "#1F2937",
-  input_background: "#374151",
-  // Input and button outlines need 3:1 against their surface (WCAG 1.4.11).
-  input_border: "#9CA3AF",
-  widget_border: "#4B5563",
-  secondary_button_border: "#9CA3AF",
-  icons: "#D1D5DB",
-};
+/**
+ * The dark colours the login page renders, as the server resolves them
+ * (`darkColorsWithDefaults` in authhero): the tenant's own dark values over
+ * the AuthHero dark palette. Nothing is derived from the light colours. A
+ * dark primary set by the tenant carries its hover and focus colours while
+ * those are unset, and gets a readable label.
+ */
+export function effectiveDarkColors(
+  dark: ThemeColors | undefined,
+): Record<string, string> {
+  const set: Record<string, string> = {};
+  for (const [k, v] of Object.entries(dark ?? {})) if (v) set[k] = v;
+  const result: Record<string, string> = { ...DEFAULT_DARK_COLORS, ...set };
+  if (set.primary_button) {
+    result.base_hover_color = set.base_hover_color ?? set.primary_button;
+    result.base_focus_color = set.base_focus_color ?? set.primary_button;
+    if (!set.primary_button_label && toHex(set.primary_button)) {
+      result.primary_button_label = pickDarkLabelColor(set.primary_button);
+    }
+  }
+  return result;
+}
 
 /**
- * A dark palette from a light one: neutrals come from the same dark surface
- * palette the server uses; brand colours (primary, focus, hover, links,
- * error, success) are kept and lightened until they read on the dark card.
+ * The dark page background used when `background_color_dark` is unset: the
+ * AuthHero dark background, or the light colour under a background image
+ * (the image then stays in dark too).
  */
-export function generateDarkFromLight(light: ThemeColors): ThemeColors {
-  const full = completeLightColors(light);
-  const card = DARK_BASE.widget_background!;
-  const readable = (hex: string, min: number) => {
-    let c = hex;
-    for (let i = 0; i < 10; i++) {
-      const r = contrastRatio(c, card);
-      if (r === null || r >= min) break;
-      c = mixHex(c, "#FFFFFF", 0.15);
-    }
-    return c;
-  };
-  const primary = full.primary_button!;
-  return {
-    ...DARK_BASE,
-    primary_button: primary,
-    primary_button_label: pickLabelColor(primary),
-    base_focus_color: full.base_focus_color!,
-    base_hover_color: mixHex(primary, "#FFFFFF", 0.27),
-    links_focused_components: readable(full.links_focused_components!, 4.5),
-    error: readable(full.error!, 3),
-    success: readable(full.success!, 3),
-  };
+export function fallbackDarkPageBackground(pageBackground?: {
+  background_color?: string;
+  background_image_url?: string;
+  background_image_url_dark?: string;
+}): string | undefined {
+  if (
+    pageBackground?.background_image_url ||
+    pageBackground?.background_image_url_dark
+  ) {
+    return pageBackground.background_color || undefined;
+  }
+  return DEFAULT_PAGE_BACKGROUND_DARK;
 }

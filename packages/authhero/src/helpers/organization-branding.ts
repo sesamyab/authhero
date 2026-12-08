@@ -1,4 +1,6 @@
 import { Branding, Organization, Theme } from "@authhero/adapter-interfaces";
+import { ensureDarkContrast } from "@authhero/widget/page-chrome";
+import { DEFAULT_DARK_COLORS } from "../constants/defaultTheme";
 
 type OrganizationBranding = NonNullable<Organization["branding"]>;
 
@@ -49,12 +51,34 @@ export function applyOrganizationBranding(
     ...(colors ? { colors } : {}),
   };
 
+  // The organization's primary replaces the dark one too (the AuthHero dark
+  // default or the tenant's own), lightened until it reads on the dark card.
+  // Its label, hover and focus colours then follow it.
+  let colorsDark = theme.colors_dark;
+  if (primary) {
+    const card =
+      colorsDark?.widget_background ||
+      DEFAULT_DARK_COLORS.widget_background ||
+      "#1C1C1F";
+    colorsDark = {
+      ...colorsDark,
+      primary_button: ensureDarkContrast(primary, card, 3),
+    };
+    delete colorsDark.primary_button_label;
+    delete colorsDark.base_focus_color;
+    delete colorsDark.base_hover_color;
+  }
+  const widget = logoUrl
+    ? { ...theme.widget, logo_url: logoUrl, logo_url_dark: undefined }
+    : theme.widget;
+
   const mergedTheme: Theme = {
     ...theme,
     colors: primary
       ? { ...theme.colors, primary_button: primary }
       : theme.colors,
-    widget: logoUrl ? { ...theme.widget, logo_url: logoUrl } : theme.widget,
+    colors_dark: colorsDark,
+    widget,
     // A tenant background image would hide the organization's color, so the
     // org color replaces the whole background rather than tinting under it.
     page_background: pageBackground
@@ -62,6 +86,8 @@ export function applyOrganizationBranding(
           ...theme.page_background,
           background_color: pageBackground,
           background_image_url: "",
+          background_color_dark: undefined,
+          background_image_url_dark: undefined,
         }
       : theme.page_background,
   };

@@ -31,6 +31,7 @@ export const branding = sqliteTable("branding", {
   dark_mode_toggle: integer("dark_mode_toggle", { mode: "boolean" }),
   terms_url: text("terms_url", { length: 512 }),
   privacy_url: text("privacy_url", { length: 512 }),
+  powered_by_logo_url: text("powered_by_logo_url", { length: 512 }),
 });
 
 export const universalLoginTemplates = sqliteTable(

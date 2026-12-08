@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILT_IN_KEY,
   INHERITANCE_KEY,
+  OWN_KEY,
   applyBrandingInheritance,
   mergeInherited,
   stripInheritedBranding,
@@ -40,12 +42,17 @@ describe("applyBrandingInheritance", () => {
   it("leaves a tenant that inherits nothing unchanged", () => {
     const record = { id: "branding", logo_url: "x" };
     expect(applyBrandingInheritance(record, null)).toBe(record);
+    // Only notes which of branding and theme the tenant stores.
     expect(
       applyBrandingInheritance(record, {
         ...inheritance(true),
         control_plane_tenant_id: null,
       }),
-    ).toBe(record);
+    ).toEqual({
+      ...record,
+      [OWN_KEY]: inheritance(true).own,
+      [BUILT_IN_KEY]: true,
+    });
   });
 
   it("ignores the built-in defaults returned for a tenant without a row", () => {

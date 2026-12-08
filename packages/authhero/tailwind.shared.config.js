@@ -10,8 +10,8 @@ module.exports = {
       "2xl": "1920px", // same as lg, old "2xl": "1920px",
     },
     colors: {
-      primary: "#7D68F4",
-      primaryHover: "#7e69f4",
+      primary: "#18181B",
+      primaryHover: "#3F3F46",
       secondary: "#D0EE25",
       textOnPrimary: "#ffffff",
       black: "#000000",
@@ -59,7 +59,8 @@ module.exports = {
       },
       fontFamily: {
         sans: [
-          '"KHTeka"',
+          // The branding font (see src/styles/tailwind.css).
+          '"ulp-font"',
           '"Helvetica Neue"',
           "HelveticaNeue",
           '"TeX Gyre Heros"',

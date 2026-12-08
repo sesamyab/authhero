@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,15 @@ import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
 import { AssetUrlInput } from "./asset-url-input";
-import { ThemesTab } from "./themes-tab";
+import {
+  BUILT_IN_ASSETS,
+  BUILT_IN_PAGE_BACKGROUND_COLOR,
+  BUILT_IN_PRIMARY_COLOR,
+  builtInAssetsApply,
+  usesBuiltInColor,
+} from "./built-in";
+import { getInheritance, getPath } from "./inheritance";
+import { ThemesTab, UniversalLoginLink } from "./themes-tab";
 import { transformBranding } from "./transform";
 import { UniversalLoginTab } from "./universal-login-tab";
 import { BrandingPreview } from "./preview";
@@ -26,7 +35,14 @@ import {
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
 
-function PageBackgroundFields() {
+/** The built-in colour shown while an empty field uses it. */
+function builtInSwatch(builtIn: boolean, color: string) {
+  return builtIn
+    ? { effectiveValue: color, effectiveLabel: "Default", clearable: true }
+    : {};
+}
+
+function PageBackgroundFields({ builtIn }: { builtIn: boolean }) {
   const type = useWatch({ name: "colors.page_background.type" }) as
     | string
     | undefined;
@@ -45,6 +61,7 @@ function PageBackgroundFields() {
       />
       <ColorInput
         source="colors.page_background.start"
+        {...builtInSwatch(builtIn, BUILT_IN_PAGE_BACKGROUND_COLOR)}
         label={
           <InheritedLabel source="colors.page_background.start">
             {isGradient ? "Start color" : "Color"}
@@ -73,16 +90,50 @@ function PageBackgroundFields() {
 }
 
 function StyleTab() {
+  const darkMode = useWatch({ name: "dark_mode" }) as string | null | undefined;
+  // Empty asset fields show the built-in AuthHero asset the login page uses
+  // for them; empty colours show the built-in theme's while no theme is set.
+  const record = useRecordContext();
+  // From the stored record, not the live form value, so the switch stays
+  // put (and the click can be undone) after it is turned back on.
+  const lockStored = record?.dark_mode_toggle === false;
+  const builtInPrimary = usesBuiltInColor(record, "colors.primary");
+  const builtInPageBackground = usesBuiltInColor(
+    record,
+    "colors.page_background.start",
+  );
+  const builtInAssets = builtInAssetsApply(record);
+  const inheritedBranding = getInheritance(record)?.inherited.branding;
+  // A theme's logo and font win over the branding's (and the built-in ones).
+  const themeLogo = useWatch({ name: "themes.widget.logo_url" }) as
+    | string
+    | undefined;
+  const themeFont = useWatch({ name: "themes.fonts.font_url" }) as
+    | string
+    | undefined;
+  // What an empty field renders as: the control plane's value (after a
+  // Clear), else the built-in asset.
+  const fallback = (path: string, url: string, themeOverride?: string) => {
+    if (themeOverride) return {};
+    const inherited = getPath(inheritedBranding, path);
+    if (typeof inherited === "string" && inherited !== "") {
+      return { fallbackValue: inherited, fallbackLabel: "Inherited" };
+    }
+    return builtInAssets
+      ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
+      : {};
+  };
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
       <ColorInput
         source="colors.primary"
+        {...builtInSwatch(builtInPrimary, BUILT_IN_PRIMARY_COLOR)}
         label={
           <InheritedLabel source="colors.primary">Primary color</InheritedLabel>
         }
       />
-      <PageBackgroundFields />
+      <PageBackgroundFields builtIn={builtInPageBackground} />
       <div className="flex flex-col gap-4 rounded-md border p-3">
         <div className="text-sm font-medium">Assets</div>
         <p className="text-xs text-muted-foreground">
@@ -96,6 +147,7 @@ function StyleTab() {
             <InheritedLabel source="favicon_url">Favicon URL</InheritedLabel>
           }
           kind="favicon"
+          {...fallback("favicon_url", BUILT_IN_ASSETS.favicon_url)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -112,6 +164,7 @@ function StyleTab() {
           source="logo_url"
           label={<InheritedLabel source="logo_url">Logo URL</InheritedLabel>}
           kind="logo"
+          {...fallback("logo_url", BUILT_IN_ASSETS.logo_url, themeLogo)}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -122,12 +175,17 @@ function StyleTab() {
             </InheritedLabel>
           }
           kind="powered_by_logo"
+          {...fallback(
+            "powered_by_logo_url",
+            BUILT_IN_ASSETS.powered_by_logo_url,
+          )}
           parse={keepEmptyString}
         />
         <AssetUrlInput
           source="font.url"
           label={<InheritedLabel source="font.url">Font URL</InheritedLabel>}
           kind="font"
+          {...fallback("font.url", BUILT_IN_ASSETS.font_url, themeFont)}
           parse={keepEmptyString}
         />
       </div>
@@ -154,22 +212,31 @@ function StyleTab() {
         <SelectInput
           source="dark_mode"
           label={<InheritedLabel source="dark_mode">Dark mode</InheritedLabel>}
-          emptyText="Auto (follow system)"
-          helperText="Default color scheme for the universal login page. When unset the server uses Auto."
+          emptyText="Off (light only)"
+          helperText="Off by default: the login page is light and has no theme switch. Turn it on to offer a dark scheme, and check its dark colors under Themes."
           choices={[
-            { id: "auto", name: "Auto (follow system)" },
-            { id: "light", name: "Light" },
-            { id: "dark", name: "Dark" },
+            { id: "auto", name: "On, follow the visitor's system" },
+            { id: "light", name: "On, start light" },
+            { id: "dark", name: "On, start dark" },
           ]}
         />
-        <BooleanInput
-          source="dark_mode_toggle"
-          label="Let visitors choose light or dark"
-          // Unset means enabled, matching the server default. BooleanInput
-          // otherwise defaults a missing value to false.
-          defaultValue={true}
-          helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden. To only hide the switch, remove it from the Universal Login template."
-        />
+        {/* Also shown for a stored `false` with dark mode off, so a lock
+            set earlier stays visible and can be undone. */}
+        {(darkMode || lockStored) && (
+          <BooleanInput
+            source="dark_mode_toggle"
+            label="Let visitors choose light or dark"
+            // Unset means enabled while dark mode is on, matching the server.
+            // BooleanInput otherwise defaults a missing value to false.
+            defaultValue={true}
+            helperText="When off, the scheme is locked: the scheme above always applies, even for visitors who chose before, and the theme switch is hidden."
+          />
+        )}
+        <p className="text-xs text-muted-foreground">
+          To only hide the theme switch and keep visitors&apos; choices, remove
+          it from the{" "}
+          <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+        </p>
       </div>
     </div>
   );
@@ -199,7 +266,7 @@ function PreviewColumn({
       {reusesLightLogo && (
         <p role="note" className="text-xs text-muted-foreground">
           The dark preview uses the light logo. A dark logo is hard to see on a
-          dark card; set one under Themes &gt; Dark &gt; Logo URL (dark).
+          dark card; set one under Themes &gt; Page &gt; Logo URL (dark).
         </p>
       )}
     </div>
@@ -248,7 +315,7 @@ function BrandingFormContent() {
           </TabsContent>
           <TabsContent value="themes" className="mt-4">
             <InheritedRowNotice kind="theme" />
-            <ThemesTab scheme={scheme} onSchemeChange={setScheme} />
+            <ThemesTab onSchemeChange={setScheme} />
           </TabsContent>
           <TabsContent value="universal-login" className="mt-4">
             <InheritedRowNotice kind="template" />

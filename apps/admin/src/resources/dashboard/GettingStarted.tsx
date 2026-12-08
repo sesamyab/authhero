@@ -47,12 +47,12 @@ function readDismissed(tenantId: string | undefined): boolean {
   }
 }
 
-// What the server answers for a tenant with no branding of its own
-// (`DEFAULT_BRANDING` in packages/authhero/src/constants/defaultBranding.ts).
-// Keep in step with it, or a fresh tenant counts as branded.
-const DEFAULT_LOGO_URL =
-  "https://assets.sesamy.com/static/images/sesamy/logos/sesamy_logo_black.svg";
-const DEFAULT_PRIMARY_COLOR = "#7d68f4";
+// Built-in defaults that don't count as the tenant's own branding: the
+// current ones (`DEFAULT_BRANDING` in authhero) and the previous primary
+// colour, which older servers answered with and older admins saved as the
+// tenant's own.
+const DEFAULT_LOGO_URLS = ["/assets/brand/authhero-logo.svg"];
+const DEFAULT_PRIMARY_COLORS = ["#18181b", "#7d68f4"];
 
 export function isBrandingConfigured(branding: {
   logo_url?: string | null;
@@ -61,8 +61,8 @@ export function isBrandingConfigured(branding: {
   const logo = branding.logo_url;
   const primary = branding.colors?.primary?.toLowerCase();
   return (
-    (!!logo && logo !== DEFAULT_LOGO_URL) ||
-    (!!primary && primary !== DEFAULT_PRIMARY_COLOR)
+    (!!logo && !DEFAULT_LOGO_URLS.includes(logo)) ||
+    (!!primary && !DEFAULT_PRIMARY_COLORS.includes(primary))
   );
 }
 

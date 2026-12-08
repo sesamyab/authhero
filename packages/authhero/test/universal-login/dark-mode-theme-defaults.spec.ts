@@ -17,9 +17,10 @@ import { buildHeadEssentials } from "../../src/routes/universal-login/u2-widget-
 import { DEFAULT_THEME } from "../../src/constants/defaultTheme";
 
 // Vars the widget reads for foreground text, paired with the DEFAULT_THEME
-// color that would otherwise paint them black. If DEFAULT_THEME grows a new
-// black foreground color, add its var here so dark mode is forced to cover it.
-const BLACK_DEFAULT = "#000000";
+// color that would otherwise paint them near-black (the AuthHero ink). If
+// DEFAULT_THEME grows a new ink foreground color, add its var here so dark
+// mode is forced to cover it.
+const BLACK_DEFAULT = "#18181B";
 const TEXT_VARS: { cssVar: string; themeColor: string | undefined }[] = [
   { cssVar: "--ah-color-text", themeColor: DEFAULT_THEME.colors?.body_text },
   {

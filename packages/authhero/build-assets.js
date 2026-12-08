@@ -13,6 +13,8 @@ const path = require("path");
  *         tailwind.css     - Tailwind CSS for universal login pages
  *       js/
  *         client.js        - Client-side JavaScript bundle
+ *       brand/             - AuthHero default logo and favicon
+ *       fonts/             - AuthHero default font (Familjen Grotesk)
  *       widget/
  *         authhero-widget.esm.js  - Widget entry point
  *         index.esm.js            - Widget main bundle
@@ -96,6 +98,22 @@ if (copyFile(clientSrc, path.join(JS_DIR, "client.js"))) {
   // Success
 } else {
   console.log("  Warning: client.js not found. Run build:client first.");
+}
+
+// Copy the AuthHero default brand assets (logo, favicon, font)
+console.log("\nBrand files:");
+const brandSrc = path.resolve(__dirname, "src/assets/brand");
+// dist/assets is the static root, so /assets/brand/* lives in dist/assets/assets.
+const BRAND_DIR = path.join(path.dirname(U_DIR), "assets");
+for (const entry of fs.readdirSync(brandSrc, { withFileTypes: true })) {
+  const srcPath = path.join(brandSrc, entry.name);
+  if (entry.isDirectory()) {
+    // fonts/ -> assets/fonts/ (served at /assets/fonts)
+    copyDir(srcPath, path.join(BRAND_DIR, entry.name));
+  } else {
+    ensureDir(path.join(BRAND_DIR, "brand"));
+    copyFile(srcPath, path.join(BRAND_DIR, "brand", entry.name));
+  }
 }
 
 // Copy widget files from @authhero/widget

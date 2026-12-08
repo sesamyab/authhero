@@ -47,6 +47,19 @@ const MAX_BYTES: Record<BrandingAssetKind, number> = {
 };
 
 /**
+ * Built-in assets (the AuthHero logo) are paths on the auth server, so the
+ * preview resolves them against it rather than against the admin.
+ */
+function resolveAssetUrl(url: string): string {
+  if (!url.startsWith("/") || url.startsWith("//")) return url;
+  try {
+    return `${getApiUrl().replace(/\/$/, "")}${url}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * A URL text input with an upload button. Uploading stores the file via the
  * branding uploads API and writes the returned URL into the field, so the
  * branding schema is unchanged and external URLs keep working.
@@ -56,11 +69,20 @@ export function AssetUrlInput({
   label,
   kind,
   parse,
+  fallbackValue,
+  fallbackLabel,
 }: {
   source: string;
   label: ReactNode;
   kind: BrandingAssetKind;
   parse?: (v: string | null | undefined) => string;
+  /**
+   * What the login page uses while the field is empty (e.g. the light logo
+   * for the dark one). Previewed and shown as the placeholder.
+   */
+  fallbackValue?: string;
+  /** Short note for the fallback, e.g. "Using the light logo". */
+  fallbackLabel?: string;
 }) {
   const notify = useNotify();
   const tenantId = useTenantId() ?? "";
@@ -157,9 +179,10 @@ export function AssetUrlInput({
   };
 
   // A new URL gets a fresh chance to load.
-  useEffect(() => setPreviewBroken(false), [value]);
+  useEffect(() => setPreviewBroken(false), [value, fallbackValue]);
 
   const PlaceholderIcon = kind === "font" ? Type : ImageIcon;
+  const shown = value || fallbackValue;
 
   return (
     <div className="flex flex-col gap-2">
@@ -193,9 +216,9 @@ export function AssetUrlInput({
           className="flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-[conic-gradient(#e5e5e5_25%,#fff_0_50%,#e5e5e5_0_75%,#fff_0)] bg-[length:10px_10px] text-muted-foreground"
           aria-hidden
         >
-          {value && kind !== "font" && !previewBroken ? (
+          {shown && kind !== "font" && !previewBroken ? (
             <img
-              src={value}
+              src={resolveAssetUrl(shown)}
               alt=""
               className="h-full w-full object-contain"
               onError={() => setPreviewBroken(true)}
@@ -211,6 +234,7 @@ export function AssetUrlInput({
             parse={parse}
             inputClassName="pr-9"
             id={inputId}
+            placeholder={fallbackValue}
           />
           {value && (
             <Button
@@ -227,7 +251,11 @@ export function AssetUrlInput({
           )}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">{HINT[kind]}</p>
+      <p className="text-xs text-muted-foreground">
+        {!value && fallbackValue && fallbackLabel
+          ? `${fallbackLabel} · ${HINT[kind]}`
+          : HINT[kind]}
+      </p>
     </div>
   );
 }

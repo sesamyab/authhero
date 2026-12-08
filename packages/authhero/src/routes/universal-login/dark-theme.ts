@@ -9,13 +9,15 @@
  *
  * Fallback order per value in the dark scheme: explicit tenant dark field
  * (`theme.colors_dark`, `widget.logo_url_dark`, `page_background.*_dark`),
- * then the derived dark value, then the light value. All dark fields are an
- * AuthHero extension of the Auth0 theme format and optional.
+ * then the AuthHero dark default (see `withDefaultDarkValues`). Nothing is
+ * derived from the light colours. The logo and a background image fall back
+ * to the light ones. All dark fields are an AuthHero extension of the Auth0
+ * theme format and optional.
  */
 import {
   barToneFor,
   buildThemePageBackground,
-  isLightColor,
+  toHex,
 } from "@authhero/widget/page-chrome";
 import type {
   BarTone,
@@ -23,6 +25,11 @@ import type {
   ColorsDark,
 } from "@authhero/widget/page-chrome";
 import { sanitizeCssColor } from "./sanitization-utils";
+import {
+  DEFAULT_PAGE_BACKGROUND_COLOR_DARK,
+  darkColorsWithDefaults,
+  withDefaultDarkValues,
+} from "../../constants/defaultTheme";
 
 // Values end up inside a <style> block; keep anything that could close a
 // declaration or the block out, on top of the generic colour check.
@@ -48,11 +55,8 @@ function safeLogoUrl(url: unknown): string | null {
   }
 }
 
-/**
- * Page background for the dark scheme when the tenant configured none and the
- * light page is light. Matches the error page.
- */
-export const DEFAULT_DARK_PAGE_BACKGROUND = "#111827";
+/** Page background for the dark scheme when the tenant configured none. */
+export const DEFAULT_DARK_PAGE_BACKGROUND = DEFAULT_PAGE_BACKGROUND_COLOR_DARK;
 
 /**
  * The colours the light page background is painted with, following the same
@@ -77,6 +81,27 @@ function lightBackgroundColors(
     if (start) return [start];
   }
   return ["#f5f5f5"];
+}
+
+/**
+ * A dark primary the page cannot resolve (an exotic colour name) has no label
+ * it can pick for it, so without a label of the tenant's own it is ignored
+ * and the default primary and label stay together.
+ */
+function resolvableDarkPrimary(
+  colorsDark: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const primary = colorsDark?.primary_button;
+  if (
+    typeof primary === "string" &&
+    primary &&
+    !colorsDark?.primary_button_label &&
+    !toHex(primary)
+  ) {
+    const { primary_button: _ignored, ...rest } = colorsDark!;
+    return rest;
+  }
+  return colorsDark;
 }
 
 export function sanitizeColorsDark(
@@ -135,7 +160,17 @@ export function resolveDarkPageInputs(
     background_image_url_dark?: string;
   },
 ): DarkPageInputs {
-  const pb = themePageBackground ?? theme?.page_background;
+  // Unset dark values come from the AuthHero dark palette.
+  theme = withDefaultDarkValues(
+    theme && {
+      ...theme,
+      colors_dark: resolvableDarkPrimary(theme.colors_dark),
+    },
+  );
+  const pb = themePageBackground
+    ? withDefaultDarkValues({ page_background: themePageBackground })
+        ?.page_background
+    : theme?.page_background;
   const logo = theme?.widget?.logo_url || branding?.logo_url;
   const logoUrl = safeLogoUrl(logo);
   const logoUrlDark = logoUrl
@@ -159,15 +194,9 @@ export function resolveDarkPageInputs(
       },
       undefined,
     );
-  } else if (
-    !pb?.background_image_url &&
-    lightColors.every((c) => isLightColor(c))
-  ) {
-    // Without a dark background the light page would stay light behind the
-    // dark card, and the chips (white text in dark, no surface without an
-    // image) would vanish on it. A page with an image keeps it: the chips
-    // get a pill surface there. A light background that is already dark
-    // stays as it is in both schemes.
+  } else if (!pb?.background_image_url) {
+    // Without a dark background of its own the page gets the AuthHero dark
+    // one. A page with an image keeps it: the chips get a pill surface there.
     darkBackground = DEFAULT_DARK_PAGE_BACKGROUND;
   }
 
@@ -181,7 +210,9 @@ export function resolveDarkPageInputs(
 
   return {
     barTone: { light: lightTone, dark: darkTone },
-    colorsDark: sanitizeColorsDark(theme?.colors_dark),
+    colorsDark: sanitizeColorsDark(
+      theme?.colors_dark ?? darkColorsWithDefaults(undefined),
+    ),
     linkColor: safeColor(theme?.colors?.links_focused_components) || undefined,
     darkBackground,
     logoUrl,
