@@ -1,4 +1,6 @@
-import type { User } from "@authhero/adapter-interfaces";
+import type { Identity, User } from "@authhero/adapter-interfaces";
+import { normalizeEmail } from "../utils/email";
+import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 
 // OIDC Core 5.4 standard-claim-to-scope mapping. Returned claims are merged
 // into the userinfo response and — for any flow that issues an ID Token at
@@ -14,6 +16,54 @@ import type { User } from "@authhero/adapter-interfaces";
 //   underlying boolean is set, regardless of value (including `false`).
 // - `preferred_username` falls back to `username` for back-compat with users
 //   created before the dedicated `preferred_username` field existed.
+// - Linked identities fill two gaps on the primary (claims are always built
+//   from the cluster root, see `linkedIdentityEmailVerified` and
+//   `linkedIdentityUsername`).
+
+// AuthHero keeps linked identities as their own rows, so a fact proven on one
+// of them doesn't reach the primary's columns. Claims read from the primary,
+// which left `email_verified: false` for a user who verified the very same
+// address through a linked identity (e.g. a passwordless login onto an
+// imported, unverified primary), and no `preferred_username` when the
+// username lives on a linked database identity (as `ensure-username` creates
+// it). Adapters hydrate `user.identities` with each linked row's email,
+// verification and username; drizzle carries email/verification only in
+// `profileData`, hence the fallbacks.
+function identityEmail(identity: Identity): string | undefined {
+  const email = identity.email ?? identity.profileData?.email;
+  return typeof email === "string" ? email : undefined;
+}
+
+function identityEmailVerified(identity: Identity): boolean {
+  return (
+    (identity.email_verified ?? identity.profileData?.email_verified) === true
+  );
+}
+
+/**
+ * True when a linked identity verified the primary's own address. Only the
+ * same address counts: a verified address must never vouch for another one.
+ */
+function linkedIdentityEmailVerified(user: User): boolean {
+  if (!user.email) return false;
+  const email = normalizeEmail(user.email);
+  return (user.identities ?? []).some((identity) => {
+    const linkedEmail = identityEmail(identity);
+    return (
+      linkedEmail !== undefined &&
+      normalizeEmail(linkedEmail) === email &&
+      identityEmailVerified(identity)
+    );
+  });
+}
+
+/** The username of a linked database (username-password) identity, if any. */
+function linkedIdentityUsername(user: User): string | undefined {
+  return (user.identities ?? []).find(
+    (identity) =>
+      isUsernamePasswordProvider(identity.provider) && identity.username,
+  )?.username;
+}
 
 // Pulls a single OIDC Core 5.1 standard claim from a User row. Returns
 // `undefined` when the underlying attribute is missing (so callers can
@@ -28,6 +78,9 @@ export function getStandardClaim(
     case "email":
       return user.email || undefined;
     case "email_verified":
+      if (user.email_verified !== true && linkedIdentityEmailVerified(user)) {
+        return true;
+      }
       return user.email_verified !== undefined
         ? user.email_verified
         : undefined;
@@ -42,7 +95,12 @@ export function getStandardClaim(
     case "nickname":
       return user.nickname || undefined;
     case "preferred_username":
-      return user.preferred_username || user.username || undefined;
+      return (
+        user.preferred_username ||
+        user.username ||
+        linkedIdentityUsername(user) ||
+        undefined
+      );
     case "profile":
       return user.profile || undefined;
     case "picture":

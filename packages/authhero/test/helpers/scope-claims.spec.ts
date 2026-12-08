@@ -83,4 +83,126 @@ describe("scope-claims helper", () => {
       expect(claims).toEqual({ name: "Test User" });
     });
   });
+  describe("linked identities", () => {
+    // An imported, unverified primary with a linked passwordless identity and
+    // a linked database identity, as `ensure-username` creates it.
+    const clusterUser: User = {
+      ...baseUser,
+      user_id: "smy|primary",
+      provider: "smy",
+      connection: "smy",
+      email: "person@example.com",
+      email_verified: false,
+      username: undefined,
+      preferred_username: undefined,
+      identities: [
+        {
+          provider: "smy",
+          connection: "smy",
+          user_id: "primary",
+          isSocial: false,
+          email: "person@example.com",
+          email_verified: false,
+        },
+        {
+          provider: "auth2",
+          connection: "Username-Password-Authentication",
+          user_id: "db",
+          isSocial: false,
+          email: "person@example.com",
+          email_verified: false,
+          username: "person",
+        },
+        {
+          provider: "email",
+          connection: "email",
+          user_id: "otp",
+          isSocial: false,
+          email: "Person@Example.com",
+          email_verified: true,
+        },
+      ],
+    };
+
+    it("reports the primary's address verified when a linked identity verified it", () => {
+      expect(getStandardClaim(clusterUser, "email_verified")).toBe(true);
+      expect(buildScopeClaims(clusterUser, ["email"])).toEqual({
+        email: "person@example.com",
+        email_verified: true,
+      });
+    });
+
+    it("reads linked verification from profileData (drizzle shape)", () => {
+      const user: User = {
+        ...clusterUser,
+        identities: [
+          {
+            provider: "email",
+            connection: "email",
+            user_id: "otp",
+            isSocial: false,
+            profileData: {
+              email: "person@example.com",
+              email_verified: true,
+            },
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "email_verified")).toBe(true);
+    });
+
+    it("never lets a verified OTHER address vouch for the primary's", () => {
+      const user: User = {
+        ...clusterUser,
+        identities: [
+          {
+            provider: "email",
+            connection: "email",
+            user_id: "otp",
+            isSocial: false,
+            email: "someone-else@example.com",
+            email_verified: true,
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "email_verified")).toBe(false);
+    });
+
+    it("falls back to a linked database identity's username for preferred_username", () => {
+      expect(getStandardClaim(clusterUser, "preferred_username")).toBe(
+        "person",
+      );
+    });
+
+    it("prefers the primary's own preferred_username and username", () => {
+      expect(
+        getStandardClaim(
+          { ...clusterUser, preferred_username: "own" },
+          "preferred_username",
+        ),
+      ).toBe("own");
+      expect(
+        getStandardClaim(
+          { ...clusterUser, username: "primary-name" },
+          "preferred_username",
+        ),
+      ).toBe("primary-name");
+    });
+
+    it("ignores usernames on non-database identities", () => {
+      const user: User = {
+        ...clusterUser,
+        identities: [
+          {
+            provider: "sms",
+            connection: "sms",
+            user_id: "phone",
+            isSocial: false,
+            username: "+46700000000",
+          },
+        ],
+      };
+      expect(getStandardClaim(user, "preferred_username")).toBeUndefined();
+    });
+  });
 });
