@@ -1,5 +1,8 @@
 import { fetchUtils, type DataProvider, type UpdateParams } from "ra-core";
-import { applyBrandingInheritance } from "./resources/branding/inheritance";
+import {
+  applyBrandingInheritance,
+  brandingAfterSave,
+} from "./resources/branding/inheritance";
 import { createManagementClient, resolveAccessToken } from "./authProvider";
 import { ManagementClient, type Management } from "auth0";
 import { unflattenDomainMetadata } from "./components/custom-domains/domainMetadataUtils";
@@ -906,6 +909,31 @@ export default (
   };
 
   /**
+   * The branding record the form edits: the tenant's branding and default
+   * theme (`savedThemes` when just written, else fetched; null without one),
+   * with what it inherits from its control plane merged in.
+   */
+  const readBrandingRecord = async (
+    managementClient: ManagementClient,
+    branding: object,
+    savedThemes?: unknown,
+  ) => {
+    let themes: unknown = savedThemes ?? null;
+    if (savedThemes === undefined) {
+      try {
+        themes = await managementClient.branding.themes.getDefault();
+      } catch (err) {
+        // 404 means no default theme configured yet; anything else should bubble up.
+        if ((err as { statusCode?: number })?.statusCode !== 404) throw err;
+      }
+    }
+    return applyBrandingInheritance(
+      { ...branding, themes, id: "branding" },
+      await readBrandingInheritance(),
+    );
+  };
+
+  /**
    * Changes the control plane's record of this tenant (its sync mode and
    * parent) by id. Rejects with the response status kept, so a missing route
    * (404, 405) can be told from a refusal (403).
@@ -1075,30 +1103,11 @@ export default (
 
       // Handle singleton resources
       if (resource === "branding") {
-        const branding = await managementClient.branding.get();
-        let themes: Awaited<
-          ReturnType<typeof managementClient.branding.themes.getDefault>
-        > | null = null;
-        try {
-          themes = await managementClient.branding.themes.getDefault();
-        } catch (err) {
-          // 404 means no default theme configured yet; anything else should bubble up.
-          if (
-            !(
-              err &&
-              typeof err === "object" &&
-              "statusCode" in err &&
-              err.statusCode === 404
-            )
-          ) {
-            throw err;
-          }
-        }
         return {
           data: [
-            applyBrandingInheritance(
-              { ...branding, themes, id: resource },
-              await readBrandingInheritance(),
+            await readBrandingRecord(
+              managementClient,
+              await managementClient.branding.get(),
             ),
           ],
           total: 1,
@@ -1663,29 +1672,11 @@ export default (
       // Handle singleton resources
       if (resource === "branding") {
         const result = await managementClient.branding.get();
-        let themes: Awaited<
-          ReturnType<typeof managementClient.branding.themes.getDefault>
-        > | null = null;
-        try {
-          themes = await managementClient.branding.themes.getDefault();
-        } catch (err) {
-          // 404 means no default theme configured yet; anything else should bubble up.
-          if (
-            !(
-              err &&
-              typeof err === "object" &&
-              "statusCode" in err &&
-              err.statusCode === 404
-            )
-          ) {
-            throw err;
-          }
-        }
         return {
-          data: applyBrandingInheritance(
-            { ...result, themes, id: resource },
-            await readBrandingInheritance(),
-          ) as typeof result & { id: string },
+          data: (await readBrandingRecord(
+            managementClient,
+            result,
+          )) as typeof result & { id: string },
         };
       }
 
@@ -2566,11 +2557,7 @@ export default (
           await managementClient.branding.update(brandingData);
 
         // Update themes if provided
-        const result: ApiRecord = {
-          id: resource,
-          ...brandingResult,
-        };
-
+        let savedThemes: unknown;
         if (themes) {
           // Use HTTP directly since the SDK doesn't have this method
           const themeResponse = await httpClient(
@@ -2581,10 +2568,34 @@ export default (
               body: JSON.stringify(themes),
             },
           );
-          result.themes = themeResponse.json;
+          savedThemes = themeResponse.json;
         }
 
-        return { data: result };
+        // The same record getOne returns: with the theme (also when this
+        // save left it alone) and the inherited values merged in. The bare
+        // PATCH response is only the tenant's own row, which would blank
+        // every inherited field in the form until a reload.
+        try {
+          return {
+            data: (await readBrandingRecord(
+              managementClient,
+              brandingResult,
+              savedThemes,
+            )) as ApiRecord,
+          };
+        } catch (error) {
+          // The save went through; only re-reading failed. Report the save
+          // with the saved row and the last known inherited values, rather
+          // than a failure that invites a retry.
+          console.error("Failed to re-read branding after saving", error);
+          return {
+            data: brandingAfterSave(
+              params.previousData,
+              brandingResult as Record<string, unknown>,
+              savedThemes,
+            ) as ApiRecord,
+          };
+        }
       }
 
       // SDK-handled resources

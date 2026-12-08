@@ -1,4 +1,10 @@
+import Editor from "@monaco-editor/react";
 import { JsonActionsMenu } from "@/components/JsonActionsButton";
+import {
+  EDITOR_OPTIONS,
+  fitEditorHeight,
+  useMonacoTheme,
+} from "@/hooks/useMonacoTheme";
 
 export function JsonOutput({
   data,
@@ -8,14 +14,27 @@ export function JsonOutput({
   /** Name of the downloaded file, without the `.json` extension. */
   filename?: string;
 }) {
+  const monacoTheme = useMonacoTheme();
+  const text = JSON.stringify(data, null, 2) ?? "";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex justify-end">
         <JsonActionsMenu data={data} filename={filename} />
       </div>
-      <pre className="bg-muted text-foreground border rounded-md p-3 text-sm font-mono overflow-auto m-0">
-        {JSON.stringify(data, null, 2)}
-      </pre>
+      <div className="overflow-hidden rounded-md border">
+        <Editor
+          height={fitEditorHeight(text, { min: 120, max: 640 })}
+          language="json"
+          theme={monacoTheme}
+          value={text}
+          options={{
+            ...EDITOR_OPTIONS,
+            readOnly: true,
+            domReadOnly: true,
+            renderLineHighlight: "none",
+          }}
+        />
+      </div>
     </div>
   );
 }

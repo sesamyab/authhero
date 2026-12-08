@@ -9,6 +9,11 @@ const { managementClient } = vi.hoisted(() => ({
     resourceServers: { get: vi.fn(), update: vi.fn() },
     prompts: { partials: { get: vi.fn(), set: vi.fn() } },
     tenants: { settings: { get: vi.fn(), update: vi.fn() } },
+    branding: {
+      get: vi.fn(),
+      update: vi.fn(),
+      themes: { getDefault: vi.fn() },
+    },
   },
 }));
 
@@ -482,6 +487,76 @@ describe("update for the settings resource", () => {
       id: "settings",
       config_sync: "synced",
     });
+  });
+});
+
+describe("update for the branding resource", () => {
+  it("returns the saved branding with the theme and inherited values merged in", async () => {
+    // The PATCH answers with the tenant's own row only.
+    managementClient.branding.update.mockResolvedValue({
+      dark_mode: "light",
+    });
+    managementClient.branding.themes.getDefault.mockResolvedValue({
+      themeId: "default",
+      displayName: "Control plane",
+    });
+    const { client } = createHttpClient(({ url }) =>
+      url.endsWith("/api/v2/branding/inherited")
+        ? {
+            control_plane_tenant_id: "main",
+            inherited: {
+              branding: {
+                colors: { page_background: { type: "linear-gradient" } },
+              },
+              theme: { displayName: "Control plane" },
+              universal_login_template: null,
+            },
+            own: {
+              branding: true,
+              theme: false,
+              universal_login_template: false,
+            },
+          }
+        : {},
+    );
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.update("branding", {
+      id: "branding",
+      previousData: { id: "branding" },
+      data: { id: "branding", dark_mode: "light" },
+    });
+
+    // Not saved with this edit, yet still in the form afterwards.
+    expect(result.data).toMatchObject({
+      id: "branding",
+      dark_mode: "light",
+      colors: { page_background: { type: "linear-gradient" } },
+      themes: { displayName: "Control plane" },
+    });
+  });
+});
+
+describe("update for the branding resource when re-reading fails", () => {
+  it("reports the save with the saved row", async () => {
+    managementClient.branding.update.mockResolvedValue({ dark_mode: "dark" });
+    managementClient.branding.themes.getDefault.mockRejectedValue(
+      Object.assign(new Error("boom"), { statusCode: 500 }),
+    );
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await provider.update("branding", {
+      id: "branding",
+      previousData: {
+        id: "branding",
+        colors: { primary: "#111111", page_background: { type: "solid" } },
+      },
+      data: { id: "branding", colors: { primary: "#222222" } },
+    });
+
+    expect(result.data).toMatchObject({ id: "branding", dark_mode: "dark" });
   });
 });
 

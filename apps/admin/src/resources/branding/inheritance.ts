@@ -122,6 +122,49 @@ export function applyBrandingInheritance(
 }
 
 /**
+ * The form record after a save whose re-read failed: the saved row (the
+ * tenant's own) with the last known inherited values merged in, and the
+ * ownership updated (the tenant now stores branding, and a theme if one was
+ * saved), so Raw JSON and Reset see the saved values as the tenant's own.
+ */
+export function brandingAfterSave(
+  previous: Obj,
+  saved: Obj,
+  savedThemes?: unknown,
+): Obj {
+  const record = {
+    ...saved,
+    themes: savedThemes ?? previous.themes,
+    id: previous.id ?? "branding",
+  };
+  const ownBefore = getOwn(previous);
+  if (!ownBefore) return record;
+  const own = {
+    ...ownBefore,
+    branding: true,
+    theme: ownBefore.theme || savedThemes !== undefined,
+  };
+  const inheritance = getInheritance(previous);
+  return applyBrandingInheritance(
+    record,
+    inheritance
+      ? { ...inheritance, own }
+      : {
+          control_plane_tenant_id: null,
+          inherited: {
+            branding: null,
+            theme: null,
+            universal_login_template: null,
+          },
+          own,
+          built_in_branding: previous[BUILT_IN_KEY] !== false,
+        },
+  );
+}
+
+const DARK_MODE_PAIR = ["dark_mode", "dark_mode_toggle"] as const;
+
+/**
  * Drops inherited values from a branding PATCH. A field equal to the
  * inherited value is left out, or cleared (`""` for a string, `null` for an
  * enum or boolean) when the tenant stored its own value before (that is how
@@ -140,7 +183,12 @@ export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
   const strip = (value: Obj, inherited: Obj, own: Obj): Obj => {
     const out: Obj = {};
     for (const [key, v] of Object.entries(value)) {
-      const parent = inherited[key];
+      // An unset theme switch is on, as in the label and at runtime: a
+      // stored `true` is then the inherited value, not an override.
+      const parent =
+        key === "dark_mode_toggle" && isUnset(inherited[key])
+          ? true
+          : inherited[key];
       const mine = own[key];
       if (isObj(v) && isObj(parent)) {
         const nested = strip(v, parent, isObj(mine) ? mine : {});
@@ -164,12 +212,21 @@ export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
   };
 
   const { themes, ...branding } = rest;
+  const out = strip(
+    branding,
+    inheritance.inherited.branding,
+    inheritance.own_branding,
+  );
+  // The color scheme and its theme switch are one choice ("Always light" is
+  // light without a switch): while either stays the tenant's own, keep both,
+  // so a later change to the control plane's scheme can't alter it.
+  if (DARK_MODE_PAIR.some((key) => !isUnset(out[key]))) {
+    for (const key of DARK_MODE_PAIR) {
+      if (!isUnset(branding[key])) out[key] = branding[key];
+    }
+  }
   return {
-    ...strip(
-      branding,
-      inheritance.inherited.branding,
-      inheritance.own_branding,
-    ),
+    ...out,
     ...(themes !== undefined ? { themes } : {}),
   };
 }

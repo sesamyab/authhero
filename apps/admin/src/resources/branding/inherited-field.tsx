@@ -3,7 +3,7 @@ import { useNotify, useRecordContext, useRefresh } from "ra-core";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { SelectInput } from "@/components/admin";
+import { SelectInput } from "./select-input";
 import { useHasKnownChildren } from "@/hooks/useHasChildren";
 import { useTenantId } from "@/TenantContext";
 import { getInheritance, getPath } from "./inheritance";
@@ -37,6 +37,7 @@ export function InheritedLabel({
   const inheritance = getInheritance(record);
   const value = useWatch({ name: source });
   const favicon = useWatch({ name: "favicon_url" });
+  const toggle = useWatch({ name: "dark_mode_toggle" });
   const { setValue } = useFormContext();
   let inherited = inheritance
     ? getPath(inheritance.inherited.branding, source)
@@ -55,22 +56,29 @@ export function InheritedLabel({
 
   if (!inheritance || isUnset(inherited)) return <>{children}</>;
 
+  // The color scheme and its theme switch are one choice: an overridden
+  // switch (unset means on) overrides the scheme too.
+  const switchOverridden =
+    source === "dark_mode" &&
+    (toggle !== false) !==
+      (getPath(inheritance.inherited.branding, "dark_mode_toggle") !== false);
   const isInherited =
-    isUnset(value) || JSON.stringify(value) === JSON.stringify(inherited);
+    !switchOverridden &&
+    (isUnset(value) || JSON.stringify(value) === JSON.stringify(inherited));
   return (
     <span className="inline-flex items-center gap-2">
       {children}
       {isInherited ? (
         <span
           className={`${FIELD_PILL} ${INHERITED_ALERT}`}
-          title="Inherited from the control plane"
+          title={`Inherited from ${inheritance.control_plane_tenant_id}`}
         >
           Inherited
         </span>
       ) : (
         <span
           className={`${FIELD_PILL} ${OVERRIDE_ALERT}`}
-          title="This tenant overrides the control plane value"
+          title={`This tenant overrides ${inheritance.control_plane_tenant_id}'s value`}
         >
           Overridden
           <Button
@@ -86,6 +94,16 @@ export function InheritedLabel({
                 shouldDirty: true,
                 shouldTouch: true,
               });
+              // The color scheme and its theme switch are one choice: reset
+              // both (null unsets a switch the control plane doesn't set).
+              if (source === "dark_mode") {
+                setValue(
+                  "dark_mode_toggle",
+                  getPath(inheritance.inherited.branding, "dark_mode_toggle") ??
+                    null,
+                  { shouldDirty: true },
+                );
+              }
             }}
           >
             Reset
@@ -97,10 +115,67 @@ export function InheritedLabel({
 }
 
 /**
- * Says whether the theme or universal login template is inherited from the
- * control plane, and offers to drop the tenant's own copy to inherit again.
+ * Where the tenant's theme comes from: its own, or (while it stores none)
+ * the one it inherits from its control plane, named by `from`.
  */
-export function InheritedRowNotice({ kind }: { kind: "theme" | "template" }) {
+export function useThemeSource(): { inherited: boolean; from?: string } {
+  const inheritance = getInheritance(useRecordContext());
+  if (!inheritance?.inherited.theme || inheritance.own.theme) {
+    return { inherited: false };
+  }
+  return {
+    inherited: true,
+    from: inheritance.control_plane_tenant_id ?? undefined,
+  };
+}
+
+/** "From the theme", or "From main's theme" while the theme is inherited. */
+export function useThemeLabel(): string {
+  const { inherited, from } = useThemeSource();
+  return inherited && from ? `From ${from}'s theme` : "From the theme";
+}
+
+/**
+ * "Inherited" for a theme field that still shows the value the tenant
+ * inherits from its control plane, for the colour fields' badge.
+ */
+export function useInheritedThemeBadge(source: string): string | undefined {
+  const inheritance = getInheritance(useRecordContext());
+  const value = useWatch({ name: source });
+  if (!inheritance?.inherited.theme || inheritance.own.theme) return undefined;
+  const inherited = getPath(
+    inheritance.inherited.theme,
+    source.replace(/^themes\./, ""),
+  );
+  return !isUnset(inherited) && value === inherited ? "Inherited" : undefined;
+}
+
+/**
+ * Whether the theme or universal login template is inherited whole from the
+ * control plane (the tenant stores none). Such a tab is read-only until the
+ * user chooses to customize it.
+ */
+export function useInheritsRow(kind: "theme" | "template"): boolean {
+  const inheritance = getInheritance(useRecordContext());
+  const key = kind === "theme" ? "theme" : "universal_login_template";
+  return !!inheritance?.inherited[key] && !inheritance.own[key];
+}
+
+/**
+ * Says whether the theme or universal login template is inherited from the
+ * control plane. While it is, the tab is read-only and this offers to
+ * customize it; a tenant with its own copy can reset it to inherit again.
+ */
+export function InheritedRowNotice({
+  kind,
+  locked,
+  onCustomize,
+}: {
+  kind: "theme" | "template";
+  /** The tab is read-only because the row is inherited. */
+  locked?: boolean;
+  onCustomize?: () => void;
+}) {
   const record = useRecordContext();
   const inheritance = getInheritance(record);
   const tenantId = useTenantId() ?? "";
@@ -111,13 +186,25 @@ export function InheritedRowNotice({ kind }: { kind: "theme" | "template" }) {
 
   const key = kind === "theme" ? "theme" : "universal_login_template";
   const label = kind === "theme" ? "theme" : "universal login template";
-  if (!inheritance.inherited[key]) return null;
+  const from = inheritance.control_plane_tenant_id;
   const own = inheritance.own[key];
+  if (!inheritance.inherited[key]) {
+    // The control plane has no template either: say the built-in one is used.
+    if (kind !== "template" || own) return null;
+    return (
+      <Alert className={`mb-4 ${INHERITED_ALERT}`}>
+        <AlertDescription className="block text-sm text-sky-900 dark:text-sky-200">
+          Uses the built-in template, as {from} has none. Saving a template
+          stores one for this tenant.
+        </AlertDescription>
+      </Alert>
+    );
+  }
 
   const reset = async () => {
     if (
       !window.confirm(
-        `Delete this tenant's own ${label}? It will inherit the control plane's again.`,
+        `Delete this tenant's own ${label}? It will inherit ${from}'s again.`,
       )
     ) {
       return;
@@ -147,7 +234,7 @@ export function InheritedRowNotice({ kind }: { kind: "theme" | "template" }) {
       >
         {own ? (
           <>
-            This tenant overrides the control plane&apos;s {label}.{" "}
+            This tenant overrides {from}&apos;s {label}.{" "}
             <Button
               type="button"
               variant="link"
@@ -159,12 +246,25 @@ export function InheritedRowNotice({ kind }: { kind: "theme" | "template" }) {
               Reset to inherited
             </Button>
           </>
+        ) : locked ? (
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              This {label} is inherited from {from}, so it is read-only here.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="bg-white dark:bg-transparent"
+              onClick={onCustomize}
+            >
+              Customize for this tenant
+            </Button>
+          </span>
         ) : (
           <>
-            Inherited from control plane
-            {kind === "theme"
-              ? ". Saving a change stores a copy of the theme for this tenant."
-              : ". Saving a template stores one for this tenant."}
+            Editing a copy of {from}&apos;s {label}. Saving stores it for this
+            tenant, which then no longer follows {from}.
           </>
         )}
       </AlertDescription>

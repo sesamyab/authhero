@@ -11,7 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+import Editor from "@monaco-editor/react";
+import {
+  EDITOR_OPTIONS,
+  fitEditorHeight,
+  useMonacoTheme,
+} from "@/hooks/useMonacoTheme";
 import { getApiUrl, getHttpClient, openFullPreview } from "./previewClient";
 import {
   STANDARD_TEMPLATE,
@@ -31,9 +36,15 @@ function isHttpError(err: unknown): err is HttpError {
   return typeof err === "object" && err !== null;
 }
 
-export function UniversalLoginTab() {
+export function UniversalLoginTab({
+  readOnly,
+}: {
+  /** An inherited template: viewable, not editable until customized. */
+  readOnly?: boolean;
+} = {}) {
   const notify = useNotify();
   const tenantId = useTenantId() ?? "";
+  const monacoTheme = useMonacoTheme();
 
   const [template, setTemplate] = useState("");
   const [originalTemplate, setOriginalTemplate] = useState("");
@@ -160,7 +171,7 @@ export function UniversalLoginTab() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div>
-        <h3 className="text-lg font-semibold">Universal Login Page Template</h3>
+        <h3 className="text-lg font-semibold">Universal Login page template</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Customize the Universal Login body. AuthHero renders the page shell
           (CSS, dark-mode runtime, background); the template places the widget
@@ -241,76 +252,99 @@ export function UniversalLoginTab() {
         </Alert>
       )}
 
-      <Textarea
-        rows={20}
-        value={template}
-        onChange={(e) => setTemplate(e.target.value)}
-        placeholder="Enter your custom template..."
-        className="font-mono text-xs"
-        aria-label="Template body"
-      />
+      <section className="flex flex-col gap-3 rounded-md border bg-card p-3">
+        <div className="text-sm font-medium">Template</div>
+        {/* An inherited template is dimmed like the locked theme fields;
+            it can still be scrolled and copied from. */}
+        <div
+          className={`overflow-hidden rounded-md border ${readOnly ? "opacity-60" : ""}`}
+        >
+          <Editor
+            // Fits the template plus a few empty lines to type into, so a
+            // short template doesn't leave a tall empty editor.
+            height={fitEditorHeight(template, {
+              min: 160,
+              max: 520,
+              extraLines: 3,
+            })}
+            language="liquid"
+            theme={monacoTheme}
+            value={template}
+            onChange={(value) => setTemplate(value ?? "")}
+            options={{
+              ...EDITOR_OPTIONS,
+              readOnly,
+              domReadOnly: readOnly,
+              ariaLabel: "Template body",
+            }}
+          />
+        </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || !template || !hasChanges}
-        >
-          {saving ? (
-            <>
-              <Loader2 className="size-4 animate-spin" />
-              Saving…
-            </>
-          ) : (
-            "Save Template"
-          )}
-        </Button>
-        <Button type="button" variant="outline" onClick={handleOpenFullPreview}>
-          <ExternalLink className="size-4" />
-          Open full preview
-        </Button>
-        <Select
-          value={findPreset(template)?.id ?? ""}
-          onValueChange={handlePickPreset}
-        >
-          <SelectTrigger className="w-56" aria-label="Start from template">
-            <SelectValue placeholder="Start from template…" />
-          </SelectTrigger>
-          <SelectContent>
-            {TEMPLATE_PRESETS.map((preset) => (
-              <SelectItem key={preset.id} value={preset.id}>
-                {preset.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {!template && (
-          <Button type="button" variant="outline" onClick={handleUseDefault}>
-            Use Default Template
-          </Button>
-        )}
-        {hasChanges && (
+        <div className="relative flex flex-wrap gap-2">
           <Button
             type="button"
-            variant="ghost"
-            onClick={() => setTemplate(originalTemplate)}
-            disabled={saving}
+            onClick={handleSave}
+            disabled={readOnly || saving || !template || !hasChanges}
           >
-            Discard Changes
+            {saving ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Saving…
+              </>
+            ) : (
+              "Save Template"
+            )}
           </Button>
-        )}
-      </div>
-
-      {hasChanges && (
-        <p className="text-xs text-yellow-600 dark:text-yellow-400">
-          You have unsaved changes
-        </p>
-      )}
-
-      <div className="mt-4 border-t pt-4">
-        <div className="text-sm font-medium text-muted-foreground">
-          Template Variables
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleOpenFullPreview}
+          >
+            <ExternalLink className="size-4" />
+            Open full preview
+          </Button>
+          <Select
+            value={findPreset(template)?.id ?? ""}
+            onValueChange={handlePickPreset}
+            disabled={readOnly}
+          >
+            <SelectTrigger className="w-56" aria-label="Start from template">
+              <SelectValue placeholder="Start from template…" />
+            </SelectTrigger>
+            <SelectContent>
+              {TEMPLATE_PRESETS.map((preset) => (
+                <SelectItem key={preset.id} value={preset.id}>
+                  {preset.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {!template && !readOnly && (
+            <Button type="button" variant="outline" onClick={handleUseDefault}>
+              Use Default Template
+            </Button>
+          )}
+          {hasChanges && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setTemplate(originalTemplate)}
+              disabled={saving}
+            >
+              Discard Changes
+            </Button>
+          )}
         </div>
+
+        {hasChanges && (
+          <p className="text-xs text-yellow-600 dark:text-yellow-400">
+            You have unsaved changes
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-md border bg-card p-3">
+        <div className="text-sm font-medium">Template variables</div>
         <ul className="ml-5 mt-2 list-disc space-y-1 text-sm text-muted-foreground">
           <li>
             <code>{"{{ branding.logo_url }}"}</code> — Your logo URL
@@ -340,7 +374,7 @@ export function UniversalLoginTab() {
             <code>center</code> / <code>right</code>
           </li>
         </ul>
-      </div>
+      </section>
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { InputHelperText } from "@/components/admin/input-helper-text";
 import { isHexColor, validateColor } from "./theme-colors";
 
-type ColorInputProps = InputProps & {
+export type ColorInputProps = InputProps & {
   helperText?: React.ReactNode;
   /**
    * Shown while the field is empty. Used for optional overrides (dark scheme),
@@ -32,6 +32,8 @@ type ColorInputProps = InputProps & {
   effectiveValue?: string;
   /** Badge for a field showing `effectiveValue`, e.g. "Default". */
   effectiveLabel?: string;
+  /** Badge for a field with a value of its own; "Custom" by default. */
+  valueLabel?: string;
 };
 
 // An empty input is "" rather than ra-core's default null, so clearing a
@@ -48,6 +50,7 @@ export function ColorInput(props: ColorInputProps) {
     fallbackSwatch,
     effectiveValue,
     effectiveLabel,
+    valueLabel = "Custom",
   } = props;
   const validate = props.validate
     ? Array.isArray(props.validate)
@@ -82,6 +85,8 @@ export function ColorInput(props: ColorInputProps) {
     !(isEmpty && fallbackSwatch && isHexColor(fallbackSwatch));
   const invalid = validateColor(stringValue) !== undefined;
 
+  const showReset =
+    !!clearable && (effectiveValue ? storedValue !== "" : !isEmpty);
   return (
     <FormField id={id} name={field.name}>
       {label !== false && (
@@ -96,65 +101,78 @@ export function ColorInput(props: ColorInputProps) {
               }`}
               data-testid="color-source"
             >
-              {usesEffective ? effectiveLabel : "Custom"}
+              {usesEffective ? effectiveLabel : valueLabel}
             </span>
           )}
         </FormLabel>
       )}
       <FormControl>
         <div className="flex items-center gap-2">
+          {/* A round swatch the height of the input. The colour is painted
+              on the circle itself and the native picker sits invisibly on
+              top, so the browser's grey swatch frame never shows. */}
           <div
-            className={`relative h-9 w-10 shrink-0 overflow-hidden rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 ${
+            className={`relative size-9 shrink-0 overflow-hidden rounded-full border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 ${
               showNone
                 ? "border-dashed border-muted-foreground bg-[conic-gradient(#e5e5e5_25%,#fff_0_50%,#e5e5e5_0_75%,#fff_0)] bg-[length:8px_8px]"
-                : "border-input"
+                : "border-black/10 dark:border-white/15"
             }`}
             data-empty={showNone || undefined}
           >
+            {!showNone && (
+              <span
+                aria-hidden
+                className={`absolute inset-0 ${
+                  isEmpty && emptyPlaceholder && !effectiveValue
+                    ? "opacity-50"
+                    : ""
+                }`}
+                style={{ backgroundColor: swatchValue }}
+              />
+            )}
             <input
               type="color"
               value={swatchValue}
               onChange={(e) => field.onChange(e.target.value)}
               onBlur={field.onBlur}
-              className={`absolute -inset-1 size-[calc(100%+0.5rem)] cursor-pointer border-0 bg-transparent p-0 ${
-                showNone
-                  ? "opacity-0"
-                  : isEmpty && emptyPlaceholder && !effectiveValue
-                    ? "opacity-50"
-                    : ""
-              }`}
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
               aria-label={typeof label === "string" ? label : source}
             />
           </div>
-          <Input
-            type="text"
-            value={stringValue}
-            onChange={(e) => {
-              if (effectiveValue) setDraft(e.target.value);
-              field.onChange(e.target.value);
-            }}
-            onBlur={() => {
-              setDraft(null);
-              field.onBlur();
-            }}
-            placeholder={emptyPlaceholder ?? "#000000"}
-            aria-invalid={invalid || undefined}
-            className="flex-1 font-mono"
-          />
-          {/* A stored value equal to the effective one still gets a reset,
-              so the tenant can go back to following the default. */}
-          {clearable && (effectiveValue ? storedValue !== "" : !isEmpty) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => field.onChange("")}
-              aria-label={`Reset ${typeof label === "string" ? label : source}${effectiveValue ? " to default" : ""}`}
-              title={effectiveValue ? "Reset to default" : "Reset"}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
+          {/* The reset sits inside the hex field, like the Bold toggle in
+              the text-size fields. A stored value equal to the effective one
+              still gets a reset, so the tenant can go back to following the
+              default. */}
+          <div className="relative min-w-0 flex-1">
+            <Input
+              type="text"
+              value={stringValue}
+              onChange={(e) => {
+                if (effectiveValue) setDraft(e.target.value);
+                field.onChange(e.target.value);
+              }}
+              onBlur={() => {
+                setDraft(null);
+                field.onBlur();
+              }}
+              placeholder={emptyPlaceholder ?? "#000000"}
+              aria-invalid={invalid || undefined}
+              className={`font-mono ${showReset ? "pr-8" : ""}`}
+            />
+            {showReset && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute top-1/2 right-1.5 size-6 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => field.onChange("")}
+                aria-label={`Reset ${typeof label === "string" ? label : source}${effectiveValue ? " to default" : ""}`}
+                title={effectiveValue ? "Reset to default" : "Reset"}
+              >
+                <X className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </FormControl>
       <InputHelperText helperText={helperText} />

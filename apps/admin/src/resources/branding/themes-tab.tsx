@@ -13,21 +13,20 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  Info,
+  Moon,
   RotateCcw,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  TextInput,
-  NumberInput,
-  BooleanInput,
-  SelectInput,
-} from "@/components/admin";
+import { BooleanInput } from "@/components/admin";
+import { SelectInput } from "./select-input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { ColorInput } from "./color-input";
+import { ColorInput, type ColorInputProps } from "./color-input";
+import { useInheritedThemeBadge } from "./inherited-field";
 import { AssetUrlInput } from "./asset-url-input";
+import { UnitInput } from "./unit-input";
 import { ThemesRawEditor } from "./themes-raw";
+import { darkModeChoice } from "./dark-mode";
 import { BUILT_IN_ASSETS, builtInAssetsApply } from "./built-in";
 import {
   CORE_COLOR_KEYS,
@@ -128,14 +127,94 @@ function useDarkFallback(k: ColorKey) {
   return effectiveDarkColors(others as ThemeColors)[k];
 }
 
+/**
+ * Whether the login page can show the dark scheme. `dark_mode` is the
+ * effective value (own or inherited); unset, or light locked, means off.
+ */
+function useDarkModeOn(): boolean {
+  const [darkMode, toggle] = useWatch({
+    name: ["dark_mode", "dark_mode_toggle"],
+  }) as [string | null | undefined, boolean | null | undefined];
+  return darkModeChoice(darkMode, toggle) !== "off";
+}
+
 /** A field's light and dark value side by side. */
 function LightDark({ light, dark }: { light: ReactNode; dark: ReactNode }) {
   const onFocusScheme = useContext(SchemeFocusContext);
+  const darkModeOn = useDarkModeOn();
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div onFocusCapture={() => onFocusScheme("light")}>{light}</div>
-      <div onFocusCapture={() => onFocusScheme("dark")}>{dark}</div>
+      <div
+        onFocusCapture={() => onFocusScheme("dark")}
+        // With dark mode off the dark values are saved but unused: keep them
+        // editable (so a dark theme can be prepared first) and tone them down.
+        className={darkModeOn ? undefined : "[&_label]:text-muted-foreground"}
+      >
+        {dark}
+      </div>
     </div>
+  );
+}
+
+/** Opens another tab of the branding page. */
+function TabLink({
+  tab,
+  children,
+}: {
+  tab: "style" | "universal-login";
+  children: ReactNode;
+}) {
+  const [, setSearchParams] = useSearchParams();
+  return (
+    <button
+      type="button"
+      className="text-primary underline"
+      onClick={() =>
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("tab", tab);
+            return next;
+          },
+          { replace: true },
+        )
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
+function DarkModeOffNotice() {
+  if (useDarkModeOn()) return null;
+  return (
+    <Alert className="border-violet-200 bg-violet-50 text-violet-950 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-100 [&>svg]:text-violet-600 dark:[&>svg]:text-violet-300">
+      <Moon className="h-4 w-4" />
+      <AlertDescription className="block text-violet-900/80 dark:text-violet-200/80 [&_a]:text-violet-950 dark:[&_a]:text-violet-100">
+        The login page is always light, so the dark values below aren&apos;t
+        used yet. Change it under <TabLink tab="style">Style</TabLink>.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/** Set while the theme is inherited and read-only: every value is inherited. */
+const ThemeReadOnlyContext = createContext(false);
+
+/**
+ * A dark colour field whose badge says "Inherited" for an inherited value.
+ * A read-only inherited theme shows no badges: every value is inherited.
+ */
+function DarkColorInput(props: ColorInputProps) {
+  const badge = useInheritedThemeBadge(props.source);
+  const readOnly = useContext(ThemeReadOnlyContext);
+  return (
+    <ColorInput
+      {...props}
+      valueLabel={badge}
+      effectiveLabel={readOnly ? undefined : props.effectiveLabel}
+    />
   );
 }
 
@@ -147,7 +226,7 @@ function ColorPair({ k }: { k: ColorKey }) {
         <ColorInput source={`themes.colors.${k}`} label={colorLabels[k]} />
       }
       dark={
-        <ColorInput
+        <DarkColorInput
           source={`themes.colors_dark.${k}`}
           label={`${colorLabels[k]} (dark)`}
           clearable
@@ -188,7 +267,7 @@ function ResetDarkGroupButton({
       variant="ghost"
       size="sm"
       disabled={!overridden}
-      aria-label={`Reset ${label} dark colors to default`}
+      aria-label={`Reset ${label} dark colors`}
       onClick={() => {
         for (const k of keys) {
           if (getValues(`themes.colors_dark.${k}`)) {
@@ -198,7 +277,7 @@ function ResetDarkGroupButton({
       }}
     >
       <RotateCcw className="mr-2 h-4 w-4" />
-      Reset dark to default
+      Reset dark colors
     </Button>
   );
 }
@@ -268,29 +347,6 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   );
 }
 
-/** Opens the Universal Login tab of the branding page. */
-export function UniversalLoginLink({ children }: { children: ReactNode }) {
-  const [, setSearchParams] = useSearchParams();
-  return (
-    <button
-      type="button"
-      className="text-primary underline"
-      onClick={() =>
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev);
-            next.set("tab", "universal-login");
-            return next;
-          },
-          { replace: true },
-        )
-      }
-    >
-      {children}
-    </button>
-  );
-}
-
 function Group({
   id,
   title,
@@ -344,10 +400,19 @@ function Collapsible({
       data-group={id}
       className="flex flex-col gap-4 rounded-md border bg-card p-3"
     >
-      <button
-        type="button"
-        className="flex items-center gap-2 text-left text-base font-semibold"
+      {/* Not a <button>: a locked (disabled) theme fieldset would disable
+          it, and the section should still open to show its values. */}
+      <div
+        role="button"
+        tabIndex={0}
+        className="flex cursor-pointer items-center gap-2 text-left text-base font-semibold"
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
         aria-expanded={open}
         aria-controls={`theme-${id}`}
       >
@@ -357,7 +422,7 @@ function Collapsible({
           <ChevronRight className="h-4 w-4" />
         )}
         {title}
-      </button>
+      </div>
       <div
         id={`theme-${id}`}
         className={open ? "flex flex-col gap-4" : "hidden"}
@@ -388,11 +453,23 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
     | string
     | undefined;
   const brandingLogo = useWatch({ name: "logo_url" }) as string | undefined;
+  const brandingFont = useWatch({ name: "font.url" }) as string | undefined;
   const record = useRecordContext();
+  const builtInAssets = builtInAssetsApply(record);
   const lightLogo =
     themeLogo ||
     brandingLogo ||
-    (builtInAssetsApply(record) ? BUILT_IN_ASSETS.logo_url : undefined);
+    (builtInAssets ? BUILT_IN_ASSETS.logo_url : undefined);
+  // What an empty theme logo or font renders as: the Style tab's value (own
+  // or inherited), else the built-in asset.
+  const styleFallback = (styleValue: string | undefined, builtIn: string) => {
+    if (styleValue) {
+      return { fallbackValue: styleValue, fallbackLabel: "From the Style tab" };
+    }
+    return builtInAssets
+      ? { fallbackValue: builtIn, fallbackLabel: "AuthHero default" }
+      : {};
+  };
   const pageBackground = useWatch({ name: "themes.page_background" }) as
     | {
         background_color?: string;
@@ -404,24 +481,13 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
   return (
     <SchemeFocusContext.Provider value={(s) => onSchemeChange?.(s)}>
       <div className="flex max-w-3xl flex-col gap-6">
-        <TextInput source="themes.displayName" label="Display Name" />
-
         <ContrastWarnings scheme="light" />
         <ContrastWarnings scheme="dark" />
 
         <Group
           id="colors"
           title="Colors"
-          description={
-            <>
-              Each field shows its light value with its dark value next to it.
-              Dark values are only used once dark mode is turned on under Style
-              &gt; Color scheme. An empty dark field uses the AuthHero dark
-              theme; nothing is derived from the light colors, so set the dark
-              values that go with your brand. Dark values are an AuthHero
-              extension and are ignored by Auth0.
-            </>
-          }
+          description="An empty dark field uses the AuthHero dark theme, not your light colors."
           action={
             <ResetDarkGroupButton keys={COLOR_GROUPS.general} label="general" />
           }
@@ -440,7 +506,7 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
             <>
               The page behind the widget. The logo in a header bar, the theme
               switch, the language picker and other page chrome are set by the{" "}
-              <UniversalLoginLink>Universal Login template</UniversalLoginLink>.
+              <TabLink tab="universal-login">Universal Login template</TabLink>.
             </>
           }
         >
@@ -452,7 +518,7 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
               />
             }
             dark={
-              <ColorInput
+              <DarkColorInput
                 source="themes.page_background.background_color_dark"
                 label="Background color (dark)"
                 clearable
@@ -496,6 +562,7 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
                 label="Logo URL"
                 kind="logo"
                 parse={keepEmptyString}
+                {...styleFallback(brandingLogo, BUILT_IN_ASSETS.logo_url)}
               />
             }
             dark={
@@ -509,16 +576,6 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
               />
             }
           />
-          <SelectInput
-            source="themes.page_background.logo_placement"
-            label="Logo placement"
-            helperText="Header bar leaves the logo to the Universal Login template, which can place it above the card. None hides the widget logo and the header-bar logo; a logo the template puts in a bar itself stays until it is removed from the template."
-            choices={[
-              { id: "widget", name: "Inside widget (default)" },
-              { id: "chip", name: "Header bar (from the template)" },
-              { id: "none", name: "None" },
-            ]}
-          />
           <div className={twoColumns}>
             <SelectInput
               source="themes.widget.logo_position"
@@ -530,9 +587,10 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
                 { id: "none", name: "None" },
               ]}
             />
-            <NumberInput
+            <UnitInput
               source="themes.widget.logo_height"
               label="Logo height"
+              unit="px"
             />
           </div>
           <p className="text-xs text-muted-foreground">
@@ -550,18 +608,21 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
         >
           <ColorPairs keys={COLOR_GROUPS.widget} />
           <div className={twoColumns}>
-            <NumberInput
+            <UnitInput
               source="themes.borders.widget_border_weight"
               label="Border weight"
+              unit="px"
             />
-            <NumberInput
+            <UnitInput
               source="themes.borders.widget_corner_radius"
               label="Corner radius"
+              unit="px"
             />
           </div>
           <BooleanInput
             source="themes.borders.show_widget_shadow"
             label="Show shadow"
+            className="relative"
           />
         </Group>
 
@@ -587,21 +648,25 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
               label="Input style"
               choices={shapeChoices}
             />
-            <NumberInput
+            <UnitInput
               source="themes.borders.button_border_radius"
               label="Button corner radius"
+              unit="px"
             />
-            <NumberInput
+            <UnitInput
               source="themes.borders.input_border_radius"
               label="Input corner radius"
+              unit="px"
             />
-            <NumberInput
+            <UnitInput
               source="themes.borders.button_border_weight"
               label="Button border weight"
+              unit="px"
             />
-            <NumberInput
+            <UnitInput
               source="themes.borders.input_border_weight"
               label="Input border weight"
+              unit="px"
             />
           </div>
           <ColorPairs keys={COLOR_GROUPS.controls} />
@@ -617,12 +682,13 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
             label="Font URL"
             kind="font"
             parse={keepEmptyString}
+            {...styleFallback(brandingFont, BUILT_IN_ASSETS.font_url)}
           />
           <div className={twoColumns}>
-            <NumberInput
+            <UnitInput
               source="themes.fonts.reference_text_size"
               label="Base text size"
-              helperText="In pixels. The sizes below are a percentage of it."
+              unit="px"
             />
             <SelectInput
               source="themes.fonts.links_style"
@@ -633,33 +699,25 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
               ]}
             />
           </div>
-          {fontSections.map(({ key, label }) => (
-            <div key={key} className="flex flex-col gap-2">
-              <div className="text-sm font-medium">{label}</div>
-              <div className={twoColumns}>
-                <NumberInput
+          {/* Two styles per row when the form column is wide enough. A
+              container query, since the preview beside the form decides the
+              column's width more than the window does. */}
+          <div className="@container">
+            <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
+              {fontSections.map(({ key, label }) => (
+                <UnitInput
+                  key={key}
                   source={`themes.fonts.${key}.size`}
-                  label="Size (%)"
+                  boldSource={`themes.fonts.${key}.bold`}
+                  label={label}
+                  unit="%"
                 />
-                <BooleanInput
-                  source={`themes.fonts.${key}.bold`}
-                  label="Bold"
-                />
-              </div>
+              ))}
             </div>
-          ))}
-        </Group>
-
-        <Group id="other" title="Other">
-          <SelectInput
-            source="themes.colors.captcha_widget_theme"
-            label="Captcha theme"
-            choices={[
-              { id: "auto", name: "Auto" },
-              { id: "dark", name: "Dark" },
-              { id: "light", name: "Light" },
-            ]}
-          />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Text sizes are a percentage of the base text size.
+          </p>
         </Group>
 
         <Collapsible
@@ -692,14 +750,17 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
   );
 }
 
-export function ThemesTab(props: SchemeControl = {}) {
+export function ThemesTab({
+  readOnly,
+  ...props
+}: SchemeControl & { readOnly?: boolean } = {}) {
   const [view, setView] = useState<"form" | "raw">("form");
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h3 className="text-lg font-semibold">Theme Configuration</h3>
+          <h3 className="text-lg font-semibold">Theme configuration</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             Configure the visual theme for your authentication pages. These
             settings control colors, fonts, and layout.
@@ -719,21 +780,24 @@ export function ThemesTab(props: SchemeControl = {}) {
         </ToggleGroup>
       </div>
 
-      <Alert>
-        <Info className="h-4 w-4" />
-        <AlertDescription>
-          The theme is the source of truth for the login page. Its logo, page
-          background, primary color and fonts win over the matching values on
-          the Style tab, which are only used for fields the theme leaves empty.
-          Favicon and &quot;powered by&quot; logo are only set on the Style tab.
-        </AlertDescription>
-      </Alert>
+      <DarkModeOffNotice />
 
-      {/* Keep the form fields mounted so values persist when toggling views. */}
-      <div className={view === "form" ? undefined : "hidden"}>
-        <ThemesFormFields {...props} />
-      </div>
-      {view === "raw" && <ThemesRawEditor />}
+      {/* An inherited theme is read-only until the user customizes it. The
+          fieldset disables every form control; `fieldset[data-read-only]` in
+          globals.css makes them read as locked. Keep the form fields mounted
+          so values persist when toggling views. */}
+      <fieldset
+        disabled={readOnly}
+        data-read-only={readOnly || undefined}
+        aria-label={readOnly ? "Inherited theme (read-only)" : undefined}
+        className={`m-0 min-w-0 border-0 p-0 ${view === "form" ? "" : "hidden"}`}
+      >
+        <ThemeReadOnlyContext.Provider value={!!readOnly}>
+          <ThemesFormFields {...props} />
+        </ThemeReadOnlyContext.Provider>
+      </fieldset>
+      {/* Outside the fieldset, so Copy JSON works while it is read-only. */}
+      {view === "raw" && <ThemesRawEditor readOnly={readOnly} />}
     </div>
   );
 }

@@ -325,7 +325,11 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
         <Resource
           name="branding"
           icon={Palette}
-          options={{ hasSingle: true, menuGroup: "Branding" }}
+          options={{
+            label: "Branding",
+            hasSingle: true,
+            menuGroup: "Branding",
+          }}
           list={BrandingList}
           edit={BrandingEdit}
         />

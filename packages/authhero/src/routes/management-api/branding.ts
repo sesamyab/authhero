@@ -376,7 +376,15 @@ const postTemplatesUniversalLoginPreview = defineRoute({
               screen: z.enum(PREVIEW_SCREEN_IDS).optional(),
               // Optional live branding/theme overrides so the preview can
               // reflect unsaved form edits. Merged over the stored values.
-              branding: z.object(brandingSchema.shape).partial().optional(),
+              // Sparse like a PATCH: a tenant that inherits its primary
+              // colour sends `colors` without `primary`.
+              branding: brandingPatchSchema
+                .omit({ dark_mode_toggle: true, dark_mode: true })
+                .extend({
+                  dark_mode: brandingSchema.shape.dark_mode,
+                  dark_mode_toggle: brandingSchema.shape.dark_mode_toggle,
+                })
+                .optional(),
               theme: z.object(themeSchema.shape).partial().optional(),
             }),
           },
@@ -441,7 +449,7 @@ const postTemplatesUniversalLoginPreview = defineRoute({
     // The built-in assets fill what neither the stored values nor the live
     // edits set, as on the login page.
     const resolvedBranding = withBuiltInBranding(
-      { ...branding, ...brandingOverride },
+      applyEdits(branding, brandingOverride),
       resolvedTheme,
       builtInBrandingEnabled(ctx.env),
     )!;

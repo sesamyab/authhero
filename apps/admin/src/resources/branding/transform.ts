@@ -33,8 +33,8 @@ const ENUM_KEYS = new Set([
   "themeId",
 ]);
 
-/** Enum fields the API unsets with `null` (they have no `""` form). */
-const NULLABLE_ENUM_KEYS = new Set(["dark_mode"]);
+/** Enum and boolean fields the API unsets with `null` (no `""` form). */
+const NULLABLE_ENUM_KEYS = new Set(["dark_mode", "dark_mode_toggle"]);
 
 /**
  * Prepare a PATCH payload.
@@ -54,11 +54,12 @@ export function cleanObject(obj: Obj, previous?: unknown): Obj {
   for (const [key, value] of Object.entries(obj)) {
     const before = prev[key];
     if (value === null || value === undefined || value === "") {
-      // A cleared select that had a value (dark mode back to Off): null.
+      // A cleared select or switch that had a value (dark mode back to Off,
+      // a reset theme switch): null.
       if (
         NULLABLE_ENUM_KEYS.has(key) &&
-        typeof before === "string" &&
-        before !== ""
+        (typeof before === "boolean" ||
+          (typeof before === "string" && before !== ""))
       ) {
         result[key] = null;
         continue;

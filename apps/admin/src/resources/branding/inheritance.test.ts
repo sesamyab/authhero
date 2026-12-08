@@ -4,6 +4,7 @@ import {
   INHERITANCE_KEY,
   OWN_KEY,
   applyBrandingInheritance,
+  brandingAfterSave,
   mergeInherited,
   stripInheritedBranding,
 } from "./inheritance";
@@ -177,5 +178,99 @@ describe("transformBranding with inheritance", () => {
       { previousData: previous },
     );
     expect(result.themes).toMatchObject({ displayName: "Mine" });
+  });
+
+  it("saves Always light over an inherited dark scheme", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding" },
+      inheritance(false),
+    );
+    // What the color scheme select writes for "Always light".
+    const result = transformBranding(
+      { ...previous, dark_mode: "light", dark_mode_toggle: false },
+      { previousData: previous },
+    );
+    expect(result.dark_mode).toBe("light");
+    expect(result.dark_mode_toggle).toBe(false);
+  });
+
+  it("keeps Always light when the control plane is light with a switch", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", dark_mode: "dark", dark_mode_toggle: true },
+      {
+        ...inheritance(true),
+        inherited: {
+          ...inheritance(true).inherited,
+          branding: { dark_mode: "light", dark_mode_toggle: true },
+        },
+      },
+    );
+    const result = transformBranding(
+      { ...previous, dark_mode: "light", dark_mode_toggle: false },
+      { previousData: previous },
+    );
+    // Not dropped as inherited: it belongs with the tenant's locked switch.
+    expect(result.dark_mode).toBe("light");
+    expect(result.dark_mode_toggle).toBe(false);
+  });
+});
+
+describe("theme switch defaults to on", () => {
+  it("keeps following the control plane's scheme when the tenant stores the switch on", () => {
+    // main stores `auto` without a switch value, which means on.
+    const previous = applyBrandingInheritance(
+      { id: "branding", dark_mode_toggle: true },
+      inheritance(true),
+    );
+    const result = transformBranding(
+      { ...previous, logo_url: "https://child.example/logo.svg" },
+      { previousData: previous },
+    );
+    expect(result.logo_url).toBe("https://child.example/logo.svg");
+    expect(result.dark_mode).toBeUndefined();
+    expect(result.dark_mode_toggle ?? null).toBeNull();
+  });
+});
+
+describe("brandingAfterSave", () => {
+  it("makes the saved values the tenant's own, so Reset can clear them", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding" },
+      inheritance(false),
+    );
+    const after = brandingAfterSave(previous, {
+      colors: { primary: "#222222" },
+    });
+    expect(after).toMatchObject({
+      colors: { primary: "#222222" },
+      // Still inherited from the control plane.
+      logo_url: "https://cp.example/logo.svg",
+      [INHERITANCE_KEY]: { own_branding: { colors: { primary: "#222222" } } },
+      [OWN_KEY]: { branding: true },
+    });
+
+    // Reset back to the inherited primary clears the override.
+    const result = transformBranding(
+      { ...after, colors: { primary: "#000000" } },
+      { previousData: after },
+    );
+    expect(result.colors).toMatchObject({ primary: "" });
+  });
+});
+
+describe("Color scheme Reset", () => {
+  it("clears both the scheme and the theme switch", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", dark_mode: "dark", dark_mode_toggle: false },
+      inheritance(true),
+    );
+    // What the Reset pill writes: the inherited scheme, and null for a
+    // switch the control plane doesn't set.
+    const result = transformBranding(
+      { ...previous, dark_mode: "auto", dark_mode_toggle: null },
+      { previousData: previous },
+    );
+    expect(result.dark_mode).toBeNull();
+    expect(result.dark_mode_toggle).toBeNull();
   });
 });
