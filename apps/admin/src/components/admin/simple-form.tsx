@@ -63,8 +63,12 @@ export const FormToolbar = ({
   className,
   ...rest
 }: FormToolbarProps) => {
-  const { isDirty } = useFormState();
-  if (!isDirty) return null;
+  // Per-field dirtiness rather than `isDirty`: react-hook-form compares the
+  // whole form with the record for `isDirty`, so a field the record lacks
+  // (registered as an empty key) kept the bar up after an edit was undone or
+  // saved.
+  const { dirtyFields } = useFormState();
+  if (!hasDirtyField(dirtyFields)) return null;
   return (
     <div
       {...rest}
@@ -87,6 +91,13 @@ export const FormToolbar = ({
     </div>
   );
 };
+
+/** Whether any (nested) field in react-hook-form's `dirtyFields` is dirty. */
+const hasDirtyField = (dirty: unknown): boolean =>
+  dirty === true ||
+  (typeof dirty === "object" &&
+    dirty !== null &&
+    Object.values(dirty).some(hasDirtyField));
 
 export type SimpleFormProps = {
   children: ReactNode;
