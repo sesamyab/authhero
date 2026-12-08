@@ -491,7 +491,7 @@ export async function sendResetPassword(
   const { tenant, logo, buttonColor, options } = emailContext;
   language = emailContext.language;
 
-  // the auth0 link looks like this:  https://auth.sesamy.dev/u/reset-verify?ticket={ticket}#
+  // the auth0 link looks like this:  https://auth.example.com/u/reset-verify?ticket={ticket}#
   const passwordResetUrl = `${getUniversalLoginUrl(ctx.env, undefined, routePrefix)}reset-password?state=${state}&code=${code}`;
 
   const data: Record<string, string> = {
@@ -500,7 +500,7 @@ export async function sendResetPassword(
     vendorName: tenant.friendly_name,
     logo,
     passwordResetUrl,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     password_reset_title: t("password_reset_title", options),
     passwordResetTitle: t("password_reset_title", options),
@@ -571,7 +571,7 @@ export async function sendResetPasswordCode(
     code,
     vendorName: tenant.friendly_name,
     logo,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("password_reset_title", options),
     password_reset_title: t("password_reset_title", options),
@@ -942,7 +942,7 @@ export async function sendValidateEmailAddress(
     vendorName: tenant.friendly_name,
     logo,
     emailValidationUrl,
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("welcome_to_your_account", options),
     welcome_to_your_account: t("welcome_to_your_account", options),
@@ -1115,7 +1115,7 @@ export async function sendSignupValidateEmailAddress(
     setPassword: t("set_password", options),
     registerPasswordAccount: t("register_password_account", options),
     clickToSignUpDescription: t("click_to_sign_up_description", options),
-    supportUrl: tenant.support_url || "https://support.sesamy.com",
+    supportUrl: tenant.support_url || "",
     buttonColor,
     welcomeToYourAccount: t("welcome_to_your_account", options),
     welcome_to_your_account: t("welcome_to_your_account", options),
