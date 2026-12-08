@@ -226,7 +226,7 @@ function createIdentifierScreen(
     action: `${baseUrl}/u2/screen/identifier?state=${state}`,
     method: "POST",
     title: "Welcome",
-    description: "Log in to sesamy-test to continue to All Applications.",
+    description: "Log in to acme-test to continue to All Applications.",
     components: [
       ...socialButtons,
       {

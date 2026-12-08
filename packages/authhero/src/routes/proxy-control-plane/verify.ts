@@ -281,7 +281,7 @@ export async function authenticateControlPlaneRequest(
 
   // Accept either the canonical ISSUER (legacy callers) or the host the
   // request actually landed on. The latter covers both tenant subdomains
-  // (e.g. `sesamy.token.sesamy.com`) and registered custom domains
+  // (e.g. `acme.token.example.com`) and registered custom domains
   // fronted by `@authhero/proxy` (e.g. `login.parcferme.no`) — both
   // collapse to "iss equals the request host" because only authhero can
   // mint tokens signed by a key in that host's JWKS.

@@ -538,7 +538,7 @@ describe("themes", () => {
 
     // Create theme with logo_position and header_text_alignment set to "left"
     const themeData = {
-      displayName: "Kvartal Theme",
+      displayName: "Acme Theme",
       colors: {
         base_focus_color: "#4F3985",
         base_hover_color: "#5F44A0",
@@ -584,15 +584,14 @@ describe("themes", () => {
       },
       page_background: {
         background_color: "#F8F9FB",
-        background_image_url:
-          "https://assets.sesamy.dev/vendor-assets/kvartal/30b73efb-2a66-438b-bad5-d141b69bb5ce.jpg",
+        background_image_url: "https://assets.example.com/background.jpg",
         page_layout: "center" as const,
       },
       widget: {
         header_text_alignment: "left" as const,
         logo_height: 36,
         logo_position: "left" as const,
-        logo_url: "https://checkout.sesamy.com/images/kvartal-logo.svg",
+        logo_url: "https://assets.example.com/logo.svg",
         social_buttons_layout: "bottom" as const,
       },
     };
@@ -614,7 +613,7 @@ describe("themes", () => {
     expect(retrievedTheme?.widget.header_text_alignment).toBe("left");
     expect(retrievedTheme?.widget.logo_height).toBe(36);
     expect(retrievedTheme?.widget.logo_url).toBe(
-      "https://checkout.sesamy.com/images/kvartal-logo.svg",
+      "https://assets.example.com/logo.svg",
     );
     expect(retrievedTheme?.widget.social_buttons_layout).toBe("bottom");
   });
@@ -701,7 +700,7 @@ describe("themes", () => {
         header_text_alignment: "left" as const,
         logo_height: 36,
         logo_position: "left" as const,
-        logo_url: "https://checkout.sesamy.com/images/kvartal-logo.svg",
+        logo_url: "https://assets.example.com/logo.svg",
         social_buttons_layout: "bottom" as const,
       },
     });

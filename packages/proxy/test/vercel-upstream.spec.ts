@@ -8,7 +8,7 @@ import { createStaticProxyAdapter, httpRoute } from "../src/static";
 describe("proxy → Vercel preview upstream", () => {
   const PUBLIC_HOST = "acme.example.com";
   const UPSTREAM =
-    "https://acme---account2-git-feat-account3.vercel.sesamy.dev";
+    "https://acme---account2-git-feat-account3.vercel.example.com";
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -47,7 +47,7 @@ describe("proxy → Vercel preview upstream", () => {
     const calledInit = fetchMock.mock.calls[0]![1] as RequestInit;
     const headers = calledInit.headers as Headers;
     expect(headers.get("host")).toBe(
-      "acme---account2-git-feat-account3.vercel.sesamy.dev",
+      "acme---account2-git-feat-account3.vercel.example.com",
     );
     expect(headers.get("x-forwarded-host")).toBe(PUBLIC_HOST);
   });

@@ -37,7 +37,7 @@ describe("SAML Package", () => {
     it("should generate SAML response with correct attribute structure", async () => {
       // Create a SAML response without signing
       const samlResponse = await createSamlResponse({
-        issuer: "https://token.sesamy.com/",
+        issuer: "https://token.example.com/",
         audience: "https://sp.example.com/metadata",
         destination: "https://sp.example.com/saml/consume",
         userId: "6f81f2e7-6fe2-4ae6-a956-96f152a3ce15",
@@ -136,11 +136,11 @@ describe("SAML Package", () => {
       // This test validates that our generated SAML response has the same structure
       // as the working example from production
       const samlResponse = await createSamlResponse({
-        issuer: "https://token.sesamy.com/",
+        issuer: "https://token.example.com/",
         audience: "https://scplay.skiclassics.com/saml/metadata",
         destination: "https://scplay.skiclassics.com/saml/consume",
         userId: "6f81f2e7-6fe2-4ae6-a956-96f152a3ce15",
-        email: "markus@sesamy.com",
+        email: "user@example.com",
         sessionIndex: "xi1OhdavumAvgsE0BCYb6",
         inResponseTo: "_2ea6cdbf-a3b1-481a-9521-6de776b9941b",
         encode: false,
@@ -179,7 +179,7 @@ describe("SAML Package", () => {
     it("should validate exact attribute element structure from working example", async () => {
       // This test ensures our output exactly matches the working production format
       const samlResponse = await createSamlResponse({
-        issuer: "https://token.sesamy.com/",
+        issuer: "https://token.example.com/",
         audience: "https://example.com/metadata",
         destination: "https://example.com/saml/consume",
         userId: "test-user-id",

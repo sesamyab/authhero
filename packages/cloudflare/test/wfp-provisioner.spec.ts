@@ -82,7 +82,7 @@ describe("CloudflareApiClient", () => {
             body: await captureBody(request),
           });
           return HttpResponse.json({
-            result: { uuid: "db_uuid_1", name: "tenant-kvartal" },
+            result: { uuid: "db_uuid_1", name: "tenant-acme" },
             success: true,
           });
         },
@@ -92,10 +92,10 @@ describe("CloudflareApiClient", () => {
       accountId: ACCOUNT_ID,
       apiToken: "token",
     });
-    const created = await client.createD1Database("tenant-kvartal");
+    const created = await client.createD1Database("tenant-acme");
     expect(created.uuid).toBe("db_uuid_1");
     expect(captured).toHaveLength(1);
-    expect(captured[0].body).toEqual({ name: "tenant-kvartal" });
+    expect(captured[0].body).toEqual({ name: "tenant-acme" });
   });
 
   it("execD1 posts SQL to the query endpoint", async () => {
@@ -128,12 +128,12 @@ describe("CloudflareApiClient", () => {
     server.use(
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         async ({ request }) => {
           captured.push({
             method: "PUT",
-            path: "/scripts/kvartal",
+            path: "/scripts/acme",
             body: await captureBody(request),
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -144,7 +144,7 @@ describe("CloudflareApiClient", () => {
       accountId: ACCOUNT_ID,
       apiToken: "token",
     });
-    await client.uploadNamespacedScript(NAMESPACE, "kvartal", {
+    await client.uploadNamespacedScript(NAMESPACE, "acme", {
       script: "export default { fetch() { return new Response('ok'); } };",
       mainModule: "index.js",
       compatibilityDate: "2026-05-01",
@@ -162,12 +162,12 @@ describe("CloudflareApiClient", () => {
     server.use(
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal/secrets`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme/secrets`,
         ),
         async ({ request }) => {
           captured.push({
             method: "PUT",
-            path: "/scripts/kvartal/secrets",
+            path: "/scripts/acme/secrets",
             body: await captureBody(request),
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -180,7 +180,7 @@ describe("CloudflareApiClient", () => {
     });
     await client.setNamespacedScriptSecret(
       NAMESPACE,
-      "kvartal",
+      "acme",
       "ENCRYPTION_KEY",
       "supersecret",
     );
@@ -275,13 +275,13 @@ describe("createCloudflareWfpD1Provisioner", () => {
             body: await captureBody(request),
           });
           return HttpResponse.json({
-            result: { uuid: "db_kvartal", name: "tenant-kvartal" },
+            result: { uuid: "db_acme", name: "tenant-acme" },
             success: true,
           });
         },
       ),
       http.post(
-        path(`/accounts/${ACCOUNT_ID}/d1/database/db_kvartal/query`),
+        path(`/accounts/${ACCOUNT_ID}/d1/database/db_acme/query`),
         async ({ request }) => {
           captured.push({
             method: "POST",
@@ -296,12 +296,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         async ({ request }) => {
           captured.push({
             method: "PUT",
-            path: "/scripts/kvartal",
+            path: "/scripts/acme",
             body: await captureBody(request),
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -309,12 +309,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal/secrets`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme/secrets`,
         ),
         async ({ request }) => {
           captured.push({
             method: "PUT",
-            path: "/scripts/kvartal/secrets",
+            path: "/scripts/acme/secrets",
             body: await captureBody(request),
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -342,7 +342,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       }),
     });
 
-    await provisioner.onProvision("kvartal");
+    await provisioner.onProvision("acme");
 
     // Order: D1 create, then migrations reconciled against the tracking table
     // (create table, read applied set, then ONE call applying every pending
@@ -353,16 +353,16 @@ describe("createCloudflareWfpD1Provisioner", () => {
       "/d1/exec", // CREATE TABLE _authhero_provisioner_migrations
       "/d1/exec", // SELECT applied migration names
       "/d1/exec", // 0000_init.sql + record, 0001_add_keys.sql + record
-      "/scripts/kvartal",
-      "/scripts/kvartal/secrets",
-      "/scripts/kvartal/secrets",
+      "/scripts/acme",
+      "/scripts/acme/secrets",
+      "/scripts/acme/secrets",
     ]);
 
     // D1 is named per the default template
-    expect((captured[0].body as { name: string }).name).toBe("tenant-kvartal");
+    expect((captured[0].body as { name: string }).name).toBe("tenant-acme");
 
     // Script binds the D1 by uuid + plain-text the control-plane URL
-    const upload = captured.find((c) => c.path === "/scripts/kvartal");
+    const upload = captured.find((c) => c.path === "/scripts/acme");
     const metadata = JSON.parse(
       (upload!.body as Record<string, string>)["metadata"],
     );
@@ -372,7 +372,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
     const cpBinding = metadata.bindings.find(
       (b: { name: string }) => b.name === "CONTROL_PLANE_BASE_URL",
     );
-    expect(dbBinding).toMatchObject({ type: "d1", id: "db_kvartal" });
+    expect(dbBinding).toMatchObject({ type: "d1", id: "db_acme" });
     expect(cpBinding).toMatchObject({
       type: "plain_text",
       text: "https://auth.example.com",
@@ -380,7 +380,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
 
     // Secrets uploaded as secret_text
     const secretPuts = captured.filter(
-      (c) => c.path === "/scripts/kvartal/secrets",
+      (c) => c.path === "/scripts/acme/secrets",
     );
     const secret1 = secretPuts[0].body as Record<string, string>;
     const secret2 = secretPuts[1].body as Record<string, string>;
@@ -409,9 +409,9 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ],
     });
 
-    await provisioner.onProvision("kvartal");
+    await provisioner.onProvision("acme");
 
-    const upload = captured.find((c) => c.path === "/scripts/kvartal");
+    const upload = captured.find((c) => c.path === "/scripts/acme");
     const metadata = JSON.parse(
       (upload!.body as Record<string, string>)["metadata"],
     );
@@ -449,9 +449,9 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ],
     });
 
-    await provisioner.onProvision("kvartal");
+    await provisioner.onProvision("acme");
 
-    const upload = captured.find((c) => c.path === "/scripts/kvartal");
+    const upload = captured.find((c) => c.path === "/scripts/acme");
     const metadata = JSON.parse(
       (upload!.body as Record<string, string>)["metadata"],
     );
@@ -469,7 +469,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
     server.use(
       http.get(path(`/accounts/${ACCOUNT_ID}/d1/database`), () =>
         HttpResponse.json({
-          result: [{ uuid: "db_existing", name: "tenant-kvartal" }],
+          result: [{ uuid: "db_existing", name: "tenant-acme" }],
           success: true,
         }),
       ),
@@ -495,12 +495,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         async () => {
           captured.push({
             method: "PUT",
-            path: "/scripts/kvartal",
+            path: "/scripts/acme",
             body: null,
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -508,7 +508,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal/secrets`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme/secrets`,
         ),
         async () => HttpResponse.json({ result: {}, success: true }),
       ),
@@ -524,7 +524,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       logger: { warn },
     });
 
-    await provisioner.onProvision("kvartal");
+    await provisioner.onProvision("acme");
 
     // No create (reused). The provisioner backfills its tracking table on a
     // legacy D1 (table-exists probe, CREATE TABLE, record), but — crucially —
@@ -536,7 +536,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       .map((c) => (c.body as { sql: string }).sql);
     expect(migrationSql.some((sql) => sql.includes("SELECT 1;"))).toBe(false);
     // The worker is still re-uploaded so the orphaned script is healed.
-    expect(captured.find((c) => c.path === "/scripts/kvartal")).toBeDefined();
+    expect(captured.find((c) => c.path === "/scripts/acme")).toBeDefined();
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0][0]).toMatch(/skipping migrations/);
   });
@@ -545,12 +545,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
     server.use(
       http.delete(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         () => {
           captured.push({
             method: "DELETE",
-            path: "/scripts/kvartal",
+            path: "/scripts/acme",
             body: null,
           });
           return HttpResponse.json({ result: null, success: true });
@@ -558,21 +558,18 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.get(path(`/accounts/${ACCOUNT_ID}/d1/database`), () =>
         HttpResponse.json({
-          result: [{ uuid: "db_kvartal", name: "tenant-kvartal" }],
+          result: [{ uuid: "db_acme", name: "tenant-acme" }],
           success: true,
         }),
       ),
-      http.delete(
-        path(`/accounts/${ACCOUNT_ID}/d1/database/db_kvartal`),
-        () => {
-          captured.push({
-            method: "DELETE",
-            path: "/d1/database/db_kvartal",
-            body: null,
-          });
-          return HttpResponse.json({ result: null, success: true });
-        },
-      ),
+      http.delete(path(`/accounts/${ACCOUNT_ID}/d1/database/db_acme`), () => {
+        captured.push({
+          method: "DELETE",
+          path: "/d1/database/db_acme",
+          body: null,
+        });
+        return HttpResponse.json({ result: null, success: true });
+      }),
     );
     const provisioner = createCloudflareWfpD1Provisioner({
       accountId: ACCOUNT_ID,
@@ -584,11 +581,11 @@ describe("createCloudflareWfpD1Provisioner", () => {
       secrets: async () => ({}),
     });
 
-    await provisioner.onDeprovision("kvartal");
+    await provisioner.onDeprovision("acme");
 
     expect(captured.map((c) => c.path)).toEqual([
-      "/scripts/kvartal",
-      "/d1/database/db_kvartal",
+      "/scripts/acme",
+      "/d1/database/db_acme",
     ]);
   });
 
@@ -596,7 +593,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
     server.use(
       http.delete(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         () =>
           HttpResponse.json(
@@ -618,7 +615,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       secrets: async () => ({}),
     });
     // Must not throw — both resources already gone.
-    await provisioner.onDeprovision("kvartal");
+    await provisioner.onDeprovision("acme");
   });
 
   it("onDeprovision still tears down the D1 even when the script delete fails, then throws an aggregate error", async () => {
@@ -626,7 +623,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       // Script delete fails with a non-404 — must NOT short-circuit the D1 teardown.
       http.delete(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         () =>
           HttpResponse.json(
@@ -636,21 +633,18 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.get(path(`/accounts/${ACCOUNT_ID}/d1/database`), () =>
         HttpResponse.json({
-          result: [{ uuid: "db_kvartal", name: "tenant-kvartal" }],
+          result: [{ uuid: "db_acme", name: "tenant-acme" }],
           success: true,
         }),
       ),
-      http.delete(
-        path(`/accounts/${ACCOUNT_ID}/d1/database/db_kvartal`),
-        () => {
-          captured.push({
-            method: "DELETE",
-            path: "/d1/database/db_kvartal",
-            body: null,
-          });
-          return HttpResponse.json({ result: null, success: true });
-        },
-      ),
+      http.delete(path(`/accounts/${ACCOUNT_ID}/d1/database/db_acme`), () => {
+        captured.push({
+          method: "DELETE",
+          path: "/d1/database/db_acme",
+          body: null,
+        });
+        return HttpResponse.json({ result: null, success: true });
+      }),
     );
     const provisioner = createCloudflareWfpD1Provisioner({
       accountId: ACCOUNT_ID,
@@ -662,12 +656,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       secrets: async () => ({}),
     });
 
-    await expect(provisioner.onDeprovision("kvartal")).rejects.toThrow(
+    await expect(provisioner.onDeprovision("acme")).rejects.toThrow(
       /had 1 failure/,
     );
     // The D1 deletion was still attempted despite the script-delete failure.
     expect(
-      captured.find((c) => c.path === "/d1/database/db_kvartal"),
+      captured.find((c) => c.path === "/d1/database/db_acme"),
     ).toBeDefined();
   });
 
@@ -685,7 +679,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
             body: await captureBody(request),
           });
           return HttpResponse.json({
-            result: { uuid: "db_x", name: "authhero-tenant-kvartal" },
+            result: { uuid: "db_x", name: "authhero-tenant-acme" },
             success: true,
           });
         },
@@ -695,12 +689,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/tenant-kvartal-auth`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/tenant-acme-auth`,
         ),
         () => {
           captured.push({
             method: "PUT",
-            path: "/scripts/tenant-kvartal-auth",
+            path: "/scripts/tenant-acme-auth",
             body: null,
           });
           return HttpResponse.json({ result: {}, success: true });
@@ -708,7 +702,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/tenant-kvartal-auth/secrets`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/tenant-acme-auth/secrets`,
         ),
         () => HttpResponse.json({ result: {}, success: true }),
       ),
@@ -724,12 +718,12 @@ describe("createCloudflareWfpD1Provisioner", () => {
       scriptNameTemplate: "tenant-{tenant_id}-auth",
       d1NameTemplate: "authhero-tenant-{tenant_id}",
     });
-    await provisioner.onProvision("kvartal");
+    await provisioner.onProvision("acme");
     expect((captured[0].body as { name: string }).name).toBe(
-      "authhero-tenant-kvartal",
+      "authhero-tenant-acme",
     );
     expect(
-      captured.find((c) => c.path === "/scripts/tenant-kvartal-auth"),
+      captured.find((c) => c.path === "/scripts/tenant-acme-auth"),
     ).toBeDefined();
   });
 
@@ -744,11 +738,11 @@ describe("createCloudflareWfpD1Provisioner", () => {
       migrations: [{ name: "0.sql", sql: "SELECT 1;" }],
       secrets: async () => ({ X: "y" }),
     });
-    const result = await provisioner.onProvision("kvartal");
+    const result = await provisioner.onProvision("acme");
     expect(result).toEqual({
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
       // database_version is the last migration; no bundle/worker version set
       databaseVersion: "0.sql",
     });
@@ -770,7 +764,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       ],
       secrets: async () => ({ X: "y" }),
     });
-    const result = await provisioner.onProvision("kvartal");
+    const result = await provisioner.onProvision("acme");
     expect(result.bundleConfiguration).toBe("authhero-drizzle-d1");
     expect(result.workerVersion).toBe("v1.2.3");
     expect(result.databaseVersion).toBe("0001_add_x.sql");
@@ -787,7 +781,7 @@ describe("createCloudflareWfpD1Provisioner", () => {
       migrations: [],
       secrets: async () => ({ X: "y" }),
     });
-    const result = await provisioner.onProvision("kvartal");
+    const result = await provisioner.onProvision("acme");
     expect(result.databaseVersion).toBeUndefined();
   });
 });
@@ -814,13 +808,13 @@ describe("WFP provisioner migration batching", () => {
     server.use(
       http.get(path(`/accounts/${ACCOUNT_ID}/d1/database`), () =>
         HttpResponse.json({
-          result: opts.created ? [] : [{ uuid: DB, name: "tenant-kvartal" }],
+          result: opts.created ? [] : [{ uuid: DB, name: "tenant-acme" }],
           success: true,
         }),
       ),
       http.post(path(`/accounts/${ACCOUNT_ID}/d1/database`), () =>
         HttpResponse.json({
-          result: { uuid: DB, name: "tenant-kvartal" },
+          result: { uuid: DB, name: "tenant-acme" },
           success: true,
         }),
       ),
@@ -866,13 +860,13 @@ describe("WFP provisioner migration batching", () => {
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme`,
         ),
         () => HttpResponse.json({ result: {}, success: true }),
       ),
       http.put(
         path(
-          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/kvartal/secrets`,
+          `/accounts/${ACCOUNT_ID}/workers/dispatch/namespaces/${NAMESPACE}/scripts/acme/secrets`,
         ),
         () => HttpResponse.json({ result: {}, success: true }),
       ),
@@ -899,7 +893,7 @@ describe("WFP provisioner migration batching", () => {
 
   it("applies all pending migrations of a fresh D1 in one call, each followed by its tracking row", async () => {
     const d1 = setupD1({ created: true });
-    await provisioner(nineteen).onProvision("kvartal");
+    await provisioner(nineteen).onProvision("acme");
 
     // CREATE TABLE tracking, SELECT applied, one apply call.
     expect(d1.queries).toHaveLength(3);
@@ -920,7 +914,7 @@ describe("WFP provisioner migration batching", () => {
       created: false,
       tracked: ["0000_m.sql", "0001_m.sql"],
     });
-    await provisioner(nineteen.slice(0, 4)).onProvision("kvartal");
+    await provisioner(nineteen.slice(0, 4)).onProvision("acme");
 
     // table-exists probe, CREATE TABLE IF NOT EXISTS, SELECT applied, apply.
     expect(d1.queries).toHaveLength(4);
@@ -938,7 +932,7 @@ describe("WFP provisioner migration batching", () => {
       created: false,
       tracked: nineteen.slice(0, 3).map((m) => m.name),
     });
-    await provisioner(nineteen.slice(0, 3)).onProvision("kvartal");
+    await provisioner(nineteen.slice(0, 3)).onProvision("acme");
     // table-exists probe, CREATE TABLE IF NOT EXISTS, SELECT applied.
     expect(d1.queries).toHaveLength(3);
     expect(d1.queries.some((q) => q.includes("INSERT"))).toBe(false);
@@ -952,9 +946,7 @@ describe("WFP provisioner migration batching", () => {
         { name: "0002_c.sql", sql: "CREATE TABLE c (id TEXT);" },
       ];
       const d1 = setupD1({ created: true, failOn: "BOOM", mode });
-      await expect(
-        provisioner(migrations).onProvision("kvartal"),
-      ).rejects.toThrow(
+      await expect(provisioner(migrations).onProvision("acme")).rejects.toThrow(
         /Failed to apply migration "0001_bad\.sql" to D1 db_batch: .*BOOM/,
       );
       // The migration before the failure is tracked; the failing one and the
@@ -975,7 +967,7 @@ describe("WFP provisioner migration batching", () => {
     });
     const migrations = [big(0), big(1), big(2), big(3)];
     const d1 = setupD1({ created: true });
-    await provisioner(migrations).onProvision("kvartal");
+    await provisioner(migrations).onProvision("acme");
 
     const applies = d1.queries.slice(2);
     expect(applies).toHaveLength(2);
@@ -1058,8 +1050,8 @@ describe("createWfpTenantProvisioningHook", () => {
       onDeprovisionCalls: [] as string[],
       nextProvisionResult: {
         d1DatabaseId: "db_x",
-        scriptName: "kvartal",
-        d1Name: "tenant-kvartal",
+        scriptName: "acme",
+        d1Name: "tenant-acme",
       } satisfies ProvisionResult,
       nextProvisionError: undefined as Error | undefined,
       async onProvision(id: string): Promise<ProvisionResult> {
@@ -1117,22 +1109,22 @@ describe("createWfpTenantProvisioningHook", () => {
   it("provisions and writes back resource ids when deployment_type is 'wfp'", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionResult = {
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
     };
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "pending",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onProvision("kvartal");
-    expect(provisioner.onProvisionCalls).toEqual(["kvartal"]);
-    const row = tenants.store.get("kvartal");
+    await hook.onProvision("acme");
+    expect(provisioner.onProvisionCalls).toEqual(["acme"]);
+    const row = tenants.store.get("acme");
     expect(row).toMatchObject({
-      d1_database_id: "db_kvartal",
-      worker_script_name: "kvartal",
+      d1_database_id: "db_acme",
+      worker_script_name: "acme",
       provisioning_state: "ready",
     });
     expect(row?.provisioning_state_changed_at).toMatch(/^\d{4}-/);
@@ -1141,12 +1133,12 @@ describe("createWfpTenantProvisioningHook", () => {
   it("runs syncDefaults after provisioning and before marking ready", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionResult = {
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
     };
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "pending",
     });
@@ -1154,20 +1146,18 @@ describe("createWfpTenantProvisioningHook", () => {
     const syncDefaults = vi.fn(async (id: string) => {
       // At seed time the resources exist but the tenant isn't ready yet.
       order.push(`sync:${id}`);
-      expect(tenants.store.get("kvartal")?.provisioning_state).not.toBe(
-        "ready",
-      );
+      expect(tenants.store.get("acme")?.provisioning_state).not.toBe("ready");
     });
     const hook = createWfpTenantProvisioningHook({
       provisioner,
       tenants,
       syncDefaults,
     });
-    await hook.onProvision("kvartal");
-    expect(syncDefaults).toHaveBeenCalledWith("kvartal");
-    expect(order).toEqual(["sync:kvartal"]);
-    expect(tenants.store.get("kvartal")).toMatchObject({
-      d1_database_id: "db_kvartal",
+    await hook.onProvision("acme");
+    expect(syncDefaults).toHaveBeenCalledWith("acme");
+    expect(order).toEqual(["sync:acme"]);
+    expect(tenants.store.get("acme")).toMatchObject({
+      d1_database_id: "db_acme",
       provisioning_state: "ready",
     });
   });
@@ -1175,12 +1165,12 @@ describe("createWfpTenantProvisioningHook", () => {
   it("marks failed (but persists resource ids) when the post-provision syncDefaults throws", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionResult = {
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
     };
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "pending",
     });
@@ -1191,31 +1181,29 @@ describe("createWfpTenantProvisioningHook", () => {
         throw new Error("sync push 500");
       },
     });
-    await expect(hook.onProvision("kvartal")).rejects.toThrow(/sync push 500/);
-    const row = tenants.store.get("kvartal");
+    await expect(hook.onProvision("acme")).rejects.toThrow(/sync push 500/);
+    const row = tenants.store.get("acme");
     // No "ready over an empty D1": state is failed with the cause...
     expect(row).toMatchObject({
       provisioning_state: "failed",
       provisioning_error: "sync push 500",
     });
     // ...but the resource ids are still persisted so a re-provision can heal it.
-    expect(row?.d1_database_id).toBe("db_kvartal");
-    expect(row?.worker_script_name).toBe("kvartal");
+    expect(row?.d1_database_id).toBe("db_acme");
+    expect(row?.worker_script_name).toBe("acme");
   });
 
   it("marks provisioning_state='failed' with the error message when the provisioner throws", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionError = new Error("D1 quota exceeded");
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "pending",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await expect(hook.onProvision("kvartal")).rejects.toThrow(
-      /D1 quota exceeded/,
-    );
-    const row = tenants.store.get("kvartal");
+    await expect(hook.onProvision("acme")).rejects.toThrow(/D1 quota exceeded/);
+    const row = tenants.store.get("acme");
     expect(row).toMatchObject({
       provisioning_state: "failed",
       provisioning_error: "D1 quota exceeded",
@@ -1227,7 +1215,7 @@ describe("createWfpTenantProvisioningHook", () => {
   it("uses the shouldProvision predicate when supplied", async () => {
     const provisioner = fakeProvisioner();
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "shared",
       storage_kind: "own_d1",
     });
@@ -1238,18 +1226,18 @@ describe("createWfpTenantProvisioningHook", () => {
       // of deployment_type (illustrative — not a recommended config).
       shouldProvision: (t) => t.storage_kind === "own_d1",
     });
-    await hook.onProvision("kvartal");
-    expect(provisioner.onProvisionCalls).toEqual(["kvartal"]);
+    await hook.onProvision("acme");
+    expect(provisioner.onProvisionCalls).toEqual(["acme"]);
   });
 
   it("onDeprovision skips when the tenant was 'shared'", async () => {
     const provisioner = fakeProvisioner();
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "shared",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onDeprovision("kvartal");
+    await hook.onDeprovision("acme");
     expect(provisioner.onDeprovisionCalls).toEqual([]);
   });
 
@@ -1263,8 +1251,8 @@ describe("createWfpTenantProvisioningHook", () => {
       deployment_type: "shared",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onDeprovision("kvartal-already-deleted");
-    expect(provisioner.onDeprovisionCalls).toEqual(["kvartal-already-deleted"]);
+    await hook.onDeprovision("acme-already-deleted");
+    expect(provisioner.onDeprovisionCalls).toEqual(["acme-already-deleted"]);
   });
 
   it("logs a warning when the write-back fails after a successful provision", async () => {
@@ -1276,8 +1264,8 @@ describe("createWfpTenantProvisioningHook", () => {
       },
       async get() {
         return {
-          id: "kvartal",
-          friendly_name: "Kvartal",
+          id: "acme",
+          friendly_name: "Acme",
           deployment_type: "wfp",
         } as Tenant;
       },
@@ -1297,9 +1285,7 @@ describe("createWfpTenantProvisioningHook", () => {
       tenants,
       logger: { warn },
     });
-    await expect(hook.onProvision("kvartal")).rejects.toThrow(
-      /upstream failed/,
-    );
+    await expect(hook.onProvision("acme")).rejects.toThrow(/upstream failed/);
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0][0]).toMatch(/Failed to write provisioning_state/);
   });
@@ -1307,21 +1293,21 @@ describe("createWfpTenantProvisioningHook", () => {
   it("writes the deployed versions back onto the tenant row", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionResult = {
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
       bundleConfiguration: "authhero-drizzle-d1",
       workerVersion: "v1.2.3",
       databaseVersion: "0001_add_x.sql",
     };
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "pending",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onProvision("kvartal");
-    expect(tenants.store.get("kvartal")).toMatchObject({
+    await hook.onProvision("acme");
+    expect(tenants.store.get("acme")).toMatchObject({
       bundle_configuration: "authhero-drizzle-d1",
       worker_version: "v1.2.3",
       database_version: "0001_add_x.sql",
@@ -1332,24 +1318,24 @@ describe("createWfpTenantProvisioningHook", () => {
   it("onUpgrade re-provisions a wfp tenant and rewrites its versions", async () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionResult = {
-      d1DatabaseId: "db_kvartal",
-      scriptName: "kvartal",
-      d1Name: "tenant-kvartal",
+      d1DatabaseId: "db_acme",
+      scriptName: "acme",
+      d1Name: "tenant-acme",
       bundleConfiguration: "authhero-drizzle-d1",
       workerVersion: "v2.0.0",
       databaseVersion: "0002_add_y.sql",
     };
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "ready",
       worker_version: "v1.0.0",
       database_version: "0001_add_x.sql",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onUpgrade("kvartal");
-    expect(provisioner.onProvisionCalls).toEqual(["kvartal"]);
-    expect(tenants.store.get("kvartal")).toMatchObject({
+    await hook.onUpgrade("acme");
+    expect(provisioner.onProvisionCalls).toEqual(["acme"]);
+    expect(tenants.store.get("acme")).toMatchObject({
       worker_version: "v2.0.0",
       database_version: "0002_add_y.sql",
       provisioning_state: "ready",
@@ -1359,7 +1345,7 @@ describe("createWfpTenantProvisioningHook", () => {
   it("onUpgrade marks the tenant 'pending' before re-provisioning", async () => {
     const provisioner = fakeProvisioner();
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "ready",
     });
@@ -1371,7 +1357,7 @@ describe("createWfpTenantProvisioningHook", () => {
       return baseOnProvision(id);
     };
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await hook.onUpgrade("kvartal");
+    await hook.onUpgrade("acme");
     expect(stateDuringProvision).toBe("pending");
   });
 
@@ -1379,13 +1365,13 @@ describe("createWfpTenantProvisioningHook", () => {
     const provisioner = fakeProvisioner();
     provisioner.nextProvisionError = new Error("upload failed");
     const tenants = fakeTenantsAdapter({
-      id: "kvartal",
+      id: "acme",
       deployment_type: "wfp",
       provisioning_state: "ready",
     });
     const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
-    await expect(hook.onUpgrade("kvartal")).rejects.toThrow(/upload failed/);
-    expect(tenants.store.get("kvartal")).toMatchObject({
+    await expect(hook.onUpgrade("acme")).rejects.toThrow(/upload failed/);
+    expect(tenants.store.get("acme")).toMatchObject({
       provisioning_state: "failed",
       provisioning_error: "upload failed",
     });
@@ -1426,14 +1412,14 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
           throw provisioner.nextProvisionError;
         return {
           d1DatabaseId: "db_x",
-          scriptName: "kvartal",
-          d1Name: "tenant-kvartal",
+          scriptName: "acme",
+          d1Name: "tenant-acme",
         };
       },
       async onDeprovision(): Promise<void> {},
     };
     const store = new Map<string, Partial<Tenant>>([
-      ["kvartal", { id: "kvartal", deployment_type: "wfp" }],
+      ["acme", { id: "acme", deployment_type: "wfp" }],
     ]);
     const tenants: TenantsDataAdapter = {
       async create(): Promise<Tenant> {
@@ -1466,7 +1452,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
     });
 
     const reported: string[] = [];
-    await hook.onProvision("kvartal", async (step, outcome, detail) => {
+    await hook.onProvision("acme", async (step, outcome, detail) => {
       reported.push(`${step}:${outcome}`);
       if (step === "provision-resources" && outcome === "succeeded") {
         expect(detail).toMatchObject({ d1_database_id: "db_x" });
@@ -1488,7 +1474,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
 
     const reported: string[] = [];
     await expect(
-      hook.onProvision("kvartal", async (step, outcome) => {
+      hook.onProvision("acme", async (step, outcome) => {
         reported.push(`${step}:${outcome}`);
       }),
     ).rejects.toThrow("cf exploded");
@@ -1497,7 +1483,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
       "provision-resources:started",
       "provision-resources:failed",
     ]);
-    expect(store.get("kvartal")).toMatchObject({
+    expect(store.get("acme")).toMatchObject({
       provisioning_state: "failed",
     });
   });
@@ -1511,7 +1497,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
     });
 
     const reported: string[] = [];
-    await hook.onUpgrade("kvartal", async (step, outcome) => {
+    await hook.onUpgrade("acme", async (step, outcome) => {
       reported.push(`${step}:${outcome}`);
     });
 
@@ -1521,7 +1507,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
       "seed-defaults:started",
       "seed-defaults:succeeded",
     ]);
-    expect(store.get("kvartal")).toMatchObject({
+    expect(store.get("acme")).toMatchObject({
       provisioning_state: "ready",
     });
   });
@@ -1539,7 +1525,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
 
     const reported: string[] = [];
     await expect(
-      hook.onProvision("kvartal", async (step, outcome) => {
+      hook.onProvision("acme", async (step, outcome) => {
         reported.push(`${step}:${outcome}`);
       }),
     ).rejects.toThrow(/sync-defaults seed reported 1 error/);
@@ -1550,7 +1536,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
       "seed-defaults:started",
       "seed-defaults:failed",
     ]);
-    expect(store.get("kvartal")).toMatchObject({
+    expect(store.get("acme")).toMatchObject({
       provisioning_state: "failed",
       // Resource ids survive the failure so a re-provision can find them.
       d1_database_id: "db_x",
@@ -1565,11 +1551,11 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
       syncDefaults,
     });
 
-    await hook.onProvision("kvartal", async () => {
+    await hook.onProvision("acme", async () => {
       throw new Error("reporter down");
     });
 
-    expect(store.get("kvartal")).toMatchObject({
+    expect(store.get("acme")).toMatchObject({
       provisioning_state: "ready",
     });
   });

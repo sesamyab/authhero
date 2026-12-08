@@ -29,7 +29,7 @@ describe("deepMergePatch", () => {
 
   it("should preserve widget logo_position='left' when merging with DEFAULT_THEME", () => {
     const themeData = {
-      displayName: "Kvartal Theme",
+      displayName: "Acme Theme",
       borders: {
         button_border_radius: 8,
         button_border_weight: 1,
@@ -75,15 +75,14 @@ describe("deepMergePatch", () => {
       },
       page_background: {
         background_color: "#F8F9FB",
-        background_image_url:
-          "https://assets.sesamy.dev/vendor-assets/kvartal/30b73efb-2a66-438b-bad5-d141b69bb5ce.jpg",
+        background_image_url: "https://assets.example.com/background.jpg",
         page_layout: "center" as const,
       },
       widget: {
         header_text_alignment: "left" as const,
         logo_height: 36,
         logo_position: "left" as const,
-        logo_url: "https://checkout.sesamy.com/images/kvartal-logo.svg",
+        logo_url: "https://assets.example.com/logo.svg",
         social_buttons_layout: "bottom" as const,
       },
     };
@@ -99,9 +98,7 @@ describe("deepMergePatch", () => {
     expect(result.widget.logo_position).toBe("left");
     expect(result.widget.header_text_alignment).toBe("left");
     expect(result.widget.logo_height).toBe(36);
-    expect(result.widget.logo_url).toBe(
-      "https://checkout.sesamy.com/images/kvartal-logo.svg",
-    );
+    expect(result.widget.logo_url).toBe("https://assets.example.com/logo.svg");
   });
 
   it("should allow partial widget updates to override existing values", () => {

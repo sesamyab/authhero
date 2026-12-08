@@ -316,15 +316,15 @@ describe("GET /connect/start", () => {
     const { oauthApp, env } = await getTestServer();
     await enableConnectFlow(env);
     await env.data.resourceServers.create("tenantId", {
-      name: "Sesamy API",
-      identifier: "https://api.sesamy.com",
+      name: "Example API",
+      identifier: "https://api.example.com",
       scopes: [{ value: "paywalls:read" }, { value: "products:read" }],
     });
     const qs = new URLSearchParams({
       domain: "publisher.com",
       return_to: "https://publisher.com/cb",
       state: "csrf-abc",
-      audience: "https://api.sesamy.com",
+      audience: "https://api.example.com",
       scope: "paywalls:read admin:write",
     }).toString();
     const response = await oauthApp.request(
@@ -342,15 +342,15 @@ describe("GET /connect/start", () => {
     const { oauthApp, env } = await getTestServer();
     await enableConnectFlow(env);
     await env.data.resourceServers.create("tenantId", {
-      name: "Sesamy API",
-      identifier: "https://api.sesamy.com",
+      name: "Example API",
+      identifier: "https://api.example.com",
       scopes: [{ value: "paywalls:read" }, { value: "products:read" }],
     });
     const qs = new URLSearchParams({
       domain: "publisher.com",
       return_to: "https://publisher.com/cb",
       state: "csrf-abc",
-      audience: "https://api.sesamy.com",
+      audience: "https://api.example.com",
       scope: "paywalls:read products:read",
     }).toString();
     const response = await oauthApp.request(
@@ -365,7 +365,7 @@ describe("GET /connect/start", () => {
     ).searchParams.get("state");
     const session = await env.data.loginSessions.get("tenantId", stateId!);
     const data = JSON.parse(session!.state_data!);
-    expect(data.connect.audience).toBe("https://api.sesamy.com");
+    expect(data.connect.audience).toBe("https://api.example.com");
     expect(data.connect.scope).toBe("paywalls:read products:read");
   });
 

@@ -128,7 +128,7 @@ Available placeholders: `{tenant_id}`, `{custom_domain_id}`, `{domain}`, `{host}
 
 ## Replacing the upstream-origin in cookies and redirects
 
-The legacy Sesamy proxy rewrote `Set-Cookie: Domain=upstream.example.com` and 3xx `Location: https://upstream.example.com/…` headers so they pointed at the public custom domain. Equivalent with v2:
+The legacy proxy rewrote `Set-Cookie: Domain=upstream.example.com` and 3xx `Location: https://upstream.example.com/…` headers so they pointed at the public custom domain. Equivalent with v2:
 
 ```ts
 {

@@ -15,8 +15,7 @@ async function seedStuckOperation(
   } = {},
 ) {
   const created = await stores.tenantOperations.create({
-    tenant_id:
-      overrides.tenant_id === undefined ? "kvartal" : overrides.tenant_id,
+    tenant_id: overrides.tenant_id === undefined ? "acme" : overrides.tenant_id,
     kind: "provision",
     engine: "cloudflare-workflows",
   });
@@ -39,7 +38,7 @@ describe("reconcileTenantOperations", () => {
   it("copies an errored engine state into the operation and tenant", async () => {
     const stores = fakeStores();
     const tenants = fakeTenants([
-      { id: "kvartal", deployment_type: "wfp", provisioning_state: "pending" },
+      { id: "acme", deployment_type: "wfp", provisioning_state: "pending" },
     ]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores);
@@ -59,12 +58,12 @@ describe("reconcileTenantOperations", () => {
     expect(operation?.status).toBe("failed");
     expect(operation?.error).toMatch(/exhausted retries/);
     expect(stores.events.some((e) => e.outcome === "reconciled")).toBe(true);
-    expect(tenants.store.get("kvartal")?.provisioning_state).toBe("failed");
+    expect(tenants.store.get("acme")?.provisioning_state).toBe("failed");
   });
 
   it("marks failed when the instance is missing (expired or never started)", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores);
     binding.missingInstances.add(`wf-${id}`);
@@ -113,7 +112,7 @@ describe("reconcileTenantOperations", () => {
   it("marks a completed but unfinalized sync-defaults operation succeeded", async () => {
     const stores = fakeStores();
     // No provisioning_state anywhere: a sync has no tenant snapshot to read.
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores, { id: "op_sync" });
     stores.operations.set(id, {
@@ -137,7 +136,7 @@ describe("reconcileTenantOperations", () => {
 
   it("marks a completed but unfinalized detach operation succeeded", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores, { id: "op_detach" });
     stores.operations.set(id, {
@@ -159,7 +158,7 @@ describe("reconcileTenantOperations", () => {
 
   it("marks an errored sync-defaults instance failed with the engine error", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores, { id: "op_sync" });
     stores.operations.set(id, {
@@ -176,12 +175,12 @@ describe("reconcileTenantOperations", () => {
     expect(stores.operations.get(id)?.status).toBe("failed");
     expect(stores.operations.get(id)?.error).toMatch(/422/);
     // A sync never touches the tenant's provisioning state.
-    expect(tenants.store.get("kvartal")?.provisioning_state).toBeUndefined();
+    expect(tenants.store.get("acme")?.provisioning_state).toBeUndefined();
   });
 
   it("leaves running instances and fresh operations untouched", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
 
     const runningOp = await seedStuckOperation(stores, { id: "op_running" });
@@ -206,13 +205,13 @@ describe("reconcileTenantOperations", () => {
 
   it("derives the instance id when the row carries none", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
     const id = await seedStuckOperation(stores, {
       id: "op_noid",
       engine_instance_id: null,
     });
-    binding.statuses.set("op-provision-kvartal-op_noid", {
+    binding.statuses.set("op-provision-acme-op_noid", {
       status: "terminated",
       error: "terminated by operator",
     });
@@ -229,7 +228,7 @@ describe("reconcileTenantOperations", () => {
 
   it("one operation's engine error does not abort the sweep", async () => {
     const stores = fakeStores();
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const binding = fakeBinding();
 
     const broken = await seedStuckOperation(stores, { id: "op_broken" });

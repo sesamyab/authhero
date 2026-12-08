@@ -105,7 +105,7 @@ describe("resolveApiBase", () => {
 
 describe("resolveTenantApiBase", () => {
   it("returns the apex base when there is no domain to look up", () => {
-    expect(resolveTenantApiBase("kvartal")).toBe("https://api.default.com");
+    expect(resolveTenantApiBase("acme")).toBe("https://api.default.com");
   });
 
   it("stays on the apex when the domain has not opted into subdomains", () => {
@@ -116,7 +116,7 @@ describe("resolveTenantApiBase", () => {
         restApiUrl: "api.example.com",
       },
     ]);
-    expect(resolveTenantApiBase("kvartal", "auth.example.com")).toBe(
+    expect(resolveTenantApiBase("acme", "auth.example.com")).toBe(
       "https://api.example.com",
     );
   });
@@ -130,8 +130,8 @@ describe("resolveTenantApiBase", () => {
         useTenantSubdomains: true,
       },
     ]);
-    expect(resolveTenantApiBase("kvartal", "auth.example.com")).toBe(
-      "https://kvartal.api.example.com/",
+    expect(resolveTenantApiBase("acme", "auth.example.com")).toBe(
+      "https://acme.api.example.com/",
     );
   });
 
@@ -145,7 +145,7 @@ describe("resolveTenantApiBase", () => {
       },
     ]);
     // Loopback keeps the `tenant-id` header addressing instead.
-    expect(resolveTenantApiBase("kvartal", "auth.example.com")).toBe(
+    expect(resolveTenantApiBase("acme", "auth.example.com")).toBe(
       "http://localhost:3000",
     );
   });
@@ -162,13 +162,13 @@ describe("getDataproviderForTenant", () => {
       },
     ]);
 
-    getDataproviderForTenant("kvartal", "auth.example.com");
+    getDataproviderForTenant("acme", "auth.example.com");
 
     const [apiUrl, , tenantId, domain] = auth0DataProviderFactory.mock.calls[0];
     // The trailing slash from URL serialisation must not survive — every call
     // site appends `/api/v2/...`.
-    expect(apiUrl).toBe("https://kvartal.api.example.com");
-    expect(tenantId).toBe("kvartal");
+    expect(apiUrl).toBe("https://acme.api.example.com");
+    expect(tenantId).toBe("acme");
     expect(domain).toBe("auth.example.com");
   });
 
@@ -182,11 +182,11 @@ describe("getDataproviderForTenant", () => {
       },
     ]);
 
-    getDataproviderForTenant("kvartal", "auth.example.com");
+    getDataproviderForTenant("acme", "auth.example.com");
 
     const [apiUrl, , , , controlPlaneClient, controlPlaneApiUrl] =
       auth0DataProviderFactory.mock.calls[0];
-    expect(apiUrl).toBe("https://kvartal.api.example.com");
+    expect(apiUrl).toBe("https://acme.api.example.com");
     // The tenant's own calls use the subdomain; the sync mode and the parent
     // are addressed on the control plane's host with its own client.
     expect(controlPlaneApiUrl).toBe("https://api.example.com");
@@ -206,7 +206,7 @@ describe("getDataprovider", () => {
         tenant_id: "tenant-1",
         created_at: "2026-01-01",
         updated_at: "2026-01-02",
-        name: "Kvartal",
+        name: "Acme",
         support_email: undefined,
         // null is left alone: it is how a PATCH clears a field.
         logo: null,
@@ -214,7 +214,7 @@ describe("getDataprovider", () => {
     });
 
     expect(updateSpy.mock.calls[0][1].data).toEqual({
-      name: "Kvartal",
+      name: "Acme",
       logo: null,
     });
   });

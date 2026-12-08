@@ -98,7 +98,7 @@ describe("themes", () => {
 
     // Create a full theme with logo_position and header_text_alignment set to "left"
     const themeData = {
-      displayName: "Kvartal Theme",
+      displayName: "Acme Theme",
       borders: {
         button_border_radius: 8,
         button_border_weight: 1,
@@ -144,15 +144,14 @@ describe("themes", () => {
       },
       page_background: {
         background_color: "#F8F9FB",
-        background_image_url:
-          "https://assets.sesamy.dev/vendor-assets/kvartal/30b73efb-2a66-438b-bad5-d141b69bb5ce.jpg",
+        background_image_url: "https://assets.example.com/background.jpg",
         page_layout: "center" as const,
       },
       widget: {
         header_text_alignment: "left" as const,
         logo_height: 36,
         logo_position: "left" as const,
-        logo_url: "https://checkout.sesamy.com/images/kvartal-logo.svg",
+        logo_url: "https://assets.example.com/logo.svg",
         social_buttons_layout: "bottom" as const,
       },
     };
@@ -179,7 +178,7 @@ describe("themes", () => {
     expect(updatedTheme.widget.header_text_alignment).toBe("left");
     expect(updatedTheme.widget.logo_height).toBe(36);
     expect(updatedTheme.widget.logo_url).toBe(
-      "https://checkout.sesamy.com/images/kvartal-logo.svg",
+      "https://assets.example.com/logo.svg",
     );
     expect(updatedTheme.widget.social_buttons_layout).toBe("bottom");
 

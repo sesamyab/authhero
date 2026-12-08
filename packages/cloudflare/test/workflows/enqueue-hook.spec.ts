@@ -8,13 +8,13 @@ function stubOperation(): TenantOperation {
   const now = new Date().toISOString();
   return {
     id: "op_1",
-    tenant_id: "kvartal",
+    tenant_id: "acme",
     rollout_id: null,
     kind: "provision",
     status: "pending",
     current_step: null,
     engine: "cloudflare-workflows",
-    engine_instance_id: "op-provision-kvartal-op_1",
+    engine_instance_id: "op-provision-acme-op_1",
     target_worker_version: null,
     target_database_version: null,
     error: null,
@@ -49,7 +49,7 @@ function inlineHook(): WfpTenantProvisioningHook & {
 describe("createWfpWorkflowProvisioningHook", () => {
   it("enqueues a provision operation for wfp tenants and leaves them pending", async () => {
     const tenants = fakeTenants([
-      { id: "kvartal", deployment_type: "wfp", provisioning_state: "pending" },
+      { id: "acme", deployment_type: "wfp", provisioning_state: "pending" },
     ]);
     const enqueueOperation = vi.fn(async () => stubOperation());
     const hook = createWfpWorkflowProvisioningHook({
@@ -58,14 +58,14 @@ describe("createWfpWorkflowProvisioningHook", () => {
       inline: inlineHook(),
     });
 
-    await hook.onProvision("kvartal");
+    await hook.onProvision("acme");
 
     expect(enqueueOperation).toHaveBeenCalledExactlyOnceWith({
       kind: "provision",
-      tenant_id: "kvartal",
+      tenant_id: "acme",
     });
     // The hook must not touch the snapshot — the workflow owns it.
-    expect(tenants.store.get("kvartal")).toMatchObject({
+    expect(tenants.store.get("acme")).toMatchObject({
       provisioning_state: "pending",
     });
   });
@@ -88,7 +88,7 @@ describe("createWfpWorkflowProvisioningHook", () => {
   });
 
   it("propagates enqueue failures (afterCreate rollback signal)", async () => {
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const hook = createWfpWorkflowProvisioningHook({
       tenants,
       enqueueOperation: vi.fn(async () => {
@@ -97,13 +97,13 @@ describe("createWfpWorkflowProvisioningHook", () => {
       inline: inlineHook(),
     });
 
-    await expect(hook.onProvision("kvartal")).rejects.toThrow(
+    await expect(hook.onProvision("acme")).rejects.toThrow(
       "workflows unavailable",
     );
   });
 
   it("delegates upgrade and deprovision to the inline hook", async () => {
-    const tenants = fakeTenants([{ id: "kvartal", deployment_type: "wfp" }]);
+    const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);
     const inline = inlineHook();
     const hook = createWfpWorkflowProvisioningHook({
       tenants,
@@ -111,10 +111,10 @@ describe("createWfpWorkflowProvisioningHook", () => {
       inline,
     });
 
-    await hook.onUpgrade("kvartal");
-    await hook.onDeprovision("kvartal");
+    await hook.onUpgrade("acme");
+    await hook.onDeprovision("acme");
 
-    expect(inline.upgrades).toEqual(["kvartal"]);
-    expect(inline.deprovisions).toEqual(["kvartal"]);
+    expect(inline.upgrades).toEqual(["acme"]);
+    expect(inline.deprovisions).toEqual(["acme"]);
   });
 });

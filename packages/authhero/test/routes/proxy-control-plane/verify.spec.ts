@@ -74,9 +74,9 @@ describe("verifyControlPlaneToken", () => {
     // Each host publishes its own JWKS. Build a keyset rooted at the
     // subdomain so the derived JWKS URL (`<iss>/.well-known/jwks.json`)
     // routes to that keyset's signer.
-    const tenantIssuer = "https://sesamy.token.sesamy.com/";
+    const tenantIssuer = "https://acme.token.example.com/";
     const tenantKeyset = await createTestKeyset({
-      jwksUrl: "https://sesamy.token.sesamy.com/.well-known/jwks.json",
+      jwksUrl: "https://acme.token.example.com/.well-known/jwks.json",
     });
     const token = await tenantKeyset.sign({
       payload: { iss: tenantIssuer, scope: PROXY_RESOLVE_HOST_SCOPE },
@@ -84,7 +84,7 @@ describe("verifyControlPlaneToken", () => {
     const result = await verifyControlPlaneToken({
       token,
       jwksFetch: tenantKeyset.jwksFetch,
-      expectedIssuers: ["https://token.sesamy.com/", tenantIssuer],
+      expectedIssuers: ["https://token.example.com/", tenantIssuer],
     });
     expect(result).toEqual({ ok: true });
   });

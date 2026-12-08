@@ -9,7 +9,7 @@ import {
 const resolved: ResolvedHost = {
   tenant_id: "wfp2",
   custom_domain_id: "cd1",
-  domain: "wfp2.token.sesamy.com",
+  domain: "wfp2.token.example.com",
   routes: [],
 };
 
@@ -84,20 +84,20 @@ describe("createHttpProxyAdapter with a service-binding fetch", () => {
 
     const adapter = createHttpProxyAdapter({
       // Deliberately on the wildcard the proxy itself serves.
-      baseUrl: "https://controlplane.token.sesamy.com",
+      baseUrl: "https://controlplane.token.example.com",
       clientId: "proxy",
       clientSecret: "secret",
       fetch: createServiceBindingFetch(fetcher),
     });
 
-    const out = await adapter.resolveHost("wfp2.token.sesamy.com");
+    const out = await adapter.resolveHost("wfp2.token.example.com");
 
     expect(out).toEqual(resolved);
     expect(globalFetch).not.toHaveBeenCalled();
     // Every hop stayed on the binding, regardless of the wildcard baseUrl.
     expect(seenHosts).toEqual([
-      "controlplane.token.sesamy.com",
-      "controlplane.token.sesamy.com",
+      "controlplane.token.example.com",
+      "controlplane.token.example.com",
     ]);
     globalFetch.mockRestore();
   });
