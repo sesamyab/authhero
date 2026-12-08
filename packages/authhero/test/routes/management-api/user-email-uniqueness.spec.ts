@@ -374,6 +374,87 @@ describe("management PATCH email uniqueness scoping", () => {
     expect(linked!.email).toBe("foo@example.com");
   });
 
+  it("rejects before any write when two cascade destinations share a provider", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    // B is absorbable. C and D are both auth2 cascade destinations: C already
+    // holds the new address, so rewriting D onto it would collide with C.
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-b",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|linked-c",
+      email: newEmail,
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|linked-d",
+      email: "third@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+      linked_to: primaryId,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(409);
+
+    // Nothing changed.
+    expect(await env.data.users.get(tenantId, "email|linked-b")).not.toBeNull();
+    const primary = await env.data.users.get(tenantId, primaryId);
+    expect(primary!.email).toBe("foo@example.com");
+    const d = await env.data.users.get(tenantId, "auth2|linked-d");
+    expect(d!.email).toBe("third@example.com");
+  });
+
+  it("still absorbs when a single cascade destination already holds the new address", async () => {
+    const { managementApp, env } = await getTestServer();
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    await env.data.users.create(tenantId, {
+      user_id: "email|linked-b",
+      email: newEmail,
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: primaryId,
+    });
+    await env.data.users.create(tenantId, {
+      user_id: "auth2|linked-c",
+      email: newEmail,
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+      linked_to: primaryId,
+    });
+
+    const res = await patchPrimary(managementClient, token, {
+      email: newEmail,
+    });
+    expect(res.status).toBe(200);
+    expect(await env.data.users.get(tenantId, "email|linked-b")).toBeNull();
+    const primary = await env.data.users.get(tenantId, primaryId);
+    expect(primary!.email).toBe(newEmail);
+  });
+
   it("does not absorb when a password is sent for a non-password connection", async () => {
     const { managementApp, env } = await getTestServer();
     const managementClient = testClient(managementApp, env);

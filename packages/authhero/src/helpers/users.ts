@@ -733,8 +733,10 @@ export async function getAllLinkedUsers(
  * `(tenant_id, provider, email)` unique index when its provider already holds
  * the new address:
  *
- * - `"cluster"` — the destination is on the target's own provider, so it would
- *   collide with the target itself.
+ * - `"cluster"` — the destination's provider is already taken inside the
+ *   cluster once the cascade is done: by the target itself, or by another
+ *   retained destination (two destinations on one provider both end up on the
+ *   new address).
  * - `"other-user"` — a row outside the cluster (`existingUsers`, every row that
  *   already carries the new address) is on the destination's provider.
  *
@@ -761,16 +763,21 @@ export function findCascadeCollision({
       .map((u) => u.provider),
   );
 
+  // Providers that will hold the new address inside the cluster after the
+  // cascade: the target's, plus each retained destination's as it is visited.
+  const clusterProviders = new Set([target.provider]);
+
   for (const member of clusterMembers) {
     if (member.user_id === target.user_id) continue;
     if (skipIds.has(member.user_id)) continue;
     if (!isEmailIdentifiedUser(member)) continue;
-    if (member.provider === target.provider) {
+    if (clusterProviders.has(member.provider)) {
       return { destination: member, reason: "cluster" };
     }
     if (outsideProviders.has(member.provider)) {
       return { destination: member, reason: "other-user" };
     }
+    clusterProviders.add(member.provider);
   }
   return undefined;
 }
