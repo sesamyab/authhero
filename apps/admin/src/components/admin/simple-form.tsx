@@ -66,9 +66,10 @@ export const FormToolbar = ({
   // Per-field dirtiness rather than `isDirty`: react-hook-form compares the
   // whole form with the record for `isDirty`, so a field the record lacks
   // (registered as an empty key) kept the bar up after an edit was undone or
-  // saved.
-  const { dirtyFields } = useFormState();
-  if (!hasDirtyField(dirtyFields)) return null;
+  // saved. `isDirty` is still read: react-hook-form only keeps it up to date
+  // while something reads it, and SaveButton is disabled until it is true.
+  const { dirtyFields, isDirty } = useFormState();
+  if (!isDirty || !hasDirtyField(dirtyFields)) return null;
   return (
     <div
       {...rest}

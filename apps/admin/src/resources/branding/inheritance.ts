@@ -121,6 +121,8 @@ export function applyBrandingInheritance(
   };
 }
 
+const DARK_MODE_PAIR = ["dark_mode", "dark_mode_toggle"] as const;
+
 /**
  * Drops inherited values from a branding PATCH. A field equal to the
  * inherited value is left out, or cleared (`""` for a string, `null` for an
@@ -164,12 +166,21 @@ export function stripInheritedBranding(data: Obj, previous?: Obj): Obj {
   };
 
   const { themes, ...branding } = rest;
+  const out = strip(
+    branding,
+    inheritance.inherited.branding,
+    inheritance.own_branding,
+  );
+  // The color scheme and its theme switch are one choice ("Always light" is
+  // light without a switch): while either stays the tenant's own, keep both,
+  // so a later change to the control plane's scheme can't alter it.
+  if (DARK_MODE_PAIR.some((key) => !isUnset(out[key]))) {
+    for (const key of DARK_MODE_PAIR) {
+      if (!isUnset(branding[key])) out[key] = branding[key];
+    }
+  }
   return {
-    ...strip(
-      branding,
-      inheritance.inherited.branding,
-      inheritance.own_branding,
-    ),
+    ...out,
     ...(themes !== undefined ? { themes } : {}),
   };
 }

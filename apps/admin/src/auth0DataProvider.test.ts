@@ -537,6 +537,32 @@ describe("update for the branding resource", () => {
   });
 });
 
+describe("update for the branding resource when re-reading fails", () => {
+  it("reports the save and shows the edits on the previous record", async () => {
+    managementClient.branding.update.mockResolvedValue({ dark_mode: "dark" });
+    managementClient.branding.themes.getDefault.mockRejectedValue(
+      Object.assign(new Error("boom"), { statusCode: 500 }),
+    );
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await provider.update("branding", {
+      id: "branding",
+      previousData: {
+        id: "branding",
+        colors: { primary: "#111111", page_background: { type: "solid" } },
+      },
+      data: { id: "branding", colors: { primary: "#222222" } },
+    });
+
+    expect(result.data).toMatchObject({
+      id: "branding",
+      colors: { primary: "#222222", page_background: { type: "solid" } },
+    });
+  });
+});
+
 describe("tenant settings and the control plane's sync fields", () => {
   const CP_STATUS = {
     tenant_id: TENANT_ID,

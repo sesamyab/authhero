@@ -2,6 +2,7 @@ import { fetchUtils, type DataProvider, type UpdateParams } from "ra-core";
 import { applyBrandingInheritance } from "./resources/branding/inheritance";
 import { createManagementClient, resolveAccessToken } from "./authProvider";
 import { ManagementClient, type Management } from "auth0";
+import mergeWith from "lodash/mergeWith";
 import { unflattenDomainMetadata } from "./components/custom-domains/domainMetadataUtils";
 import {
   EMAIL_TEMPLATE_DEFINITIONS,
@@ -2572,13 +2573,29 @@ export default (
         // save left it alone) and the inherited values merged in. The bare
         // PATCH response is only the tenant's own row, which would blank
         // every inherited field in the form until a reload.
-        return {
-          data: (await readBrandingRecord(
-            managementClient,
-            brandingResult,
-            savedThemes,
-          )) as ApiRecord,
-        };
+        try {
+          return {
+            data: (await readBrandingRecord(
+              managementClient,
+              brandingResult,
+              savedThemes,
+            )) as ApiRecord,
+          };
+        } catch (error) {
+          // The save went through; only re-reading failed. Report the save,
+          // showing the edits on the previous record (which keeps its
+          // inheritance details), rather than a failure that invites a retry.
+          console.error("Failed to re-read branding after saving", error);
+          return {
+            data: mergeWith(
+              {},
+              params.previousData,
+              cleanParams.data,
+              (_: unknown, edit: unknown) =>
+                Array.isArray(edit) ? edit : undefined,
+            ) as ApiRecord,
+          };
+        }
       }
 
       // SDK-handled resources

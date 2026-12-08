@@ -192,4 +192,24 @@ describe("transformBranding with inheritance", () => {
     expect(result.dark_mode).toBe("light");
     expect(result.dark_mode_toggle).toBe(false);
   });
+
+  it("keeps Always light when the control plane is light with a switch", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding", dark_mode: "dark", dark_mode_toggle: true },
+      {
+        ...inheritance(true),
+        inherited: {
+          ...inheritance(true).inherited,
+          branding: { dark_mode: "light", dark_mode_toggle: true },
+        },
+      },
+    );
+    const result = transformBranding(
+      { ...previous, dark_mode: "light", dark_mode_toggle: false },
+      { previousData: previous },
+    );
+    // Not dropped as inherited: it belongs with the tenant's locked switch.
+    expect(result.dark_mode).toBe("light");
+    expect(result.dark_mode_toggle).toBe(false);
+  });
 });
