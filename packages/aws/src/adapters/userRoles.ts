@@ -60,14 +60,20 @@ async function listAllScopes(
   ]);
   const byKey = new Map<string, UserRoleItem>();
   for (const item of [...indexed, ...tenantLevel]) {
-    byKey.set(
-      userRoleKeys.gsi1sk(item.role_id, item.organization_id ?? ""),
-      item,
-    );
+    // Tuple identity: ids may contain any separator.
+    byKey.set(JSON.stringify([item.role_id, item.organization_id ?? ""]), item);
   }
-  return [...byKey.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, item]) => item);
+  return [...byKey.values()].sort((a, b) =>
+    a.role_id !== b.role_id
+      ? a.role_id < b.role_id
+        ? -1
+        : 1
+      : (a.organization_id ?? "") < (b.organization_id ?? "")
+        ? -1
+        : (a.organization_id ?? "") > (b.organization_id ?? "")
+          ? 1
+          : 0,
+  );
 }
 
 async function loadRoles(
