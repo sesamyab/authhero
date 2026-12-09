@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SelectInput } from "./select-input";
 import { useHasKnownChildren } from "@/hooks/useHasChildren";
 import { useTenantId } from "@/TenantContext";
-import { getInheritance, getPath } from "./inheritance";
+import { DARK_VARIANTS, getInheritance, getPath } from "./inheritance";
 import { getApiUrl, getHttpClient } from "./previewClient";
 
 const isUnset = (v: unknown) => v === undefined || v === null || v === "";
@@ -36,20 +36,22 @@ export function InheritedLabel({
   const record = useRecordContext();
   const inheritance = getInheritance(record);
   const value = useWatch({ name: source });
-  const favicon = useWatch({ name: "favicon_url" });
+  // The light counterpart of a dark image field (favicon, powered-by logo).
+  const lightSource = DARK_VARIANTS.find(([, dark]) => dark === source)?.[0];
+  const light = useWatch({ name: lightSource ?? "favicon_url" });
   const toggle = useWatch({ name: "dark_mode_toggle" });
   const { setValue } = useFormContext();
   let inherited = inheritance
     ? getPath(inheritance.inherited.branding, source)
     : undefined;
-  // As at runtime: the dark favicon is not inherited next to the tenant's own
-  // light favicon: one that differs from the inherited, or the stored one left
-  // unchanged (a Reset of the light favicon makes the dark one inherited).
+  // As at runtime: a dark image is not inherited next to the tenant's own
+  // light one: one that differs from the inherited, or the stored one left
+  // unchanged (a Reset of the light image makes the dark one inherited).
   if (
-    source === "favicon_url_dark" &&
-    !isUnset(favicon) &&
-    (favicon !== getPath(inheritance?.inherited.branding, "favicon_url") ||
-      favicon === inheritance?.own_branding.favicon_url)
+    lightSource &&
+    !isUnset(light) &&
+    (light !== getPath(inheritance?.inherited.branding, lightSource) ||
+      light === inheritance?.own_branding[lightSource])
   ) {
     inherited = undefined;
   }

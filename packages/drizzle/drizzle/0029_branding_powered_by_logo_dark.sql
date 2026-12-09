@@ -1,0 +1,1 @@
+ALTER TABLE `branding` ADD `powered_by_logo_url_dark` text(512);

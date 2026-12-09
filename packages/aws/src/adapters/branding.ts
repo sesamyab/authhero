@@ -14,6 +14,7 @@ interface BrandingItem extends DynamoDBBaseItem {
   favicon_url?: string;
   logo_url?: string;
   powered_by_logo_url?: string;
+  powered_by_logo_url_dark?: string;
   font?: string; // JSON string
   terms_url?: string;
   privacy_url?: string;
@@ -48,6 +49,7 @@ export function createBrandingAdapter(ctx: DynamoDBContext): BrandingAdapter {
         favicon_url: branding.favicon_url,
         logo_url: branding.logo_url,
         powered_by_logo_url: branding.powered_by_logo_url,
+        powered_by_logo_url_dark: branding.powered_by_logo_url_dark,
         font: branding.font ? JSON.stringify(branding.font) : undefined,
         terms_url: branding.terms_url,
         privacy_url: branding.privacy_url,

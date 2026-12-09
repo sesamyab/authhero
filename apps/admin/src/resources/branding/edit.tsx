@@ -246,6 +246,9 @@ function StyleTab() {
     | string
     | undefined;
   const favicon = useWatch({ name: "favicon_url" }) as string | undefined;
+  const poweredBy = useWatch({ name: "powered_by_logo_url" }) as
+    | string
+    | undefined;
   const [themePrimary, primary] = useWatch({
     name: ["themes.colors.primary_button", "colors.primary"],
   }) as (string | undefined)[];
@@ -311,6 +314,29 @@ function StyleTab() {
           fallbackLabel: "Using the light favicon",
         }
       : {});
+  // An empty dark powered-by logo shows the light one in dark mode, or the
+  // AuthHero dark mark next to the AuthHero light one.
+  const lightPoweredBy =
+    poweredBy ||
+    fallback("powered_by_logo_url", BUILT_IN_ASSETS.powered_by_logo_url)
+      .fallbackValue;
+  const darkPoweredByFallback =
+    inheritedDark(
+      "powered_by_logo_url",
+      "powered_by_logo_url_dark",
+      poweredBy,
+    ) ??
+    (lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
+      ? {
+          fallbackValue: BUILT_IN_ASSETS.powered_by_logo_url_dark,
+          fallbackLabel: "AuthHero default",
+        }
+      : lightPoweredBy
+        ? {
+            fallbackValue: lightPoweredBy,
+            fallbackLabel: "Using the light logo",
+          }
+        : {});
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
@@ -383,6 +409,17 @@ function StyleTab() {
             "powered_by_logo_url",
             BUILT_IN_ASSETS.powered_by_logo_url,
           )}
+          parse={keepEmptyString}
+        />
+        <AssetUrlInput
+          source="powered_by_logo_url_dark"
+          label={
+            <InheritedLabel source="powered_by_logo_url_dark">
+              Powered-by logo URL (dark)
+            </InheritedLabel>
+          }
+          kind="powered_by_logo"
+          {...darkPoweredByFallback}
           parse={keepEmptyString}
         />
         <AssetUrlInput
