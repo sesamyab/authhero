@@ -1,0 +1,610 @@
+import { describe, it, expect } from "vitest";
+import { getTestServer } from "../../helpers/test-server";
+import { mintScimToken } from "../../../src/helpers/scim/mint-token";
+import {
+  INLINE_MEMBER_CHANGES,
+  SCIM_GROUP_MEMBERS_KIND,
+  advanceScimGroupMembers,
+  resumeScimGroupMemberships,
+  stageMembershipChanges,
+} from "../../../src/helpers/scim/group-members";
+import { cleanupScimGroupMemberOperations } from "../../../src/helpers/users-import-cleanup";
+
+const TENANT = "tenantId";
+const GROUP_URN = "urn:ietf:params:scim:schemas:core:2.0:Group";
+const PATCH_URN = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+type Env = Awaited<ReturnType<typeof getTestServer>>["env"];
+
+async function setupScim(
+  env: Env,
+  options: { name?: string; scopes?: string[] } = {},
+) {
+  const connection = await env.data.connections.create(TENANT, {
+    name: options.name ?? "okta-ent",
+    strategy: "oidc",
+    options: {},
+  });
+  await env.data.scimConfigurations!.create(TENANT, {
+    connection_id: connection.id,
+    user_id_attribute: "externalId",
+    mapping: [],
+  });
+  const minted = await mintScimToken();
+  await env.data.scimTokens!.create(TENANT, {
+    token_id: minted.token_id,
+    connection_id: connection.id,
+    token_hash: minted.token_hash,
+    scopes: options.scopes ?? [],
+  });
+  return { connection, token: minted.token };
+}
+
+async function mintToken(env: Env, connectionId: string, scopes: string[]) {
+  const minted = await mintScimToken();
+  await env.data.scimTokens!.create(TENANT, {
+    token_id: minted.token_id,
+    connection_id: connectionId,
+    token_hash: minted.token_hash,
+    scopes,
+  });
+  return minted.token;
+}
+
+async function createUser(env: Env, connection: string, id: string) {
+  return env.data.users.create(TENANT, {
+    user_id: `oidc|${id}`,
+    email: `${id}@example.com`,
+    email_verified: true,
+    is_social: false,
+    provider: "oidc",
+    connection,
+  });
+}
+
+function headers(token: string) {
+  return {
+    authorization: `Bearer ${token}`,
+    "tenant-id": TENANT,
+    "content-type": "application/scim+json",
+  };
+}
+
+async function memberIds(env: Env, groupId: string): Promise<string[]> {
+  const { members } = await env.data.userGroups!.listMembers(TENANT, groupId, {
+    take: 1000,
+  });
+  return members.map((m) => m.user_id).sort();
+}
+
+describe("SCIM /Groups endpoints", () => {
+  it("runs the Okta-style group lifecycle", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const alice = await createUser(env, connection.name, "alice");
+    const bob = await createUser(env, connection.name, "bob");
+
+    // Lookup before create.
+    const lookup = await app.request(
+      `${base}/Groups?filter=${encodeURIComponent('displayName eq "Engineering"')}`,
+      { headers: h },
+      env,
+    );
+    expect(lookup.status).toBe(200);
+    expect((await lookup.json()).totalResults).toBe(0);
+
+    const create = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Engineering",
+          externalId: "okta-eng",
+          members: [{ value: alice.user_id, display: "alice" }],
+        }),
+      },
+      env,
+    );
+    expect(create.status).toBe(201);
+    const created = await create.json();
+    expect(created.id).toMatch(/^grp_/);
+    expect(created.schemas).toEqual([GROUP_URN]);
+    expect(created.displayName).toBe("Engineering");
+    expect(created.externalId).toBe("okta-eng");
+    expect(created.members).toEqual([
+      expect.objectContaining({ value: alice.user_id, type: "User" }),
+    ]);
+    expect(created.meta.resourceType).toBe("Group");
+    expect(create.headers.get("location")).toBe(
+      `http://localhost${base}/Groups/${created.id}`,
+    );
+
+    // Stored as a connection group of this connection.
+    const stored = await env.data.groups!.get(TENANT, created.id);
+    expect(stored).toMatchObject({
+      type: "connection",
+      connection_id: connection.id,
+      name: "Engineering",
+      external_id: "okta-eng",
+    });
+
+    // displayName is unique per connection.
+    const duplicate = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Engineering",
+        }),
+      },
+      env,
+    );
+    expect(duplicate.status).toBe(409);
+    expect((await duplicate.json()).scimType).toBe("uniqueness");
+
+    // Okta: add bob, remove alice by value filter.
+    const patch = await app.request(
+      `${base}/Groups/${created.id}`,
+      {
+        method: "PATCH",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [PATCH_URN],
+          Operations: [
+            { op: "add", path: "members", value: [{ value: bob.user_id }] },
+            {
+              op: "remove",
+              path: `members[value eq "${alice.user_id}"]`,
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(patch.status).toBe(204);
+    expect(await memberIds(env, created.id)).toEqual([bob.user_id]);
+
+    // Okta PUT: rename and replace the member set.
+    const put = await app.request(
+      `${base}/Groups/${created.id}`,
+      {
+        method: "PUT",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          id: created.id,
+          displayName: "Engineering Team",
+          members: [{ value: alice.user_id }, { value: bob.user_id }],
+        }),
+      },
+      env,
+    );
+    expect(put.status).toBe(200);
+    const replaced = await put.json();
+    expect(replaced.displayName).toBe("Engineering Team");
+    expect(replaced.externalId).toBe("okta-eng");
+    expect(
+      replaced.members.map((m: { value: string }) => m.value).sort(),
+    ).toEqual([alice.user_id, bob.user_id].sort());
+
+    // Lookup by externalId.
+    const byExternalId = await app.request(
+      `${base}/Groups?filter=${encodeURIComponent('externalId eq "okta-eng"')}`,
+      { headers: h },
+      env,
+    );
+    const byExternalIdBody = await byExternalId.json();
+    expect(byExternalIdBody.totalResults).toBe(1);
+    expect(byExternalIdBody.Resources[0].id).toBe(created.id);
+
+    // Delete.
+    const del = await app.request(
+      `${base}/Groups/${created.id}`,
+      { method: "DELETE", headers: h },
+      env,
+    );
+    expect(del.status).toBe(204);
+    const gone = await app.request(
+      `${base}/Groups/${created.id}`,
+      { headers: h },
+      env,
+    );
+    expect(gone.status).toBe(404);
+    expect(
+      await env.data.userGroups!.listGroups(TENANT, alice.user_id),
+    ).toMatchObject({ groups: [] });
+  });
+
+  it("accepts Entra-style PATCH operations", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env, { name: "entra" });
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const alice = await createUser(env, connection.name, "alice");
+    const bob = await createUser(env, connection.name, "bob");
+
+    const create = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Sales",
+          externalId: "entra-sales",
+          members: [],
+        }),
+      },
+      env,
+    );
+    const { id } = await create.json();
+
+    const patch = (Operations: unknown[]) =>
+      app.request(
+        `${base}/Groups/${id}`,
+        {
+          method: "PATCH",
+          headers: h,
+          body: JSON.stringify({ schemas: [PATCH_URN], Operations }),
+        },
+        env,
+      );
+
+    expect(
+      (
+        await patch([
+          {
+            op: "Add",
+            path: "members",
+            value: [{ value: alice.user_id }, { value: bob.user_id }],
+          },
+        ])
+      ).status,
+    ).toBe(204);
+    expect(await memberIds(env, id)).toEqual(
+      [alice.user_id, bob.user_id].sort(),
+    );
+
+    // Adding an existing member again is a no-op.
+    expect(
+      (
+        await patch([
+          { op: "Add", path: "members", value: [{ value: alice.user_id }] },
+        ])
+      ).status,
+    ).toBe(204);
+    expect(await memberIds(env, id)).toHaveLength(2);
+
+    expect(
+      (
+        await patch([
+          { op: "Remove", path: "members", value: [{ value: alice.user_id }] },
+          { op: "Replace", path: "displayName", value: "Sales EMEA" },
+        ])
+      ).status,
+    ).toBe(204);
+    expect(await memberIds(env, id)).toEqual([bob.user_id]);
+
+    // Entra reads groups with excludedAttributes=members.
+    const get = await app.request(
+      `${base}/Groups/${id}?excludedAttributes=members`,
+      { headers: h },
+      env,
+    );
+    const body = await get.json();
+    expect(body.displayName).toBe("Sales EMEA");
+    expect(body.members).toBeUndefined();
+
+    // Pathless replace (Okta) and remove-all.
+    expect(
+      (
+        await patch([
+          { op: "replace", value: { id, displayName: "Sales" } },
+          { op: "remove", path: "members" },
+        ])
+      ).status,
+    ).toBe(204);
+    expect(await memberIds(env, id)).toEqual([]);
+    expect((await env.data.groups!.get(TENANT, id))?.name).toBe("Sales");
+
+    // Search endpoint.
+    const search = await app.request(
+      `${base}/Groups/.search`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({ filter: 'displayName eq "Sales"' }),
+      },
+      env,
+    );
+    expect(search.status).toBe(200);
+    expect((await search.json()).Resources[0].id).toBe(id);
+  });
+
+  it("only accepts user members of the same connection", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const other = await env.data.connections.create(TENANT, {
+      name: "other-conn",
+      strategy: "oidc",
+      options: {},
+    });
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const outsider = await createUser(env, other.name, "outsider");
+
+    const foreign = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Mixed",
+          members: [{ value: outsider.user_id }],
+        }),
+      },
+      env,
+    );
+    expect(foreign.status).toBe(400);
+    expect((await foreign.json()).scimType).toBe("invalidValue");
+    // The rejected request left no group behind.
+    const { groups } = await env.data.groups!.list(TENANT, {
+      connection_id: connection.id,
+    });
+    expect(groups).toHaveLength(0);
+
+    const nested = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Nested",
+          members: [{ value: "grp_whatever", type: "Group" }],
+        }),
+      },
+      env,
+    );
+    expect(nested.status).toBe(400);
+
+    // Groups of another connection, and tenant groups, are not visible.
+    const otherGroup = await env.data.groups!.create(TENANT, {
+      type: "connection",
+      name: "Theirs",
+      connection_id: other.id,
+    });
+    const tenantGroup = await env.data.groups!.create(TENANT, {
+      name: "Tenant group",
+    });
+    for (const groupId of [otherGroup.id, tenantGroup.id]) {
+      const res = await app.request(
+        `${base}/Groups/${groupId}`,
+        { headers: h },
+        env,
+      );
+      expect(res.status).toBe(404);
+    }
+    const list = await app.request(`${base}/Groups`, { headers: h }, env);
+    expect((await list.json()).totalResults).toBe(0);
+  });
+
+  it("enforces group scopes on scoped tokens", async () => {
+    const { app, env } = await getTestServer();
+    const { connection } = await setupScim(env, {
+      scopes: ["get:users"],
+    });
+    const base = `/scim/v2/connections/${connection.id}`;
+    const usersOnly = await mintToken(env, connection.id, ["get:users"]);
+    const readGroups = await mintToken(env, connection.id, ["get:groups"]);
+
+    const denied = await app.request(
+      `${base}/Groups`,
+      { headers: headers(usersOnly) },
+      env,
+    );
+    expect(denied.status).toBe(403);
+
+    const allowed = await app.request(
+      `${base}/Groups`,
+      { headers: headers(readGroups) },
+      env,
+    );
+    expect(allowed.status).toBe(200);
+
+    const search = await app.request(
+      `${base}/Groups/.search`,
+      { method: "POST", headers: headers(readGroups), body: "{}" },
+      env,
+    );
+    expect(search.status).toBe(200);
+
+    const write = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: headers(readGroups),
+        body: JSON.stringify({ schemas: [GROUP_URN], displayName: "X" }),
+      },
+      env,
+    );
+    expect(write.status).toBe(403);
+  });
+
+  it("advertises the Group resource type", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const res = await app.request(
+      `/scim/v2/connections/${connection.id}/ResourceTypes`,
+      { headers: headers(token) },
+      env,
+    );
+    const body = await res.json();
+    expect(body.Resources.map((r: { id: string }) => r.id)).toEqual([
+      "User",
+      "Group",
+    ]);
+  });
+
+  it("stages large membership updates as a durable operation", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const users = [];
+    for (let i = 0; i < INLINE_MEMBER_CHANGES + 20; i++) {
+      users.push(await createUser(env, connection.name, `u${i}`));
+    }
+
+    const create = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({ schemas: [GROUP_URN], displayName: "Big" }),
+      },
+      env,
+    );
+    const { id } = await create.json();
+
+    const patch = await app.request(
+      `${base}/Groups/${id}`,
+      {
+        method: "PATCH",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [PATCH_URN],
+          Operations: [
+            {
+              op: "add",
+              path: "members",
+              value: [
+                ...users.map((u) => ({ value: u.user_id })),
+                // Unknown users are recorded as failed rows, not a 400.
+                { value: "oidc|ghost" },
+              ],
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(patch.status).toBe(204);
+
+    const { operations } = await env.data.tenantOperations!.list({
+      tenant_id: TENANT,
+      kind: SCIM_GROUP_MEMBERS_KIND,
+    });
+    expect(operations).toHaveLength(1);
+    // Under the test runner the background pass finishes before the response.
+    expect(operations[0]).toMatchObject({
+      status: "succeeded",
+      result: {
+        total: users.length + 1,
+        added: users.length,
+        removed: 0,
+        failed: 1,
+        pending: 0,
+      },
+    });
+    expect(await memberIds(env, id)).toHaveLength(users.length);
+  });
+
+  it("resumes staged operations in order and lets a replacement supersede them", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const alice = await createUser(env, connection.name, "alice");
+    const bob = await createUser(env, connection.name, "bob");
+    const group = await env.data.groups!.create(TENANT, {
+      type: "connection",
+      name: "Queued",
+      connection_id: connection.id,
+    });
+    const stage = (changes: { op: "add" | "remove"; user_id: string }[]) =>
+      stageMembershipChanges(env.data, {
+        tenantId: TENANT,
+        groupId: group.id,
+        connectionId: connection.id,
+        connectionName: connection.name,
+        changes,
+      });
+
+    const first = await stage([{ op: "add", user_id: alice.user_id }]);
+    const second = await stage([
+      { op: "remove", user_id: alice.user_id },
+      { op: "add", user_id: bob.user_id },
+    ]);
+
+    // The newer operation waits for the older one.
+    const blocked = await advanceScimGroupMembers(env.data, second.id);
+    expect(blocked).toMatchObject({ done: false, blocked: true });
+    expect(await memberIds(env, group.id)).toEqual([]);
+
+    const sweep = await resumeScimGroupMemberships(env.data);
+    expect(sweep).toMatchObject({ scanned: 2, completed: 2, errors: 0 });
+    expect((await env.data.tenantOperations!.get(first.id))?.status).toBe(
+      "succeeded",
+    );
+    expect(await memberIds(env, group.id)).toEqual([bob.user_id]);
+
+    // While a change is queued, a PATCH is queued behind it.
+    const queued = await stage([{ op: "add", user_id: alice.user_id }]);
+    const h = headers(token);
+    const base = `/scim/v2/connections/${connection.id}`;
+    await app.request(
+      `${base}/Groups/${group.id}`,
+      {
+        method: "PATCH",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [PATCH_URN],
+          Operations: [
+            {
+              op: "remove",
+              path: `members[value eq "${alice.user_id}"]`,
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    // Both ran, in order: alice was added, then removed.
+    expect((await env.data.tenantOperations!.get(queued.id))?.status).toBe(
+      "succeeded",
+    );
+    expect(await memberIds(env, group.id)).toEqual([bob.user_id]);
+
+    // A full replacement cancels queued changes.
+    const superseded = await stage([{ op: "add", user_id: alice.user_id }]);
+    const put = await app.request(
+      `${base}/Groups/${group.id}`,
+      {
+        method: "PUT",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Queued",
+          members: [],
+        }),
+      },
+      env,
+    );
+    expect(put.status).toBe(200);
+    expect((await env.data.tenantOperations!.get(superseded.id))?.status).toBe(
+      "cancelled",
+    );
+    expect(await memberIds(env, group.id)).toEqual([]);
+
+    // Finished operations are removed by the retention sweep.
+    expect(
+      await cleanupScimGroupMemberOperations(env.data, { retentionHours: -1 }),
+    ).toBe(5);
+  });
+});

@@ -53,12 +53,23 @@ export type {
 export { cleanupOutbox } from "./helpers/outbox-cleanup";
 export { cleanupCodes } from "./helpers/codes-cleanup";
 export { cleanupActionExecutions } from "./helpers/action-executions-cleanup";
-export { cleanupUsersImports } from "./helpers/users-import-cleanup";
+export {
+  cleanupUsersImports,
+  cleanupScimGroupMemberOperations,
+} from "./helpers/users-import-cleanup";
 export type { UsersImportCleanupParams } from "./helpers/users-import-cleanup";
 export {
   advanceUsersImport,
   resumeUsersImports,
 } from "./helpers/users-import/process";
+export {
+  advanceScimGroupMembers,
+  resumeScimGroupMemberships,
+} from "./helpers/scim/group-members";
+export type {
+  ResumeScimGroupMembershipsOptions,
+  ResumeScimGroupMembershipsResult,
+} from "./helpers/scim/group-members";
 export type {
   AdvanceOptions,
   AdvanceResult,

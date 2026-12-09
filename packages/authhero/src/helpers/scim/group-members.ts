@@ -1,0 +1,718 @@
+import {
+  DataAdapters,
+  TenantOperation,
+  TenantOperationRow,
+  TenantOperationRowCounts,
+  TenantOperationRowOutcome,
+} from "@authhero/adapter-interfaces";
+
+/**
+ * SCIM `/Groups` membership writes (#1883).
+ *
+ * Every membership request is first collapsed into one change per user (the
+ * last operation on a user wins), so applying it is idempotent and the order
+ * of changes inside one request no longer matters.
+ *
+ * Small change sets are applied inline. Large ones (a `PUT` with thousands of
+ * members, a first `POST` of a big group) are staged as a
+ * `scim_group_members` tenant operation with one row per change and worked
+ * off in chunks — the same durable pattern as the users-import job: a chunk's
+ * outcomes are committed together, a driver that dies leaves its rows
+ * `pending`, and `resumeScimGroupMemberships` (wired to a scheduled handler)
+ * carries the operation to completion.
+ *
+ * Changes to one group are applied in the order they were accepted: while a
+ * group has unfinished staged operations, new changes are staged behind them
+ * rather than applied inline. Each staged operation records the operation it
+ * was queued behind (`input.after`) and is only advanced once that one has
+ * finished, so the order does not depend on timestamps.
+ */
+
+export const SCIM_GROUP_MEMBERS_KIND = "scim_group_members";
+
+/** Largest change set applied inside the request. */
+export const INLINE_MEMBER_CHANGES = 100;
+
+export const DEFAULT_CHUNK_SIZE = 50;
+export const DEFAULT_LEASE_MS = 60_000;
+
+const MEMBER_PAGE = 500;
+const USER_LOOKUP_BATCH = 50;
+
+export type MembershipOp = "add" | "remove";
+
+export interface MembershipChange {
+  op: MembershipOp;
+  user_id: string;
+}
+
+/**
+ * Collects membership operations in request order and resolves them to one
+ * change per user. `replaceAll` and `removeAll` need the current members, so
+ * they are passed in by the caller that already read them.
+ */
+export class MembershipPlan {
+  private readonly changes = new Map<string, MembershipOp>();
+
+  add(userIds: string[]): void {
+    for (const id of userIds) this.changes.set(id, "add");
+  }
+
+  remove(userIds: string[]): void {
+    for (const id of userIds) this.changes.set(id, "remove");
+  }
+
+  /** Remove every current member and everything added so far. */
+  removeAll(currentMembers: string[]): void {
+    this.remove(currentMembers);
+    for (const [id, op] of this.changes) {
+      if (op === "add") this.changes.set(id, "remove");
+    }
+  }
+
+  /** Make the member set exactly `userIds`. */
+  replaceAll(currentMembers: string[], userIds: string[]): void {
+    this.removeAll(currentMembers);
+    this.add(userIds);
+  }
+
+  /**
+   * The resolved changes, minus the no-ops against `currentMembers` when the
+   * caller knows them (an add of a member, a remove of a non-member).
+   */
+  resolve(currentMembers?: Set<string>): MembershipChange[] {
+    const result: MembershipChange[] = [];
+    for (const [user_id, op] of this.changes) {
+      if (currentMembers) {
+        if (op === "add" && currentMembers.has(user_id)) continue;
+        if (op === "remove" && !currentMembers.has(user_id)) continue;
+      }
+      result.push({ op, user_id });
+    }
+    return result;
+  }
+}
+
+export async function listAllMemberIds(
+  data: DataAdapters,
+  tenantId: string,
+  groupId: string,
+): Promise<string[]> {
+  const userGroups = data.userGroups;
+  if (!userGroups) return [];
+  const ids: string[] = [];
+  let from: string | undefined;
+  for (;;) {
+    const page = await userGroups.listMembers(tenantId, groupId, {
+      take: MEMBER_PAGE,
+      ...(from ? { from } : {}),
+    });
+    ids.push(...page.members.map((m) => m.user_id));
+    if (!page.next || page.members.length === 0) break;
+    from = page.next;
+  }
+  return ids;
+}
+
+/**
+ * The ids among `userIds` that are not users of the connection. Only users
+ * provisioned on the same connection can be members of its groups.
+ */
+export async function usersOutsideConnection(
+  data: DataAdapters,
+  tenantId: string,
+  connectionName: string,
+  userIds: string[],
+): Promise<Set<string>> {
+  const outside = new Set<string>();
+  for (let i = 0; i < userIds.length; i += USER_LOOKUP_BATCH) {
+    const batch = userIds.slice(i, i + USER_LOOKUP_BATCH);
+    const users = await Promise.all(
+      batch.map((id) => data.users.get(tenantId, id)),
+    );
+    batch.forEach((id, idx) => {
+      const user = users[idx];
+      if (!user || user.connection !== connectionName) outside.add(id);
+    });
+  }
+  return outside;
+}
+
+export async function applyChangesInline(
+  data: DataAdapters,
+  tenantId: string,
+  groupId: string,
+  changes: MembershipChange[],
+): Promise<void> {
+  const userGroups = data.userGroups;
+  if (!userGroups) return;
+  const adds = changes.filter((c) => c.op === "add").map((c) => c.user_id);
+  const removes = changes
+    .filter((c) => c.op === "remove")
+    .map((c) => c.user_id);
+  if (removes.length > 0) await userGroups.remove(tenantId, groupId, removes);
+  if (adds.length > 0) await userGroups.assign(tenantId, groupId, adds);
+}
+
+export function supportsStaging(data: DataAdapters): boolean {
+  return !!data.tenantOperations && !!data.tenantOperationRows;
+}
+
+interface MembersInput {
+  group_id: string;
+  connection_id: string;
+  connection_name: string;
+  /** The operation of the same group this one was queued behind. */
+  after?: string;
+}
+
+function parseInput(operation: TenantOperation): MembersInput | null {
+  const input = operation.input;
+  if (!input) return null;
+  const { group_id, connection_id, connection_name, after } = input;
+  if (
+    typeof group_id !== "string" ||
+    typeof connection_id !== "string" ||
+    typeof connection_name !== "string" ||
+    (after !== undefined && typeof after !== "string")
+  ) {
+    return null;
+  }
+  return {
+    group_id,
+    connection_id,
+    connection_name,
+    ...(after ? { after } : {}),
+  };
+}
+
+function parseChange(row: TenantOperationRow): MembershipChange | null {
+  const { op, user_id } = row.payload;
+  if ((op !== "add" && op !== "remove") || typeof user_id !== "string") {
+    return null;
+  }
+  return { op, user_id };
+}
+
+function isUnfinished(operation: TenantOperation): boolean {
+  return operation.status === "pending" || operation.status === "running";
+}
+
+/**
+ * Order a group's operations along their `after` links: an operation comes
+ * after the one it was queued behind. Operations whose predecessor is not in
+ * the set (finished, or never chained) come first, oldest first.
+ */
+function orderQueue(operations: TenantOperation[]): TenantOperation[] {
+  const remaining = [...operations].sort((a, b) =>
+    a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
+  );
+  const ordered: TenantOperation[] = [];
+  while (remaining.length > 0) {
+    const ids = new Set(remaining.map((op) => op.id));
+    const nextIndex = remaining.findIndex((op) => {
+      const after = parseInput(op)?.after;
+      return !after || !ids.has(after);
+    });
+    // A cycle cannot be produced by staging; fall back to age if one exists.
+    const [next] = remaining.splice(nextIndex === -1 ? 0 : nextIndex, 1);
+    if (next) ordered.push(next);
+  }
+  return ordered;
+}
+
+/** Unfinished staged operations of a group, oldest first. */
+export async function unfinishedGroupOperations(
+  data: DataAdapters,
+  tenantId: string,
+  groupId: string,
+): Promise<TenantOperation[]> {
+  const operations = data.tenantOperations;
+  if (!operations) return [];
+  const found: TenantOperation[] = [];
+  let page = 0;
+  const perPage = 100;
+  for (;;) {
+    const result = await operations.list({
+      tenant_id: tenantId,
+      kind: SCIM_GROUP_MEMBERS_KIND,
+      status: ["pending", "running"],
+      page,
+      per_page: perPage,
+    });
+    for (const op of result.operations) {
+      if (parseInput(op)?.group_id === groupId) found.push(op);
+    }
+    if (result.operations.length < perPage) break;
+    page++;
+  }
+  return orderQueue(found);
+}
+
+/**
+ * Cancel a group's unfinished operations. Used when a full replacement (or
+ * the group's deletion) supersedes every change accepted before it. A driver
+ * mid-chunk notices at its next chunk boundary.
+ */
+export async function cancelGroupOperations(
+  data: DataAdapters,
+  pending: TenantOperation[],
+): Promise<void> {
+  const operations = data.tenantOperations;
+  if (!operations) return;
+  const now = new Date().toISOString();
+  for (const op of pending) {
+    await operations.update(op.id, {
+      status: "cancelled",
+      error: "Superseded by a later change to the group",
+      finished_at: now,
+    });
+  }
+}
+
+export async function stageMembershipChanges(
+  data: DataAdapters,
+  params: {
+    tenantId: string;
+    groupId: string;
+    connectionId: string;
+    connectionName: string;
+    changes: MembershipChange[];
+  },
+): Promise<TenantOperation> {
+  const operations = data.tenantOperations;
+  const rows = data.tenantOperationRows;
+  if (!operations || !rows) {
+    throw new Error(
+      "Staging SCIM group members requires the tenantOperations and tenantOperationRows adapters",
+    );
+  }
+  // Queue behind the group's newest unfinished operation.
+  const queue = await unfinishedGroupOperations(
+    data,
+    params.tenantId,
+    params.groupId,
+  );
+  const last = queue[queue.length - 1];
+  const input: MembersInput = {
+    group_id: params.groupId,
+    connection_id: params.connectionId,
+    connection_name: params.connectionName,
+    ...(last ? { after: last.id } : {}),
+  };
+  const operation = await operations.create({
+    tenant_id: params.tenantId,
+    kind: SCIM_GROUP_MEMBERS_KIND,
+    engine: "inline",
+    initiated_by: `scim:${params.connectionId}`,
+    input: { ...input },
+  });
+  await rows.createMany(
+    params.changes.map((change, seq) => ({
+      operation_id: operation.id,
+      seq,
+      payload: { op: change.op, user_id: change.user_id },
+    })),
+  );
+  await operations.update(operation.id, {
+    current_step: `0/${params.changes.length} changes`,
+    result: buildSummary({
+      total: params.changes.length,
+      pending: params.changes.length,
+      inserted: 0,
+      updated: 0,
+      failed: 0,
+      skipped: 0,
+    }),
+  });
+  return operation;
+}
+
+/** Summary stored on the operation: rows applied as adds and removes. */
+export function buildSummary(
+  counts: TenantOperationRowCounts,
+): Record<string, number> {
+  return {
+    total: counts.total,
+    added: counts.inserted,
+    removed: counts.updated,
+    failed: counts.failed,
+    pending: counts.pending,
+  };
+}
+
+export interface AdvanceOptions {
+  /** Changes per chunk; defaults to {@link DEFAULT_CHUNK_SIZE}. */
+  chunkSize?: number;
+  /** Lease length; defaults to {@link DEFAULT_LEASE_MS}. */
+  leaseMs?: number;
+  /** Stop starting new chunks after this epoch-ms timestamp. */
+  deadline?: number;
+  workerId?: string;
+}
+
+export interface AdvanceResult {
+  done: boolean;
+  processed: number;
+  remaining: number;
+  /** False when another driver holds the lease. */
+  claimed: boolean;
+  /** True when an older operation of the same group has to finish first. */
+  blocked?: boolean;
+}
+
+async function processChunk(
+  data: DataAdapters,
+  tenantId: string,
+  input: MembersInput,
+  rows: TenantOperationRow[],
+): Promise<TenantOperationRowOutcome[]> {
+  const userGroups = data.userGroups;
+  if (!userGroups) {
+    throw new Error("SCIM groups require the userGroups adapter");
+  }
+  const outcomes: TenantOperationRowOutcome[] = [];
+  const adds: { seq: number; user_id: string }[] = [];
+  const removes: { seq: number; user_id: string }[] = [];
+  for (const row of rows) {
+    const change = parseChange(row);
+    if (!change) {
+      outcomes.push({
+        seq: row.seq,
+        status: "failed",
+        error_code: "INVALID_CHANGE",
+        error_message: "Staged change is malformed",
+      });
+    } else if (change.op === "add") {
+      adds.push({ seq: row.seq, user_id: change.user_id });
+    } else {
+      removes.push({ seq: row.seq, user_id: change.user_id });
+    }
+  }
+
+  // A user deleted or moved since the change was accepted is not added.
+  const outside = await usersOutsideConnection(
+    data,
+    tenantId,
+    input.connection_name,
+    adds.map((a) => a.user_id),
+  );
+  const validAdds = adds.filter((a) => !outside.has(a.user_id));
+
+  if (removes.length > 0) {
+    await userGroups.remove(
+      tenantId,
+      input.group_id,
+      removes.map((r) => r.user_id),
+    );
+  }
+  if (validAdds.length > 0) {
+    await userGroups.assign(
+      tenantId,
+      input.group_id,
+      validAdds.map((a) => a.user_id),
+    );
+  }
+
+  for (const add of adds) {
+    outcomes.push(
+      outside.has(add.user_id)
+        ? {
+            seq: add.seq,
+            status: "failed",
+            error_code: "USER_NOT_FOUND",
+            error_message: "The user does not exist on this connection",
+            entity_id: add.user_id,
+          }
+        : { seq: add.seq, status: "inserted", entity_id: add.user_id },
+    );
+  }
+  for (const remove of removes) {
+    outcomes.push({
+      seq: remove.seq,
+      status: "updated",
+      entity_id: remove.user_id,
+    });
+  }
+  return outcomes;
+}
+
+/**
+ * Advance one staged membership operation until it is finished, it runs out
+ * of time, or it has to wait for an older operation of the same group. Any
+ * driver — the accepting request, a cron sweep — calls this same function.
+ */
+export async function advanceScimGroupMembers(
+  data: DataAdapters,
+  operationId: string,
+  options: AdvanceOptions = {},
+): Promise<AdvanceResult> {
+  const rowsAdapter = data.tenantOperationRows;
+  const operationsAdapter = data.tenantOperations;
+  if (!rowsAdapter || !operationsAdapter) {
+    throw new Error(
+      "SCIM group members require the tenantOperations and tenantOperationRows adapters",
+    );
+  }
+
+  const chunkSize = options.chunkSize ?? DEFAULT_CHUNK_SIZE;
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+  const workerId =
+    options.workerId ??
+    `scim-groups-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
+
+  const operation = await operationsAdapter.get(operationId);
+  if (!operation) {
+    throw new Error(`Tenant operation ${operationId} not found`);
+  }
+  if (
+    operation.status === "succeeded" ||
+    operation.status === "failed" ||
+    operation.status === "cancelled"
+  ) {
+    const counts = await rowsAdapter.countByStatus(operationId);
+    return {
+      done: true,
+      processed: 0,
+      remaining: counts.pending,
+      claimed: false,
+    };
+  }
+
+  const input = parseInput(operation);
+  const tenantId = operation.tenant_id;
+  if (input?.after) {
+    const predecessor = await operationsAdapter.get(input.after);
+    if (predecessor && isUnfinished(predecessor)) {
+      const counts = await rowsAdapter.countByStatus(operationId);
+      return {
+        done: false,
+        processed: 0,
+        remaining: counts.pending,
+        claimed: false,
+        blocked: true,
+      };
+    }
+  }
+
+  const claimed = await operationsAdapter.claim(operationId, workerId, leaseMs);
+  if (!claimed) {
+    const counts = await rowsAdapter.countByStatus(operationId);
+    return {
+      done: false,
+      processed: 0,
+      remaining: counts.pending,
+      claimed: false,
+    };
+  }
+
+  const fail = async (error: string): Promise<AdvanceResult> => {
+    await operationsAdapter.update(operationId, {
+      status: "failed",
+      error,
+      finished_at: new Date().toISOString(),
+    });
+    await operationsAdapter.release(operationId, workerId);
+    const counts = await rowsAdapter.countByStatus(operationId);
+    return {
+      done: true,
+      processed: 0,
+      remaining: counts.pending,
+      claimed: true,
+    };
+  };
+
+  if (!input) return fail("Operation input is missing or malformed");
+  if (!tenantId)
+    return fail("scim_group_members operations require a tenant_id");
+
+  const group = await data.groups?.get(tenantId, input.group_id);
+  if (!group || group.connection_id !== input.connection_id) {
+    return fail("The group no longer exists");
+  }
+
+  if (operation.status === "pending") {
+    await operationsAdapter.update(operationId, { status: "running" });
+  }
+
+  let processed = 0;
+  let pendingBefore = (await rowsAdapter.countByStatus(operationId)).pending;
+
+  try {
+    for (;;) {
+      if (options.deadline !== undefined && Date.now() >= options.deadline) {
+        break;
+      }
+      // A full replacement or a delete of the group cancels the operation;
+      // stop at the chunk boundary rather than re-adding superseded members.
+      const current = await operationsAdapter.get(operationId);
+      if (!current || current.status === "cancelled") {
+        const counts = await rowsAdapter.countByStatus(operationId);
+        return {
+          done: true,
+          processed,
+          remaining: counts.pending,
+          claimed: true,
+        };
+      }
+
+      const pending = await rowsAdapter.claimPending(operationId, chunkSize);
+      if (pending.length === 0) break;
+
+      const outcomes = await processChunk(data, tenantId, input, pending);
+      processed += await rowsAdapter.recordOutcomes(operationId, outcomes);
+
+      const counts = await rowsAdapter.countByStatus(operationId);
+      await operationsAdapter.update(operationId, {
+        current_step: `${counts.total - counts.pending}/${counts.total} changes`,
+        result: buildSummary(counts),
+      });
+
+      // Same safety valve as the users import: a commit that moved no rows
+      // would hand the same chunk back forever.
+      if (counts.pending >= pendingBefore) {
+        console.warn(
+          `scim_group_members ${operationId} made no progress on a chunk of ${outcomes.length} changes; stopping this pass`,
+        );
+        break;
+      }
+      pendingBefore = counts.pending;
+    }
+
+    const counts = await rowsAdapter.countByStatus(operationId);
+    const done = counts.pending === 0;
+    if (done) {
+      await operationsAdapter.update(operationId, {
+        status: "succeeded",
+        current_step: `${counts.total}/${counts.total} changes`,
+        result: buildSummary(counts),
+        finished_at: new Date().toISOString(),
+      });
+    }
+    return { done, processed, remaining: counts.pending, claimed: true };
+  } finally {
+    await operationsAdapter.release(operationId, workerId);
+  }
+}
+
+export interface DrainResult {
+  /** Operations that committed at least one change. */
+  advanced: number;
+  /** Operations that finished. */
+  completed: number;
+}
+
+/**
+ * Work off a group's staged operations in queue order, until one does not
+ * finish (time ran out, or another driver holds it). The accepting request
+ * runs this in the background so small backlogs finish right away, and the
+ * resume sweep runs it per group.
+ */
+export async function drainGroupOperations(
+  data: DataAdapters,
+  tenantId: string,
+  groupId: string,
+  options: AdvanceOptions = {},
+): Promise<DrainResult> {
+  const result: DrainResult = { advanced: 0, completed: 0 };
+  const queue = await unfinishedGroupOperations(data, tenantId, groupId);
+  for (const operation of queue) {
+    const advanced = await advanceScimGroupMembers(data, operation.id, options);
+    if (advanced.processed > 0) result.advanced += 1;
+    if (!advanced.done) break;
+    result.completed += 1;
+  }
+  return result;
+}
+
+export interface ResumeScimGroupMembershipsOptions extends Omit<
+  AdvanceOptions,
+  "workerId"
+> {
+  /** Maximum operations to look at in one sweep. */
+  maxOperations?: number;
+}
+
+export interface ResumeScimGroupMembershipsResult {
+  /** Resumable operations found. */
+  scanned: number;
+  /** Operations that committed at least one change. */
+  advanced: number;
+  /** Operations that finished. */
+  completed: number;
+  /** Groups whose queue failed to drain. */
+  errors: number;
+}
+
+/**
+ * Resume unfinished staged SCIM membership operations that no live driver is
+ * working on. Wire it to a scheduled handler next to `resumeUsersImports` and
+ * `runRetention`. Each group's queue is drained in the order its changes were
+ * accepted; one group's failure never aborts the sweep.
+ */
+export async function resumeScimGroupMemberships(
+  data: DataAdapters,
+  options: ResumeScimGroupMembershipsOptions = {},
+): Promise<ResumeScimGroupMembershipsResult> {
+  const operationsAdapter = data.tenantOperations;
+  if (!operationsAdapter || !data.tenantOperationRows) {
+    return { scanned: 0, advanced: 0, completed: 0, errors: 0 };
+  }
+
+  const operations = await operationsAdapter.listResumable({
+    kind: SCIM_GROUP_MEMBERS_KIND,
+    limit: options.maxOperations ?? 10,
+  });
+
+  const result: ResumeScimGroupMembershipsResult = {
+    scanned: operations.length,
+    advanced: 0,
+    completed: 0,
+    errors: 0,
+  };
+
+  const drained = new Set<string>();
+  for (const operation of operations) {
+    const input = parseInput(operation);
+    const tenantId = operation.tenant_id;
+    if (!input || !tenantId) {
+      // Malformed: advancing it marks it failed.
+      try {
+        const advanced = await advanceScimGroupMembers(
+          data,
+          operation.id,
+          options,
+        );
+        if (advanced.done) result.completed += 1;
+      } catch (error) {
+        result.errors += 1;
+        console.warn(
+          `Failed to resume scim_group_members ${operation.id}:`,
+          error instanceof Error ? error.message : error,
+        );
+      }
+      continue;
+    }
+    const key = `${tenantId}\u0000${input.group_id}`;
+    if (drained.has(key)) continue;
+    drained.add(key);
+    try {
+      const group = await drainGroupOperations(
+        data,
+        tenantId,
+        input.group_id,
+        options,
+      );
+      result.advanced += group.advanced;
+      result.completed += group.completed;
+    } catch (error) {
+      result.errors += 1;
+      console.warn(
+        `Failed to resume scim_group_members for group ${input.group_id}:`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  return result;
+}

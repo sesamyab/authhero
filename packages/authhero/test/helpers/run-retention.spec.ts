@@ -77,6 +77,11 @@ describe("runRetention", () => {
         reason: "not supported by this adapter",
       },
       {
+        table: "tenant_operations (scim_group_members)",
+        status: "skipped",
+        reason: "not supported by this adapter",
+      },
+      {
         table: "sessions, refresh_tokens, login_sessions",
         status: "swept",
         deleted: undefined,

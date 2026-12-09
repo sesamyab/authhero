@@ -18,6 +18,8 @@ export const tenantOperationKindSchema = z.enum([
   "sync-defaults",
   "detach",
   "tenant-members-request",
+  /** Staged SCIM `/Groups` membership changes too large to apply inline. */
+  "scim_group_members",
 ]);
 export type TenantOperationKind = z.infer<typeof tenantOperationKindSchema>;
 

@@ -5,26 +5,28 @@ import { ScimError } from "../helpers/scim/responses";
 import { waitUntil } from "../helpers/wait-until";
 
 /**
- * The scope a request needs, by verb — the Auth0 SCIM token scope vocabulary.
- * `POST /Users/.search` is a read, so it maps to `get:users` rather than
- * `post:users`.
+ * The scope a request needs, by verb and resource — the Auth0 SCIM token
+ * scope vocabulary (`get:users`, `patch:groups`, …). `POST …/.search` is a
+ * read, so it maps to `get:<resource>` rather than `post:<resource>`.
+ * Discovery endpoints count as reads of users.
  */
 function requiredScope(ctx: Context): string {
   const method = ctx.req.method.toUpperCase();
-  if (method === "POST" && ctx.req.path.endsWith("/Users/.search")) {
-    return "get:users";
+  const resource = /\/Groups(\/|$)/.test(ctx.req.path) ? "groups" : "users";
+  if (method === "POST" && ctx.req.path.endsWith("/.search")) {
+    return `get:${resource}`;
   }
   switch (method) {
     case "POST":
-      return "post:users";
+      return `post:${resource}`;
     case "PUT":
-      return "put:users";
+      return `put:${resource}`;
     case "PATCH":
-      return "patch:users";
+      return `patch:${resource}`;
     case "DELETE":
-      return "delete:users";
+      return `delete:${resource}`;
     default:
-      return "get:users";
+      return `get:${resource}`;
   }
 }
 
