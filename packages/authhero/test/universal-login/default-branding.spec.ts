@@ -85,9 +85,16 @@ describe("resolvePoweredByLogo", () => {
     expect(
       resolvePoweredByLogo(undefined, {
         powered_by_logo_url: "/own.svg",
-        powered_by_logo_link_url: "https://example.com",
+        powered_by_logo_link_url: "https://example.com/about?a=1",
       })?.href,
-    ).toBe("https://example.com");
+    ).toBe("https://example.com/about?a=1");
+    // Not a path relative to the login page.
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_link_url: "https:example.com",
+      })?.href,
+    ).toBe("https://example.com/");
     expect(
       resolvePoweredByLogo(undefined, {
         powered_by_logo_url: "/own.svg",
@@ -108,7 +115,7 @@ describe("resolvePoweredByLogo", () => {
         powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
         powered_by_logo_link_url: "https://example.com",
       })?.href,
-    ).toBe("https://example.com");
+    ).toBe("https://example.com/");
   });
 
   it("uses the branding's dark powered-by logo in dark mode", () => {

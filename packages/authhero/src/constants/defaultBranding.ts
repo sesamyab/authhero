@@ -127,12 +127,18 @@ export function resolvePoweredByLogo(
   return { url, darkUrl, alt: "Powered by", href };
 }
 
-/** The URL when it is an absolute http(s) URL, else undefined. */
+/**
+ * The URL as parsed when it is an absolute http(s) URL, else undefined. The
+ * parsed form, so `https:example.com` links to `https://example.com/` and not
+ * to a path relative to the login page.
+ */
 function httpUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:" ? value : undefined;
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url.href
+      : undefined;
   } catch {
     return undefined;
   }
