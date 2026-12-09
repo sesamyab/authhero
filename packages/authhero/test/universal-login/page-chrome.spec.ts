@@ -181,3 +181,63 @@ describe("buildPageCss bar logo height", () => {
     );
   });
 });
+
+describe("buildPageCss powered-by image on a solid background", () => {
+  // The vars a selector's rule block sets, e.g. `html[data-bg="none"]`.
+  const block = (css: string, selector: string) => {
+    const start = css.indexOf(`${selector} {`);
+    return start < 0 ? "" : css.slice(start, css.indexOf("}", start));
+  };
+
+  it("shows the dark image on a dark page in light mode, like the bar text", () => {
+    const css = buildPageCss({
+      widgetBackground: "#ffffff",
+      barTone: { light: "light", dark: "light" },
+    });
+    const light = block(css, `html[data-bg="none"]`);
+    expect(light).toContain("--ah-bar-fg-strong: #ffffff;");
+    expect(light).toContain("--ah-trust-light: none; --ah-trust-dark: block;");
+  });
+
+  it("shows the light image on a light page in dark mode", () => {
+    const css = buildPageCss({
+      widgetBackground: "#ffffff",
+      barTone: { light: "dark", dark: "dark" },
+    });
+    expect(block(css, `html.ah-dark-mode[data-bg="none"]`)).toContain(
+      "--ah-trust-light: block; --ah-trust-dark: none;",
+    );
+  });
+
+  it("lets the image follow the color scheme by default", () => {
+    const css = buildPageCss({ widgetBackground: "#ffffff" });
+    expect(block(css, `html[data-bg="none"]`)).toContain(
+      "--ah-trust-light: block; --ah-trust-dark: none;",
+    );
+    expect(block(css, `html.ah-dark-mode[data-bg="none"]`)).toContain(
+      "--ah-trust-light: none; --ah-trust-dark: block;",
+    );
+    expect(css).toContain(
+      ".ah-trust-img.ah-trust-img--light { display: var(--ah-trust-light, block); }",
+    );
+    expect(css).toContain(
+      "html.ah-dark-mode .ah-trust-img.ah-trust-img--dark { display: var(--ah-trust-dark, block); }",
+    );
+  });
+
+  it("follows the card, not the page, where the bar sits on the card", () => {
+    const css = buildPageCss({
+      widgetBackground: "#ffffff",
+      barTone: { light: "light", dark: "light" },
+    });
+    expect(block(css, `.ah-card-foot`)).toContain(
+      "--ah-trust-light: initial; --ah-trust-dark: initial;",
+    );
+    expect(
+      block(css, `html:has(.widget-container[data-surface="none"])`),
+    ).toContain("--ah-trust-light: initial; --ah-trust-dark: initial;");
+    expect(block(css, `html[data-bg="none"]:has(.ah-body)`)).toContain(
+      "--ah-trust-light: initial; --ah-trust-dark: initial;",
+    );
+  });
+});

@@ -119,12 +119,14 @@ describe("u2 page — powered-by logo", () => {
       await render({ poweredByLogo: { ...POWERED_BY, darkUrl: DARK } }),
     );
     expect(css).toContain(
-      ".ah-trust-img.ah-trust-img--dark { display: none; }",
+      ".ah-trust-img.ah-trust-img--dark { display: var(--ah-trust-dark, none); }",
     );
     expect(css).toContain(
-      "html.ah-dark-mode .ah-trust-img--light { display: none; }",
+      "html.ah-dark-mode .ah-trust-img.ah-trust-img--light { display: var(--ah-trust-light, none); }",
     );
-    expect(css).toContain("html:not(.ah-light-mode) .ah-trust-img--dark");
+    expect(css).toContain(
+      "html:not(.ah-light-mode) .ah-trust-img.ah-trust-img--dark",
+    );
   });
 
   it("hides the dark image inside containers that style their images", async () => {
@@ -136,7 +138,7 @@ describe("u2 page — powered-by logo", () => {
     expect(css).not.toContain(".ah-powered .ah-trust-img--dark");
     expect(css).not.toContain(".ah-chip-trust .ah-trust-img--dark");
     expect(css).toContain(
-      ".ah-trust-img.ah-trust-img--dark { display: none; }",
+      ".ah-trust-img.ah-trust-img--dark { display: var(--ah-trust-dark, none); }",
     );
   });
 

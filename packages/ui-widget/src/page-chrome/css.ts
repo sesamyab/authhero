@@ -60,6 +60,15 @@ export function buildBodyLayout(opts: {
   };
 }
 
+/**
+ * Which powered-by image a bar on a solid page background shows: the one
+ * drawn for the bar's tone, the same tone its text uses. Unset (`initial`),
+ * the image follows the color scheme.
+ */
+const TRUST_ON_DARK = `--ah-trust-light: none; --ah-trust-dark: block;`;
+const TRUST_ON_LIGHT = `--ah-trust-light: block; --ah-trust-dark: none;`;
+const TRUST_BY_SCHEME = `--ah-trust-light: initial; --ah-trust-dark: initial;`;
+
 /** Bar colour tokens for one text tone on a solid page background. */
 function barToneVars(tone: BarTone): string {
   return tone === "light"
@@ -67,12 +76,14 @@ function barToneVars(tone: BarTone): string {
       --ah-bar-fg: rgba(255,255,255,0.72);
       --ah-bar-fg-strong: #ffffff;
       --ah-bar-ctl: rgba(255,255,255,0.08);
-      --ah-bar-ctl-hover: rgba(255,255,255,0.16);`
+      --ah-bar-ctl-hover: rgba(255,255,255,0.16);
+      ${TRUST_ON_DARK}`
     : `--ah-bar-line: rgba(20,22,27,0.10);
       --ah-bar-fg: rgba(20,22,27,0.64);
       --ah-bar-fg-strong: #14161b;
       --ah-bar-ctl: rgba(20,22,27,0.06);
-      --ah-bar-ctl-hover: rgba(20,22,27,0.12);`;
+      --ah-bar-ctl-hover: rgba(20,22,27,0.12);
+      ${TRUST_ON_LIGHT}`;
 }
 
 /** Bar tokens taken from the card colour: for pages painted in it (flat,
@@ -82,7 +93,8 @@ const CARD_BAR_VARS = `--ah-bar-bg: transparent;
       --ah-bar-fg: color-mix(in srgb, var(--ah-card-fg) 64%, transparent);
       --ah-bar-fg-strong: var(--ah-card-fg);
       --ah-bar-ctl: color-mix(in srgb, var(--ah-card-fg) 7%, transparent);
-      --ah-bar-ctl-hover: color-mix(in srgb, var(--ah-card-fg) 13%, transparent);`;
+      --ah-bar-ctl-hover: color-mix(in srgb, var(--ah-card-fg) 13%, transparent);
+      ${TRUST_BY_SCHEME}`;
 
 /** `name: Npx;` for a finite number >= 0, capped at `max`; "" otherwise. */
 function pxVar(name: string, value: unknown, max = Infinity): string {
@@ -183,10 +195,15 @@ export function buildPageCss(opts: {
     /* Powered-by logo: light/dark pair is only emitted when a dark variant
        is configured, so these rules are inert otherwise. */
     /* Two classes, so it beats container rules like \`.ah-powered img\`. */
-    .ah-trust-img.ah-trust-img--dark { display: none; }
+    /* On a solid page background a bar sets --ah-trust-* from its tone
+       (barToneVars), so a dark page in light mode shows the dark image. */
+    .ah-trust-img.ah-trust-img--light { display: var(--ah-trust-light, block); }
+    .ah-trust-img.ah-trust-img--dark { display: var(--ah-trust-dark, none); }
     ${darkScheme(
-      (h) => `${h} .ah-trust-img--light { display: none; }
-    ${h} .ah-trust-img--dark { display: block; }`,
+      (
+        h,
+      ) => `${h} .ah-trust-img.ah-trust-img--light { display: var(--ah-trust-light, none); }
+    ${h} .ah-trust-img.ah-trust-img--dark { display: var(--ah-trust-dark, block); }`,
     )}
     /* Card colour in the dark scheme, for pages painted in it. */
     ${darkScheme(
@@ -479,6 +496,8 @@ export function buildPageCss(opts: {
     }
     .widget-container[data-surface="none"][data-powered-by="inside"] { background: transparent; box-shadow: none; }
     .ah-card-foot {
+      /* On the card, not the page: the image follows the color scheme. */
+      ${TRUST_BY_SCHEME}
       display: flex;
       justify-content: center;
       padding: 12px 16px;
