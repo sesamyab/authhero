@@ -62,6 +62,10 @@ import { getMissingConsentScopes } from "../helpers/consent";
 import { isDeviceLoginSession, deviceFlowData } from "../helpers/device-flow";
 import { isConnectLoginSession } from "../helpers/dcr/connect-state";
 import {
+  accountLoginSessionScreen,
+  accountScreenPath,
+} from "../helpers/account-state";
+import {
   getSessionMfaCompletion,
   recordSessionMfa,
   sessionSatisfiesMfa,
@@ -2167,6 +2171,49 @@ export async function createFrontChannelAuthResponse(
         `/u2/connect/start?state=${encodeURIComponent(params.loginSession.id)}`,
       );
       return new Response(null, { status: 302, headers: connectHeaders });
+    }
+
+    // ========================================================================
+    // ACCOUNT SCREEN CONTINUATION
+    // ========================================================================
+    // A GET /account login session sent the user to log in because they had
+    // no session. Its redirect_uri is where the account screens send the user
+    // back to when they are done, not a callback awaiting a code, so open the
+    // screen the session asked for (screen_hint) now that the user is logged
+    // in. Post-login hooks run first, as they would at completeLogin; a resume
+    // after a hook redirect passes skipHooks.
+    const accountScreen = accountLoginSessionScreen(
+      currentLoginSession.state_data,
+    );
+    if (session_id && accountScreen) {
+      if (!skipHooks) {
+        const hookResult = await postUserLoginHook(
+          ctx,
+          ctx.env.data,
+          client.tenant.id,
+          user,
+          currentLoginSession,
+          {
+            client,
+            authParams,
+            authStrategy: params.authStrategy,
+            authConnection: params.authConnection,
+            sessionReused: Boolean(params.existingSessionIdToLink),
+          },
+        );
+        if (hookResult instanceof Response) return hookResult;
+      }
+      const accountHeaders = new Headers();
+      serializeAuthCookie(
+        client.tenant.id,
+        session_id,
+        ctx.var.host || "",
+      ).forEach((cookie) => accountHeaders.append("set-cookie", cookie));
+      accountHeaders.set(
+        "location",
+        `${accountScreenPath(accountScreen)}?state=${encodeURIComponent(currentLoginSession.id)}`,
+      );
+      return new Response(null, { status: 302, headers: accountHeaders });
     }
   }
 
