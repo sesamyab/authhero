@@ -102,8 +102,8 @@ export type PoweredByLogo = {
 /**
  * The powered-by mark of the login page footer: the deployment's
  * `poweredByLogo` (set in code) wins, then the branding's
- * `powered_by_logo_url` (the built-in defaults carry the AuthHero mark,
- * with a dark variant and a link).
+ * `powered_by_logo_url` with its `powered_by_logo_url_dark` (the built-in
+ * defaults carry the AuthHero mark, with a dark variant and a link).
  */
 export function resolvePoweredByLogo(
   configured: PoweredByLogo | undefined,
@@ -112,14 +112,15 @@ export function resolvePoweredByLogo(
   if (configured) return configured;
   const url = branding?.powered_by_logo_url;
   if (!url) return undefined;
+  const darkUrl = branding?.powered_by_logo_url_dark || undefined;
   if (url === AUTHHERO_POWERED_BY_PATH) {
     return {
       url,
-      darkUrl: AUTHHERO_POWERED_BY_DARK_PATH,
+      darkUrl: darkUrl ?? AUTHHERO_POWERED_BY_DARK_PATH,
       alt: "Powered by AuthHero",
       href: "https://authhero.net",
       height: 20,
     };
   }
-  return { url, alt: "Powered by" };
+  return { url, darkUrl, alt: "Powered by" };
 }

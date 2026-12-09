@@ -27,6 +27,8 @@ export const brandingSchema = z.object({
   // prefers-color-scheme media query). Falls back to favicon_url.
   favicon_url_dark: z.string().optional(),
   powered_by_logo_url: z.string().optional(),
+  /** The powered-by mark in dark mode. AuthHero extension. */
+  powered_by_logo_url_dark: z.string().optional(),
   font: z
     .object({
       url: z.string(),

@@ -102,6 +102,36 @@ describe("applyBrandingInheritance dark favicon", () => {
   });
 });
 
+describe("applyBrandingInheritance dark powered-by logo", () => {
+  const withPoweredBy = {
+    ...inheritance(true),
+    inherited: {
+      ...inheritance(true).inherited,
+      branding: {
+        powered_by_logo_url: "cp.svg",
+        powered_by_logo_url_dark: "cp-dark.svg",
+      },
+    },
+  };
+
+  it("inherits the dark logo while the tenant has no powered-by logo", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", themes: null },
+      withPoweredBy,
+    );
+    expect(record.powered_by_logo_url_dark).toBe("cp-dark.svg");
+  });
+
+  it("drops the inherited dark logo next to the tenant's own", () => {
+    const record = applyBrandingInheritance(
+      { id: "branding", powered_by_logo_url: "own.svg", themes: null },
+      withPoweredBy,
+    );
+    expect(record.powered_by_logo_url).toBe("own.svg");
+    expect(record.powered_by_logo_url_dark).toBeUndefined();
+  });
+});
+
 describe("stripInheritedBranding", () => {
   it("leaves out values that still equal the inherited ones", () => {
     const previous = applyBrandingInheritance(

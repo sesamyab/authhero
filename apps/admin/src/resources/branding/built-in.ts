@@ -12,6 +12,7 @@ export const BUILT_IN_ASSETS = {
   favicon_url: "/assets/brand/authhero-favicon.svg",
   logo_url: "/assets/brand/authhero-logo.svg",
   powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
+  powered_by_logo_url_dark: "/assets/brand/authhero-powered-by-dark.svg",
   font_url: "/assets/fonts/familjen-grotesk.css",
 } as const;
 

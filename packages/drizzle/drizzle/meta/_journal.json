@@ -204,6 +204,13 @@
       "when": 1796639493822,
       "tag": "0028_branding_powered_by_logo",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1796797840252,
+      "tag": "0029_branding_powered_by_logo_dark",
+      "breakpoints": true
     }
   ]
 }
