@@ -174,13 +174,44 @@ async function* readTenantLines(
     }
   }
 
-  // user_roles (per user) — list returns Role[]; emit {user_id, role_id}
+  // user_roles (per user and scope). list returns Role[] without the scope,
+  // so read tenant-level roles ("") and each organization the user belongs
+  // to separately and carry organization_id, or the import would recreate
+  // organization roles as tenant-level ones.
+  const membershipsByUser = new Map<string, string[]>();
+  for await (const membership of paginate(
+    "userOrganizations",
+    (t, p) => data.userOrganizations.list(t, p),
+    tenant_id,
+  )) {
+    const userId = getString(membership, "user_id");
+    const organizationId = getString(membership, "organization_id");
+    if (userId && organizationId) {
+      const organizations = membershipsByUser.get(userId) ?? [];
+      organizations.push(organizationId);
+      membershipsByUser.set(userId, organizations);
+    }
+  }
   for (const userId of userIds) {
-    const roles = await data.userRoles.list(tenant_id, userId);
-    for (const role of roles) {
-      const roleId = getString(role, "id");
-      if (roleId) {
-        yield line("user_roles", { user_id: userId, role_id: roleId });
+    for (const organizationId of [
+      "",
+      ...(membershipsByUser.get(userId) ?? []),
+    ]) {
+      const roles = await data.userRoles.list(
+        tenant_id,
+        userId,
+        undefined,
+        organizationId,
+      );
+      for (const role of roles) {
+        const roleId = getString(role, "id");
+        if (roleId) {
+          yield line("user_roles", {
+            user_id: userId,
+            role_id: roleId,
+            ...(organizationId ? { organization_id: organizationId } : {}),
+          });
+        }
       }
     }
   }

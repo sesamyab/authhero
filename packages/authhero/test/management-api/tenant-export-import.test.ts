@@ -298,3 +298,107 @@ describe("POST /tenant-data/import", () => {
     expect(client?.created_at).toBe("2021-02-03T04:05:06.000Z");
   });
 });
+
+describe("user role scopes in export and import", () => {
+  it("keeps an organization role organization-scoped through a round trip", async () => {
+    const source = await getTestServer();
+    const token = await getAdminToken();
+    const { data } = source.env;
+    await data.users.create("tenantId", {
+      user_id: "auth0|scoped-roles",
+      email: "scoped-roles@example.com",
+      email_verified: true,
+      provider: "auth0",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+    const organization = await data.organizations.create("tenantId", {
+      name: "acme",
+    });
+    await data.userOrganizations.create("tenantId", {
+      user_id: "auth0|scoped-roles",
+      organization_id: organization.id,
+    });
+    const tenantRole = await data.roles.create("tenantId", { name: "tenant" });
+    const orgRole = await data.roles.create("tenantId", { name: "org" });
+    await data.userRoles.create(
+      "tenantId",
+      "auth0|scoped-roles",
+      tenantRole.id,
+      "",
+    );
+    await data.userRoles.create(
+      "tenantId",
+      "auth0|scoped-roles",
+      orgRole.id,
+      organization.id,
+    );
+
+    const exported = await source.managementApp.request(
+      "/tenant-data/export?gzip=false",
+      {
+        headers: { authorization: `Bearer ${token}`, "tenant-id": "tenantId" },
+      },
+      source.env,
+    );
+    expect(exported.status).toBe(200);
+    const lines = (await exported.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const userRoleLines = lines
+      .filter((line) => line.entity === "user_roles")
+      .map((line) => line.data);
+    expect(userRoleLines).toEqual(
+      expect.arrayContaining([
+        { user_id: "auth0|scoped-roles", role_id: tenantRole.id },
+        {
+          user_id: "auth0|scoped-roles",
+          role_id: orgRole.id,
+          organization_id: organization.id,
+        },
+      ]),
+    );
+
+    const target = await getTestServer();
+    const body =
+      lines
+        .filter((line) =>
+          [
+            "roles",
+            "organizations",
+            "users",
+            "user_organizations",
+            "user_roles",
+          ].includes(line.entity),
+        )
+        .map((line) => JSON.stringify(line))
+        .join("\n") + "\n";
+    const imported = await target.managementApp.request(
+      "/tenant-data/import",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "tenant-id": "tenantId",
+          "content-type": "application/x-ndjson",
+        },
+        body,
+      },
+      target.env,
+    );
+    expect(imported.status).toBe(200);
+
+    const ids = async (organizationId: string) =>
+      (
+        await target.env.data.userRoles.list(
+          "tenantId",
+          "auth0|scoped-roles",
+          undefined,
+          organizationId,
+        )
+      ).map((role) => role.id);
+    expect(await ids("")).toEqual([tenantRole.id]);
+    expect(await ids(organization.id)).toEqual([orgRole.id]);
+  });
+});
