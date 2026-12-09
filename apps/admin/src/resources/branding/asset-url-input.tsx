@@ -13,6 +13,15 @@ import { getApiUrl, getHttpClient } from "./previewClient";
 // (e.g. started before the tab unmounted) never writes its URL.
 const latestUpload = new Map<string, symbol>();
 
+/**
+ * Drops every upload still in flight, for a Cancel that resets the form: a
+ * reset to an unchanged value isn't seen as an edit, so a late upload would
+ * otherwise write its URL into the discarded form.
+ */
+export function discardPendingUploads() {
+  latestUpload.clear();
+}
+
 export type BrandingAssetKind =
   | "logo"
   | "favicon"

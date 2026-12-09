@@ -17,7 +17,7 @@ import { UnitInput } from "./unit-input";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ColorInput } from "./color-input";
-import { AssetUrlInput } from "./asset-url-input";
+import { AssetUrlInput, discardPendingUploads } from "./asset-url-input";
 import {
   BUILT_IN_ASSETS,
   BUILT_IN_PAGE_BACKGROUND_COLOR,
@@ -579,7 +579,10 @@ function BrandingToolbar() {
           type="button"
           variant="ghost"
           className="cursor-pointer"
-          onClick={() => reset()}
+          onClick={() => {
+            discardPendingUploads();
+            reset();
+          }}
         >
           <CircleX />
           Cancel

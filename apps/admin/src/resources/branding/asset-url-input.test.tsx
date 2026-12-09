@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { FormProvider, useForm } from "react-hook-form";
-import { AssetUrlInput } from "./asset-url-input";
+import { AssetUrlInput, discardPendingUploads } from "./asset-url-input";
 
 const notify = vi.fn();
 vi.mock("ra-core", () => ({ useNotify: () => notify }));
@@ -84,6 +84,22 @@ describe("AssetUrlInput", () => {
     });
     await waitFor(() => expect(form.formState).toBeDefined());
     expect(form.getValues("logo_url")).toBe("old");
+  });
+
+  it("discards an upload still running when Cancel resets the form", async () => {
+    const { container } = render(<Harness />);
+    pick(container);
+    await act(async () => {
+      discardPendingUploads();
+      form.reset(); // the value is unchanged, so no edit is seen
+      resolveUpload("http://a/new.png");
+    });
+    expect(form.getValues("logo_url")).toBe("old");
+    expect(form.formState.isDirty).toBe(false);
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining("discarded"),
+      expect.anything(),
+    );
   });
 
   it("discards an upload that finishes after the input unmounted", async () => {
