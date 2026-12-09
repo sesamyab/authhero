@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import Editor from "@monaco-editor/react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,22 @@ export function ThemesRawEditor({ readOnly }: { readOnly?: boolean } = {}) {
   const [copied, setCopied] = useState(false);
 
   const monacoTheme = useMonacoTheme();
+
+  // Follow changes made outside the editor (Cancel resets the form). Typing
+  // only changes the form's theme to what the text parses to, and invalid
+  // text doesn't change it at all, so any other change came from outside.
+  useEffect(() => {
+    let current: unknown;
+    try {
+      current = text.trim() === "" ? {} : JSON.parse(text);
+    } catch {
+      current = undefined;
+    }
+    if (JSON.stringify(current) !== JSON.stringify(themes ?? {})) {
+      setText(stringifyThemes(themes));
+      setError(null);
+    }
+  }, [themes]);
 
   const handleChange = (value: string | undefined) => {
     const next = value ?? "";

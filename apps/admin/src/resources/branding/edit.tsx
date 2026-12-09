@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useRecordContext } from "ra-core";
 import { useFormContext, useWatch } from "react-hook-form";
-import { Eye, EyeOff } from "lucide-react";
+import { CircleX, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Breadcrumb,
   BreadcrumbPage,
   Edit,
+  FormToolbar,
+  SaveButton,
   SimpleForm,
   TextInput,
 } from "@/components/admin";
@@ -243,6 +245,7 @@ function StyleTab() {
   const themeFont = useWatch({ name: "themes.fonts.font_url" }) as
     | string
     | undefined;
+  const favicon = useWatch({ name: "favicon_url" }) as string | undefined;
   const [themePrimary, primary] = useWatch({
     name: ["themes.colors.primary_button", "colors.primary"],
   }) as (string | undefined)[];
@@ -278,6 +281,13 @@ function StyleTab() {
       ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
       : {};
   };
+  // An empty dark favicon shows the light one in dark mode.
+  const lightFavicon =
+    favicon ||
+    fallback("favicon_url", BUILT_IN_ASSETS.favicon_url).fallbackValue;
+  const darkFaviconFallback = lightFavicon
+    ? { fallbackValue: lightFavicon, fallbackLabel: "Using the light favicon" }
+    : {};
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
@@ -328,6 +338,7 @@ function StyleTab() {
             </InheritedLabel>
           }
           kind="favicon"
+          {...darkFaviconFallback}
           parse={keepEmptyString}
         />
         <AssetUrlInput
@@ -532,6 +543,30 @@ function BrandingFormContent() {
   );
 }
 
+/**
+ * The save bar. Branding is a singleton with no list to go back to, so
+ * Cancel discards the edits instead of navigating back.
+ */
+function BrandingToolbar() {
+  const { reset } = useFormContext();
+  return (
+    <FormToolbar>
+      <div className="flex flex-row justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          className="cursor-pointer"
+          onClick={() => reset()}
+        >
+          <CircleX />
+          Cancel
+        </Button>
+        <SaveButton />
+      </div>
+    </FormToolbar>
+  );
+}
+
 export function BrandingEdit() {
   return (
     <Edit
@@ -549,7 +584,7 @@ export function BrandingEdit() {
       <Breadcrumb>
         <BreadcrumbPage>Branding</BreadcrumbPage>
       </Breadcrumb>
-      <SimpleForm className="max-w-none">
+      <SimpleForm className="max-w-none" toolbar={<BrandingToolbar />}>
         <BrandingFormContent />
       </SimpleForm>
     </Edit>
