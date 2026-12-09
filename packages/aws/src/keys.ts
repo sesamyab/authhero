@@ -219,6 +219,17 @@ export const userPermissionKeys = {
   sk: (resourceServerIdentifier: string, permissionName: string) =>
     `USER_PERMISSION#${resourceServerIdentifier}#${permissionName}`,
   skPrefix: () => "USER_PERMISSION#",
+  // GSI1 indexes every scope (tenant-level and each organization) under one
+  // partition per user, so `list(..., undefined)` can read them all. The
+  // primary key stays partitioned per organization for the scoped reads.
+  gsi1pk: (tenantId: string, userId: string) =>
+    `TENANT#${tenantId}#USER#${userId}#USER_PERMISSIONS`,
+  gsi1sk: (
+    resourceServerIdentifier: string,
+    permissionName: string,
+    organizationId: string,
+  ) =>
+    `USER_PERMISSION#${resourceServerIdentifier}#${permissionName}#${organizationId}`,
 };
 
 // User role keys
@@ -229,6 +240,12 @@ export const userRoleKeys = {
       : `TENANT#${tenantId}#USER#${userId}`,
   sk: (roleId: string) => `USER_ROLE#${roleId}`,
   skPrefix: () => "USER_ROLE#",
+  // GSI1 indexes every scope under one partition per user (see
+  // userPermissionKeys).
+  gsi1pk: (tenantId: string, userId: string) =>
+    `TENANT#${tenantId}#USER#${userId}#USER_ROLES`,
+  gsi1sk: (roleId: string, organizationId: string) =>
+    `USER_ROLE#${roleId}#${organizationId}`,
 };
 
 // Organization keys

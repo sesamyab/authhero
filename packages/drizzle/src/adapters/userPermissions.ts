@@ -37,6 +37,7 @@ export function createUserPermissionsAdapter(db: DrizzleDb) {
       permission: {
         resource_server_identifier: string;
         permission_name: string;
+        organization_id?: string;
       },
       organization_id?: string,
     ): Promise<boolean> {
@@ -46,7 +47,9 @@ export function createUserPermissionsAdapter(db: DrizzleDb) {
           user_id,
           resource_server_identifier: permission.resource_server_identifier,
           permission_name: permission.permission_name,
-          organization_id: organization_id || "",
+          // The argument wins; otherwise fall back to the permission's own
+          // scope (tenant import passes it only on the permission).
+          organization_id: organization_id || permission.organization_id || "",
           created_at: new Date().toISOString(),
         });
       } catch (error: any) {
@@ -74,7 +77,10 @@ export function createUserPermissionsAdapter(db: DrizzleDb) {
         eq(userPermissions.user_id, user_id),
       ];
 
-      if (organization_id) {
+      // undefined = every scope, "" = tenant-level only, "<id>" = that
+      // organization only. "" must filter: it is how callers ask for
+      // tenant-level permissions (#1885).
+      if (organization_id !== undefined) {
         conditions.push(eq(userPermissions.organization_id, organization_id));
       }
 

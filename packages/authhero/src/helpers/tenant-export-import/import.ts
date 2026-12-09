@@ -200,7 +200,7 @@ export async function importTenant(
             tenant_id,
             userId,
             permission,
-            undefined,
+            permission.organization_id,
             meta(row),
           );
           break;

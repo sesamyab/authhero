@@ -53,7 +53,7 @@ describe("user-scoped keyset pagination (aws)", () => {
     return seen;
   }
 
-  it("walks user permissions in the requested organization partition", async () => {
+  it("walks user permissions in the requested scope partition", async () => {
     for (let i = 0; i < 25; i++) {
       await data.userPermissions.create(TENANT, USER, {
         user_id: USER,
@@ -74,10 +74,12 @@ describe("user-scoped keyset pagination (aws)", () => {
 
     const seen = await walk(
       (from) =>
-        data.userPermissions.listCheckpoint!(TENANT, USER, {
-          take: 10,
-          from,
-        }).then((r) => ({ items: r.permissions, next: r.next })),
+        data.userPermissions.listCheckpoint!(
+          TENANT,
+          USER,
+          { take: 10, from },
+          "",
+        ).then((r) => ({ items: r.permissions, next: r.next })),
       (p) => `${p.resource_server_identifier}|${p.permission_name}`,
     );
     expect(new Set(seen).size).toBe(25);

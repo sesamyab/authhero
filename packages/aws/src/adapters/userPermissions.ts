@@ -6,12 +6,15 @@ import {
   ListParams,
   ListUserPermissionsCheckpointResponse,
   userPermissionWithDetailsSchema,
+  encodeCursor,
+  decodeCursor,
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { userPermissionKeys } from "../keys";
 import {
   putItem,
   deleteItem,
+  queryAllItems,
   queryWithPagination,
   stripDynamoDBFields,
   removeNullProperties,
@@ -40,6 +43,51 @@ function toUserPermission(item: UserPermissionItem): UserPermissionWithDetails {
   return userPermissionWithDetailsSchema.parse(data);
 }
 
+// Sort/merge key across scopes. Matches the GSI1 sort key so in-memory order
+// equals index order.
+function scopeKey(item: UserPermissionItem): string {
+  return userPermissionKeys.gsi1sk(
+    item.resource_server_identifier,
+    item.permission_name,
+    item.organization_id ?? "",
+  );
+}
+
+/**
+ * Every assignment the user holds, across the tenant-level partition and all
+ * organization partitions, sorted by scope key.
+ *
+ * Items written before GSI1 was populated are not in the index. The
+ * tenant-level partition is read directly and merged in, so those still show
+ * up; organization-scoped items from before that change appear once they are
+ * written again.
+ */
+async function listAllScopes(
+  ctx: DynamoDBContext,
+  tenantId: string,
+  userId: string,
+): Promise<UserPermissionItem[]> {
+  const [indexed, tenantLevel] = await Promise.all([
+    queryAllItems<UserPermissionItem>(
+      ctx,
+      userPermissionKeys.gsi1pk(tenantId, userId),
+      { indexName: "GSI1", skPrefix: userPermissionKeys.skPrefix() },
+    ),
+    queryAllItems<UserPermissionItem>(
+      ctx,
+      userPermissionKeys.pk(tenantId, userId),
+      { skPrefix: userPermissionKeys.skPrefix() },
+    ),
+  ]);
+  const byKey = new Map<string, UserPermissionItem>();
+  for (const item of [...indexed, ...tenantLevel]) {
+    byKey.set(scopeKey(item), item);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, item]) => item);
+}
+
 export function createUserPermissionsAdapter(
   ctx: DynamoDBContext,
 ): UserPermissionsAdapter {
@@ -51,17 +99,26 @@ export function createUserPermissionsAdapter(
       organizationId?: string,
     ): Promise<boolean> {
       const now = new Date().toISOString();
+      // The argument wins; otherwise fall back to the permission's own scope
+      // (tenant import passes it only on the permission).
+      const scope = organizationId || permission.organization_id || "";
 
       const item: UserPermissionItem = {
-        PK: userPermissionKeys.pk(tenantId, userId, organizationId),
+        PK: userPermissionKeys.pk(tenantId, userId, scope),
         SK: userPermissionKeys.sk(
           permission.resource_server_identifier,
           permission.permission_name,
         ),
+        GSI1PK: userPermissionKeys.gsi1pk(tenantId, userId),
+        GSI1SK: userPermissionKeys.gsi1sk(
+          permission.resource_server_identifier,
+          permission.permission_name,
+          scope,
+        ),
         entityType: "USER_PERMISSION",
         tenant_id: tenantId,
         user_id: userId,
-        organization_id: organizationId,
+        organization_id: scope || undefined,
         resource_server_identifier: permission.resource_server_identifier,
         permission_name: permission.permission_name,
         created_at: now,
@@ -92,12 +149,19 @@ export function createUserPermissionsAdapter(
       );
     },
 
+    // `organizationId`: undefined = every scope, "" = tenant-level only,
+    // "<id>" = that organization only.
     async list(
       tenantId: string,
       userId: string,
       params: ListParams = {},
       organizationId?: string,
     ): Promise<UserPermissionWithDetailsList> {
+      if (organizationId === undefined) {
+        const items = await listAllScopes(ctx, tenantId, userId);
+        return items.map(toUserPermission);
+      }
+
       const result = await queryWithPagination<UserPermissionItem>(
         ctx,
         userPermissionKeys.pk(tenantId, userId, organizationId),
@@ -108,10 +172,10 @@ export function createUserPermissionsAdapter(
       return result.items.map(toUserPermission);
     },
 
-    // Ordered by the sort key, USER_PERMISSION#<resource server>#<permission>,
-    // within one partition. User permissions are partitioned by organization,
-    // so (as with `list`) only the partition for `organizationId` is read:
-    // omitted or empty means the global partition. `take` is defaulted so a
+    // A scoped read ("" or "<id>") pages one partition, ordered by the sort
+    // key USER_PERMISSION#<resource server>#<permission>. An every-scope read
+    // (undefined) merges all partitions in memory and pages that, ordered by
+    // (resource server, permission, organization). `take` is defaulted so a
     // bare call still runs in keyset mode.
     async listCheckpoint(
       tenantId: string,
@@ -119,10 +183,29 @@ export function createUserPermissionsAdapter(
       params: ListParams = {},
       organizationId?: string,
     ): Promise<ListUserPermissionsCheckpointResponse> {
+      const take = params.take ?? 50;
+
+      if (organizationId === undefined) {
+        const cursor = params.from ? decodeCursor(params.from) : null;
+        const all = await listAllScopes(ctx, tenantId, userId);
+        const remaining = cursor
+          ? all.filter((item) => scopeKey(item) > cursor.i)
+          : all;
+        const page = remaining.slice(0, take);
+        const last = page[page.length - 1];
+        return {
+          permissions: page.map(toUserPermission),
+          next:
+            remaining.length > take && last
+              ? encodeCursor({ i: scopeKey(last) })
+              : undefined,
+        };
+      }
+
       const result = await queryWithPagination<UserPermissionItem>(
         ctx,
         userPermissionKeys.pk(tenantId, userId, organizationId),
-        { from: params.from, take: params.take ?? 50 },
+        { from: params.from, take },
         { skPrefix: userPermissionKeys.skPrefix() },
       );
 

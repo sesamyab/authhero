@@ -673,11 +673,15 @@ export async function calculateScopesAndPermissions(
   // RBAC is enabled - fetch the user's direct permissions and roles
   // (global roles use organizationId = "") in parallel; they're independent.
   const [userPermissions, globalRoles, orgRoles] = await Promise.all([
+    // Direct permissions in the token's scope only: that organization's for
+    // an org token, tenant-level ("") otherwise. Never undefined, which would
+    // read every scope and let organization-scoped permissions into tokens
+    // without that organization (#1885).
     ctx.env.data.userPermissions.list(
       tenantId,
       userId,
       undefined,
-      organizationId, // Pass organizationId to get scoped permissions
+      organizationId || "",
     ),
     ctx.env.data.userRoles.list(tenantId, userId, undefined, ""),
     organizationId

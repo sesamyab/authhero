@@ -65,6 +65,8 @@ export async function impersonateScreen(
   const userPermissions = await ctx.env.data.userPermissions.list(
     tenant.id,
     user.user_id,
+    undefined,
+    "", // tenant-level only; org-scoped grants must not apply here
   );
   const hasImpersonationPermission = userPermissions.some(
     (perm) => perm.permission_name === "users:impersonate",
@@ -227,6 +229,8 @@ async function handleImpersonateSubmit(
   const userPermissions = await ctx.env.data.userPermissions.list(
     tenant.id,
     currentUser.user_id,
+    undefined,
+    "", // tenant-level only; org-scoped grants must not apply here
   );
   const hasImpersonationPermission = userPermissions.some(
     (perm) => perm.permission_name === "users:impersonate",

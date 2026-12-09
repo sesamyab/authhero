@@ -37,6 +37,8 @@ export async function handlePageHook(
     const userPermissions = await data.userPermissions.list(
       tenant_id,
       user.user_id,
+      undefined,
+      "", // tenant-level only; org-scoped grants must not apply here
     );
     const hasPermission = userPermissions.some(
       (perm) => perm.permission_name === permission_required,

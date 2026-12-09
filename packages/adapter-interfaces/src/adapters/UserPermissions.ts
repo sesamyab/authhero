@@ -9,7 +9,11 @@ export interface ListUserPermissionsCheckpointResponse {
 }
 
 export interface UserPermissionsAdapter {
-  // Create a single permission for a user
+  /**
+   * Create a single permission for a user. The scope is `organization_id`
+   * when given, otherwise `permission.organization_id`, otherwise
+   * tenant-level (`""`).
+   */
   create(
     tenant_id: string,
     user_id: string,
@@ -29,7 +33,20 @@ export interface UserPermissionsAdapter {
     organization_id?: string,
   ): Promise<boolean>;
 
-  // List all permissions for a user (including inherited from roles)
+  /**
+   * List the permissions assigned directly to a user (not those from roles).
+   *
+   * `organization_id` selects the scope and adapters MUST honor it exactly,
+   * the same rule as `UserRolesAdapter.list`:
+   *   - `undefined` — permissions across every scope (no filter)
+   *   - `""`        — tenant-level permissions only
+   *   - `"<id>"`    — that organization's permissions only
+   *
+   * Callers pass `""` to read tenant-level permissions (tokens without an
+   * organization, global Management API checks). An adapter that treats `""`
+   * as "every scope" lets organization-scoped permissions apply outside their
+   * organization (#1885).
+   */
   list(
     tenant_id: string,
     user_id: string,
@@ -41,7 +58,8 @@ export interface UserPermissionsAdapter {
    * Checkpoint (from/take) pagination over a user's permissions, ordered by
    * (resource_server_identifier, permission_name, organization_id) ascending —
    * the composite key. Separate from `list` because that returns a bare array
-   * with nowhere to carry `next`. Optional so existing adapter implementations
+   * with nowhere to carry `next`. `organization_id` filters exactly as it
+   * does for `list`. Optional so existing adapter implementations
    * keep compiling; the management API answers checkpoint requests with 501
    * when it is missing.
    */
