@@ -281,6 +281,24 @@ function StyleTab() {
       ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
       : {};
   };
+  // What a cleared dark image falls back to: the control plane's dark one,
+  // while the tenant has no light one of its own (as at runtime, and as the
+  // dark field's Inherited label says).
+  const inheritedDark = (
+    light: string,
+    dark: string,
+    lightValue: string | undefined,
+  ) => {
+    const value = getPath(inheritedBranding, dark);
+    if (typeof value !== "string" || value === "") return undefined;
+    const ownLight =
+      !!lightValue &&
+      (lightValue !== getPath(inheritedBranding, light) ||
+        lightValue === getPath(inheritance?.own_branding, light));
+    return ownLight
+      ? undefined
+      : { fallbackValue: value, fallbackLabel: "Inherited" };
+  };
   // An empty dark powered-by logo shows the light one in dark mode, or the
   // AuthHero dark mark next to the AuthHero light one.
   const lightPoweredBy =
@@ -288,7 +306,12 @@ function StyleTab() {
     fallback("powered_by_logo_url", BUILT_IN_ASSETS.powered_by_logo_url)
       .fallbackValue;
   const darkPoweredByFallback =
-    lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
+    inheritedDark(
+      "powered_by_logo_url",
+      "powered_by_logo_url_dark",
+      poweredBy,
+    ) ??
+    (lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
       ? {
           fallbackValue: BUILT_IN_ASSETS.powered_by_logo_url_dark,
           fallbackLabel: "AuthHero default",
@@ -298,7 +321,7 @@ function StyleTab() {
             fallbackValue: lightPoweredBy,
             fallbackLabel: "Using the light logo",
           }
-        : {};
+        : {});
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
