@@ -60,6 +60,7 @@ import { createInMemoryCache } from "../../adapters/cache/in-memory";
 import { formsRoutes } from "./forms";
 import { flowsRoutes } from "./flows";
 import { roleRoutes } from "./roles";
+import { groupRoutes } from "./groups";
 import { resourceServerRoutes } from "./resource-servers";
 import { clientGrantRoutes } from "./client-grants";
 import { grantRoutes } from "./grants";
@@ -692,6 +693,7 @@ export default function create(config: AuthHeroConfig) {
     .route("/forms", formsRoutes)
     .route("/flows", flowsRoutes)
     .route("/roles", roleRoutes)
+    .route("/groups", groupRoutes)
     .route("/resource-servers", resourceServerRoutes)
     .route("/organizations", organizationRoutes)
     .route("/stats", statsRoutes)

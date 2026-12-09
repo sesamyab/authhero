@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  authErrors,
   conflict,
   managementValidationHook,
   notFound,
@@ -17,6 +18,9 @@ import {
   escapeLuceneValue,
   DataAdapters,
   Organization,
+  Group,
+  decodeCursor,
+  encodeCursor,
 } from "@authhero/adapter-interfaces";
 import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
 import { Bindings, Variables } from "../../types";
@@ -42,6 +46,16 @@ import {
   listResponse,
   findInPagedList,
 } from "./helpers";
+import {
+  checkpointOnlyQuerySchema,
+  groupResponseSchema,
+  groupRolesWithNextSchema,
+  groupsWithNextSchema,
+  requireGroupAdapters,
+  requireRoles,
+  roleIdsBodySchema,
+  toGroupResponse,
+} from "./groups";
 
 // Exact, case-sensitive name lookup across every page (names are unique per
 // tenant). The `name:` filter narrows the scan; the comparison is redone here
@@ -1921,6 +1935,307 @@ const deleteByIdEnabledConnectionsByConnection_id = defineRoute({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Groups (#1883). A role assigned to a group within an organization only
+// applies in that organization's tokens.
+// ---------------------------------------------------------------------------
+
+// Pages read per source when merging the organization's groups, so a broken
+// cursor can't loop forever. 100 pages of 100 groups.
+const MAX_GROUP_PAGES = 100;
+
+async function collectGroups(
+  fetchPage: (
+    from: string | undefined,
+  ) => Promise<{ groups: Group[]; next?: string }>,
+): Promise<Group[]> {
+  const out: Group[] = [];
+  let from: string | undefined;
+  for (let page = 0; page < MAX_GROUP_PAGES; page++) {
+    const result = await fetchPage(from);
+    out.push(...result.groups);
+    if (!result.next) break;
+    from = result.next;
+  }
+  return out;
+}
+
+async function requireOrganization(
+  data: DataAdapters,
+  tenantId: string,
+  organizationId: string,
+) {
+  const organization = await data.organizations.get(tenantId, organizationId);
+  if (!organization) {
+    throw notFound.organization();
+  }
+  return organization;
+}
+
+/** True when the caller's token holds `scope` in `permissions` or `scope`. */
+function callerHolds(user: unknown, scope: string): boolean {
+  const claims = listCallerClaimsSchema.safeParse(user);
+  if (!claims.success) return false;
+  const granted = [
+    ...(claims.data.permissions ?? []),
+    ...(typeof claims.data.scope === "string"
+      ? claims.data.scope.split(" ").filter(Boolean)
+      : (claims.data.scope ?? [])),
+  ];
+  return scopeForms(scope).some((form) => granted.includes(form));
+}
+
+// Groups of an organization: groups with at least one role assigned in it,
+// plus the connection groups of its enabled connections. Ordered by id.
+const getByIdGroups = defineRoute({
+  route: createRoute({
+    tags: ["organizations"],
+    method: "get",
+    path: "/{id}/groups",
+    request: {
+      params: z.object({ id: z.string() }),
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      query: checkpointOnlyQuerySchema,
+    },
+    security: [{ Bearer: ["read:organization_groups"] }],
+    responses: {
+      200: {
+        content: { "application/json": { schema: groupsWithNextSchema } },
+        description: "Groups of the organization",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const { id: organizationId } = ctx.req.valid("param");
+    const { from, take } = ctx.req.valid("query");
+    const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
+    await requireOrganization(ctx.env.data, tenantId, organizationId);
+
+    const connections = await ctx.env.data.organizationConnections.list(
+      tenantId,
+      organizationId,
+    );
+    const sources = await Promise.all([
+      collectGroups((cursor) =>
+        groupRoles.listOrganizationGroups(tenantId, organizationId, {
+          from: cursor,
+          take: 100,
+        }),
+      ),
+      ...connections.map((connection) =>
+        collectGroups((cursor) =>
+          groups.list(tenantId, {
+            connection_id: connection.connection_id,
+            type: "connection",
+            from: cursor,
+            take: 100,
+          }),
+        ),
+      ),
+    ]);
+    const byId = new Map<string, Group>();
+    for (const group of sources.flat()) {
+      byId.set(group.id, group);
+    }
+    const after = from ? decodeCursor(from)?.i : undefined;
+    const sorted = [...byId.values()]
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .filter((group) => after === undefined || group.id > after);
+    const limit = take ?? 50;
+    const page = sorted.slice(0, limit);
+    const last = page[page.length - 1];
+    const next =
+      sorted.length > limit && last ? encodeCursor({ i: last.id }) : undefined;
+
+    return ctx.json({
+      groups: page.map((group) => toGroupResponse(group, tenantId)),
+      next,
+    });
+  },
+});
+
+const groupRolesParams = z.object({ id: z.string(), group_id: z.string() });
+
+const getByIdGroupsByGroupIdRoles = defineRoute({
+  route: createRoute({
+    tags: ["organizations"],
+    method: "get",
+    path: "/{id}/groups/{group_id}/roles",
+    request: {
+      params: groupRolesParams,
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      query: checkpointOnlyQuerySchema,
+    },
+    security: [{ Bearer: ["read:organization_group_roles"] }],
+    responses: {
+      200: {
+        content: { "application/json": { schema: groupRolesWithNextSchema } },
+        description: "Roles of the group in the organization",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { from, take } = ctx.req.valid("query");
+    const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
+    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    if (!(await groups.get(tenantId, group_id))) {
+      throw notFound.group();
+    }
+
+    const result = await groupRoles.listRoles(
+      tenantId,
+      group_id,
+      { from, take: take ?? 50 },
+      organizationId,
+    );
+    return ctx.json({ roles: result.roles, next: result.next });
+  },
+});
+
+const postByIdGroupsByGroupIdRoles = defineRoute({
+  route: createRoute({
+    tags: ["organizations"],
+    method: "post",
+    path: "/{id}/groups/{group_id}/roles",
+    request: {
+      params: groupRolesParams,
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      body: { content: { "application/json": { schema: roleIdsBodySchema } } },
+    },
+    security: [{ Bearer: ["create:organization_group_roles"] }],
+    responses: {
+      204: { description: "Roles assigned to the group in the organization" },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { roles } = ctx.req.valid("json");
+    const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
+    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    if (!(await groups.get(tenantId, group_id))) {
+      throw notFound.group();
+    }
+    await requireRoles(ctx.env.data, tenantId, roles);
+
+    await groupRoles.assign(tenantId, group_id, roles, organizationId);
+
+    await logMessage(ctx, tenantId, {
+      type: LogTypes.SUCCESS_API_OPERATION,
+      description: "Assign Roles to a Group in an Organization",
+      targetType: "group_role",
+      targetId: group_id,
+    });
+
+    return ctx.body(null, 204);
+  },
+});
+
+const deleteByIdGroupsByGroupIdRoles = defineRoute({
+  route: createRoute({
+    tags: ["organizations"],
+    method: "delete",
+    path: "/{id}/groups/{group_id}/roles",
+    request: {
+      params: groupRolesParams,
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      body: { content: { "application/json": { schema: roleIdsBodySchema } } },
+    },
+    security: [{ Bearer: ["delete:organization_group_roles"] }],
+    responses: {
+      204: { description: "Roles removed from the group in the organization" },
+    },
+  }),
+  handler: async (ctx) => {
+    const tenantId = requireTenantId(ctx);
+    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { roles } = ctx.req.valid("json");
+    const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
+    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    if (!(await groups.get(tenantId, group_id))) {
+      throw notFound.group();
+    }
+
+    await groupRoles.remove(tenantId, group_id, roles, organizationId);
+
+    await logMessage(ctx, tenantId, {
+      type: LogTypes.SUCCESS_API_OPERATION,
+      description: "Remove Roles from a Group in an Organization",
+      targetType: "group_role",
+      targetId: group_id,
+    });
+
+    return ctx.body(null, 204);
+  },
+});
+
+const organizationRoleGroupSchema = groupResponseSchema.extend({
+  organization_id: z.string(),
+});
+
+// Auth0 requires both read:roles and read:organization_groups here. The auth
+// middleware accepts any one scope of a route, so the second is checked in
+// the handler.
+const getByIdRolesByRoleIdGroups = defineRoute({
+  route: createRoute({
+    tags: ["organizations"],
+    method: "get",
+    path: "/{id}/roles/{role_id}/groups",
+    request: {
+      params: z.object({ id: z.string(), role_id: z.string() }),
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      query: checkpointOnlyQuerySchema,
+    },
+    security: [{ Bearer: ["read:organization_groups"] }],
+    responses: {
+      200: {
+        content: {
+          "application/json": {
+            schema: z.object({
+              groups: z.array(organizationRoleGroupSchema),
+              next: z.string().optional(),
+            }),
+          },
+        },
+        description: "Groups the role is assigned to in the organization",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    if (!callerHolds(ctx.var.user, "read:roles")) {
+      throw authErrors.insufficientScope([
+        "read:roles",
+        "read:organization_groups",
+      ]);
+    }
+    const tenantId = requireTenantId(ctx);
+    const { id: organizationId, role_id } = ctx.req.valid("param");
+    const { from, take } = ctx.req.valid("query");
+    const { groupRoles } = requireGroupAdapters(ctx.env.data);
+    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    if (!(await ctx.env.data.roles.get(tenantId, role_id))) {
+      throw notFound.role();
+    }
+
+    const result = await groupRoles.listGroups(
+      tenantId,
+      role_id,
+      { from, take: take ?? 50 },
+      organizationId,
+    );
+    return ctx.json({
+      groups: result.groups.map((group) => ({
+        ...toGroupResponse(group, tenantId),
+        organization_id: organizationId,
+      })),
+      next: result.next,
+    });
+  },
+});
+
 export const organizationRoutes = new OpenAPIHono<{
   Bindings: Bindings;
   Variables: Variables;
@@ -1946,4 +2261,9 @@ export const organizationRoutes = new OpenAPIHono<{
   getByIdEnabledConnectionsByConnection_id,
   patchByIdEnabledConnectionsByConnection_id,
   deleteByIdEnabledConnectionsByConnection_id,
+  getByIdGroups,
+  getByIdGroupsByGroupIdRoles,
+  postByIdGroupsByGroupIdRoles,
+  deleteByIdGroupsByGroupIdRoles,
+  getByIdRolesByRoleIdGroups,
 ] as const);

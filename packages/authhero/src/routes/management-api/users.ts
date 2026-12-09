@@ -59,7 +59,13 @@ import {
 import { withDefaultPicture } from "../../helpers/avatar";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals, listResponse } from "./helpers";
+import { requireTenantId, withTotals, withNext, listResponse } from "./helpers";
+import {
+  groupListQuerySchema,
+  groupResponseSchema,
+  requireGroupAdapters,
+  toGroupResponse,
+} from "./groups";
 const IDENTITY_PICK_KEYS = [
   "email",
   "email_verified",
@@ -2335,6 +2341,69 @@ const deleteByUser_idOrganizationsByOrganization_id = defineRoute({
   },
 });
 
+// Groups the user is a direct member of (#1883), as Auth0's
+// GET /users/{id}/groups.
+const userGroupSchema = groupResponseSchema.extend({
+  membership_created_at: z.string().openapi({
+    description: "When the user was added to the group",
+  }),
+});
+
+const getByUser_idGroups = defineRoute({
+  route: createRoute({
+    tags: ["users"],
+    method: "get",
+    path: "/{user_id}/groups",
+    request: {
+      params: z.object({ user_id: z.string() }),
+      query: groupListQuerySchema,
+      headers: z.object({ "tenant-id": z.string().optional() }),
+    },
+    security: [{ Bearer: ["read:groups"] }],
+    responses: {
+      200: {
+        content: {
+          "application/json": {
+            schema: z.union([
+              z.array(userGroupSchema),
+              withTotals({ groups: z.array(userGroupSchema) }),
+              withNext({ groups: z.array(userGroupSchema) }),
+            ]),
+          },
+        },
+        description: "Groups of the user",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const { user_id } = ctx.req.valid("param");
+    const { page, per_page, include_totals, from, take } =
+      ctx.req.valid("query");
+    const tenantId = requireTenantId(ctx);
+    const { userGroups } = requireGroupAdapters(ctx.env.data);
+
+    const user = await ctx.env.data.users.get(tenantId, user_id);
+    if (!user) throw notFound.user();
+
+    const checkpoint = from !== undefined || take !== undefined;
+    const result = await userGroups.listGroups(
+      tenantId,
+      user_id,
+      checkpoint ? { from, take: take ?? 50 } : { page, per_page },
+    );
+    const groups = result.groups.map((group) =>
+      toGroupResponse(group, tenantId),
+    );
+
+    if (checkpoint) {
+      return ctx.json({ groups, next: result.next });
+    }
+    return ctx.json(
+      listResponse(include_totals, { ...result, groups }, "groups"),
+    );
+  },
+});
+
 export const userRoutes = new OpenAPIHono<{
   Bindings: Bindings;
   Variables: Variables;
@@ -2360,4 +2429,5 @@ export const userRoutes = new OpenAPIHono<{
   deleteByUser_idRoles,
   getByUser_idOrganizations,
   deleteByUser_idOrganizationsByOrganization_id,
+  getByUser_idGroups,
 ] as const);

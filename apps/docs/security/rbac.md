@@ -98,8 +98,13 @@ These permissions only apply when the user authenticates with that organization'
 When generating an access token, permissions are resolved from:
 
 1. **Direct user permissions**
-2. **Global role permissions**
-3. **Organization role permissions** (if org context present)
+2. **Role permissions**: roles assigned to the user directly, and roles assigned to groups the user is a member of
+
+Every assignment is either tenant-level or tied to one organization. A token
+always includes the tenant-level ones. A token issued with an organization
+also includes that organization's assignments, and never another
+organization's. The same rule applies to direct permissions, direct roles and
+group roles.
 
 The final token contains the union of all sources.
 
