@@ -36,6 +36,7 @@ import { HookEvent } from "../types/Hooks";
 import { invokeHooks } from "./webhooks";
 import { createTokenAPI } from "./helpers/token-api";
 import { createPostLoginUserApi } from "./helpers/post-login-account-linking";
+import { resolveUserRoles } from "../helpers/effective-authorization";
 import {
   createActionUsersApi,
   createExternalConnectionLookup,
@@ -87,17 +88,18 @@ async function buildEnhancedEventObject(
     connection?: string;
   },
 ) {
-  // Get user roles (both global and organization-specific)
+  // Tenant-level roles, assigned directly or inherited from the user's
+  // groups (#1883). Auth0 reportedly leaves group roles out of
+  // event.authorization.roles; AuthHero includes them on purpose so Actions
+  // see every role the user holds. Organization roles are not added, as
+  // before.
   let userRoles: string[] = [];
   try {
-    const globalRoles = await data.userRoles.list(
-      tenant_id,
-      user.user_id,
-      undefined,
-      "",
-    );
-    const roleNames = globalRoles.map((role) => role.name || role.id);
-    userRoles = roleNames;
+    const roles = await resolveUserRoles(data, {
+      tenantId: tenant_id,
+      userId: user.user_id,
+    });
+    userRoles = [...new Set(roles.map((role) => role.name || role.id))];
   } catch (error) {
     console.error("Error fetching user roles:", error);
   }

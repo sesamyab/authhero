@@ -8,6 +8,7 @@ import { Bindings, Variables } from "../types";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { MANAGEMENT_API_AUDIENCE } from "../middlewares/authentication";
 import { isManagementApiAudience } from "./management-audience";
+import { resolveUserPermissionNames } from "./effective-authorization";
 
 // Base interface with common properties
 interface BaseScopesAndPermissionsParams {
@@ -670,68 +671,23 @@ export async function calculateScopesAndPermissions(
     };
   }
 
-  // RBAC is enabled - fetch the user's direct permissions and roles
-  // (global roles use organizationId = "") in parallel; they're independent.
-  const [userPermissions, globalRoles, orgRoles] = await Promise.all([
-    // Direct permissions in the token's scope only: that organization's for
-    // an org token, tenant-level ("") otherwise. Never undefined, which would
-    // read every scope and let organization-scoped permissions into tokens
-    // without that organization (#1885).
-    ctx.env.data.userPermissions.list(
+  // RBAC is enabled - resolve the user's permissions for this audience:
+  // direct permissions plus the permissions of direct and group roles, under
+  // the token's scopes ("" always, plus its organization). See #1883.
+  const allUserPermissions = new Set(
+    await resolveUserPermissionNames(ctx.env.data, {
       tenantId,
       userId,
-      undefined,
-      organizationId || "",
-    ),
-    ctx.env.data.userRoles.list(tenantId, userId, undefined, ""),
-    organizationId
-      ? ctx.env.data.userRoles.list(tenantId, userId, undefined, organizationId)
-      : Promise.resolve([]),
-  ]);
-
-  // Combine global and organization-specific roles
-  const userRoles = [...globalRoles, ...orgRoles];
+      audience,
+      organizationId,
+    }),
+  );
 
   // Check if we should inherit tenant-level permissions in organization context
   // This allows users with tenant-level permissions to also have those permissions in organizations
   const inheritedTenantPermissions = organizationId
     ? await getTenantPermissionsForOrganization(ctx, tenantId, userId, audience)
     : [];
-
-  // Get all permissions from user's roles - one parallel batch, not a
-  // round-trip per role
-  const rolePermissionLists = await Promise.all(
-    userRoles.map((role) =>
-      ctx.env.data.rolePermissions.list(
-        tenantId,
-        role.id,
-        { per_page: 1000 }, // Fetch all permissions - roles can have many permissions
-      ),
-    ),
-  );
-  const rolePermissions: string[] = [];
-  for (const permissions of rolePermissionLists) {
-    permissions.forEach((permission) => {
-      if (permission.resource_server_identifier === audience) {
-        rolePermissions.push(permission.permission_name);
-      }
-    });
-  }
-
-  // Combine direct user permissions and role-based permissions
-  const allUserPermissions = new Set<string>();
-
-  // Add direct user permissions
-  userPermissions.forEach((permission) => {
-    if (permission.resource_server_identifier === audience) {
-      allUserPermissions.add(permission.permission_name);
-    }
-  });
-
-  // Add role-based permissions
-  rolePermissions.forEach((permission) => {
-    allUserPermissions.add(permission);
-  });
 
   // Add inherited tenant-level permissions (when flag is enabled and in organization context)
   inheritedTenantPermissions.forEach((permission) => {

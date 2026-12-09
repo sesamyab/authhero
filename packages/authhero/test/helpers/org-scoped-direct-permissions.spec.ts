@@ -84,7 +84,7 @@ describe("organization-scoped direct permissions (#1885)", () => {
     expect(result.permissions).toEqual(["read:tenant"]);
   });
 
-  it("are included in a token for their organization", async () => {
+  it("are included, with tenant-level ones, in a token for their organization", async () => {
     const { env } = await getTestServer();
     const { organization } = await seed(env);
 
@@ -98,9 +98,12 @@ describe("organization-scoped direct permissions (#1885)", () => {
       organizationId: organization.id,
     });
 
-    // Org tokens keep today's behaviour for direct permissions: that
-    // organization's only.
-    expect(result.permissions).toEqual(["write:org-only"]);
+    // Org tokens read direct permissions for "" and the token's organization,
+    // the same scope rule as roles (#1883).
+    expect([...result.permissions].sort()).toEqual([
+      "read:tenant",
+      "write:org-only",
+    ]);
   });
 
   it("are not returned for a tenant-level lookup", async () => {
