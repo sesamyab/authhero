@@ -1,0 +1,531 @@
+import { Kysely } from "kysely";
+import { HTTPException } from "hono/http-exception";
+import {
+  generateGroupId,
+  groupFromRow,
+  groupMetadataToRow,
+  isUniqueViolation,
+  Group,
+  GroupInsert,
+  GroupRolesAdapter,
+  GroupsAdapter,
+  GroupUpdate,
+  ListGroupsParams,
+  ListParams,
+  Role,
+  UserGroupsAdapter,
+} from "@authhero/adapter-interfaces";
+import { Database } from "../db";
+import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
+
+// Rows per multi-row insert / ids per delete. Kept well under MySQL's
+// placeholder limit and SQLite's default of 999 variables.
+const CHUNK = 100;
+
+function chunk<T>(values: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) {
+    out.push(values.slice(i, i + size));
+  }
+  return out;
+}
+
+function conflict(): HTTPException {
+  return new HTTPException(409, {
+    message: "A group with this name or external_id already exists",
+  });
+}
+
+type RoleRow = Database["roles"];
+
+function roleFromRow(row: RoleRow): Role {
+  const role: Role = { id: row.id, name: row.name };
+  if (row.description) role.description = row.description;
+  if (row.is_system) role.is_system = true;
+  if (row.metadata) {
+    try {
+      const parsed: unknown = JSON.parse(row.metadata);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        role.metadata = Object.fromEntries(Object.entries(parsed));
+      }
+    } catch {
+      // ignore unparseable metadata
+    }
+  }
+  role.created_at = row.created_at;
+  role.updated_at = row.updated_at;
+  return role;
+}
+
+/**
+ * Insert rows, skipping the ones that already exist. Rows are inserted in one
+ * multi-row statement; when that hits a duplicate (a concurrent writer got
+ * there first) it falls back to row-by-row inserts that ignore duplicates.
+ */
+async function insertIgnoringDuplicates<Row>(
+  rows: Row[],
+  insert: (rows: Row[]) => Promise<unknown>,
+): Promise<void> {
+  if (rows.length === 0) return;
+  try {
+    await insert(rows);
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    for (const row of rows) {
+      try {
+        await insert([row]);
+      } catch (rowError) {
+        if (!isUniqueViolation(rowError)) throw rowError;
+      }
+    }
+  }
+}
+
+export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
+  return {
+    async create(tenant_id: string, params: GroupInsert): Promise<Group> {
+      const now = new Date().toISOString();
+      const row = {
+        tenant_id,
+        id: params.id || generateGroupId(),
+        type: params.type || "tenant",
+        connection_id: params.connection_id || "",
+        external_id: params.external_id ?? null,
+        name: params.name,
+        description: params.description ?? null,
+        metadata: groupMetadataToRow(params.metadata),
+        parent_id: null,
+        created_at: now,
+        updated_at: now,
+      };
+      try {
+        await db.insertInto("groups").values(row).execute();
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict();
+        throw error;
+      }
+      return groupFromRow(row);
+    },
+
+    async get(tenant_id: string, group_id: string): Promise<Group | null> {
+      const row = await db
+        .selectFrom("groups")
+        .selectAll()
+        .where("tenant_id", "=", tenant_id)
+        .where("id", "=", group_id)
+        .executeTakeFirst();
+      return row ? groupFromRow(row) : null;
+    },
+
+    async list(tenant_id: string, params: ListGroupsParams = {}) {
+      let query = db.selectFrom("groups").where("tenant_id", "=", tenant_id);
+      if (params.connection_id !== undefined) {
+        query = query.where("connection_id", "=", params.connection_id);
+      }
+      if (params.name !== undefined) {
+        query = query.where("name", "=", params.name);
+      }
+      if (params.external_id !== undefined) {
+        query = query.where("external_id", "=", params.external_id);
+      }
+      if (params.type !== undefined) {
+        query = query.where("type", "=", params.type);
+      }
+      if (params.search) {
+        const pattern = `%${params.search.toLowerCase()}%`;
+        query = query.where((eb) =>
+          eb.or([
+            eb(eb.fn("lower", ["name"]), "like", pattern),
+            eb(eb.fn("lower", ["external_id"]), "like", pattern),
+          ]),
+        );
+      }
+
+      if (isKeysetRequest(params)) {
+        const { rows, next } = await keysetPaginate(query.selectAll(), params, {
+          sortColumn: "id",
+          idColumn: "id",
+          sortOrder: "asc",
+        });
+        return {
+          groups: rows.map(groupFromRow),
+          start: 0,
+          limit: params.take ?? 50,
+          length: rows.length,
+          next,
+        };
+      }
+
+      const perPage = params.per_page || 50;
+      const pageIndex = params.page || 0;
+      const rows = await query
+        .selectAll()
+        .orderBy("name", "asc")
+        .orderBy("id", "asc")
+        .limit(perPage)
+        .offset(pageIndex * perPage)
+        .execute();
+      const result = {
+        groups: rows.map(groupFromRow),
+        start: pageIndex * perPage,
+        limit: perPage,
+        length: rows.length,
+      };
+      if (!params.include_totals) return result;
+      const total = await query
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst();
+      return { ...result, total: Number(total?.count ?? 0) };
+    },
+
+    async update(
+      tenant_id: string,
+      group_id: string,
+      updates: GroupUpdate,
+    ): Promise<boolean> {
+      const values: Partial<Database["groups"]> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (updates.name !== undefined) values.name = updates.name;
+      if (updates.description !== undefined) {
+        values.description = updates.description;
+      }
+      if (updates.external_id !== undefined) {
+        values.external_id = updates.external_id;
+      }
+      if (updates.metadata !== undefined) {
+        values.metadata = groupMetadataToRow(updates.metadata);
+      }
+      try {
+        const result = await db
+          .updateTable("groups")
+          .set(values)
+          .where("tenant_id", "=", tenant_id)
+          .where("id", "=", group_id)
+          .executeTakeFirst();
+        return Number(result.numUpdatedRows) > 0;
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict();
+        throw error;
+      }
+    },
+
+    async remove(tenant_id: string, group_id: string): Promise<boolean> {
+      return db.transaction().execute(async (trx) => {
+        await trx
+          .deleteFrom("user_groups")
+          .where("tenant_id", "=", tenant_id)
+          .where("group_id", "=", group_id)
+          .execute();
+        await trx
+          .deleteFrom("group_roles")
+          .where("tenant_id", "=", tenant_id)
+          .where("group_id", "=", group_id)
+          .execute();
+        const result = await trx
+          .deleteFrom("groups")
+          .where("tenant_id", "=", tenant_id)
+          .where("id", "=", group_id)
+          .executeTakeFirst();
+        return Number(result.numDeletedRows) > 0;
+      });
+    },
+  };
+}
+
+export function createUserGroupsAdapter(
+  db: Kysely<Database>,
+): UserGroupsAdapter {
+  return {
+    async assign(tenant_id: string, group_id: string, userIds: string[]) {
+      const now = new Date().toISOString();
+      await db.transaction().execute(async (trx) => {
+        for (const ids of chunk([...new Set(userIds)], CHUNK)) {
+          const existing = await trx
+            .selectFrom("user_groups")
+            .select("user_id")
+            .where("tenant_id", "=", tenant_id)
+            .where("group_id", "=", group_id)
+            .where("user_id", "in", ids)
+            .execute();
+          const present = new Set(existing.map((row) => row.user_id));
+          await insertIgnoringDuplicates(
+            ids
+              .filter((user_id) => !present.has(user_id))
+              .map((user_id) => ({
+                tenant_id,
+                user_id,
+                group_id,
+                created_at: now,
+              })),
+            (rows) => trx.insertInto("user_groups").values(rows).execute(),
+          );
+        }
+      });
+      return true;
+    },
+
+    async remove(tenant_id: string, group_id: string, userIds: string[]) {
+      await db.transaction().execute(async (trx) => {
+        for (const ids of chunk([...new Set(userIds)], CHUNK)) {
+          await trx
+            .deleteFrom("user_groups")
+            .where("tenant_id", "=", tenant_id)
+            .where("group_id", "=", group_id)
+            .where("user_id", "in", ids)
+            .execute();
+        }
+      });
+      return true;
+    },
+
+    async listMembers(tenant_id: string, group_id: string, params = {}) {
+      const query = db
+        .selectFrom("user_groups")
+        .where("tenant_id", "=", tenant_id)
+        .where("group_id", "=", group_id);
+
+      if (isKeysetRequest(params)) {
+        const { rows, next } = await keysetPaginate(query.selectAll(), params, {
+          sortColumn: "user_id",
+          idColumn: "user_id",
+          sortOrder: "asc",
+        });
+        return {
+          members: rows,
+          start: 0,
+          limit: params.take ?? 50,
+          length: rows.length,
+          next,
+        };
+      }
+
+      const perPage = params.per_page || 50;
+      const pageIndex = params.page || 0;
+      const rows = await query
+        .selectAll()
+        .orderBy("user_id", "asc")
+        .limit(perPage)
+        .offset(pageIndex * perPage)
+        .execute();
+      const total = await query
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst();
+      return {
+        members: rows,
+        start: pageIndex * perPage,
+        limit: perPage,
+        length: rows.length,
+        total: Number(total?.count ?? 0),
+      };
+    },
+
+    async listGroups(tenant_id: string, user_id: string, params = {}) {
+      const query = db
+        .selectFrom("user_groups as ug")
+        .innerJoin("groups as g", (join) =>
+          join
+            .onRef("g.tenant_id", "=", "ug.tenant_id")
+            .onRef("g.id", "=", "ug.group_id"),
+        )
+        .where("ug.tenant_id", "=", tenant_id)
+        .where("ug.user_id", "=", user_id);
+      const columns = [
+        "g.tenant_id",
+        "g.id",
+        "g.type",
+        "g.connection_id",
+        "g.external_id",
+        "g.name",
+        "g.description",
+        "g.metadata",
+        "g.parent_id",
+        "g.created_at",
+        "g.updated_at",
+        "ug.created_at as membership_created_at",
+      ] as const;
+      const toGroup = (
+        row: Database["groups"] & { membership_created_at: string },
+      ) => ({
+        ...groupFromRow(row),
+        membership_created_at: row.membership_created_at,
+      });
+
+      if (isKeysetRequest(params)) {
+        const { rows, next } = await keysetPaginate(
+          query.select(columns),
+          params,
+          { sortColumn: "g.id", idColumn: "g.id", sortOrder: "asc" },
+        );
+        return {
+          groups: rows.map(toGroup),
+          start: 0,
+          limit: params.take ?? 50,
+          length: rows.length,
+          next,
+        };
+      }
+
+      const perPage = params.per_page || 50;
+      const pageIndex = params.page || 0;
+      const rows = await query
+        .select(columns)
+        .orderBy("g.id", "asc")
+        .limit(perPage)
+        .offset(pageIndex * perPage)
+        .execute();
+      const total = await query
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst();
+      return {
+        groups: rows.map(toGroup),
+        start: pageIndex * perPage,
+        limit: perPage,
+        length: rows.length,
+        total: Number(total?.count ?? 0),
+      };
+    },
+  };
+}
+
+export function createGroupRolesAdapter(
+  db: Kysely<Database>,
+): GroupRolesAdapter {
+  const groupColumns = [
+    "g.tenant_id",
+    "g.id",
+    "g.type",
+    "g.connection_id",
+    "g.external_id",
+    "g.name",
+    "g.description",
+    "g.metadata",
+    "g.parent_id",
+    "g.created_at",
+    "g.updated_at",
+  ] as const;
+
+  async function listGroupsWhere(
+    tenant_id: string,
+    filter: { role_id?: string; organization_id?: string },
+    params: ListParams,
+  ) {
+    let query = db
+      .selectFrom("group_roles as gr")
+      .innerJoin("groups as g", (join) =>
+        join
+          .onRef("g.tenant_id", "=", "gr.tenant_id")
+          .onRef("g.id", "=", "gr.group_id"),
+      )
+      .innerJoin("roles as r", (join) =>
+        join
+          .onRef("r.tenant_id", "=", "gr.tenant_id")
+          .onRef("r.id", "=", "gr.role_id"),
+      )
+      .where("gr.tenant_id", "=", tenant_id);
+    if (filter.role_id !== undefined) {
+      query = query.where("gr.role_id", "=", filter.role_id);
+    }
+    if (filter.organization_id !== undefined) {
+      query = query.where("gr.organization_id", "=", filter.organization_id);
+    }
+    const { rows, next } = await keysetPaginate(
+      query.select(groupColumns).distinct(),
+      { ...params, take: params.take ?? 50 },
+      { sortColumn: "g.id", idColumn: "g.id", sortOrder: "asc" },
+    );
+    return { groups: rows.map(groupFromRow), next };
+  }
+
+  return {
+    async assign(tenant_id, group_id, roleIds, organizationId) {
+      const organization_id = organizationId || "";
+      const now = new Date().toISOString();
+      await db.transaction().execute(async (trx) => {
+        for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
+          const existing = await trx
+            .selectFrom("group_roles")
+            .select("role_id")
+            .where("tenant_id", "=", tenant_id)
+            .where("group_id", "=", group_id)
+            .where("organization_id", "=", organization_id)
+            .where("role_id", "in", ids)
+            .execute();
+          const present = new Set(existing.map((row) => row.role_id));
+          await insertIgnoringDuplicates(
+            ids
+              .filter((role_id) => !present.has(role_id))
+              .map((role_id) => ({
+                tenant_id,
+                group_id,
+                role_id,
+                organization_id,
+                created_at: now,
+              })),
+            (rows) => trx.insertInto("group_roles").values(rows).execute(),
+          );
+        }
+      });
+      return true;
+    },
+
+    async remove(tenant_id, group_id, roleIds, organizationId) {
+      await db.transaction().execute(async (trx) => {
+        for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
+          await trx
+            .deleteFrom("group_roles")
+            .where("tenant_id", "=", tenant_id)
+            .where("group_id", "=", group_id)
+            .where("organization_id", "=", organizationId || "")
+            .where("role_id", "in", ids)
+            .execute();
+        }
+      });
+      return true;
+    },
+
+    async listRoles(tenant_id, group_id, params = {}, organizationId) {
+      let query = db
+        .selectFrom("group_roles as gr")
+        .innerJoin("roles as r", (join) =>
+          join
+            .onRef("r.tenant_id", "=", "gr.tenant_id")
+            .onRef("r.id", "=", "gr.role_id"),
+        )
+        .where("gr.tenant_id", "=", tenant_id)
+        .where("gr.group_id", "=", group_id);
+      if (organizationId !== undefined) {
+        query = query.where("gr.organization_id", "=", organizationId);
+      }
+      const { rows, next } = await keysetPaginate(
+        query
+          .select([
+            "r.tenant_id",
+            "r.id",
+            "r.name",
+            "r.description",
+            "r.is_system",
+            "r.metadata",
+            "r.created_at",
+            "r.updated_at",
+          ])
+          .distinct(),
+        { ...params, take: params.take ?? 50 },
+        { sortColumn: "r.id", idColumn: "r.id", sortOrder: "asc" },
+      );
+      return { roles: rows.map(roleFromRow), next };
+    },
+
+    listGroups(tenant_id, role_id, params = {}, organizationId) {
+      return listGroupsWhere(
+        tenant_id,
+        { role_id, organization_id: organizationId },
+        params,
+      );
+    },
+
+    listOrganizationGroups(tenant_id, organization_id, params = {}) {
+      return listGroupsWhere(tenant_id, { organization_id }, params);
+    },
+  };
+}

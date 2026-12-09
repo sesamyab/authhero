@@ -105,6 +105,7 @@ export * from "./UserActivity";
 export * from "./UserPermission";
 export * from "./UserRole";
 export * from "./Role";
+export * from "./Group";
 export * from "./Organization";
 export * from "./OrganizationConnection";
 export * from "./UserOrganization";

@@ -45,6 +45,7 @@ import * as brandingPoweredByLogoDark from "./2026-12-09T12:00:00_branding_power
 import * as brandingPoweredByLogoLink from "./2026-12-10T12:00:00_branding_powered_by_logo_link";
 import * as brandingDarkModeToggle from "./2026-12-01T12:00:00_branding_dark_mode_toggle";
 import * as themeLogoPlacement from "./2026-12-01T13:00:00_theme_logo_placement";
+import * as groups from "./2026-12-11T12:00:00_groups";
 
 export default {
   "2026-07-16T14:00:00_baseline": baseline,
@@ -84,4 +85,5 @@ export default {
     brandingPoweredByLogoDark,
   "2026-12-10T12:00:00_branding_powered_by_logo_link":
     brandingPoweredByLogoLink,
+  "2026-12-11T12:00:00_groups": groups,
 };

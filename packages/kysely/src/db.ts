@@ -26,6 +26,7 @@ import {
   configScopeSchema,
   configOverrideSchema,
   SelfServiceProfileRow,
+  GroupRow,
   SsoAccessTicketRow,
 } from "@authhero/adapter-interfaces";
 import { flattenSchema } from "./utils/flatten";
@@ -626,6 +627,23 @@ export interface Database {
   user_permissions: z.infer<typeof sqlUserPermissionSchema>;
   user_roles: z.infer<typeof sqlUserRoleSchema>;
   roles: z.infer<typeof sqlRoleSchema>;
+  // User groups (#1883). `groups` is a reserved word in MySQL 8: Kysely
+  // quotes identifiers, so raw SQL must quote the table name too.
+  groups: GroupRow;
+  user_groups: {
+    tenant_id: string;
+    user_id: string;
+    group_id: string;
+    created_at: string;
+  };
+  group_roles: {
+    tenant_id: string;
+    group_id: string;
+    role_id: string;
+    // '' = tenant-level, '<org>' = only in that organization
+    organization_id: string;
+    created_at: string;
+  };
   organizations: z.infer<typeof sqlOrganizationSchema>;
   organization_connections: {
     tenant_id: string;

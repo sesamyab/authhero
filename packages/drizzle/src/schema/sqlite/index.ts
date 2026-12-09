@@ -32,6 +32,9 @@ export * from "./organizations";
 // Roles & Permissions
 export * from "./roles";
 
+// User groups (#1883)
+export * from "./groups";
+
 // Branding & UI
 export * from "./branding";
 

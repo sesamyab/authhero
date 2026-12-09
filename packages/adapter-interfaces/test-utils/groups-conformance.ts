@@ -1,0 +1,362 @@
+/**
+ * Shared conformance suite for the user-group adapters (#1883): `groups`,
+ * `userGroups` and `groupRoles`. Each adapter package that implements them
+ * runs this from its own test directory:
+ *
+ *   defineGroupsConformance({ describe, it, expect, name, setup });
+ *
+ * The test functions are injected so this file needs no test-runner
+ * dependency. It lives outside `src/` and is not part of the published bundle.
+ */
+import type {
+  DataAdapters,
+  GroupRolesAdapter,
+  GroupsAdapter,
+  UserGroupsAdapter,
+} from "../src";
+import { GROUP_ID_PATTERN } from "../src";
+
+export interface GroupsConformanceOptions {
+  describe: (name: string, fn: () => void) => void;
+  it: (name: string, fn: () => Promise<void>) => void;
+  expect: (actual: unknown) => any;
+  /** Adapter name, used in the suite title. */
+  name: string;
+  /** Returns a fresh, empty data layer with `tenantId` already created. */
+  setup: () => Promise<{ data: DataAdapters; tenantId: string }>;
+}
+
+interface GroupAdapters {
+  groups: GroupsAdapter;
+  userGroups: UserGroupsAdapter;
+  groupRoles: GroupRolesAdapter;
+}
+
+function groupAdapters(data: DataAdapters): GroupAdapters {
+  const { groups, userGroups, groupRoles } = data;
+  if (!groups || !userGroups || !groupRoles) {
+    throw new Error("groups, userGroups and groupRoles must all be set");
+  }
+  return { groups, userGroups, groupRoles };
+}
+
+async function expectStatus(promise: Promise<unknown>, status: number) {
+  try {
+    await promise;
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === status
+    ) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error(`expected a ${status} error`);
+}
+
+const sorted = (values: string[]) => [...values].sort();
+
+export function defineGroupsConformance(options: GroupsConformanceOptions) {
+  const { describe, it, expect, name, setup } = options;
+
+  async function init() {
+    const { data, tenantId } = await setup();
+    return { data, tenantId, ...groupAdapters(data) };
+  }
+
+  describe(`groups conformance (${name})`, () => {
+    it("creates a tenant group with a grp_ id and reads it back", async () => {
+      const { groups, tenantId } = await init();
+      const created = await groups.create(tenantId, {
+        name: "Engineering",
+        description: "All engineers",
+        metadata: { cost_center: "42" },
+      });
+
+      expect(created.id).toMatch(GROUP_ID_PATTERN);
+      expect(created.type).toBe("tenant");
+      expect(created.connection_id).toBeUndefined();
+      expect(created.created_at).toBeTruthy();
+
+      const fetched = await groups.get(tenantId, created.id);
+      expect(fetched).toEqual(created);
+      expect(await groups.get(tenantId, "grp_doesnotexist12345")).toBeNull();
+    });
+
+    it("keeps names unique per connection", async () => {
+      const { groups, tenantId } = await init();
+      await groups.create(tenantId, { name: "Sales" });
+      await expectStatus(groups.create(tenantId, { name: "Sales" }), 409);
+
+      // The same name under a connection is a different group.
+      const scim = await groups.create(tenantId, {
+        name: "Sales",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "okta-sales",
+      });
+      expect(scim.connection_id).toBe("con_okta");
+      expect(scim.external_id).toBe("okta-sales");
+
+      await expectStatus(
+        groups.create(tenantId, {
+          name: "Sales EMEA",
+          type: "connection",
+          connection_id: "con_okta",
+          external_id: "okta-sales",
+        }),
+        409,
+      );
+    });
+
+    it("lists with filters, offset and checkpoint pagination", async () => {
+      const { groups, tenantId } = await init();
+      for (let i = 0; i < 5; i++) {
+        await groups.create(tenantId, { name: `Team ${i}` });
+      }
+      await groups.create(tenantId, {
+        name: "Okta Admins",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "ext-admins",
+      });
+
+      const all = await groups.list(tenantId, { include_totals: true });
+      expect(all.total).toBe(6);
+      expect(all.groups).toHaveLength(6);
+
+      const byConnection = await groups.list(tenantId, {
+        connection_id: "con_okta",
+      });
+      expect(byConnection.groups.map((g) => g.name)).toEqual(["Okta Admins"]);
+
+      const byName = await groups.list(tenantId, { name: "Team 3" });
+      expect(byName.groups.map((g) => g.name)).toEqual(["Team 3"]);
+
+      const byExternal = await groups.list(tenantId, {
+        external_id: "ext-admins",
+      });
+      expect(byExternal.groups).toHaveLength(1);
+
+      const searched = await groups.list(tenantId, { search: "admin" });
+      expect(searched.groups.map((g) => g.name)).toEqual(["Okta Admins"]);
+
+      const page = await groups.list(tenantId, { page: 1, per_page: 4 });
+      expect(page.groups).toHaveLength(2);
+
+      const seen: string[] = [];
+      let from: string | undefined;
+      for (let pages = 0; pages < 10; pages++) {
+        const res = await groups.list(tenantId, { take: 2, from });
+        seen.push(...res.groups.map((g) => g.id));
+        if (!res.next) break;
+        from = res.next;
+      }
+      expect(seen).toHaveLength(6);
+      expect(seen).toEqual(sorted(seen));
+    });
+
+    it("updates a group and reports missing ones", async () => {
+      const { groups, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "Ops" });
+      await groups.create(tenantId, { name: "Taken" });
+
+      expect(
+        await groups.update(tenantId, group.id, {
+          name: "Operations",
+          description: "Runs things",
+          metadata: { tier: "1" },
+        }),
+      ).toBe(true);
+      const updated = await groups.get(tenantId, group.id);
+      expect(updated?.name).toBe("Operations");
+      expect(updated?.description).toBe("Runs things");
+      expect(updated?.metadata).toEqual({ tier: "1" });
+
+      await expectStatus(
+        groups.update(tenantId, group.id, { name: "Taken" }),
+        409,
+      );
+      expect(
+        await groups.update(tenantId, "grp_doesnotexist12345", { name: "x" }),
+      ).toBe(false);
+    });
+
+    it("manages members idempotently and lists them both ways", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const a = await groups.create(tenantId, { name: "A" });
+      const b = await groups.create(tenantId, { name: "B" });
+
+      await userGroups.assign(tenantId, a.id, ["u3", "u1", "u2"]);
+      await userGroups.assign(tenantId, a.id, ["u1", "u4"]);
+      await userGroups.assign(tenantId, b.id, ["u1"]);
+
+      const members = await userGroups.listMembers(tenantId, a.id);
+      expect(members.members.map((m) => m.user_id)).toEqual([
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+      ]);
+      expect(members.total).toBe(4);
+      expect(members.members[0]?.created_at).toBeTruthy();
+
+      const firstPage = await userGroups.listMembers(tenantId, a.id, {
+        take: 3,
+      });
+      expect(firstPage.members).toHaveLength(3);
+      const secondPage = await userGroups.listMembers(tenantId, a.id, {
+        take: 3,
+        from: firstPage.next,
+      });
+      expect(secondPage.members.map((m) => m.user_id)).toEqual(["u4"]);
+      expect(secondPage.next).toBeUndefined();
+
+      const u1Groups = await userGroups.listGroups(tenantId, "u1");
+      expect(sorted(u1Groups.groups.map((g) => g.id))).toEqual(
+        sorted([a.id, b.id]),
+      );
+      expect(u1Groups.groups[0]?.membership_created_at).toBeTruthy();
+
+      await userGroups.remove(tenantId, a.id, ["u2", "not-a-member"]);
+      const after = await userGroups.listMembers(tenantId, a.id);
+      expect(after.members.map((m) => m.user_id)).toEqual(["u1", "u3", "u4"]);
+    });
+
+    it("writes large membership lists in one call", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "Everyone" });
+      const ids = Array.from(
+        { length: 250 },
+        (_, i) => `user-${i.toString().padStart(3, "0")}`,
+      );
+      await userGroups.assign(tenantId, group.id, ids);
+      expect(
+        (await userGroups.listMembers(tenantId, group.id, { per_page: 1 }))
+          .total,
+      ).toBe(250);
+      await userGroups.remove(tenantId, group.id, ids.slice(0, 200));
+      expect(
+        (await userGroups.listMembers(tenantId, group.id, { per_page: 1 }))
+          .total,
+      ).toBe(50);
+    });
+
+    it("assigns roles per scope and lists them with the scope rule", async () => {
+      const { data, groups, groupRoles, tenantId } = await init();
+      await data.organizations.create(tenantId, { id: "org_a", name: "a" });
+      const group = await groups.create(tenantId, { name: "Support" });
+      const tenantRole = await data.roles.create(tenantId, { name: "viewer" });
+      const orgRole = await data.roles.create(tenantId, { name: "editor" });
+
+      await groupRoles.assign(tenantId, group.id, [tenantRole.id]);
+      await groupRoles.assign(tenantId, group.id, [tenantRole.id]);
+      await groupRoles.assign(tenantId, group.id, [orgRole.id], "org_a");
+
+      const ids = async (org?: string) =>
+        sorted(
+          (await groupRoles.listRoles(tenantId, group.id, {}, org)).roles.map(
+            (r) => r.id,
+          ),
+        );
+      expect(await ids(undefined)).toEqual(sorted([tenantRole.id, orgRole.id]));
+      expect(await ids("")).toEqual([tenantRole.id]);
+      expect(await ids("org_a")).toEqual([orgRole.id]);
+      expect(await ids("org_other")).toEqual([]);
+
+      const roleGroups = await groupRoles.listGroups(
+        tenantId,
+        orgRole.id,
+        {},
+        "org_a",
+      );
+      expect(roleGroups.groups.map((g) => g.id)).toEqual([group.id]);
+      expect(
+        (await groupRoles.listGroups(tenantId, orgRole.id, {}, "")).groups,
+      ).toEqual([]);
+
+      const orgGroups = await groupRoles.listOrganizationGroups(
+        tenantId,
+        "org_a",
+      );
+      expect(orgGroups.groups.map((g) => g.id)).toEqual([group.id]);
+
+      await groupRoles.remove(tenantId, group.id, [orgRole.id], "org_a");
+      expect(await ids(undefined)).toEqual([tenantRole.id]);
+    });
+
+    it("skips role assignments of deleted roles", async () => {
+      const { data, groups, groupRoles, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "G" });
+      const role = await data.roles.create(tenantId, { name: "gone" });
+      await groupRoles.assign(tenantId, group.id, [role.id]);
+      await data.roles.remove(tenantId, role.id);
+
+      const listed = await groupRoles.listRoles(tenantId, group.id);
+      expect(listed.roles).toEqual([]);
+    });
+
+    it("pages a group's roles", async () => {
+      const { data, groups, groupRoles, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "G" });
+      const roleIds: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        roleIds.push((await data.roles.create(tenantId, { name: `r${i}` })).id);
+      }
+      await groupRoles.assign(tenantId, group.id, roleIds);
+
+      const seen: string[] = [];
+      let from: string | undefined;
+      for (let pages = 0; pages < 10; pages++) {
+        const res = await groupRoles.listRoles(tenantId, group.id, {
+          take: 2,
+          from,
+        });
+        seen.push(...res.roles.map((r) => r.id));
+        if (!res.next) break;
+        from = res.next;
+      }
+      expect(seen).toEqual(sorted(roleIds));
+    });
+
+    it("removes a group with its members and role assignments", async () => {
+      const { data, groups, userGroups, groupRoles, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "Temp" });
+      const role = await data.roles.create(tenantId, { name: "temp-role" });
+      await userGroups.assign(tenantId, group.id, ["u1"]);
+      await groupRoles.assign(tenantId, group.id, [role.id]);
+
+      expect(await groups.remove(tenantId, group.id)).toBe(true);
+      expect(await groups.get(tenantId, group.id)).toBeNull();
+      expect(
+        (await userGroups.listMembers(tenantId, group.id)).members,
+      ).toEqual([]);
+      expect((await userGroups.listGroups(tenantId, "u1")).groups).toEqual([]);
+      expect((await groupRoles.listGroups(tenantId, role.id)).groups).toEqual(
+        [],
+      );
+      expect(await groups.remove(tenantId, group.id)).toBe(false);
+
+      // A group with the same name can be created again.
+      await groups.create(tenantId, { name: "Temp" });
+    });
+
+    it("isolates tenants", async () => {
+      const { data, groups, userGroups, tenantId } = await init();
+      await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });
+      const group = await groups.create(tenantId, { name: "Mine" });
+      await userGroups.assign(tenantId, group.id, ["u1"]);
+
+      expect(await groups.get("other-tenant", group.id)).toBeNull();
+      expect((await groups.list("other-tenant")).groups).toEqual([]);
+      expect(
+        (await userGroups.listGroups("other-tenant", "u1")).groups,
+      ).toEqual([]);
+      // Same name in another tenant is fine.
+      await groups.create("other-tenant", { name: "Mine" });
+    });
+  });
+}
