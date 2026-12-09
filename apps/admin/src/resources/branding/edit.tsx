@@ -422,6 +422,25 @@ function StyleTab() {
           {...darkPoweredByFallback}
           parse={keepEmptyString}
         />
+        <TextInput
+          source="powered_by_logo_link_url"
+          label={
+            <InheritedLabel source="powered_by_logo_link_url">
+              Powered-by logo link
+            </InheritedLabel>
+          }
+          placeholder={
+            lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
+              ? "https://authhero.net"
+              : "https://"
+          }
+          helperText={
+            lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
+              ? "Opens in a new tab. Empty: the AuthHero mark links to authhero.net."
+              : "Opens in a new tab. Empty: the logo is not a link."
+          }
+          parse={keepEmptyString}
+        />
         <AssetUrlInput
           source="font.url"
           label={<InheritedLabel source="font.url">Font URL</InheritedLabel>}

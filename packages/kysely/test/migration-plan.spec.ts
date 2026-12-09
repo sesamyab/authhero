@@ -66,7 +66,7 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last seven migrations are rolled back together: a pending migration
+    // The last eight migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
@@ -76,6 +76,7 @@ describe("planMigrations", () => {
       "2026-12-01T13:00:00_theme_logo_placement",
       "2026-12-07T12:00:00_branding_powered_by_logo",
       "2026-12-09T12:00:00_branding_powered_by_logo_dark",
+      "2026-12-10T12:00:00_branding_powered_by_logo_link",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -256,6 +257,29 @@ describe("2026-12-09T12:00:00_branding_powered_by_logo_dark", () => {
     await expect(migrations[name].up(db)).resolves.toBeUndefined();
     expect(await columnNames(db, "branding")).toContain(
       "powered_by_logo_url_dark",
+    );
+    await db.destroy();
+  });
+});
+
+describe("2026-12-10T12:00:00_branding_powered_by_logo_link", () => {
+  it("adds the powered_by_logo_link_url column, and can be rolled back and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const name = "2026-12-10T12:00:00_branding_powered_by_logo_link";
+    expect(await columnNames(db, "branding")).toContain(
+      "powered_by_logo_link_url",
+    );
+
+    await migrations[name].down(db);
+    expect(await columnNames(db, "branding")).not.toContain(
+      "powered_by_logo_link_url",
+    );
+
+    await migrations[name].up(db);
+    await expect(migrations[name].up(db)).resolves.toBeUndefined();
+    expect(await columnNames(db, "branding")).toContain(
+      "powered_by_logo_link_url",
     );
     await db.destroy();
   });

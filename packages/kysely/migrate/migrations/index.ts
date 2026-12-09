@@ -42,6 +42,7 @@ import * as themeDark from "./2026-11-24T12:00:00_theme_dark";
 import * as brandingLegalLinks from "./2026-11-24T13:00:00_branding_legal_links";
 import * as brandingPoweredByLogo from "./2026-12-07T12:00:00_branding_powered_by_logo";
 import * as brandingPoweredByLogoDark from "./2026-12-09T12:00:00_branding_powered_by_logo_dark";
+import * as brandingPoweredByLogoLink from "./2026-12-10T12:00:00_branding_powered_by_logo_link";
 import * as brandingDarkModeToggle from "./2026-12-01T12:00:00_branding_dark_mode_toggle";
 import * as themeLogoPlacement from "./2026-12-01T13:00:00_theme_logo_placement";
 
@@ -81,4 +82,6 @@ export default {
   "2026-12-07T12:00:00_branding_powered_by_logo": brandingPoweredByLogo,
   "2026-12-09T12:00:00_branding_powered_by_logo_dark":
     brandingPoweredByLogoDark,
+  "2026-12-10T12:00:00_branding_powered_by_logo_link":
+    brandingPoweredByLogoLink,
 };

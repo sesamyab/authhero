@@ -102,8 +102,9 @@ export type PoweredByLogo = {
 /**
  * The powered-by mark of the login page footer: the deployment's
  * `poweredByLogo` (set in code) wins, then the branding's
- * `powered_by_logo_url` with its `powered_by_logo_url_dark` (the built-in
- * defaults carry the AuthHero mark, with a dark variant and a link).
+ * `powered_by_logo_url` with its `powered_by_logo_url_dark` and
+ * `powered_by_logo_link_url` (the built-in defaults carry the AuthHero mark,
+ * with a dark variant and a link). Only an http(s) link is used.
  */
 export function resolvePoweredByLogo(
   configured: PoweredByLogo | undefined,
@@ -113,14 +114,26 @@ export function resolvePoweredByLogo(
   const url = branding?.powered_by_logo_url;
   if (!url) return undefined;
   const darkUrl = branding?.powered_by_logo_url_dark || undefined;
+  const href = httpUrl(branding?.powered_by_logo_link_url);
   if (url === AUTHHERO_POWERED_BY_PATH) {
     return {
       url,
       darkUrl: darkUrl ?? AUTHHERO_POWERED_BY_DARK_PATH,
       alt: "Powered by AuthHero",
-      href: "https://authhero.net",
+      href: href ?? "https://authhero.net",
       height: 20,
     };
   }
-  return { url, darkUrl, alt: "Powered by" };
+  return { url, darkUrl, alt: "Powered by", href };
+}
+
+/** The URL when it is an absolute http(s) URL, else undefined. */
+function httpUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
