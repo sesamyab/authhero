@@ -15,6 +15,7 @@ import { isValidRedirectUrl } from "../../utils/is-valid-redirect-url";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { defineRoute } from "../../utils/define-route";
 import { accountScreenPath } from "../../helpers/account-state";
+import { createLoginSessionWithData } from "../../state-machines/login-session-data";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["oauth"],
@@ -134,20 +135,24 @@ const getRoot = defineRoute({
     const auth0Client = stringifyAuth0Client(auth0_client);
 
     // Create a login session to store the authParams and redirectUrl
-    const loginSession = await env.data.loginSessions.create(client.tenant.id, {
-      expires_at: new Date(
-        Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
-      ).toISOString(),
-      authParams,
-      csrf_token: nanoid(),
-      authorization_url: url.toString(),
-      ip,
-      useragent,
-      auth0Client,
+    const loginSession = await createLoginSessionWithData(
+      env.data.loginSessions,
+      client.tenant.id,
+      {
+        expires_at: new Date(
+          Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
+        ).toISOString(),
+        authParams,
+        csrf_token: nanoid(),
+        authorization_url: url.toString(),
+        ip,
+        useragent,
+        auth0Client,
+      },
       // Login completion reads this to open the account screen after a login
       // instead of answering redirect_url as an OAuth request would.
-      state_data: JSON.stringify({ account: { screen: screen_hint } }),
-    });
+      { account: { screen: screen_hint } },
+    );
 
     // If there's a valid session, connect it to the login session
     if (validSession) {
