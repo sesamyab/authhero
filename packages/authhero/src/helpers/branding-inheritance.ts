@@ -71,12 +71,18 @@ export const NON_INHERITED_BRANDING_FIELDS = [
   "enforce",
 ];
 
+/** Light branding images and their dark variants. */
+const DARK_VARIANTS = [
+  ["favicon_url", "favicon_url_dark"],
+  ["powered_by_logo_url", "powered_by_logo_url_dark"],
+] as const;
+
 /**
  * The branding a child tenant renders with: its own fields over the control
  * plane's, field by field, without the fields it never inherits. A dark
- * variant (`favicon_url_dark`) is only inherited while the child leaves the
- * light value unset; otherwise dark mode would show the control plane's icon
- * next to the child's own.
+ * variant (`favicon_url_dark`, `powered_by_logo_url_dark`) is only inherited
+ * while the child leaves the light value unset; otherwise dark mode would
+ * show the control plane's image next to the child's own.
  */
 export function resolveInheritedBranding<T>(
   parent: T | null | undefined,
@@ -85,8 +91,8 @@ export function resolveInheritedBranding<T>(
   if (!isPlainObject(parent)) return own ?? null;
   const inherited = structuredClone(parent) as Obj;
   for (const field of NON_INHERITED_BRANDING_FIELDS) delete inherited[field];
-  if (isPlainObject(own) && !isUnset(own.favicon_url)) {
-    delete inherited.favicon_url_dark;
+  for (const [light, dark] of DARK_VARIANTS) {
+    if (isPlainObject(own) && !isUnset(own[light])) delete inherited[dark];
   }
   // The SQL adapters return an empty gradient for a row without one; it must
   // not replace the inherited background.

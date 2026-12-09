@@ -44,6 +44,12 @@ const ENUM_KEYS = new Set(["dark_mode"]);
 
 const isUnset = (v: unknown) => v === undefined || v === null || v === "";
 
+/** Light branding images and their dark variants (as on the server). */
+export const DARK_VARIANTS = [
+  ["favicon_url", "favicon_url_dark"],
+  ["powered_by_logo_url", "powered_by_logo_url_dark"],
+] as const;
+
 /** Field-by-field merge: set child values win, unset ones are inherited. */
 export function mergeInherited(parent: unknown, child: unknown): unknown {
   if (!isObj(parent)) return child ?? parent;
@@ -104,12 +110,11 @@ export function applyBrandingInheritance(
   // Without its own row the API answers `{}` (older servers answered with
   // the built-in defaults, which are not what the tenant renders with).
   const ownBranding = inheritance.own.branding ? branding : {};
-  // As at runtime: a dark favicon is only inherited while the tenant has no
-  // light one of its own.
-  const { favicon_url_dark, ...inherited } =
-    inheritance.inherited.branding ?? {};
-  if (isUnset(ownBranding.favicon_url) && !isUnset(favicon_url_dark)) {
-    inherited.favicon_url_dark = favicon_url_dark;
+  // As at runtime: a dark favicon or powered-by logo is only inherited
+  // while the tenant has no light one of its own.
+  const inherited: Obj = { ...(inheritance.inherited.branding ?? {}) };
+  for (const [light, dark] of DARK_VARIANTS) {
+    if (!isUnset(ownBranding[light])) delete inherited[dark];
   }
   return {
     ...(mergeInherited(inherited, ownBranding) as Obj),

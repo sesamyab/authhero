@@ -43,10 +43,14 @@ describe("branding powered_by_logo_url (kysely)", () => {
     const data = await setup();
     await data.branding.set("tenantId", {
       powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
+      powered_by_logo_url_dark: "/assets/brand/authhero-powered-by-dark.svg",
     });
     const branding = await data.branding.get("tenantId");
     expect(branding?.powered_by_logo_url).toBe(
       "/assets/brand/authhero-powered-by.svg",
+    );
+    expect(branding?.powered_by_logo_url_dark).toBe(
+      "/assets/brand/authhero-powered-by-dark.svg",
     );
   });
 });

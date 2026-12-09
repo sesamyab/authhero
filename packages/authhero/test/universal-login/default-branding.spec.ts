@@ -81,6 +81,18 @@ describe("resolvePoweredByLogo", () => {
       resolvePoweredByLogo(undefined, { powered_by_logo_url: "/own.svg" }),
     ).toEqual({ url: "/own.svg", alt: "Powered by" });
   });
+  it("uses the branding's dark powered-by logo in dark mode", () => {
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_url_dark: "/own-dark.svg",
+      }),
+    ).toEqual({
+      url: "/own.svg",
+      darkUrl: "/own-dark.svg",
+      alt: "Powered by",
+    });
+  });
 });
 
 describe("withBuiltInBranding", () => {
