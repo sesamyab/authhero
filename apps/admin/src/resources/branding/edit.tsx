@@ -281,13 +281,36 @@ function StyleTab() {
       ? { fallbackValue: url, fallbackLabel: "AuthHero default" }
       : {};
   };
-  // An empty dark favicon shows the light one in dark mode.
+  // What a cleared dark image falls back to: the control plane's dark one,
+  // while the tenant has no light one of its own (as at runtime, and as the
+  // dark field's Inherited label says).
+  const inheritedDark = (
+    light: string,
+    dark: string,
+    lightValue: string | undefined,
+  ) => {
+    const value = getPath(inheritedBranding, dark);
+    if (typeof value !== "string" || value === "") return undefined;
+    const ownLight =
+      !!lightValue &&
+      (lightValue !== getPath(inheritedBranding, light) ||
+        lightValue === getPath(inheritance?.own_branding, light));
+    return ownLight
+      ? undefined
+      : { fallbackValue: value, fallbackLabel: "Inherited" };
+  };
+  // Else an empty dark favicon shows the light one in dark mode.
   const lightFavicon =
     favicon ||
     fallback("favicon_url", BUILT_IN_ASSETS.favicon_url).fallbackValue;
-  const darkFaviconFallback = lightFavicon
-    ? { fallbackValue: lightFavicon, fallbackLabel: "Using the light favicon" }
-    : {};
+  const darkFaviconFallback =
+    inheritedDark("favicon_url", "favicon_url_dark", favicon) ??
+    (lightFavicon
+      ? {
+          fallbackValue: lightFavicon,
+          fallbackLabel: "Using the light favicon",
+        }
+      : {});
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <BrandingSharingField />
