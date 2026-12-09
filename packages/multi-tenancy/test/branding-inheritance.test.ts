@@ -250,6 +250,23 @@ describe("runtime fallback for branding, themes and templates", () => {
       });
     });
 
+    it("drops the inherited powered-by link next to the child's own logo", async () => {
+      const store = createStore();
+      store.branding.set(CP, {
+        powered_by_logo_url: "cp.svg",
+        powered_by_logo_link_url: "https://cp.example",
+      });
+      const data = wrap(store.adapters, CP);
+      expect(await data.branding.get(CHILD)).toEqual({
+        powered_by_logo_url: "cp.svg",
+        powered_by_logo_link_url: "https://cp.example",
+      });
+      store.branding.set(CHILD, { powered_by_logo_url: "child.svg" });
+      expect(await data.branding.get(CHILD)).toEqual({
+        powered_by_logo_url: "child.svg",
+      });
+    });
+
     it("writes only to the child's own row", async () => {
       const store = createStore();
       store.branding.set(CP, { logo_url: "cp.svg" });

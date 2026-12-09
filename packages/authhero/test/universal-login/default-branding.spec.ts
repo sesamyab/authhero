@@ -81,6 +81,43 @@ describe("resolvePoweredByLogo", () => {
       resolvePoweredByLogo(undefined, { powered_by_logo_url: "/own.svg" }),
     ).toEqual({ url: "/own.svg", alt: "Powered by" });
   });
+  it("links the powered-by logo to the branding's http(s) link only", () => {
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_link_url: "https://example.com/about?a=1",
+      })?.href,
+    ).toBe("https://example.com/about?a=1");
+    // Not a path relative to the login page.
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_link_url: "https:example.com",
+      })?.href,
+    ).toBe("https://example.com/");
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_link_url: "javascript:alert(1)",
+      })?.href,
+    ).toBeUndefined();
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/own.svg",
+        powered_by_logo_link_url: "example.com",
+      })?.href,
+    ).toBeUndefined();
+  });
+
+  it("uses the branding's link for the built-in AuthHero mark", () => {
+    expect(
+      resolvePoweredByLogo(undefined, {
+        powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
+        powered_by_logo_link_url: "https://example.com",
+      })?.href,
+    ).toBe("https://example.com/");
+  });
+
   it("uses the branding's dark powered-by logo in dark mode", () => {
     expect(
       resolvePoweredByLogo(undefined, {

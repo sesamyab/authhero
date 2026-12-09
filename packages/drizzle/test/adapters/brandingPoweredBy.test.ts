@@ -14,6 +14,7 @@ describe("branding powered_by_logo_url (drizzle)", () => {
     await data.branding.set("tenantId", {
       powered_by_logo_url: "/assets/brand/authhero-powered-by.svg",
       powered_by_logo_url_dark: "/assets/brand/authhero-powered-by-dark.svg",
+      powered_by_logo_link_url: "https://authhero.net",
     });
     const branding = await data.branding.get("tenantId");
     expect(branding?.powered_by_logo_url).toBe(
@@ -22,5 +23,6 @@ describe("branding powered_by_logo_url (drizzle)", () => {
     expect(branding?.powered_by_logo_url_dark).toBe(
       "/assets/brand/authhero-powered-by-dark.svg",
     );
+    expect(branding?.powered_by_logo_link_url).toBe("https://authhero.net");
   });
 });

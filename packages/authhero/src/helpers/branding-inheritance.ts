@@ -71,18 +71,23 @@ export const NON_INHERITED_BRANDING_FIELDS = [
   "enforce",
 ];
 
-/** Light branding images and their dark variants. */
-const DARK_VARIANTS = [
+/**
+ * Branding fields that belong to a light image: its dark variant, and the
+ * powered-by mark's link.
+ */
+const IMAGE_COMPANIONS = [
   ["favicon_url", "favicon_url_dark"],
   ["powered_by_logo_url", "powered_by_logo_url_dark"],
+  ["powered_by_logo_url", "powered_by_logo_link_url"],
 ] as const;
 
 /**
  * The branding a child tenant renders with: its own fields over the control
  * plane's, field by field, without the fields it never inherits. A dark
- * variant (`favicon_url_dark`, `powered_by_logo_url_dark`) is only inherited
- * while the child leaves the light value unset; otherwise dark mode would
- * show the control plane's image next to the child's own.
+ * variant (`favicon_url_dark`, `powered_by_logo_url_dark`) or the powered-by
+ * link is only inherited while the child leaves the light image unset;
+ * otherwise the child's own image would get the control plane's dark image
+ * or link.
  */
 export function resolveInheritedBranding<T>(
   parent: T | null | undefined,
@@ -91,8 +96,8 @@ export function resolveInheritedBranding<T>(
   if (!isPlainObject(parent)) return own ?? null;
   const inherited = structuredClone(parent) as Obj;
   for (const field of NON_INHERITED_BRANDING_FIELDS) delete inherited[field];
-  for (const [light, dark] of DARK_VARIANTS) {
-    if (isPlainObject(own) && !isUnset(own[light])) delete inherited[dark];
+  for (const [light, companion] of IMAGE_COMPANIONS) {
+    if (isPlainObject(own) && !isUnset(own[light])) delete inherited[companion];
   }
   // The SQL adapters return an empty gradient for a row without one; it must
   // not replace the inherited background.

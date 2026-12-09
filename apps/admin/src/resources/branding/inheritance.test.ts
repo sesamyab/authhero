@@ -130,6 +130,29 @@ describe("applyBrandingInheritance dark powered-by logo", () => {
     expect(record.powered_by_logo_url).toBe("own.svg");
     expect(record.powered_by_logo_url_dark).toBeUndefined();
   });
+
+  it("inherits the link with the logo, and drops it next to the tenant's own logo", () => {
+    const withLink = {
+      ...withPoweredBy,
+      inherited: {
+        ...withPoweredBy.inherited,
+        branding: {
+          ...withPoweredBy.inherited.branding,
+          powered_by_logo_link_url: "https://cp.example",
+        },
+      },
+    };
+    expect(
+      applyBrandingInheritance({ id: "branding", themes: null }, withLink)
+        .powered_by_logo_link_url,
+    ).toBe("https://cp.example");
+    expect(
+      applyBrandingInheritance(
+        { id: "branding", powered_by_logo_url: "own.svg", themes: null },
+        withLink,
+      ).powered_by_logo_link_url,
+    ).toBeUndefined();
+  });
 });
 
 describe("stripInheritedBranding", () => {

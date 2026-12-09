@@ -33,6 +33,7 @@ export const branding = sqliteTable("branding", {
   privacy_url: text("privacy_url", { length: 512 }),
   powered_by_logo_url: text("powered_by_logo_url", { length: 512 }),
   powered_by_logo_url_dark: text("powered_by_logo_url_dark", { length: 512 }),
+  powered_by_logo_link_url: text("powered_by_logo_link_url", { length: 512 }),
 });
 
 export const universalLoginTemplates = sqliteTable(

@@ -29,6 +29,8 @@ export const brandingSchema = z.object({
   powered_by_logo_url: z.string().optional(),
   /** The powered-by mark in dark mode. AuthHero extension. */
   powered_by_logo_url_dark: z.string().optional(),
+  /** Where the powered-by mark links to (opens in a new tab). AuthHero extension. */
+  powered_by_logo_link_url: z.string().optional(),
   font: z
     .object({
       url: z.string(),
