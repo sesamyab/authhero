@@ -9,6 +9,24 @@ import type { ScreenContext } from "./types";
 import { getLoginPath } from "./types";
 import { getAuthCookie } from "../../../utils/cookies";
 import { RedirectException } from "../../../errors/redirect-exception";
+import { resolvePrimaryUser } from "../../../helpers/users";
+
+/**
+ * Load the user a session or login session points at, following `linked_to`.
+ * A post-login action can link the logging-in user to another account after
+ * the browser session was created for it, so the stored id may name the now
+ * secondary identity. The account screens act on the primary, as tokens do.
+ */
+async function getAccountUser(
+  context: ScreenContext,
+  userId: string,
+): Promise<User | undefined> {
+  const { ctx, tenant } = context;
+  const user = await ctx.env.data.users.get(tenant.id, userId);
+  return user
+    ? resolvePrimaryUser(ctx.env.data.users, tenant.id, user)
+    : undefined;
+}
 
 /**
  * Resolve the authenticated user from the session cookie.
@@ -35,7 +53,7 @@ export async function resolveAccountUser(
   }
 
   // Get the current user
-  const user = await ctx.env.data.users.get(tenant.id, session.user_id);
+  const user = await getAccountUser(context, session.user_id);
 
   if (!user) {
     throw new RedirectException(
@@ -89,7 +107,7 @@ export async function resolveAccountUserOrContinuation(
   );
   if (continuationScope) {
     const user = loginSession.user_id
-      ? await ctx.env.data.users.get(tenant.id, loginSession.user_id)
+      ? await getAccountUser(context, loginSession.user_id)
       : null;
     if (!user) {
       throw new RedirectException(
