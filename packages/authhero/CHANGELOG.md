@@ -1,5 +1,75 @@
 # authhero
 
+## 9.45.0
+
+### Minor Changes
+
+- c6c04d7: AuthHero default branding, a designed dark theme, and dark mode off by default.
+
+  The built-in defaults are now AuthHero's own look instead of the previous purple theme and its externally hosted logo, favicon and font:
+  - Palette: ink (`#18181B`) text and primary buttons on white with a warm grey page (`#F5F5F4`) in light mode; saffron (`#FFC93C`) buttons, links and focus on zinc surfaces (`#1C1C1F` card, `#111113` page) in dark mode. `DEFAULT_THEME` now has explicit `colors_dark` and a dark page background.
+  - Logo, favicon and font (Familjen Grotesk, SIL Open Font License) are served by the package itself at `/assets/brand/*` and `/assets/fonts/*` (next to tenant uploads, not tied to a login version), and ship in `dist/assets/assets/` for deployments that serve static assets. No external CDN is used.
+  - The built-in AuthHero logo, favicon, font and a "Powered by AuthHero" mark (`/assets/brand/authhero-powered-by.svg`, with a dark variant) fill every branding field a tenant leaves unset, field by field: the tenant's own value, then its control plane's, then the built-in one (the theme's logo and font win over the branding's). A fresh install looks branded without configuration, and a tenant that sets only its primary colour keeps the AuthHero assets and follows them when they change. Turn this off with `init({ builtInBranding: false })`.
+  - `DEFAULT_THEME` no longer sets `fonts.font_url`; the built-in font comes in as `branding.font.url`. A tenant without a stored theme that sets its own branding font now gets it (the default theme's font used to win), and `builtInBranding: false` loads no built-in font. The classic pages (`Layout`, `AuthLayout`) load the branding font the same way, including a font-file URL, instead of always using the package font.
+  - A tenant's favicon still only shows on its custom domain; the shared auth domain now shows the built-in AuthHero favicon instead of none (and none with `builtInBranding: false`).
+  - The u2 login footer now also shows `branding.powered_by_logo_url` when the deployment sets no `poweredByLogo` in code; `poweredByLogo` still wins.
+
+  Dark mode is now opt-in, and nothing is derived from the light colours:
+  - With `branding.dark_mode` unset the login page is light and has no theme switch (a stored `dark_mode_toggle: true` no longer turns it on by itself). Setting `dark_mode` to `auto`, `light` or `dark` turns dark mode on, with the switch shown unless `dark_mode_toggle` is `false`.
+  - In the dark scheme every colour the theme leaves unset comes from the AuthHero dark palette, and the page background from the AuthHero dark background (a background image stays). A dark primary set by the tenant carries its hover and focus colours and gets a readable label.
+  - An organization's primary colour also replaces the dark primary (lightened until it reads on the dark card); its logo and page background replace the dark variants.
+
+  Admin: Style > Color scheme has "Off (light only)" as the default, and the visitor switch only shows while dark mode is on. Themes > Dark shows the colours the login page uses ("Default" until you set your own, then "Custom"), with "Reset to default" per field and per colour group, and the contrast warnings cover the dark palette. "Generate from light" is gone. Logo URL (dark) and Background Color (dark) show what is used when they are empty.
+
+  **Compatibility:**
+  - Tenants with stored branding or theme values keep them and render unchanged in light mode.
+  - Tenants that leave `dark_mode` unset now always get the light scheme; visitors whose system is set to dark no longer see a dark page.
+  - Tenants that turned dark mode on and have their own light colours but no dark colours used to get a dark palette derived from their light colours; they now get the AuthHero dark palette. Store `colors_dark` on their theme to keep a brand-coloured dark scheme.
+  - `GET /api/v2/branding` returns only what the tenant stores (`{}` when nothing is stored) instead of the built-in defaults, and the admin no longer saves an unchanged built-in or inherited theme. The admin shows the built-in assets and colours as the fallbacks of empty Style fields; `GET /api/v2/branding/inherited` reports `built_in_branding`. Saving in the admin used to store the defaults as the tenant's own values, so the tenant stopped following later default changes. Tenants that saved this way keep the old default values (for example `/u/brand` logo URLs); clear them in the admin to follow the defaults again.
+  - Tenants that store branding without a logo, favicon, font or powered-by logo (and whose theme sets no logo or font) now show the AuthHero ones in their place. Deployments that don't want this should set `builtInBranding: false` before upgrading, or set those fields on the control plane.
+  - Tenants that rely on the built-in defaults (no stored theme or branding) get the new AuthHero look. Deployments that want to keep a custom look should set it on the control plane before upgrading (child tenants inherit it), or store it on each tenant that relies on the defaults.
+
+- 9e7ed9b: Inherit branding, themes and the universal login template from the control plane.
+  - The runtime fallback adapter reads branding, the default theme and the universal login template child, then control plane, then built-in default. Branding merges field by field, so a child that overrides one value keeps inheriting the rest; the terms and privacy links and the publishing fields (`scope`, `override`, `enforce`) are not inherited. A theme is inherited as a whole row, and for a child without its own theme its own branding logo, primary colour, page background and font win over the inherited theme, so whatever a child sets itself wins. The defaults rollout and the config inheritance model carry the theme (and the rollout the template) next to branding.
+  - Sharing is on by default. A control plane whose children each have their own look sets `scope: "local"` on its branding (admin: Branding > Style > Child tenants); its branding, theme and template are then not inherited.
+  - The management API adds `GET /api/v2/branding/inherited`, which returns what a tenant inherits and which values it stores itself, and `DELETE /api/v2/branding/themes/{themeId}`. The theme and template GETs and the preview fall back to the inherited values before the built-in defaults.
+  - `PATCH /api/v2/branding` accepts a sparse `colors` object (no `primary` needed) and `null` for `dark_mode` and `dark_mode_toggle` to unset them, so a child can go back to the inherited value. The kysely adapter stores a `null` `dark_mode_toggle` as unset.
+  - A change to the control plane's branding or theme purges every cached client bundle (best effort on the Cloudflare Cache API).
+  - Synced tenants: a theme the tenant already has is replaced by the sync only while the parent's branding is locked (`override: "none"` or `enforce: true`).
+  - Admin marks each branding field "Inherited" or "Overridden", and "Reset" returns a field, the theme or the template to the inherited value.
+  - The WFP tenant app gives its management API the tenant's own branding, theme and template, so a first theme PATCH creates the row, `/branding/inherited` reports `own` correctly and `GET /branding` does not return merged values.
+
+  New `authhero` exports: `mergeInheritedFields`, `resolveInheritedBranding`, `resolveInheritedTheme`, `sharesBranding` and `NON_INHERITED_BRANDING_FIELDS`. `@authhero/multi-tenancy` now needs `authhero` 9.45 or later.
+
+  Setups without multi-tenancy are unchanged.
+
+  Rollout note for tenants with their own database (WFP): the theme and template are inherited only after both the control plane and the tenant worker run this version and a new defaults sync has run. Branding was already projected, so in the meantime a child can show the control plane's branding over the built-in default theme.
+
+- 5445b5c: Branding gets `powered_by_logo_url_dark`, the powered-by mark of the login footer in dark mode, stored by the kysely, drizzle and DynamoDB adapters. Adds a nullable column through a drizzle migration (`0029_branding_powered_by_logo_dark`) and a kysely migration (`2026-12-09T12:00:00_branding_powered_by_logo_dark`). A child tenant inherits it like the dark favicon: only while it has no powered-by logo of its own. The admin Branding page edits it under the powered-by logo; when empty it shows what dark mode uses (the light logo, or the AuthHero dark mark).
+- e1cbf00: Universal Login page chrome: header and footer bars, a new language picker and theme switch, and a template library.
+  - The default `/u2/` page now renders one footer bar at every width — terms and privacy links, the powered-by mark, a three-state theme switch (auto, light, dark) and the language picker — instead of floating corner chips plus a separate phone footer. On a phone the footer stacks centred. Bars are in normal flow, so they never cover the card, and the page column no longer jumps at the old 767px breakpoint: `page_layout` left/right keeps the card in place while the window narrows.
+  - The language picker is a native popover listing every language as a plain link (the current URL with `ui_locales` set), so it works without JavaScript and keeps the login state. It supports the keyboard and becomes a bottom sheet on a phone.
+  - New Liquid tags for page templates: `{% authhero:bar position="top|bottom" variant="bar|band|plain|under" %}…{% endauthhero:bar %}` with `start`/`center`/`end` zones (each element has a default zone, `zone=` overrides it), `{% auth0:footer %}` / `{% authhero:footer %}` (`auth0:footer` renders nothing in a full HTML document, as before), `{% auth0:widget surface="card|none" powered-by="inside" %}` and `{% authhero:legal variant="links|sentence" %}`. In body fragments bars are hoisted to the page edges, and a logo in a bar hides the widget's own logo. Element tags outside a bar still render the corner chips, so existing templates keep working, but the chips are deprecated and will be removed in the next major version.
+  - The row under the card and the language menu follow `theme.borders.widget_corner_radius`, and a logo in a bar uses `theme.widget.logo_height` (up to 30px).
+  - The bar text colour follows the page background by contrast (`barToneFor` in `@authhero/widget/page-chrome`), with a frosted surface over a background image.
+  - `@authhero/widget/page-chrome` exports the new renderers: `renderBar`, `renderHeaderBar`, `renderFooterBar`, `renderBarControls`, `renderLanguageMenu`, `renderThemeSwitch`, `renderLegalLinks`, `renderPoweredBy`, `renderBarLogo`, `parseBarVariant`, `withUiLocales` and `LANGUAGE_MENU_SCRIPT`. `renderMobileFooter` is a deprecated alias of `renderFooterBar`.
+  - Deprecated, still honoured: the corner chips (element tags outside a bar, `{% authhero:settings %}`, and `renderLogoChip`, `renderSettingsChip`, `renderPoweredByChip` and `renderLegalChip` in `@authhero/widget/page-chrome`), and `theme.page_background.logo_placement` (`"chip"` still hides the widget's own logo; put `{% authhero:logo %}` in a top bar to show it in a header). `branding.dark_mode_toggle` is unchanged: `false` locks the scheme and hides the theme switch on every template.
+  - Admin: Branding → Universal Login has a template library (Standard, Flat with header, Flat with band footer, Card with row underneath, Flat with header controls, Card with header, Minimal) in a **Start from template** select that puts the chosen layout in the editor; saving uses `PUT /api/v2/branding/templates/universal-login`. Saving a template no longer fails with a 500: the admin HTTP client now sends `PUT` bodies as JSON.
+  - New translated strings for the picker, theme switch and legal sentence in all eight locales.
+
+### Patch Changes
+
+- f338992: Fix the login button flashing in the widget's fallback purple on page load. In light mode the inline dark-mode script removed the server-rendered light colours from the widget instead of keeping them, so the page showed fallback colours until the widget hydrated, and switching from dark back to light left them missing. The script now restores the server-rendered values.
+- f338992: Fix the full-page Universal Login preview in the admin failing with "Failed to load preview" for a tenant that inherits its primary colour. The preview endpoint required `branding.colors.primary` in the live overrides; it now accepts a sparse `colors` object like `PATCH /api/v2/branding`, and merges the overrides into the stored branding field by field instead of replacing `colors` as a whole.
+- 6f4662b: Remove the remaining vendor-specific defaults. Emails no longer fall back to a hard-coded support URL when the tenant has no `support_url`; the built-in templates now leave the support sentence out in that case instead of rendering an empty "Contact us" link, and the email copyright line uses the tenant name. The classic `/u` pages render inline SVG icons instead of loading an icon font from an external host. Unused locale keys are removed. The admin client "Login" button falls back to the connected auth domain instead of a hard-coded host.
+- aa02e66: Tenant members: list a team's invitations by filtering on `organization_id` in the query instead of reading the first 100 control-plane invites and filtering afterwards, so a team's invites no longer disappear once the control-plane tenant holds more than a page. The duplicate-invite check for team-change requests now looks through every page. A missing invitation client id is now a 501 that says what to configure, also when a WFP shard calls through the control plane. The kysely and drizzle `invites.list` now apply `q` to offset (`page`/`per_page`) paging, not only to `from`/`take`.
+- Updated dependencies [5445b5c]
+- Updated dependencies [e1cbf00]
+  - @authhero/adapter-interfaces@4.39.0
+  - @authhero/widget@0.45.0
+  - @authhero/proxy@0.11.26
+  - @authhero/saml@0.7.2
+
 ## 9.44.4
 
 ### Patch Changes
