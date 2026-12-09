@@ -1,0 +1,24 @@
+import { Create, SimpleForm, TextInput } from "@/components/admin";
+
+/**
+ * Creates a tenant group (`POST /api/v2/groups`, an AuthHero extension).
+ * Connection groups are created by the connection's SCIM client.
+ */
+export function GroupCreate() {
+  return (
+    <Create>
+      <SimpleForm>
+        <p className="text-sm text-muted-foreground">
+          Creates a tenant group whose members you manage here. Groups from an
+          identity provider are provisioned over SCIM on their connection.
+        </p>
+        <TextInput
+          source="name"
+          required
+          helperText="1–128 printable ASCII characters, unique among tenant groups"
+        />
+        <TextInput source="description" multiline />
+      </SimpleForm>
+    </Create>
+  );
+}

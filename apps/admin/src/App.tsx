@@ -24,6 +24,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Group,
   Webhook,
   Workflow,
 } from "lucide-react";
@@ -47,6 +48,7 @@ import {
   TokenExchangeProfileEdit,
 } from "./resources/token-exchange-profiles";
 import { UsersList, UserCreate, UserEdit } from "./resources/users";
+import { GroupList, GroupCreate, GroupEdit } from "./resources/groups";
 import {
   DomainList,
   DomainCreate,
@@ -351,6 +353,15 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
         <Resource name="resource-server-scopes" />
         <Resource name="permissions" />
         <Resource name="client-grants" />
+        <Resource
+          name="groups"
+          icon={Group}
+          list={GroupList}
+          create={GroupCreate}
+          edit={GroupEdit}
+          recordRepresentation={(record) => record?.name || record?.id || ""}
+          options={{ menuGroup: "Identity" }}
+        />
         <Resource
           name="roles"
           icon={Shield}
