@@ -334,3 +334,69 @@ describe("hasValidContinuationScope", () => {
     }
   });
 });
+
+describe("u2 account screens for a linked identity", () => {
+  // A post-login action can link the logging-in user to another account. The
+  // browser session was created for the logging-in (now secondary) identity,
+  // but the account screens must act on the primary it was linked to.
+  async function setupLinked(options: { continuation?: boolean } = {}) {
+    const server = await setup(options);
+    const { env, state } = server;
+    await env.data.users.create("tenantId", {
+      user_id: "email|secondary",
+      email: "secondary@example.com",
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: USER_ID,
+    });
+    await env.data.sessions.update("tenantId", "account-session", {
+      user_id: "email|secondary",
+    });
+    if (options.continuation) {
+      await env.data.loginSessions.update("tenantId", state, {
+        user_id: "email|secondary",
+      });
+    }
+    return server;
+  }
+
+  it("shows the primary user from a session cookie", async () => {
+    const server = await setupLinked();
+    const { status, json } = await getScreen(server, "account", server.state, {
+      cookie: SESSION_COOKIE,
+    });
+    expect(status).toBe(200);
+    const userInfo = json.screen!.components[0]!.config?.content ?? "";
+    expect(userInfo).toContain(USER_EMAIL);
+    expect(userInfo).not.toContain("secondary@example.com");
+  });
+
+  it("shows the primary user mid-login", async () => {
+    const server = await setupLinked({ continuation: true });
+    const { status, json } = await getScreen(server, "account", server.state);
+    expect(status).toBe(200);
+    const userInfo = json.screen!.components[0]!.config?.content ?? "";
+    expect(userInfo).toContain(USER_EMAIL);
+    expect(userInfo).not.toContain("secondary@example.com");
+  });
+
+  it("sends the change-email code for the primary user", async () => {
+    const server = await setupLinked();
+    const { env, state } = server;
+    const request = await postScreen(
+      server,
+      "account-change-email",
+      state,
+      { email: "linked@example.com" },
+      { cookie: SESSION_COOKIE },
+    );
+    expect(request.json.redirect).toBe(
+      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+    );
+    const { codes } = await env.data.codes.list("tenantId");
+    const changeCode = codes.find((c) => c.login_id === state);
+    expect(changeCode?.user_id).toBe(USER_ID);
+  });
+});

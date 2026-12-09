@@ -45,6 +45,7 @@ import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../../helpers/cimd";
 import { isDeviceLoginSession } from "../../helpers/device-flow";
 import { isConnectLoginSession } from "../../helpers/dcr/connect-state";
+import { accountLoginSessionScreen } from "../../helpers/account-state";
 import { isMcpResourceUrl } from "../mcp/resource";
 import { getIssuer, getSelfCallbacks } from "../../variables";
 import { formPostResponse } from "../../utils/form-post";
@@ -518,10 +519,24 @@ const getRoot = defineRoute({
       }
     }
 
-    // Connect authenticates the user for consent; it does not issue an OAuth
-    // authorization response. Resume only a live, matching server-side session
-    // and use its stored parameters so this cannot relax normal OAuth checks.
+    // Connect, device and GET /account login sessions authenticate the user
+    // for a screen of our own; they do not issue an OAuth authorization
+    // response, so they carry no response_type. Resume only a live, matching
+    // server-side session and use its stored parameters so this cannot relax
+    // normal OAuth checks. Connect and device sessions have no redirect_uri;
+    // an account session keeps the one GET /account validated, as the way
+    // back from its screens, and the caller may only repeat it.
+    const resumesOwnScreen =
+      !!existingSession &&
+      (((isConnectLoginSession(existingSession.state_data) ||
+        isDeviceLoginSession(existingSession.state_data)) &&
+        !existingSession.authParams.redirect_uri &&
+        !redirect_uri) ||
+        (!!accountLoginSessionScreen(existingSession.state_data) &&
+          !!existingSession.authParams.redirect_uri &&
+          redirect_uri === existingSession.authParams.redirect_uri));
     if (
+      resumesOwnScreen &&
       redirectConnection &&
       redirectConnection !== Strategy.EMAIL &&
       existingSession &&
@@ -530,11 +545,7 @@ const getRoot = defineRoute({
       existingSession.state !== LoginSessionState.FAILED &&
       existingSession.state !== LoginSessionState.EXPIRED &&
       Date.parse(existingSession.expires_at) > Date.now() &&
-      (isConnectLoginSession(existingSession.state_data) ||
-        isDeviceLoginSession(existingSession.state_data)) &&
-      !existingSession.authParams.redirect_uri &&
       !existingSession.authParams.response_type &&
-      !redirect_uri &&
       (!response_type || response_type === AuthorizationResponseType.CODE)
     ) {
       const origin = ctx.req.header("origin");

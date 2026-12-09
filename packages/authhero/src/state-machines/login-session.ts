@@ -92,6 +92,13 @@ export interface LoginSessionData {
     token_id: string;
     completed_client_id?: string;
   };
+  /**
+   * Set on the login session `GET /account` creates: the account screen to
+   * open once the user is logged in. See helpers/account-state.ts.
+   */
+  account?: {
+    screen: "account" | "change-email" | "change-phone" | "change-password";
+  };
   deviceFlow?: { deviceCodeHash?: string; userCode?: string; ready?: boolean };
   try_connection_result?: unknown;
   // What the browser sent on /authorize; copied onto the login log

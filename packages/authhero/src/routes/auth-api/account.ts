@@ -14,6 +14,8 @@ import { HTTPException } from "hono/http-exception";
 import { isValidRedirectUrl } from "../../utils/is-valid-redirect-url";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { defineRoute } from "../../utils/define-route";
+import { accountScreenPath } from "../../helpers/account-state";
+import { createLoginSessionWithData } from "../../state-machines/login-session-data";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["oauth"],
@@ -133,17 +135,24 @@ const getRoot = defineRoute({
     const auth0Client = stringifyAuth0Client(auth0_client);
 
     // Create a login session to store the authParams and redirectUrl
-    const loginSession = await env.data.loginSessions.create(client.tenant.id, {
-      expires_at: new Date(
-        Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
-      ).toISOString(),
-      authParams,
-      csrf_token: nanoid(),
-      authorization_url: url.toString(),
-      ip,
-      useragent,
-      auth0Client,
-    });
+    const loginSession = await createLoginSessionWithData(
+      env.data.loginSessions,
+      client.tenant.id,
+      {
+        expires_at: new Date(
+          Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
+        ).toISOString(),
+        authParams,
+        csrf_token: nanoid(),
+        authorization_url: url.toString(),
+        ip,
+        useragent,
+        auth0Client,
+      },
+      // Login completion reads this to open the account screen after a login
+      // instead of answering redirect_url as an OAuth request would.
+      { account: { screen: screen_hint } },
+    );
 
     // If there's a valid session, connect it to the login session
     if (validSession) {
@@ -168,20 +177,11 @@ const getRoot = defineRoute({
         session_id: validSession.id,
       });
 
-      // Redirect based on screen_hint
-      if (screen_hint === "change-email") {
-        // The change-email screen fires `pre-screen` when it renders, so an
-        // Action can still send the user elsewhere or deny the change.
-        const changeEmailUrl = new URL("/u2/account/change-email", ctx.req.url);
-        changeEmailUrl.searchParams.set("state", loginSession.id);
-        return ctx.redirect(changeEmailUrl.toString());
-      }
-
-      // Redirect to the account page with the login session state
-      const accountUrl = new URL("/u2/account", ctx.req.url);
-      accountUrl.searchParams.set("state", loginSession.id);
-
-      return ctx.redirect(accountUrl.toString());
+      // The change-email screen fires `pre-screen` when it renders, so an
+      // Action can still send the user elsewhere or deny the change.
+      const screenUrl = new URL(accountScreenPath(screen_hint), ctx.req.url);
+      screenUrl.searchParams.set("state", loginSession.id);
+      return ctx.redirect(screenUrl.toString());
     }
 
     // No valid session, redirect to login
