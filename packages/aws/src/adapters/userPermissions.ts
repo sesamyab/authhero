@@ -43,19 +43,51 @@ function toUserPermission(item: UserPermissionItem): UserPermissionWithDetails {
   return userPermissionWithDetailsSchema.parse(data);
 }
 
-// Sort/merge key across scopes. Matches the GSI1 sort key so in-memory order
-// equals index order.
-function scopeKey(item: UserPermissionItem): string {
-  return userPermissionKeys.gsi1sk(
+type ScopeTuple = [string, string, string];
+
+// Identity of an assignment across scopes: (resource server, permission,
+// organization). Compared as a tuple, never as a joined string, because the
+// parts may themselves contain any separator.
+function scopeTuple(item: UserPermissionItem): ScopeTuple {
+  return [
     item.resource_server_identifier,
     item.permission_name,
     item.organization_id ?? "",
-  );
+  ];
+}
+
+function compareTuples(a: ScopeTuple, b: ScopeTuple): number {
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] ?? "";
+    const y = b[i] ?? "";
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+
+function parseTupleCursor(raw: string): ScopeTuple | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 3 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string" &&
+      typeof parsed[2] === "string"
+    ) {
+      return [parsed[0], parsed[1], parsed[2]];
+    }
+  } catch {
+    // fall through
+  }
+  return null;
 }
 
 /**
  * Every assignment the user holds, across the tenant-level partition and all
- * organization partitions, sorted by scope key.
+ * organization partitions, ordered by (resource server, permission,
+ * organization).
  *
  * Items written before GSI1 was populated are not in the index. The
  * tenant-level partition is read directly and merged in, so those still show
@@ -81,11 +113,11 @@ async function listAllScopes(
   ]);
   const byKey = new Map<string, UserPermissionItem>();
   for (const item of [...indexed, ...tenantLevel]) {
-    byKey.set(scopeKey(item), item);
+    byKey.set(JSON.stringify(scopeTuple(item)), item);
   }
-  return [...byKey.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, item]) => item);
+  return [...byKey.values()].sort((a, b) =>
+    compareTuples(scopeTuple(a), scopeTuple(b)),
+  );
 }
 
 export function createUserPermissionsAdapter(
@@ -101,7 +133,7 @@ export function createUserPermissionsAdapter(
       const now = new Date().toISOString();
       // The argument wins; otherwise fall back to the permission's own scope
       // (tenant import passes it only on the permission).
-      const scope = organizationId || permission.organization_id || "";
+      const scope = organizationId ?? permission.organization_id ?? "";
 
       const item: UserPermissionItem = {
         PK: userPermissionKeys.pk(tenantId, userId, scope),
@@ -159,6 +191,13 @@ export function createUserPermissionsAdapter(
     ): Promise<UserPermissionWithDetailsList> {
       if (organizationId === undefined) {
         const items = await listAllScopes(ctx, tenantId, userId);
+        // Offset paging over the merged scopes, as the single-partition read
+        // below does natively.
+        if (params.page !== undefined || params.per_page !== undefined) {
+          const perPage = params.per_page || 50;
+          const start = (params.page || 0) * perPage;
+          return items.slice(start, start + perPage).map(toUserPermission);
+        }
         return items.map(toUserPermission);
       }
 
@@ -186,10 +225,13 @@ export function createUserPermissionsAdapter(
       const take = params.take ?? 50;
 
       if (organizationId === undefined) {
-        const cursor = params.from ? decodeCursor(params.from) : null;
+        const decoded = params.from ? decodeCursor(params.from) : null;
+        // A malformed cursor starts from the beginning, like the partition
+        // reads below.
+        const boundary = decoded ? parseTupleCursor(decoded.i) : null;
         const all = await listAllScopes(ctx, tenantId, userId);
-        const remaining = cursor
-          ? all.filter((item) => scopeKey(item) > cursor.i)
+        const remaining = boundary
+          ? all.filter((item) => compareTuples(scopeTuple(item), boundary) > 0)
           : all;
         const page = remaining.slice(0, take);
         const last = page[page.length - 1];
@@ -197,7 +239,7 @@ export function createUserPermissionsAdapter(
           permissions: page.map(toUserPermission),
           next:
             remaining.length > take && last
-              ? encodeCursor({ i: scopeKey(last) })
+              ? encodeCursor({ i: JSON.stringify(scopeTuple(last)) })
               : undefined,
         };
       }

@@ -96,6 +96,35 @@ describe("user-scoped keyset pagination (aws)", () => {
     ]);
   });
 
+  it("applies page/per_page to an every-scope permission list", async () => {
+    for (let i = 0; i < 3; i++) {
+      await data.userPermissions.create(TENANT, USER, {
+        user_id: USER,
+        resource_server_identifier: "https://api.example.com",
+        permission_name: `perm:${pad(i)}`,
+      });
+    }
+    await data.userPermissions.create(
+      TENANT,
+      USER,
+      {
+        user_id: USER,
+        resource_server_identifier: "https://api.example.com",
+        permission_name: "perm:org",
+      },
+      "org-a",
+    );
+
+    const page = (index: number) =>
+      data.userPermissions
+        .list(TENANT, USER, { page: index, per_page: 2 })
+        .then((rows) => rows.map((p) => p.permission_name));
+    expect(await page(0)).toEqual(["perm:00", "perm:01"]);
+    expect(await page(1)).toEqual(["perm:02", "perm:org"]);
+    expect(await page(2)).toEqual([]);
+    expect(await data.userPermissions.list(TENANT, USER)).toHaveLength(4);
+  });
+
   it("walks user roles and skips assignments to deleted roles", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 25; i++) {

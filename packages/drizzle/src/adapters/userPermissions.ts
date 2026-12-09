@@ -49,7 +49,7 @@ export function createUserPermissionsAdapter(db: DrizzleDb) {
           permission_name: permission.permission_name,
           // The argument wins; otherwise fall back to the permission's own
           // scope (tenant import passes it only on the permission).
-          organization_id: organization_id || permission.organization_id || "",
+          organization_id: organization_id ?? permission.organization_id ?? "",
           created_at: new Date().toISOString(),
         });
       } catch (error: any) {

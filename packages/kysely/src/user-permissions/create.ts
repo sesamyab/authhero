@@ -22,7 +22,7 @@ export function create(db: Kysely<Database>) {
         user_id,
         resource_server_identifier: permission.resource_server_identifier,
         permission_name: permission.permission_name,
-        organization_id: organization_id || permission.organization_id || "",
+        organization_id: organization_id ?? permission.organization_id ?? "",
         created_at: importMetadata?.created_at ?? now,
       };
 

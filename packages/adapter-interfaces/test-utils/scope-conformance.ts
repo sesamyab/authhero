@@ -154,6 +154,62 @@ export function defineScopeConformance(options: ScopeConformanceOptions) {
       expect(await walk("org_a")).toEqual(["write:org-a"]);
     });
 
+    it("userPermissions.create keeps an explicit tenant-level scope", async () => {
+      const { data, tenantId } = await setup();
+      await seedUser(data, tenantId);
+      // The organization argument wins over permission.organization_id, even
+      // when it is "".
+      await data.userPermissions.create(
+        tenantId,
+        USER,
+        {
+          user_id: USER,
+          resource_server_identifier: API,
+          permission_name: "read:explicit",
+          organization_id: "org_a",
+        },
+        "",
+      );
+      const tenantLevel = await data.userPermissions.list(
+        tenantId,
+        USER,
+        undefined,
+        "",
+      );
+      expect(tenantLevel.map((p) => p.permission_name)).toEqual([
+        "read:explicit",
+      ]);
+    });
+
+    it("keeps assignments apart when ids contain separators", async () => {
+      const { data, tenantId } = await setup();
+      await seedUser(data, tenantId);
+      await data.userPermissions.create(
+        tenantId,
+        USER,
+        {
+          user_id: USER,
+          resource_server_identifier: API,
+          permission_name: "read#org_a",
+        },
+        "org_b",
+      );
+      await data.userPermissions.create(
+        tenantId,
+        USER,
+        {
+          user_id: USER,
+          resource_server_identifier: API,
+          permission_name: "read",
+        },
+        "org_a#org_b",
+      );
+      const all = await data.userPermissions.list(tenantId, USER);
+      expect(
+        sorted(all.map((p) => `${p.permission_name}@${p.organization_id}`)),
+      ).toEqual(["read#org_a@org_b", "read@org_a#org_b"]);
+    });
+
     it("userPermissions.remove only removes the given scope", async () => {
       const { data, tenantId } = await seedPermissions();
       await data.userPermissions.create(
