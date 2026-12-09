@@ -78,6 +78,12 @@ jobs:
       - name: Build admin
         run: pnpm admin build
 
+      # Before the smoke tests below: their `pnpm install --no-frozen-lockfile`
+      # re-resolves the workspace against the latest releases (e.g. a new
+      # wrangler can pull in another zod), so the tests run on the lockfile.
+      - name: Run tests
+        run: pnpm -r test
+
       # Smoke-test the Cloudflare Workers deployment path: scaffold a fresh
       # multi-tenant project via create-authhero, then run `wrangler deploy
       # --dry-run` against it. Catches drift between published packages
@@ -114,6 +120,3 @@ jobs:
       - name: Validate WFP dispatcher bundles
         working-directory: apps/wfp-dispatcher-smoke
         run: pnpm exec wrangler deploy --dry-run --outdir=/tmp/wfp-out
-
-      - name: Run tests
-        run: pnpm -r test
