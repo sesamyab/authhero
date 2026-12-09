@@ -1,5 +1,20 @@
 # @authhero/drizzle
 
+## 1.27.0
+
+### Minor Changes
+
+- 5445b5c: Branding gets `powered_by_logo_url_dark`, the powered-by mark of the login footer in dark mode, stored by the kysely, drizzle and DynamoDB adapters. Adds a nullable column through a drizzle migration (`0029_branding_powered_by_logo_dark`) and a kysely migration (`2026-12-09T12:00:00_branding_powered_by_logo_dark`). A child tenant inherits it like the dark favicon: only while it has no powered-by logo of its own. The admin Branding page edits it under the powered-by logo; when empty it shows what dark mode uses (the light logo, or the AuthHero dark mark).
+
+### Patch Changes
+
+- c6c04d7: Persist `branding.powered_by_logo_url`. It was part of the branding schema but the SQL adapters had no column for it: drizzle dropped the value on save, and on kysely a save that included it failed with a SQL error. Adds a drizzle migration (`0028_branding_powered_by_logo`) and a kysely migration (`2026-12-07T12:00:00_branding_powered_by_logo`).
+- aa02e66: Tenant members: list a team's invitations by filtering on `organization_id` in the query instead of reading the first 100 control-plane invites and filtering afterwards, so a team's invites no longer disappear once the control-plane tenant holds more than a page. The duplicate-invite check for team-change requests now looks through every page. A missing invitation client id is now a 501 that says what to configure, also when a WFP shard calls through the control plane. The kysely and drizzle `invites.list` now apply `q` to offset (`page`/`per_page`) paging, not only to `from`/`take`.
+- Updated dependencies [5445b5c]
+- Updated dependencies [e1cbf00]
+  - @authhero/adapter-interfaces@4.39.0
+  - @authhero/proxy@0.11.26
+
 ## 1.26.1
 
 ### Patch Changes
