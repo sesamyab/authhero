@@ -4735,7 +4735,7 @@
         },
         "metadata": {
           "name": "metadata",
-          "type": "text(4096)",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -4807,7 +4807,7 @@
         },
         "user_id": {
           "name": "user_id",
-          "type": "text(191)",
+          "type": "text(255)",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
