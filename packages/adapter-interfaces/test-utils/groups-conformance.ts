@@ -575,6 +575,65 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(await memberIds(missing)).toEqual([]);
     });
 
+    it("writes only while the group matches the write condition", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "Seen" });
+      await userGroups.assign(tenantId, group.id, ["auth0|kept"]);
+      const memberIds = async () =>
+        sorted(
+          (
+            await userGroups.listMembers(tenantId, group.id, { take: 10 })
+          ).members.map((m) => m.user_id),
+        );
+
+      // The group was renamed since the caller read it: nothing is written.
+      const stale = { name: "Old name" };
+      expect(
+        await groups.update(tenantId, group.id, { name: "Mine" }, stale),
+      ).toBe(false);
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          { name: "Mine" },
+          { remove: ["auth0|kept"], add: ["auth0|new"] },
+          stale,
+        ),
+      ).toBe(false);
+      expect((await groups.get(tenantId, group.id))?.name).toBe("Seen");
+      expect(await memberIds()).toEqual(["auth0|kept"]);
+      // An external id the group does not have does not match either.
+      expect(
+        await groups.update(
+          tenantId,
+          group.id,
+          { name: "Mine" },
+          { name: "Seen", external_id: "ext-1" },
+        ),
+      ).toBe(false);
+
+      // A matching condition (no external id = none) writes as usual.
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          { name: "Mine", external_id: "ext-2" },
+          { remove: ["auth0|kept"], add: ["auth0|new"] },
+          { name: "Seen" },
+        ),
+      ).toBe(true);
+      expect(await memberIds()).toEqual(["auth0|new"]);
+      expect(
+        await groups.update(
+          tenantId,
+          group.id,
+          { name: "Final" },
+          { name: "Mine", external_id: "ext-2" },
+        ),
+      ).toBe(true);
+      expect((await groups.get(tenantId, group.id))?.name).toBe("Final");
+    });
+
     it("removes a group with its members and role assignments", async () => {
       const { data, groups, userGroups, groupRoles, tenantId } = await init();
       const group = await groups.create(tenantId, { name: "Temp" });

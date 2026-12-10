@@ -10,6 +10,7 @@ import {
   Group,
   GroupInsert,
   GroupMemberChanges,
+  GroupWriteCondition,
   GroupRolesAdapter,
   GroupsAdapter,
   GroupUpdate,
@@ -201,6 +202,30 @@ async function withConflict<T>(write: () => Promise<T>): Promise<T> {
 }
 
 /** Add members inside `trx`, skipping the ones already present. */
+/** Update the group row, only while it matches `condition` when given. */
+async function updateGroupRow(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  group_id: string,
+  updates: GroupUpdate,
+  condition: GroupWriteCondition | undefined,
+): Promise<boolean> {
+  let query = trx
+    .updateTable("groups")
+    .set(groupUpdateValues(updates))
+    .where("tenant_id", "=", tenant_id)
+    .where("id", "=", group_id);
+  if (condition) {
+    query = query.where("name", "=", condition.name);
+    query =
+      condition.external_id === undefined
+        ? query.where("external_id", "is", null)
+        : query.where("external_id", "=", condition.external_id);
+  }
+  const result = await query.executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
+}
+
 async function insertMembers(
   trx: Kysely<Database>,
   tenant_id: string,
@@ -282,19 +307,25 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       group_id: string,
       updates: GroupUpdate,
       members: GroupMemberChanges,
+      condition?: GroupWriteCondition,
     ): Promise<boolean> {
       return withConflict(() =>
         inTransaction(db, async (trx) => {
           // The update comes first: it locks the group row (MySQL) until the
-          // transaction ends, so a concurrent delete cannot slip in before
-          // the member writes, and a missing group writes nothing.
-          const updated = await trx
-            .updateTable("groups")
-            .set(groupUpdateValues(updates))
-            .where("tenant_id", "=", tenant_id)
-            .where("id", "=", group_id)
-            .executeTakeFirst();
-          if (Number(updated.numUpdatedRows) === 0) return false;
+          // transaction ends, so a concurrent delete or rename cannot slip in
+          // before the member writes, and a missing or changed group writes
+          // nothing.
+          if (
+            !(await updateGroupRow(
+              trx,
+              tenant_id,
+              group_id,
+              updates,
+              condition,
+            ))
+          ) {
+            return false;
+          }
           await deleteMembers(trx, tenant_id, group_id, members.remove ?? []);
           await insertMembers(trx, tenant_id, group_id, members.add ?? []);
           return true;
@@ -378,18 +409,13 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       tenant_id: string,
       group_id: string,
       updates: GroupUpdate,
+      condition?: GroupWriteCondition,
     ): Promise<boolean> {
-      const result = await withConflict(() =>
+      return withConflict(() =>
         queuedWrite(db, (trx) =>
-          trx
-            .updateTable("groups")
-            .set(groupUpdateValues(updates))
-            .where("tenant_id", "=", tenant_id)
-            .where("id", "=", group_id)
-            .executeTakeFirst(),
+          updateGroupRow(trx, tenant_id, group_id, updates, condition),
         ),
       );
-      return Number(result.numUpdatedRows) > 0;
     },
 
     async remove(tenant_id: string, group_id: string): Promise<boolean> {

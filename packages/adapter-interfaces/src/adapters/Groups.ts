@@ -19,6 +19,16 @@ export interface ListGroupsResponse extends Totals {
 }
 
 /** Membership changes written together with a group. */
+/**
+ * The attributes a conditional group write expects to find: the write is
+ * applied only while the group still has exactly this name and external id
+ * (`undefined` = none), so a concurrent rename makes it resolve false.
+ */
+export interface GroupWriteCondition {
+  name: string;
+  external_id?: string;
+}
+
 export interface GroupMemberChanges {
   /** User ids to add; existing members are left as they are. */
   add?: string[];
@@ -51,13 +61,15 @@ export interface GroupsAdapter {
     params?: ListGroupsParams,
   ): Promise<ListGroupsResponse>;
   /**
-   * Update a group. Resolves false when it does not exist. Throws an
-   * HTTPException 409 on a name or external id conflict, as `create` does.
+   * Update a group. Resolves false when it does not exist, or no longer
+   * matches `condition`. Throws an HTTPException 409 on a name or external id
+   * conflict, as `create` does.
    */
   update(
     tenantId: string,
     groupId: string,
     updates: GroupUpdate,
+    condition?: GroupWriteCondition,
   ): Promise<boolean>;
   /**
    * Remove a group together with its memberships and role assignments, in one
@@ -78,12 +90,14 @@ export interface GroupsAdapter {
    * Update a group's attributes and change its members in one atomic write
    * (one batch on D1): all of it is stored or none of it. Always bumps
    * `updated_at`. Resolves false, writing nothing, when the group does not
-   * exist when the write starts. Errors as {@link update}.
+   * exist when the write runs, or no longer matches `condition`. Errors as
+   * {@link update}.
    */
   updateWithMembers(
     tenantId: string,
     groupId: string,
     updates: GroupUpdate,
     members: GroupMemberChanges,
+    condition?: GroupWriteCondition,
   ): Promise<boolean>;
 }

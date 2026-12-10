@@ -48,7 +48,7 @@ describe("group writes on a batch-capable driver (D1)", () => {
       ),
     ).rejects.toMatchObject({ status: 409 });
     expect(batch).toHaveBeenCalledTimes(1);
-    // Update, remove, add.
+    // Remove, add, update.
     expect(batch.mock.calls[0]?.[0]).toHaveLength(3);
 
     const members = await userGroups.listMembers("t1", group.id, { take: 10 });
@@ -116,5 +116,37 @@ describe("group writes on a batch-capable driver (D1)", () => {
     ).toBe(false);
     const stray = await userGroups.listMembers("t1", group.id, { take: 10 });
     expect(stray.members).toEqual([]);
+  });
+
+  it("writes nothing in the batch when the group was renamed meanwhile", async () => {
+    const { data, db, batch } = await setupD1();
+    const groups = data.groups!;
+    const userGroups = data.userGroups!;
+    const group = await groups.create("t1", { name: "Seen" });
+    await userGroups.assign("t1", group.id, ["auth0|kept"]);
+    enableBatch(db, batch);
+
+    // A concurrent rename lands between the caller's read and the batch.
+    enableBatch(
+      db,
+      vi.fn(async (statements: Promise<unknown>[]) => {
+        await db.run(
+          sql`update groups set name = 'Other' where tenant_id = 't1' and id = ${group.id}`,
+        );
+        return batch(statements);
+      }),
+    );
+    expect(
+      await groups.updateWithMembers(
+        "t1",
+        group.id,
+        { name: "Mine" },
+        { remove: ["auth0|kept"], add: ["auth0|new"] },
+        { name: "Seen" },
+      ),
+    ).toBe(false);
+    const members = await userGroups.listMembers("t1", group.id, { take: 10 });
+    expect(members.members.map((m) => m.user_id)).toEqual(["auth0|kept"]);
+    expect((await groups.get("t1", group.id))?.name).toBe("Other");
   });
 });
