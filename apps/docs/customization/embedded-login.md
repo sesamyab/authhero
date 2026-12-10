@@ -45,9 +45,10 @@ carries `Content-Security-Policy: frame-ancestors 'none'`.
   must be on the origin that owns the iframe: that origin is where the
   messages are posted.
 - The application resolves to the widget-based login (`/u2`), the default:
-  its `client_metadata.universal_login_version` is not `"1"`, and if it has
-  no override, the tenant flag `flags.universal_login_version` is not `"1"`
-  either. See [Login version](./login-version.md).
+  either its `client_metadata.universal_login_version` is `"2"`, or it has no
+  `"1"`/`"2"` override and the tenant flag `flags.universal_login_version` is
+  not `"1"`. Any other override value follows the tenant flag. See
+  [Login version](./login-version.md).
 - The application is a public client using PKCE. The authorization code is
   delivered to browser JavaScript, so there is no client secret.
 

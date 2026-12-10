@@ -14,7 +14,7 @@ Device-flow and `/connect` logins always use `/u2`.
 Since the deprecation release the classic login only runs for a tenant or application explicitly pinned to `"1"`. When it does:
 
 - AuthHero logs a warning once per tenant per worker: `[authhero] Tenant <id> is using the deprecated classic login at /u, which is removed in 1.0.`
-- Every `/u` response carries an [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html) `Deprecation` header with the deprecation date (`@1796860800`, 10 December 2026).
+- `/u` page and form responses (not the CSS and JavaScript assets) carry an [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html) `Deprecation` header with the deprecation date (`@1796860800`, 10 December 2026).
 
 Search your logs for that warning to find the tenants that still need to move.
 

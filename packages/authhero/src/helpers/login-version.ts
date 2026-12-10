@@ -30,14 +30,18 @@ export function resolveLoginRoutePrefix(client: ClientLike): LoginRoutePrefix {
  */
 export const CLASSIC_LOGIN_DEPRECATION_HEADER = "@1796860800";
 
+// Bounded so the set can't grow without limit in a long-lived isolate.
+const MAX_WARNED_TENANTS = 1000;
 const warnedTenants = new Set<string>();
 
 /**
  * Logs, once per tenant per isolate, that a request was served by the
- * deprecated classic login at /u.
+ * deprecated classic login at /u. Pass only a tenant id that has been
+ * validated (e.g. through a loaded login session).
  */
 export function warnClassicLoginUsed(tenantId: string) {
   if (warnedTenants.has(tenantId)) return;
+  if (warnedTenants.size >= MAX_WARNED_TENANTS) warnedTenants.clear();
   warnedTenants.add(tenantId);
   console.warn(
     `[authhero] Tenant ${tenantId} is using the deprecated classic login at /u, which is removed in 1.0. Clear flags.universal_login_version and client_metadata.universal_login_version (or set them to "2") to move to /u2. See https://docs.authhero.net/customization/login-version`,
