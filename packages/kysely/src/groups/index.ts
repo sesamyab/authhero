@@ -37,27 +37,54 @@ function chunk<T>(values: T[], size: number): T[][] {
 let savepointCounter = 0;
 
 /**
+ * The tail of each open transaction's savepoint queue. Every adapter built in
+ * one `data.transaction` shares its transaction object, so this orders all of
+ * that transaction's group writes.
+ */
+const savepointQueues = new WeakMap<Kysely<Database>, Promise<void>>();
+
+/**
  * Run `fn` atomically. Outside a transaction it opens one. Inside the
  * caller's (adapters built in `data.transaction`; Kysely cannot nest
  * transactions) it runs behind a savepoint, so a failed write rolls back
  * every earlier statement of `fn` even when the caller catches the error and
  * commits the rest of its transaction.
+ *
+ * Savepoints of one transaction run one at a time: a caller awaiting two
+ * writes concurrently would otherwise interleave them, and rolling back the
+ * first savepoint would undo (and release) the second write's as well.
  */
 async function inTransaction<T>(
   db: Kysely<Database>,
   fn: (trx: Kysely<Database>) => Promise<T>,
 ): Promise<T> {
   if (!db.isTransaction) return db.transaction().execute(fn);
+
+  const previous = savepointQueues.get(db) ?? Promise.resolve();
+  let finished: () => void = () => {};
+  const turn = new Promise<void>((resolve) => {
+    finished = resolve;
+  });
+  savepointQueues.set(
+    db,
+    previous.then(() => turn),
+  );
+  await previous;
+
   const name = sql.raw(`groups_sp_${++savepointCounter}`);
-  await sql`savepoint ${name}`.execute(db);
   try {
-    const result = await fn(db);
-    await sql`release savepoint ${name}`.execute(db);
-    return result;
-  } catch (error) {
-    await sql`rollback to savepoint ${name}`.execute(db);
-    await sql`release savepoint ${name}`.execute(db);
-    throw error;
+    await sql`savepoint ${name}`.execute(db);
+    try {
+      const result = await fn(db);
+      await sql`release savepoint ${name}`.execute(db);
+      return result;
+    } catch (error) {
+      await sql`rollback to savepoint ${name}`.execute(db);
+      await sql`release savepoint ${name}`.execute(db);
+      throw error;
+    }
+  } finally {
+    finished();
   }
 }
 

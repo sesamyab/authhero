@@ -40,4 +40,43 @@ describe("kysely groups inside a caller's transaction", () => {
     const roles = await data.groupRoles!.listRoles(TENANT, group.id);
     expect(roles.roles.map((r) => r.id)).toEqual([role.id]);
   });
+
+  it("runs concurrent group writes in one transaction one savepoint at a time", async () => {
+    const { data, db } = await getTestServer();
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const blocked = await data.groups!.create(TENANT, { name: "Blocked" });
+    const other = await data.groups!.create(TENANT, { name: "Other" });
+    await data.userGroups!.assign(TENANT, blocked.id, ["auth0|kept"]);
+
+    await sql`create trigger block_group_delete before delete on groups
+      when old.id = ${sql.lit(blocked.id)}
+      begin select raise(abort, 'group delete blocked'); end`.execute(db);
+
+    let results: PromiseSettledResult<boolean>[] = [];
+    await data.transaction(async (trx) => {
+      // Not awaited one by one: both writes are in flight together.
+      results = await Promise.allSettled([
+        trx.groups!.remove(TENANT, blocked.id),
+        trx.userGroups!.assign(TENANT, other.id, ["auth0|added"]),
+      ]);
+    });
+    await sql`drop trigger block_group_delete`.execute(db);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+    // The failed removal is undone and the concurrent write is kept.
+    const kept = await data.userGroups!.listMembers(TENANT, blocked.id, {
+      take: 10,
+    });
+    expect(kept.members.map((m) => m.user_id)).toEqual(["auth0|kept"]);
+    const added = await data.userGroups!.listMembers(TENANT, other.id, {
+      take: 10,
+    });
+    expect(added.members.map((m) => m.user_id)).toEqual(["auth0|added"]);
+  });
 });
