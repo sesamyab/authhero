@@ -41,7 +41,11 @@ export interface EffectivePermission {
 }
 
 export interface EffectivePermissionsParams {
-  /** Resource server identifier the permissions are for. */
+  /**
+   * Resource server identifier the permissions are for. Compared exactly:
+   * rows stored under an identifier that differs only by case must not be
+   * returned.
+   */
   audience: string;
   /**
    * The token's organization. Assignments are read for `""` (tenant-level)

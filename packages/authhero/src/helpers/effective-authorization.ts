@@ -150,7 +150,16 @@ export async function resolveUserPermissionNames(
       userId,
       { audience, organizationId },
     );
-    return [...new Set(permissions.map((p) => p.permission_name))];
+    // Audiences compare exactly. An adapter on a case-insensitive collation
+    // may also return rows stored under another spelling; drop them so this
+    // path grants exactly what the per-role path below does.
+    return [
+      ...new Set(
+        permissions
+          .filter((p) => p.resource_server_identifier === audience)
+          .map((p) => p.permission_name),
+      ),
+    ];
   }
 
   const names = new Set<string>();

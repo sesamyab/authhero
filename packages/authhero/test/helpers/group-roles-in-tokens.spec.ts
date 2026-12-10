@@ -9,6 +9,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { calculateScopesAndPermissions } from "../../src/helpers/scopes-permissions";
 import { postUserLoginHook } from "../../src/hooks";
+import { resolveUserPermissionNames } from "../../src/helpers/effective-authorization";
 import { Bindings, Variables } from "../../src/types";
 import { getTestServer } from "./test-server";
 
@@ -251,5 +252,40 @@ describe("group roles in event.authorization.roles", () => {
     // Organization roles (editor-a, editor-b) are not listed, as for direct
     // organization roles.
     expect(roles).toEqual(["direct-role", "viewer"]);
+  });
+});
+
+describe("single-statement permission resolution", () => {
+  it("ignores rows whose audience differs only by case", async () => {
+    const { env } = await getTestServer();
+    await seed(env);
+    const userGroups = env.data.userGroups;
+    const listEffectivePermissions =
+      userGroups?.listEffectivePermissions?.bind(userGroups);
+    if (!userGroups || !listEffectivePermissions) {
+      throw new Error("listEffectivePermissions missing");
+    }
+    // What a case-insensitive collation (MySQL) returns for an assignment
+    // stored under another spelling of the audience.
+    const data: DataAdapters = {
+      ...env.data,
+      userGroups: {
+        ...userGroups,
+        listEffectivePermissions: async (tenantId, userId, params) => [
+          ...(await listEffectivePermissions(tenantId, userId, params)),
+          {
+            resource_server_identifier: AUDIENCE.toUpperCase(),
+            permission_name: "write:other-spelling",
+          },
+        ],
+      },
+    };
+
+    const names = await resolveUserPermissionNames(data, {
+      tenantId: TENANT_ID,
+      userId: MEMBER,
+      audience: AUDIENCE,
+    });
+    expect(names.sort()).toEqual(["read:a", "read:direct"]);
   });
 });

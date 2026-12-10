@@ -527,12 +527,17 @@ export function createUserGroupsAdapter(
             .where("up.resource_server_identifier", "=", audience),
         )
         .execute();
-      return rows.map((row) => ({
-        resource_server_identifier: row.resource_server_identifier,
-        permission_name: row.permission_name,
-        ...(row.role_id ? { role_id: row.role_id } : {}),
-        ...(row.group_id ? { group_id: row.group_id } : {}),
-      }));
+      // MySQL compares the audience with the table's case-insensitive
+      // collation, so rows stored under another spelling of the identifier
+      // match too. Keep only exact matches, as the per-role path does.
+      return rows
+        .filter((row) => row.resource_server_identifier === audience)
+        .map((row) => ({
+          resource_server_identifier: row.resource_server_identifier,
+          permission_name: row.permission_name,
+          ...(row.role_id ? { role_id: row.role_id } : {}),
+          ...(row.group_id ? { group_id: row.group_id } : {}),
+        }));
     },
   };
 }
