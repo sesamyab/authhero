@@ -605,6 +605,35 @@ async function hasAttributes(
   );
 }
 
+/**
+ * Release the group's held operations whose attributes are on the group:
+ * their requests wrote them but could not release the job. Run before writing
+ * new attributes, which would otherwise erase that evidence and leave the
+ * accepted membership change to time out.
+ */
+export async function releasePublishedOperations(
+  data: DataAdapters,
+  tenantId: string,
+  groupId: string,
+): Promise<void> {
+  const rows = data.tenantOperationRows;
+  if (!rows || !data.tenantOperations) return;
+  for (const operation of await unfinishedGroupOperations(
+    data,
+    tenantId,
+    groupId,
+  )) {
+    if (operation.current_step) continue;
+    const input = parseInput(operation);
+    if (!input?.publish || input.total === undefined) continue;
+    const staged = await rows.countByStatus(operation.id);
+    if (staged.total < input.total) continue;
+    if (await hasAttributes(data, tenantId, groupId, input.publish)) {
+      await releaseMembershipChanges(data, operation.id, input.total);
+    }
+  }
+}
+
 export async function advanceScimGroupMembers(
   data: DataAdapters,
   operationId: string,

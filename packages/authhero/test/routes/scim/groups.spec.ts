@@ -801,6 +801,53 @@ describe("SCIM /Groups endpoints", () => {
       });
     });
 
+    it("completes the job when a later rename overwrites its attributes", async () => {
+      const { app, env, token, group, url, body } = await setupStaged();
+      const operations = env.data.tenantOperations!;
+      const { update } = operations;
+      // Every release fails while the first request (and its kick) runs.
+      operations.update = async (id, changes) => {
+        if (changes.current_step?.startsWith("0/")) {
+          throw new Error("release failed");
+        }
+        return update(id, changes);
+      };
+      try {
+        const first = await app.request(
+          url,
+          { method: "PATCH", headers: headers(token), body: body("Renamed A") },
+          env,
+        );
+        expect(first.status).toBe(204);
+      } finally {
+        operations.update = update;
+      }
+      expect(await operationStatuses(env)).toEqual(["pending"]);
+
+      // An attribute-only rename arrives before any sweep.
+      const second = await app.request(
+        url,
+        {
+          method: "PATCH",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [PATCH_URN],
+            Operations: [
+              { op: "replace", path: "displayName", value: "Renamed B" },
+            ],
+          }),
+        },
+        env,
+      );
+      expect(second.status).toBe(204);
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Renamed B",
+      );
+
+      await resumeScimGroupMemberships(env.data);
+      expect(await operationStatuses(env)).toEqual(["succeeded"]);
+    });
+
     it("does not work off a held job until it is released", async () => {
       const { env, connection, group } = await setupStaged();
       const users = [];

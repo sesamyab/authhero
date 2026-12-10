@@ -81,6 +81,7 @@ import {
   stageMembershipChanges,
   releaseMembershipChanges,
   abandonMembershipChanges,
+  releasePublishedOperations,
   type GroupAttributes,
   supportsStaging,
   unfinishedGroupOperations,
@@ -912,6 +913,20 @@ async function stageMemberWrite(
 }
 
 /**
+ * A held membership job is released once the group has the attributes its
+ * request wrote. A rename would erase that evidence, so release such jobs
+ * first; when that fails the request fails before it writes anything.
+ */
+async function releaseBeforeRename(
+  s: ScimGroupContext,
+  groupId: string,
+  updates: GroupUpdate,
+): Promise<void> {
+  if (Object.keys(updates).length === 0) return;
+  await releasePublishedOperations(s.data, s.tenant_id, groupId);
+}
+
+/**
  * Reject a rename or external id change that would collide with another group
  * of the connection, before membership planning can cancel queued work. The
  * write itself still enforces uniqueness (a concurrent writer is a 409 too).
@@ -1539,6 +1554,7 @@ export function createScimApi(config: AuthHeroConfig) {
     };
 
     // Everything that can reject the request runs before anything is written.
+    await releaseBeforeRename(s, group.id, updates);
     await assertGroupAttributesFree(s, group.id, updates);
     const write = await planMemberSteps(s, group, steps);
     await updateGroupWithMembers(ctx, s, group, updates, write);
@@ -1571,6 +1587,7 @@ export function createScimApi(config: AuthHeroConfig) {
     };
 
     // Everything that can reject the request runs before anything is written.
+    await releaseBeforeRename(s, group.id, updates);
     await assertGroupAttributesFree(s, group.id, updates);
     const write = await planMemberSteps(s, group, patch.memberSteps);
     await updateGroupWithMembers(ctx, s, group, updates, write);
