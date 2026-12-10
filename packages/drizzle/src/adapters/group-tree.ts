@@ -8,9 +8,8 @@ import {
 } from "@authhero/adapter-interfaces";
 import { groupClosure, groupRoles, groups, userGroups } from "../schema/sqlite";
 import {
-  runAtomic,
   runAtomicWrites,
-  type AtomicStatementList,
+  type AtomicWrite,
   type WriteStatement,
 } from "./atomic";
 import type { DrizzleDb } from "./types";
@@ -20,9 +19,10 @@ import type { DrizzleDb } from "./types";
  *
  * `groups.parent_id` is the source of truth; `group_closure` holds every
  * (ancestor, descendant) pair with its distance, including a depth-0
- * self-row per group. Every change is one atomic call (a D1 `batch()`; a
- * move goes through `runAtomicWrites`, so on better-sqlite3 its transaction
- * never yields and a failed move can't roll back another request's write),
+ * self-row per group. Every change is one atomic call (a D1 `batch()`;
+ * moves and removals go through `runAtomicWrites`, so on better-sqlite3 their
+ * transaction never yields and a failed one can't roll back another
+ * request's write),
  * and every statement in it reads the current state rather than values read
  * earlier, so the batch is correct however requests interleave.
  *
@@ -285,7 +285,7 @@ export async function removeGroup(
       ? sql`(${column} = ${groupId} OR ${column} IN ${subtree(tenantId, groupId)})`
       : sql`${column} = ${groupId}`;
 
-  const statements: AtomicStatementList = [
+  const statements: [AtomicWrite, ...AtomicWrite[]] = [
     db
       .delete(userGroups)
       .where(
@@ -296,12 +296,14 @@ export async function removeGroup(
       .where(
         sql`${groupRoles.tenant_id} = ${tenantId} AND ${inSubtree(sql`${groupRoles.group_id}`)}`,
       ),
-    db
-      .delete(groups)
-      .where(
-        sql`${groups.tenant_id} = ${tenantId} AND ${inSubtree(sql`${groups.id}`)}`,
-      )
-      .returning({ id: groups.id }),
+    {
+      rows: db
+        .delete(groups)
+        .where(
+          sql`${groups.tenant_id} = ${tenantId} AND ${inSubtree(sql`${groups.id}`)}`,
+        )
+        .returning({ id: groups.id }),
+    },
     // Last: the statements above read the subtree from the closure.
     db
       .delete(groupClosure)
@@ -320,7 +322,9 @@ export async function removeGroup(
 
   let results: unknown[];
   try {
-    results = await runAtomic(db, statements);
+    // Synchronous on better-sqlite3, like a move: a delete the child guard
+    // blocks can't roll back another request's write.
+    results = await runAtomicWrites(db, statements);
   } catch (error) {
     if (!recursive && isNotNullViolation(error)) {
       throw new HTTPException(409, { message: groupTreeMessages.hasChildren });

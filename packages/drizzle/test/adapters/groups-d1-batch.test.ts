@@ -296,6 +296,39 @@ describe("group writes on a driver without batch()", () => {
     expect((await groups.get("t1", a.id))?.parent_id).toBeUndefined();
   });
 
+  it("keeps a direct write that ran while a blocked group deletion failed", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    const parent = await groups.create("t1", { name: "Parent" });
+    const child = await groups.create("t1", { name: "Child" });
+    await groups.setParent!("t1", child.id, parent.id);
+
+    // As above, for a non-recursive delete the child guard refuses.
+    let direct: Promise<string> | undefined;
+    const run = db.run.bind(db);
+    Object.assign(db, {
+      run: (query: Parameters<typeof run>[0]) => {
+        direct ??= Promise.resolve().then(
+          async () => (await data.roles.create("t1", { name: "R" })).id,
+        );
+        return run(query);
+      },
+    });
+
+    await expect(groups.remove("t1", parent.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    const roleId = await direct;
+    expect(roleId).toBeDefined();
+    expect(await data.roles.get("t1", roleId!)).not.toBeNull();
+    expect(await groups.get("t1", parent.id)).not.toBeNull();
+
+    // The returned rows still tell a deleted group from a missing one.
+    expect(await groups.remove("t1", child.id)).toBe(true);
+    expect(await groups.remove("t1", child.id)).toBe(false);
+  });
+
   it("keeps a direct write that ran while a single-statement group write failed", async () => {
     const { data, db } = getTestServer();
     await data.tenants.create({ id: "t1", name: "Tenant 1" });
