@@ -218,6 +218,13 @@
       "when": 1796807494936,
       "tag": "0030_branding_powered_by_logo_link",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796848552328,
+      "tag": "0031_groups",
+      "breakpoints": true
     }
   ]
 }

@@ -45,6 +45,9 @@ import { GrantsAdapter } from "./Grants";
 import { UserActivityAdapter } from "./UserActivity";
 import { UserPermissionsAdapter } from "./UserPermissions";
 import { RolesAdapter } from "./Roles";
+import { GroupsAdapter } from "./Groups";
+import { UserGroupsAdapter } from "./UserGroups";
+import { GroupRolesAdapter } from "./GroupRoles";
 import { UserRolesAdapter } from "./UserRoles";
 import { OrganizationsAdapter } from "./Organizations";
 import { OrganizationConnectionsAdapter } from "./OrganizationConnections";
@@ -163,6 +166,15 @@ export interface DataAdapters {
   userActivity?: UserActivityAdapter;
   userPermissions: UserPermissionsAdapter;
   roles: RolesAdapter;
+  /**
+   * Optional user groups (#1883): groups, their members and the roles
+   * assigned to them. Members inherit the group's roles in tokens. When the
+   * three are not all set, the group management routes answer 501 and token
+   * issuance ignores groups.
+   */
+  groups?: GroupsAdapter;
+  userGroups?: UserGroupsAdapter;
+  groupRoles?: GroupRolesAdapter;
   sessions: SessionsAdapter;
   stats?: StatsAdapter;
   /**
@@ -287,6 +299,9 @@ export * from "./ClientGrants";
 export * from "./ClientRegistrationTokens";
 export * from "./Keys";
 export * from "./RolePermissions";
+export * from "./Groups";
+export * from "./UserGroups";
+export * from "./GroupRoles";
 export * from "./UserPermissions";
 export * from "./UserRoles";
 export * from "./Organizations";

@@ -17,3 +17,4 @@ export * from "./unique-violation";
 export * from "./storage-key";
 export * from "./self-service-sso-rows";
 export * from "./credentials";
+export * from "./group-rows";

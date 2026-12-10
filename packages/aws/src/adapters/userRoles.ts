@@ -9,6 +9,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { userRoleKeys, roleKeys } from "../keys";
+import { queryAllScopePartitions } from "../scope-partitions";
 import {
   putItem,
   deleteItem,
@@ -40,26 +41,22 @@ function toRole(item: RoleItem): Role {
 
 /**
  * Every role assignment the user holds, across the tenant-level partition and
- * all organization partitions. Items written before GSI1 was populated are not
- * in the index; the tenant-level partition is read directly and merged in so
- * those still show up.
+ * all organization partitions. See queryAllScopePartitions for how items
+ * written before GSI1 was populated are still found.
  */
 async function listAllScopes(
   ctx: DynamoDBContext,
   tenantId: string,
   userId: string,
 ): Promise<UserRoleItem[]> {
-  const [indexed, tenantLevel] = await Promise.all([
-    queryAllItems<UserRoleItem>(ctx, userRoleKeys.gsi1pk(tenantId, userId), {
-      indexName: "GSI1",
-      skPrefix: userRoleKeys.skPrefix(),
-    }),
-    queryAllItems<UserRoleItem>(ctx, userRoleKeys.pk(tenantId, userId), {
-      skPrefix: userRoleKeys.skPrefix(),
-    }),
-  ]);
+  const items = await queryAllScopePartitions<UserRoleItem>(
+    ctx,
+    tenantId,
+    userId,
+    userRoleKeys,
+  );
   const byKey = new Map<string, UserRoleItem>();
-  for (const item of [...indexed, ...tenantLevel]) {
+  for (const item of items) {
     // Tuple identity: ids may contain any separator.
     byKey.set(JSON.stringify([item.role_id, item.organization_id ?? ""]), item);
   }

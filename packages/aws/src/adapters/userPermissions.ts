@@ -11,10 +11,10 @@ import {
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { userPermissionKeys } from "../keys";
+import { queryAllScopePartitions } from "../scope-partitions";
 import {
   putItem,
   deleteItem,
-  queryAllItems,
   queryWithPagination,
   stripDynamoDBFields,
   removeNullProperties,
@@ -87,32 +87,22 @@ function parseTupleCursor(raw: string): ScopeTuple | null {
 /**
  * Every assignment the user holds, across the tenant-level partition and all
  * organization partitions, ordered by (resource server, permission,
- * organization).
- *
- * Items written before GSI1 was populated are not in the index. The
- * tenant-level partition is read directly and merged in, so those still show
- * up; organization-scoped items from before that change appear once they are
- * written again.
+ * organization). See queryAllScopePartitions for how items written before
+ * GSI1 was populated are still found.
  */
 async function listAllScopes(
   ctx: DynamoDBContext,
   tenantId: string,
   userId: string,
 ): Promise<UserPermissionItem[]> {
-  const [indexed, tenantLevel] = await Promise.all([
-    queryAllItems<UserPermissionItem>(
-      ctx,
-      userPermissionKeys.gsi1pk(tenantId, userId),
-      { indexName: "GSI1", skPrefix: userPermissionKeys.skPrefix() },
-    ),
-    queryAllItems<UserPermissionItem>(
-      ctx,
-      userPermissionKeys.pk(tenantId, userId),
-      { skPrefix: userPermissionKeys.skPrefix() },
-    ),
-  ]);
+  const items = await queryAllScopePartitions<UserPermissionItem>(
+    ctx,
+    tenantId,
+    userId,
+    userPermissionKeys,
+  );
   const byKey = new Map<string, UserPermissionItem>();
-  for (const item of [...indexed, ...tenantLevel]) {
+  for (const item of items) {
     byKey.set(JSON.stringify(scopeTuple(item)), item);
   }
   return [...byKey.values()].sort((a, b) =>

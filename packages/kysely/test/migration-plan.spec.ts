@@ -66,7 +66,7 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last eight migrations are rolled back together: a pending migration
+    // The last nine migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
@@ -77,6 +77,7 @@ describe("planMigrations", () => {
       "2026-12-07T12:00:00_branding_powered_by_logo",
       "2026-12-09T12:00:00_branding_powered_by_logo_dark",
       "2026-12-10T12:00:00_branding_powered_by_logo_link",
+      "2026-12-11T12:00:00_groups",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -111,8 +112,19 @@ describe("planMigrations", () => {
       expect(await columns()).not.toContain(column);
     }
 
+    for (const table of ["groups", "user_groups", "group_roles"]) {
+      expect(output).toMatch(
+        new RegExp(`create table if not exists "${table}"`, "i"),
+      );
+      expect(await tableNames(db)).not.toContain(table);
+    }
+    expect(output).toMatch(/create unique index "groups_connection_name_uq"/i);
+
     // The real run still applies it afterwards.
     await migrateToLatest(db, false);
+    for (const table of ["groups", "user_groups", "group_roles"]) {
+      expect(await tableNames(db)).toContain(table);
+    }
     for (const column of ["name", "created_by", "source"]) {
       expect(await columns()).toContain(column);
     }
@@ -130,6 +142,25 @@ describe("2026-11-20T12:00:00_self_service_sso", () => {
     await expect(
       migrations["2026-11-20T12:00:00_self_service_sso"].up(db),
     ).resolves.toBeUndefined();
+    await db.destroy();
+  });
+});
+
+describe("2026-12-11T12:00:00_groups", () => {
+  it("can be rolled back and re-run when its tables and indexes already exist", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const name = "2026-12-11T12:00:00_groups";
+    await expect(migrations[name].up(db)).resolves.toBeUndefined();
+
+    await migrations[name].down(db);
+    for (const table of ["groups", "user_groups", "group_roles"]) {
+      expect(await tableNames(db)).not.toContain(table);
+    }
+    await migrations[name].up(db);
+    expect(await columnNames(db, "group_roles")).toEqual(
+      expect.arrayContaining(["group_id", "role_id", "organization_id"]),
+    );
     await db.destroy();
   });
 });

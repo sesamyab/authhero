@@ -36,6 +36,11 @@ import { createFormsAdapter } from "./forms";
 import { createResourceServersAdapter } from "./resourceServers";
 import { createRolesAdapter } from "./roles";
 import { rolePermissions } from "./role-permissions";
+import {
+  createGroupsAdapter,
+  createUserGroupsAdapter,
+  createGroupRolesAdapter,
+} from "./groups";
 import { createGrantsAdapter } from "./grants";
 import { createUserPermissionsAdapter } from "./user-permissions/adapter";
 import { createUserRolesAdapter } from "./user-roles/adapter";
@@ -125,6 +130,9 @@ export default function createAdapters(
     userPermissions: createUserPermissionsAdapter(db),
     userRoles: createUserRolesAdapter(db),
     roles: createRolesAdapter(db),
+    groups: createGroupsAdapter(db),
+    userGroups: createUserGroupsAdapter(db),
+    groupRoles: createGroupRolesAdapter(db),
     sessions: createSessionsAdapter(db),
     sessionCleanup: createSessionCleanup(db),
     tenants: createTenantsAdapter(db),
