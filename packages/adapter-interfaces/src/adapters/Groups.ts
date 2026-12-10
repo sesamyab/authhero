@@ -18,6 +18,14 @@ export interface ListGroupsResponse extends Totals {
   groups: Group[];
 }
 
+/** Membership changes written together with a group. */
+export interface GroupMemberChanges {
+  /** User ids to add; existing members are left as they are. */
+  add?: string[];
+  /** User ids to remove; ids that are not members are ignored. */
+  remove?: string[];
+}
+
 /**
  * User groups (#1883). Optional on `DataAdapters`; the group routes answer
  * 501 when it is missing.
@@ -56,4 +64,26 @@ export interface GroupsAdapter {
    * atomic write. Resolves false when it did not exist.
    */
   remove(tenantId: string, groupId: string): Promise<boolean>;
+  /**
+   * Create a group with its first members in one atomic write (one batch on
+   * D1): the group and its memberships are stored together or not at all.
+   * Errors as {@link create}.
+   */
+  createWithMembers(
+    tenantId: string,
+    group: GroupInsert,
+    userIds: string[],
+  ): Promise<Group>;
+  /**
+   * Update a group's attributes and change its members in one atomic write
+   * (one batch on D1): all of it is stored or none of it. Always bumps
+   * `updated_at`. Resolves false, writing nothing, when the group does not
+   * exist when the write starts. Errors as {@link update}.
+   */
+  updateWithMembers(
+    tenantId: string,
+    groupId: string,
+    updates: GroupUpdate,
+    members: GroupMemberChanges,
+  ): Promise<boolean>;
 }

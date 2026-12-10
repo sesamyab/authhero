@@ -9,6 +9,7 @@ import {
   likeContains,
   type Group,
   type GroupInsert,
+  type GroupMemberChanges,
   type GroupRolesAdapter,
   type GroupsAdapter,
   type GroupUpdate,
@@ -89,32 +90,147 @@ const groupKeyset = {
   sortOrder: "asc" as const,
 };
 
+/** The row of a new group; throws a 400 when type and connection disagree. */
+function newGroupRow(
+  tenantId: string,
+  params: GroupInsert,
+): typeof groups.$inferSelect {
+  const scopeError = groupScopeError(params);
+  if (scopeError) throw new HTTPException(400, { message: scopeError });
+  const now = new Date().toISOString();
+  return {
+    tenant_id: tenantId,
+    id: params.id || generateGroupId(),
+    type: params.type || "tenant",
+    connection_id: params.connection_id || "",
+    external_id: params.external_id ?? null,
+    name: params.name,
+    description: params.description ?? null,
+    metadata: groupMetadataToRow(params.metadata),
+    parent_id: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+function groupUpdateValues(
+  updates: GroupUpdate,
+): Partial<typeof groups.$inferInsert> {
+  const values: Partial<typeof groups.$inferInsert> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.name !== undefined) values.name = updates.name;
+  if (updates.description !== undefined) {
+    values.description = updates.description;
+  }
+  if (updates.external_id !== undefined) {
+    values.external_id = updates.external_id;
+  }
+  if (updates.metadata !== undefined) {
+    values.metadata = groupMetadataToRow(updates.metadata);
+  }
+  return values;
+}
+
+/** Run a group write, turning a uniqueness violation into the 409. */
+async function withConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict();
+    throw error;
+  }
+}
+
+function memberInserts(
+  db: DrizzleDb,
+  tenantId: string,
+  groupId: string,
+  userIds: string[],
+) {
+  const now = new Date().toISOString();
+  return chunk([...new Set(userIds)], INSERT_CHUNK).map((ids) =>
+    db
+      .insert(userGroups)
+      .values(
+        ids.map((user_id) => ({
+          tenant_id: tenantId,
+          user_id,
+          group_id: groupId,
+          created_at: now,
+        })),
+      )
+      .onConflictDoNothing(),
+  );
+}
+
+function memberDeletes(
+  db: DrizzleDb,
+  tenantId: string,
+  groupId: string,
+  userIds: string[],
+) {
+  return chunk([...new Set(userIds)], DELETE_CHUNK).map((ids) =>
+    db
+      .delete(userGroups)
+      .where(
+        and(
+          eq(userGroups.tenant_id, tenantId),
+          eq(userGroups.group_id, groupId),
+          inArray(userGroups.user_id, ids),
+        ),
+      ),
+  );
+}
+
 export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
   return {
     async create(tenantId: string, params: GroupInsert): Promise<Group> {
-      const scopeError = groupScopeError(params);
-      if (scopeError) throw new HTTPException(400, { message: scopeError });
-      const now = new Date().toISOString();
-      const row = {
-        tenant_id: tenantId,
-        id: params.id || generateGroupId(),
-        type: params.type || "tenant",
-        connection_id: params.connection_id || "",
-        external_id: params.external_id ?? null,
-        name: params.name,
-        description: params.description ?? null,
-        metadata: groupMetadataToRow(params.metadata),
-        parent_id: null,
-        created_at: now,
-        updated_at: now,
-      };
-      try {
-        await db.insert(groups).values(row);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw conflict();
-        throw error;
-      }
+      const row = newGroupRow(tenantId, params);
+      await withConflict(() => db.insert(groups).values(row));
       return groupFromRow(row);
+    },
+
+    // One atomic batch; members come before the group row, so a conflict on
+    // the group also undoes them.
+    async createWithMembers(
+      tenantId: string,
+      params: GroupInsert,
+      userIds: string[],
+    ): Promise<Group> {
+      const row = newGroupRow(tenantId, params);
+      const statements = toStatementList<AtomicStatementList[number]>([
+        ...memberInserts(db, tenantId, row.id, userIds),
+        db.insert(groups).values(row),
+      ]);
+      if (statements) await withConflict(() => runAtomic(db, statements));
+      return groupFromRow(row);
+    },
+
+    // One atomic batch: member removals, additions, then the group update.
+    // Existence is checked before the batch (D1 cannot branch inside one).
+    async updateWithMembers(
+      tenantId: string,
+      groupId: string,
+      updates: GroupUpdate,
+      members: GroupMemberChanges,
+    ): Promise<boolean> {
+      const existing = await db
+        .select({ id: groups.id })
+        .from(groups)
+        .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
+        .get();
+      if (!existing) return false;
+      const statements = toStatementList<AtomicStatementList[number]>([
+        ...memberDeletes(db, tenantId, groupId, members.remove ?? []),
+        ...memberInserts(db, tenantId, groupId, members.add ?? []),
+        db
+          .update(groups)
+          .set(groupUpdateValues(updates))
+          .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId))),
+      ]);
+      if (statements) await withConflict(() => runAtomic(db, statements));
+      return true;
     },
 
     async get(tenantId: string, groupId: string): Promise<Group | null> {
@@ -200,30 +316,14 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       groupId: string,
       updates: GroupUpdate,
     ): Promise<boolean> {
-      const values: Partial<typeof groups.$inferInsert> = {
-        updated_at: new Date().toISOString(),
-      };
-      if (updates.name !== undefined) values.name = updates.name;
-      if (updates.description !== undefined) {
-        values.description = updates.description;
-      }
-      if (updates.external_id !== undefined) {
-        values.external_id = updates.external_id;
-      }
-      if (updates.metadata !== undefined) {
-        values.metadata = groupMetadataToRow(updates.metadata);
-      }
-      try {
-        const result = await db
+      const result = await withConflict(() =>
+        db
           .update(groups)
-          .set(values)
+          .set(groupUpdateValues(updates))
           .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
-          .returning({ id: groups.id });
-        return result.length > 0;
-      } catch (error) {
-        if (isUniqueViolation(error)) throw conflict();
-        throw error;
-      }
+          .returning({ id: groups.id }),
+      );
+      return result.length > 0;
     },
 
     async remove(tenantId: string, groupId: string): Promise<boolean> {
@@ -258,21 +358,8 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
 export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
   return {
     async assign(tenantId: string, groupId: string, userIds: string[]) {
-      const now = new Date().toISOString();
       const statements = toStatementList(
-        chunk([...new Set(userIds)], INSERT_CHUNK).map((ids) =>
-          db
-            .insert(userGroups)
-            .values(
-              ids.map((user_id) => ({
-                tenant_id: tenantId,
-                user_id,
-                group_id: groupId,
-                created_at: now,
-              })),
-            )
-            .onConflictDoNothing(),
-        ),
+        memberInserts(db, tenantId, groupId, userIds),
       );
       if (statements) await runAtomic(db, statements);
       return true;
@@ -280,17 +367,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
 
     async remove(tenantId: string, groupId: string, userIds: string[]) {
       const statements = toStatementList(
-        chunk([...new Set(userIds)], DELETE_CHUNK).map((ids) =>
-          db
-            .delete(userGroups)
-            .where(
-              and(
-                eq(userGroups.tenant_id, tenantId),
-                eq(userGroups.group_id, groupId),
-                inArray(userGroups.user_id, ids),
-              ),
-            ),
-        ),
+        memberDeletes(db, tenantId, groupId, userIds),
       );
       if (statements) await runAtomic(db, statements);
       return true;

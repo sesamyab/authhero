@@ -1,0 +1,77 @@
+import { describe, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { getTestServer } from "../helpers/test-server";
+
+// D1 has no interactive transactions: data.transaction runs its callback
+// without one, and only a single db.batch() is atomic. Patching `batch` onto
+// the drizzle db makes the adapters take that path; this fake runs the batch
+// atomically on SQLite, as D1 does, so a failing statement undoes the rest.
+async function setupD1() {
+  const { data, db } = getTestServer();
+  await data.tenants.create({ id: "t1", name: "Tenant 1" });
+  const batch = vi.fn(async (statements: Promise<unknown>[]) => {
+    await db.run(sql`BEGIN`);
+    try {
+      const results: unknown[] = [];
+      for (const statement of statements) results.push(await statement);
+      await db.run(sql`COMMIT`);
+      return results;
+    } catch (error) {
+      await db.run(sql`ROLLBACK`);
+      throw error;
+    }
+  });
+  return { data, db, batch };
+}
+
+function enableBatch(db: object, batch: unknown) {
+  Object.assign(db, { batch });
+}
+
+describe("group writes on a batch-capable driver (D1)", () => {
+  it("updates a group and its members in one batch, all or nothing", async () => {
+    const { data, db, batch } = await setupD1();
+    const groups = data.groups!;
+    const userGroups = data.userGroups!;
+    const group = await groups.create("t1", { name: "Before" });
+    await groups.create("t1", { name: "Taken" });
+    await userGroups.assign("t1", group.id, ["auth0|kept", "auth0|old"]);
+    enableBatch(db, batch);
+
+    // The rename conflicts, after the member writes in the same batch.
+    await expect(
+      groups.updateWithMembers(
+        "t1",
+        group.id,
+        { name: "Taken" },
+        { remove: ["auth0|old"], add: ["auth0|new"] },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(batch).toHaveBeenCalledTimes(1);
+    // Remove, add, update.
+    expect(batch.mock.calls[0]?.[0]).toHaveLength(3);
+
+    const members = await userGroups.listMembers("t1", group.id, { take: 10 });
+    expect(members.members.map((m) => m.user_id).sort()).toEqual([
+      "auth0|kept",
+      "auth0|old",
+    ]);
+    expect((await groups.get("t1", group.id))?.name).toBe("Before");
+  });
+
+  it("creates a group with its members in one batch, all or nothing", async () => {
+    const { data, db, batch } = await setupD1();
+    const groups = data.groups!;
+    await groups.create("t1", { name: "Taken" });
+    enableBatch(db, batch);
+
+    const id = "grp_d1conflictxxxxxxxxx";
+    await expect(
+      groups.createWithMembers("t1", { id, name: "Taken" }, ["auth0|a"]),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(await groups.get("t1", id)).toBeNull();
+    const stray = await data.userGroups!.listMembers("t1", id, { take: 10 });
+    expect(stray.members).toEqual([]);
+  });
+});

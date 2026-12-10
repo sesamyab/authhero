@@ -9,6 +9,7 @@ import {
   likeContains,
   Group,
   GroupInsert,
+  GroupMemberChanges,
   GroupRolesAdapter,
   GroupsAdapter,
   GroupUpdate,
@@ -137,32 +138,149 @@ async function insertIgnoringDuplicates<Row>(
   }
 }
 
+/** The row of a new group; throws a 400 when type and connection disagree. */
+function newGroupRow(
+  tenant_id: string,
+  params: GroupInsert,
+): Database["groups"] {
+  const scopeError = groupScopeError(params);
+  if (scopeError) throw new HTTPException(400, { message: scopeError });
+  const now = new Date().toISOString();
+  return {
+    tenant_id,
+    id: params.id || generateGroupId(),
+    type: params.type || "tenant",
+    connection_id: params.connection_id || "",
+    external_id: params.external_id ?? null,
+    name: params.name,
+    description: params.description ?? null,
+    metadata: groupMetadataToRow(params.metadata),
+    parent_id: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+function groupUpdateValues(updates: GroupUpdate): Partial<Database["groups"]> {
+  const values: Partial<Database["groups"]> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.name !== undefined) values.name = updates.name;
+  if (updates.description !== undefined) {
+    values.description = updates.description;
+  }
+  if (updates.external_id !== undefined) {
+    values.external_id = updates.external_id;
+  }
+  if (updates.metadata !== undefined) {
+    values.metadata = groupMetadataToRow(updates.metadata);
+  }
+  return values;
+}
+
+/** Run a group write, turning a uniqueness violation into the 409. */
+async function withConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict();
+    throw error;
+  }
+}
+
+/** Add members inside `trx`, skipping the ones already present. */
+async function insertMembers(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  group_id: string,
+  userIds: string[],
+): Promise<void> {
+  const now = new Date().toISOString();
+  for (const ids of chunk([...new Set(userIds)], CHUNK)) {
+    const existing = await trx
+      .selectFrom("user_groups")
+      .select("user_id")
+      .where("tenant_id", "=", tenant_id)
+      .where("group_id", "=", group_id)
+      .where("user_id", "in", ids)
+      .execute();
+    const present = new Set(existing.map((row) => row.user_id));
+    await insertIgnoringDuplicates(
+      ids
+        .filter((user_id) => !present.has(user_id))
+        .map((user_id) => ({ tenant_id, user_id, group_id, created_at: now })),
+      (rows) => trx.insertInto("user_groups").values(rows).execute(),
+    );
+  }
+}
+
+async function deleteMembers(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  group_id: string,
+  userIds: string[],
+): Promise<void> {
+  for (const ids of chunk([...new Set(userIds)], CHUNK)) {
+    await trx
+      .deleteFrom("user_groups")
+      .where("tenant_id", "=", tenant_id)
+      .where("group_id", "=", group_id)
+      .where("user_id", "in", ids)
+      .execute();
+  }
+}
+
 export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
   return {
     async create(tenant_id: string, params: GroupInsert): Promise<Group> {
-      const scopeError = groupScopeError(params);
-      if (scopeError) throw new HTTPException(400, { message: scopeError });
-      const now = new Date().toISOString();
-      const row = {
-        tenant_id,
-        id: params.id || generateGroupId(),
-        type: params.type || "tenant",
-        connection_id: params.connection_id || "",
-        external_id: params.external_id ?? null,
-        name: params.name,
-        description: params.description ?? null,
-        metadata: groupMetadataToRow(params.metadata),
-        parent_id: null,
-        created_at: now,
-        updated_at: now,
-      };
-      try {
-        await db.insertInto("groups").values(row).execute();
-      } catch (error) {
-        if (isUniqueViolation(error)) throw conflict();
-        throw error;
-      }
+      const row = newGroupRow(tenant_id, params);
+      await withConflict(() => db.insertInto("groups").values(row).execute());
       return groupFromRow(row);
+    },
+
+    // Members are written before the group row, so a conflict on the group
+    // also undoes them.
+    async createWithMembers(
+      tenant_id: string,
+      params: GroupInsert,
+      userIds: string[],
+    ): Promise<Group> {
+      const row = newGroupRow(tenant_id, params);
+      await withConflict(() =>
+        inTransaction(db, async (trx) => {
+          await insertMembers(trx, tenant_id, row.id, userIds);
+          await trx.insertInto("groups").values(row).execute();
+        }),
+      );
+      return groupFromRow(row);
+    },
+
+    async updateWithMembers(
+      tenant_id: string,
+      group_id: string,
+      updates: GroupUpdate,
+      members: GroupMemberChanges,
+    ): Promise<boolean> {
+      return withConflict(() =>
+        inTransaction(db, async (trx) => {
+          const existing = await trx
+            .selectFrom("groups")
+            .select("id")
+            .where("tenant_id", "=", tenant_id)
+            .where("id", "=", group_id)
+            .executeTakeFirst();
+          if (!existing) return false;
+          await deleteMembers(trx, tenant_id, group_id, members.remove ?? []);
+          await insertMembers(trx, tenant_id, group_id, members.add ?? []);
+          await trx
+            .updateTable("groups")
+            .set(groupUpdateValues(updates))
+            .where("tenant_id", "=", tenant_id)
+            .where("id", "=", group_id)
+            .execute();
+          return true;
+        }),
+      );
     },
 
     async get(tenant_id: string, group_id: string): Promise<Group | null> {
@@ -242,31 +360,15 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       group_id: string,
       updates: GroupUpdate,
     ): Promise<boolean> {
-      const values: Partial<Database["groups"]> = {
-        updated_at: new Date().toISOString(),
-      };
-      if (updates.name !== undefined) values.name = updates.name;
-      if (updates.description !== undefined) {
-        values.description = updates.description;
-      }
-      if (updates.external_id !== undefined) {
-        values.external_id = updates.external_id;
-      }
-      if (updates.metadata !== undefined) {
-        values.metadata = groupMetadataToRow(updates.metadata);
-      }
-      try {
-        const result = await db
+      const result = await withConflict(() =>
+        db
           .updateTable("groups")
-          .set(values)
+          .set(groupUpdateValues(updates))
           .where("tenant_id", "=", tenant_id)
           .where("id", "=", group_id)
-          .executeTakeFirst();
-        return Number(result.numUpdatedRows) > 0;
-      } catch (error) {
-        if (isUniqueViolation(error)) throw conflict();
-        throw error;
-      }
+          .executeTakeFirst(),
+      );
+      return Number(result.numUpdatedRows) > 0;
     },
 
     async remove(tenant_id: string, group_id: string): Promise<boolean> {
@@ -297,44 +399,16 @@ export function createUserGroupsAdapter(
 ): UserGroupsAdapter {
   return {
     async assign(tenant_id: string, group_id: string, userIds: string[]) {
-      const now = new Date().toISOString();
-      await inTransaction(db, async (trx) => {
-        for (const ids of chunk([...new Set(userIds)], CHUNK)) {
-          const existing = await trx
-            .selectFrom("user_groups")
-            .select("user_id")
-            .where("tenant_id", "=", tenant_id)
-            .where("group_id", "=", group_id)
-            .where("user_id", "in", ids)
-            .execute();
-          const present = new Set(existing.map((row) => row.user_id));
-          await insertIgnoringDuplicates(
-            ids
-              .filter((user_id) => !present.has(user_id))
-              .map((user_id) => ({
-                tenant_id,
-                user_id,
-                group_id,
-                created_at: now,
-              })),
-            (rows) => trx.insertInto("user_groups").values(rows).execute(),
-          );
-        }
-      });
+      await inTransaction(db, (trx) =>
+        insertMembers(trx, tenant_id, group_id, userIds),
+      );
       return true;
     },
 
     async remove(tenant_id: string, group_id: string, userIds: string[]) {
-      await inTransaction(db, async (trx) => {
-        for (const ids of chunk([...new Set(userIds)], CHUNK)) {
-          await trx
-            .deleteFrom("user_groups")
-            .where("tenant_id", "=", tenant_id)
-            .where("group_id", "=", group_id)
-            .where("user_id", "in", ids)
-            .execute();
-        }
-      });
+      await inTransaction(db, (trx) =>
+        deleteMembers(trx, tenant_id, group_id, userIds),
+      );
       return true;
     },
 
