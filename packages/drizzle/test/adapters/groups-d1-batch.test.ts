@@ -38,7 +38,7 @@ describe("group writes on a batch-capable driver (D1)", () => {
     await userGroups.assign("t1", group.id, ["auth0|kept", "auth0|old"]);
     enableBatch(db, batch);
 
-    // The rename conflicts, after the member writes in the same batch.
+    // The rename conflicts; the member writes in the same batch are undone.
     await expect(
       groups.updateWithMembers(
         "t1",
@@ -48,7 +48,7 @@ describe("group writes on a batch-capable driver (D1)", () => {
       ),
     ).rejects.toMatchObject({ status: 409 });
     expect(batch).toHaveBeenCalledTimes(1);
-    // Remove, add, update.
+    // Update, remove, add.
     expect(batch.mock.calls[0]?.[0]).toHaveLength(3);
 
     const members = await userGroups.listMembers("t1", group.id, { take: 10 });
@@ -72,6 +72,49 @@ describe("group writes on a batch-capable driver (D1)", () => {
     expect(batch).toHaveBeenCalledTimes(1);
     expect(await groups.get("t1", id)).toBeNull();
     const stray = await data.userGroups!.listMembers("t1", id, { take: 10 });
+    expect(stray.members).toEqual([]);
+  });
+
+  it("adds no members to a group deleted just before the batch", async () => {
+    const { data, db, batch } = await setupD1();
+    const groups = data.groups!;
+    const userGroups = data.userGroups!;
+    const group = await groups.create("t1", { name: "Team" });
+    enableBatch(db, batch);
+
+    // With the group in place the batch writes everything.
+    expect(
+      await groups.updateWithMembers(
+        "t1",
+        group.id,
+        { name: "Renamed" },
+        { add: ["auth0|first"] },
+      ),
+    ).toBe(true);
+    expect((await groups.get("t1", group.id))?.name).toBe("Renamed");
+
+    // A concurrent DELETE lands between the caller's request and the batch.
+    enableBatch(
+      db,
+      vi.fn(async (statements: Promise<unknown>[]) => {
+        await db.run(
+          sql`delete from user_groups where tenant_id = 't1' and group_id = ${group.id}`,
+        );
+        await db.run(
+          sql`delete from groups where tenant_id = 't1' and id = ${group.id}`,
+        );
+        return batch(statements);
+      }),
+    );
+    expect(
+      await groups.updateWithMembers(
+        "t1",
+        group.id,
+        { name: "Late" },
+        { add: ["auth0|late"] },
+      ),
+    ).toBe(false);
+    const stray = await userGroups.listMembers("t1", group.id, { take: 10 });
     expect(stray.members).toEqual([]);
   });
 });
