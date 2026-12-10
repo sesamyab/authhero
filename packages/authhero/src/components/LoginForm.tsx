@@ -24,6 +24,8 @@ export interface LoginFormProps {
   state: string;
   email: string;
   client: EnrichedClient;
+  /** The database connection the login session names, if any. */
+  connection?: string;
   className?: string;
   showCodeOption?: boolean;
 }
@@ -35,10 +37,14 @@ const LoginForm: FC<LoginFormProps> = ({
   state,
   email,
   client,
+  connection,
   className,
   showCodeOption = true,
 }) => {
-  const showForgotPassword = !isSelfServiceChangePasswordDisabled(client);
+  const showForgotPassword = !isSelfServiceChangePasswordDisabled(
+    client,
+    connection,
+  );
   // Extract theme and branding colors (theme overrides branding)
   const primaryColor =
     theme?.colors?.primary_button || branding?.colors?.primary || "#0066cc";

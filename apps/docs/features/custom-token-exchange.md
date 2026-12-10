@@ -208,14 +208,14 @@ Actions run in a sandbox without `require`, so they can't load `jose` or other p
 
 ## Errors
 
-| Situation                                                                                | Response                                                               |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| No profile for the `subject_token_type`                                                  | `400 invalid_request` "Unsupported subject_token_type"                 |
-| Application lacks the flag, or is third-party                                            | `400 unauthorized_client`                                              |
-| Confidential application without valid credentials                                       | `401 invalid_client`                                                   |
-| Subject token fails verification, or the action rejects it                               | `400 invalid_request` "Invalid subject token"                          |
-| Too many invalid subject tokens from one IP                                              | `429 too_many_attempts` (only when a rate-limit adapter is configured) |
-| A validate-registration or pre-registration hook, action or webhook refuses the new user | `400 access_denied`, with the refusal reason as `error_description`    |
+| Situation                                                                                                   | Response                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| No profile for the `subject_token_type`                                                                     | `400 invalid_request` "Unsupported subject_token_type"                 |
+| Application lacks the flag, or is third-party                                                               | `400 unauthorized_client`                                              |
+| Confidential application without valid credentials                                                          | `401 invalid_client`                                                   |
+| Subject token fails verification, or the action rejects it                                                  | `400 invalid_request` "Invalid subject token"                          |
+| Too many invalid subject tokens from one IP                                                                 | `429 too_many_attempts` (only when a rate-limit adapter is configured) |
+| A validate-registration hook, action or webhook, or a pre-registration hook or action, refuses the new user | `400 access_denied`, with the refusal reason as `error_description`    |
 
 The reason a subject token was rejected is written to the tenant logs as a **Failed Exchange Custom Token** (`fecte`) entry and is never returned to the caller. Successful exchanges are logged as `secte`.
 

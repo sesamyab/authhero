@@ -18,10 +18,12 @@ type Props = {
   email: string;
   state: string;
   client: EnrichedClient;
+  /** The database connection the login session names, if any. */
+  connection?: string;
 };
 
 const EnterPasswordPage: FC<Props> = (params) => {
-  const { error, theme, branding, email, state, client } = params;
+  const { error, theme, branding, email, state, client, connection } = params;
 
   const loginLinkParams = new URLSearchParams({
     state,
@@ -56,7 +58,7 @@ const EnterPasswordPage: FC<Props> = (params) => {
             <Icon className="text-xs" name="arrow-right" />
           </Button>
         </FormComponent>
-        {!isSelfServiceChangePasswordDisabled(client) && (
+        {!isSelfServiceChangePasswordDisabled(client, connection) && (
           <a
             href={`/u/forgot-password?${loginLinkParams.toString()}`}
             className="text-primary hover:underline mb-4"

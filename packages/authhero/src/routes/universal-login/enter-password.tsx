@@ -45,6 +45,7 @@ const getRoot = defineRoute({
         email={loginSession.authParams.username}
         state={state}
         client={client}
+        connection={loginSession.authParams.connection}
       />,
     );
   },
@@ -133,6 +134,7 @@ const postRoot = defineRoute({
             error={i18next.t("invalid_password")}
             state={state}
             client={client}
+            connection={loginSession.authParams.connection}
           />,
           400,
         );
@@ -157,6 +159,7 @@ const postRoot = defineRoute({
           error={customException.message || "An unknown error occurred."}
           state={state}
           client={client}
+          connection={loginSession.authParams.connection}
         />,
         customException.code ? 400 : 500, // 400 for known auth errors, 500 otherwise
       );

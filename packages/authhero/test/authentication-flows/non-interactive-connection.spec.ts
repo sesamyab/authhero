@@ -340,6 +340,10 @@ describe("non-interactive database connections", () => {
     ).toBe(200);
     await u2ForgotPassword("serverOnlyClient", "server-user@example.com");
     await u2ForgotPassword("serverFirstClient", "server-user@example.com");
+    // An unknown address on a client without another database connection
+    // creates no user either.
+    await u2ForgotPassword("serverOnlyClient", "unknown@example.com");
+    expect(await usersWithEmail("unknown@example.com")).toEqual([]);
 
     expect(getSentEmails()).toEqual([]);
     expect(await env.data.passwords.get("tenantId", userId)).toBeNull();
@@ -394,6 +398,32 @@ describe("disable_self_service_change_password", () => {
       ).$get({ query: { state } });
       expect(response.status).toBe(200);
       expect((await response.text()).includes("reset-password/request")).toBe(
+        expected,
+      );
+    }
+  });
+});
+
+describe("disable_self_service_change_password per connection", () => {
+  it("follows the connection the login session names on the classic password page", async () => {
+    // Two regular database connections; only the default one has the flag.
+    const server = await setup({
+      serverDbOptions: {},
+      loginDbOptions: { disable_self_service_change_password: true },
+    });
+    const universalClient = testClient(server.universalApp, server.env);
+
+    for (const [query, expected] of [
+      [{}, false],
+      [{ connection: SERVER_DB }, true],
+    ] as const) {
+      const state = await server.startLogin("loginFirstClient", query);
+      await server.setUsername(state, "someone@example.com");
+      const response = await universalClient["enter-password"].$get({
+        query: { state },
+      });
+      expect(response.status).toBe(200);
+      expect((await response.text()).includes("/u/forgot-password")).toBe(
         expected,
       );
     }

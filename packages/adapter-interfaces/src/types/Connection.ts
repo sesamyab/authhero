@@ -79,10 +79,10 @@ export const connectionOptionsSchema = z.object({
   // /dbconnections/change_password for this connection.
   disable_self_service_change_password: z.boolean().optional(),
   // Database connections only. Users of a non-interactive connection are
-  // created and managed by server-side flows (custom token exchange, actions,
-  // the Management API) and signed in through session transfer. The
-  // connection is never offered for password login, signup or password
-  // reset, and /authorize?connection=<it> is rejected.
+  // created and managed by server-side flows (custom token exchange, including
+  // its action profiles, and the Management API) and signed in through session
+  // transfer. The connection is never offered for password login, signup or
+  // password reset, and /authorize?connection=<it> is rejected.
   non_interactive: z.boolean().optional(),
   // Brute force protection
   brute_force_protection: z.boolean().optional(),

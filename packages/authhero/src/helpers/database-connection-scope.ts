@@ -221,7 +221,9 @@ export function resolveClientDatabaseConnectionName(
  */
 export function isSelfServiceChangePasswordDisabled(
   client: { connections: Connection[] },
-  requested?: string,
+  // Required so a caller can't silently fall back to the client's default
+  // when the login session names another connection.
+  requested: string | undefined,
 ): boolean {
   try {
     return (

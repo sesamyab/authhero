@@ -72,6 +72,36 @@ describe("auth0 migration: password fallback", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not migrate a password login into a non-interactive connection", async () => {
+    const { oauthApp, env } = await makeMigrationServer();
+    const connection = await env.data.connections.get(
+      TENANT_ID,
+      "Username-Password-Authentication",
+    );
+    await env.data.connections.update(
+      TENANT_ID,
+      "Username-Password-Authentication",
+      { options: { ...connection?.options, non_interactive: true } },
+    );
+
+    const response = await testClient(oauthApp, env).co.authenticate.$post({
+      json: {
+        client_id: CLIENT_ID,
+        credential_type: "http://auth0.com/oauth/grant-type/password-realm",
+        realm: REALM,
+        username: "migrated@example.com",
+        password: "UpstreamPassword!",
+      },
+    });
+
+    expect(response.status).not.toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const { users } = await env.data.users.list(TENANT_ID, {
+      q: "email:migrated@example.com",
+    });
+    expect(users).toEqual([]);
+  });
+
   it("creates a local user + password on first login when upstream accepts", async () => {
     fetchSpy
       .mockResolvedValueOnce(

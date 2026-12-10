@@ -171,7 +171,7 @@ When `disable_sign_ups` is enabled:
 - Signups via SMS/phone (not email-based, so not restricted)
 - Signups when a user with the same verified email already exists (account linking)
 - User creation via Management API (admin operations bypass signup restrictions)
-- User creation via [Custom Token Exchange](./custom-token-exchange) and actions
+- User creation via [Custom Token Exchange](./custom-token-exchange)
 - Login attempts for existing users
 
 **Important:** The `disable_sign_ups` setting only applies to **email-based** authentication methods. SMS/phone-based signups are not restricted because they don't use email addresses and follow a different validation flow.
@@ -179,7 +179,7 @@ When `disable_sign_ups` is enabled:
 ### Use Cases
 
 1. **Invite-Only Applications**
-   - Block public signups and create invited users ahead of time with the Management API (or use organization invitations)
+   - Block public signups and create invited users ahead of time with the Management API. Organization invitations also need the invited user to exist while signup is disabled.
 2. **Account Linking**
    - User signs up with email/password
    - Later tries to sign in with Google using the same email
@@ -284,7 +284,10 @@ await clients.update("tenant-id", "client-id", {
 // 2. Create the invited user with the Management API
 await fetch("/api/v2/users", {
   method: "POST",
-  headers: { authorization: `Bearer ${managementToken}` },
+  headers: {
+    authorization: `Bearer ${managementToken}`,
+    "Content-Type": "application/json",
+  },
   body: JSON.stringify({
     email: "invited@example.com",
     connection: "Username-Password-Authentication",

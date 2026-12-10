@@ -52,6 +52,7 @@ import { findConnectionByName } from "../utils/connections";
 import { attemptUpstreamPasswordFallback } from "./auth0-migration";
 import { resolvePrimaryUser } from "../helpers/users";
 import {
+  isNonInteractiveConnection,
   isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
 } from "../helpers/database-connection-scope";
@@ -410,7 +411,10 @@ export async function passwordGrant(
     const realmDbConnection =
       databaseConnection ??
       (await findConnectionByName(ctx, client.tenant.id, connectionName));
-    if (realmDbConnection?.options?.import_mode === true) {
+    if (
+      realmDbConnection?.options?.import_mode === true &&
+      !isNonInteractiveConnection(realmDbConnection)
+    ) {
       const migrated = await attemptUpstreamPasswordFallback({
         ctx,
         client,
@@ -854,6 +858,12 @@ export async function requestPasswordReset(
   // Auth0's `disable_self_service_change_password`: no reset credential is
   // issued for this connection. Stop silently so the page reads the same.
   if (targetConnection?.options?.disable_self_service_change_password) {
+    return;
+  }
+
+  // A client whose only database connections are non-interactive has no
+  // connection to reset a password in (or to create a user in below).
+  if (!targetConnection && client.non_interactive_connections?.length) {
     return;
   }
 
