@@ -126,7 +126,7 @@ assigned to one of the user's groups) is either **tenant-level** or tied to
 | Grant                     | Token without an organization | Token for organization A                     | Token for organization B |
 | ------------------------- | ----------------------------- | -------------------------------------------- | ------------------------ |
 | Tenant-level              | Included                      | Included                                     | Included                 |
-| Scoped to organization A  | Not included                  | Included, if the user is a member of A        | Not included             |
+| Scoped to organization A  | Not included                  | Included, if the user may access A ¹          | Not included             |
 
 - A **tenant-level** grant applies in every context, including organization
   tokens.
@@ -136,6 +136,11 @@ assigned to one of the user's groups) is either **tenant-level** or tied to
   [Access to every organization](/entities/identity/organizations#access-to-every-organization)).
   Organization tokens already require that.
 - The rule is the same for direct permissions, direct roles and group roles.
+
+¹ A member of A, or a user allowed into every organization. Such a user gets
+their organization-A grants (for example through a group) in A's tokens and
+in `event.authorization.roles` without being a member, so an organization
+grant is not proof of membership.
 
 ::: info Differences from Auth0
 Auth0's documentation is ambiguous about whether permissions and roles

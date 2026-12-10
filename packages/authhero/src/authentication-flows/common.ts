@@ -1607,6 +1607,8 @@ export async function createFrontChannelAuthResponse(
   // The organization of this login, resolved once: the tokens issued here
   // (implicit and hybrid responses) and the post-login Actions both use it,
   // so an Action never sees an organization's roles that the tokens lack.
+  // An organization that doesn't exist is refused here (400), before any
+  // hook runs or token is signed.
   const organization =
     params.organization ??
     (await resolveRequestedOrganization(

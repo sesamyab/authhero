@@ -164,8 +164,14 @@ login's scope:
   groups.
 - For an organization login, also that organization's roles, assigned to the
   user as a member or to one of the user's groups within the organization.
-  Other organizations' roles are never listed, and neither are the
-  organization's roles when the user is not a member.
+  Other organizations' roles are never listed. The organization's roles are
+  only listed when the user may get tokens for it: as a member, or through
+  the global `access:all_organizations` permission (or `admin:organizations`
+  with the tenant flag), see
+  [Access to every organization](/entities/identity/organizations#access-to-every-organization).
+  Such a user's organization assignments, for example through a group, are
+  listed without membership, so an organization role in this list is not
+  proof that the user is a member.
 
 These are the roles token issuance draws permissions from, resolved by the
 same code under the same scope rule. The list doesn't depend on the audience,

@@ -155,7 +155,9 @@ export type HookEvent = {
      * a role whose permissions are all for another API adds nothing to this
      * login's access token. Tenant-level roles,
      * assigned directly or through groups, plus for an organization login
-     * that organization's roles. Deduplicated, sorted by name.
+     * that organization's roles when the user may get tokens for it (a
+     * member, or a user allowed into every organization: an organization
+     * role is not proof of membership). Deduplicated, sorted by name.
      */
     roles: string[];
     /**

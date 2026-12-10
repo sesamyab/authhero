@@ -441,7 +441,10 @@ describe("front-channel completion of an organization login", () => {
   // session's authParams to createFrontChannelAuthResponse without a resolved
   // organization. The tokens of an implicit response and the Actions must
   // still use the same organization.
-  async function complete(userId: string) {
+  async function complete(
+    userId: string,
+    options: { organization?: string; allOrganizations?: boolean } = {},
+  ) {
     const seen: unknown[] = [];
     const server = await getTestServer();
     const { env } = server;
@@ -451,6 +454,20 @@ describe("front-channel completion of an organization login", () => {
         seen.push(event.authorization);
       },
     };
+    if (options.allOrganizations) {
+      // Global access:all_organizations on the Management API: skips the
+      // membership check for every organization.
+      await env.data.userPermissions.create(
+        TENANT_ID,
+        userId,
+        {
+          user_id: userId,
+          resource_server_identifier: "urn:authhero:management",
+          permission_name: "access:all_organizations",
+        },
+        "",
+      );
+    }
     const client = await getEnrichedClient(env, "clientId");
     const user = await env.data.users.get(TENANT_ID, userId);
     if (!user) throw new Error("seeded user missing");
@@ -461,7 +478,7 @@ describe("front-channel completion of an organization login", () => {
       audience: AUDIENCE,
       redirect_uri: "http://example.com/callback",
       nonce: "nonce",
-      organization: orgA.id,
+      organization: options.organization ?? orgA.id,
     };
     const loginSession = await env.data.loginSessions.create(TENANT_ID, {
       expires_at: new Date(Date.now() + 300_000).toISOString(),
@@ -518,6 +535,25 @@ describe("front-channel completion of an organization login", () => {
     ]);
     expect(authorization.roles.map(permissionOf).sort()).toEqual(permissions);
   });
+
+  it.each([
+    ["a member", false],
+    ["a user allowed into every organization", true],
+  ])(
+    "refuses an organization that doesn't exist for %s before the Actions run",
+    async (_case, allOrganizations) => {
+      const { response, seen } = await complete(MEMBER, {
+        organization: "does-not-exist",
+        allOrganizations,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "invalid_request",
+        error_description: "Organization 'does-not-exist' not found",
+      });
+      expect(seen).toEqual([]);
+    },
+  );
 
   it("refuses a user who is not a member before the Actions run", async () => {
     const { response, seen } = await complete(OUTSIDER);
