@@ -4,6 +4,7 @@ import type {
   RolePermissionList,
   UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
+import type { RoleAssignment } from "../types/Hooks";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
@@ -187,6 +188,79 @@ export async function resolveUserRoles(
     listGroupRoles(data, params),
   ]);
   return [...direct.flat(), ...inherited];
+}
+
+/** `event.authorization` for a post-login action. */
+export interface LoginAuthorization {
+  /**
+   * Names of the roles in effect for the login (Auth0's shape): the roles
+   * whose permissions reach the login's tokens. Deduplicated, sorted by name.
+   */
+  roles: string[];
+  /**
+   * AuthHero extension: one entry per assignment behind `roles`, so a role
+   * reached two ways appears twice. Sorted by organization, name, role id,
+   * source (direct first) and group id.
+   */
+  role_assignments: RoleAssignment[];
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function assignmentKey(assignment: RoleAssignment): string {
+  return JSON.stringify([
+    assignment.organization_id,
+    assignment.id,
+    assignment.group_id ?? "",
+  ]);
+}
+
+/**
+ * Shape resolved roles (see `resolveUserRoles`) as `event.authorization`.
+ * Pure, so the order and deduplication rules are fixed in one place.
+ */
+export function toLoginAuthorization(
+  roles: EffectiveRoleSummary[],
+): LoginAuthorization {
+  const byKey = new Map<string, RoleAssignment>();
+  for (const role of roles) {
+    const base = {
+      id: role.id,
+      name: role.name || role.id,
+      organization_id: role.organization_id,
+    };
+    const assignment: RoleAssignment = role.group_id
+      ? { ...base, source: "group", group_id: role.group_id }
+      : { ...base, source: "direct" };
+    byKey.set(assignmentKey(assignment), assignment);
+  }
+  const role_assignments = [...byKey.values()].sort(
+    (a, b) =>
+      compareStrings(a.organization_id, b.organization_id) ||
+      compareStrings(a.name, b.name) ||
+      compareStrings(a.id, b.id) ||
+      compareStrings(a.source, b.source) ||
+      compareStrings(a.group_id ?? "", b.group_id ?? ""),
+  );
+  const names = [...new Set(role_assignments.map((a) => a.name))].sort(
+    compareStrings,
+  );
+  return { roles: names, role_assignments };
+}
+
+/**
+ * `event.authorization` for a login: the roles of `resolveUserRoles` under
+ * the login's organization, the same resolution token issuance uses for the
+ * permissions of the login's tokens. Pass `organizationId` only when the user
+ * may get tokens for that organization (see `userCanAccessOrganization`).
+ */
+export async function resolveLoginAuthorization(
+  data: DataAdapters,
+  params: ResolveParams,
+): Promise<LoginAuthorization> {
+  return toLoginAuthorization(await resolveUserRoles(data, params));
 }
 
 /**

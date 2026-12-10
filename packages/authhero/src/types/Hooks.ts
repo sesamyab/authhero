@@ -114,6 +114,25 @@ export type HookRequest = {
   url: string;
 };
 
+/**
+ * AuthHero extension to Auth0's `event.authorization`: one role assignment
+ * behind `event.authorization.roles` and where it comes from. Auth0 has no
+ * such field. More optional fields may be added later (e.g. for nested
+ * groups); action code should ignore fields it does not know.
+ */
+export interface RoleAssignment {
+  /** The role's id. */
+  id: string;
+  /** The role's name, as listed in `event.authorization.roles`. */
+  name: string;
+  /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
+  organization_id: string;
+  /** `direct` for a role assigned to the user, `group` for one assigned to a group. */
+  source: "direct" | "group";
+  /** The group the role is assigned to; only set when `source` is `group`. */
+  group_id?: string;
+}
+
 export type HookEvent = {
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>;
   client?: EnrichedClient;
@@ -130,7 +149,19 @@ export type HookEvent = {
     }>;
   };
   authorization?: {
+    /**
+     * Names of the roles in effect for this login (Auth0's shape): the roles
+     * whose permissions reach the login's tokens. Tenant-level roles,
+     * assigned directly or through groups, plus for an organization login
+     * that organization's roles. Deduplicated, sorted by name.
+     */
     roles: string[];
+    /**
+     * AuthHero extension, not in Auth0: one entry per assignment behind
+     * `roles` (a role reached two ways appears twice). Present on
+     * post-login events.
+     */
+    role_assignments?: RoleAssignment[];
   };
   connection?: {
     id: string;

@@ -36,7 +36,11 @@ import { HookEvent } from "../types/Hooks";
 import { invokeHooks } from "./webhooks";
 import { createTokenAPI } from "./helpers/token-api";
 import { createPostLoginUserApi } from "./helpers/post-login-account-linking";
-import { resolveUserRoles } from "../helpers/effective-authorization";
+import {
+  LoginAuthorization,
+  resolveLoginAuthorization,
+} from "../helpers/effective-authorization";
+import { userCanAccessOrganization } from "../helpers/scopes-permissions";
 import {
   createActionUsersApi,
   createExternalConnectionLookup,
@@ -88,22 +92,6 @@ async function buildEnhancedEventObject(
     connection?: string;
   },
 ) {
-  // Tenant-level roles, assigned directly or inherited from the user's
-  // groups (#1883). Auth0 reportedly leaves group roles out of
-  // event.authorization.roles; AuthHero includes them on purpose so Actions
-  // see every role the user holds. Organization roles are not added, as
-  // before.
-  let userRoles: string[] = [];
-  try {
-    const roles = await resolveUserRoles(data, {
-      tenantId: tenant_id,
-      userId: user.user_id,
-    });
-    userRoles = [...new Set(roles.map((role) => role.name || role.id))];
-  } catch (error) {
-    console.error("Error fetching user roles:", error);
-  }
-
   // The connection actually used to authenticate is resolved once in
   // `postUserLoginHook` (session sources first, the primary identity's
   // `user.connection` only as a last resort) and passed in here, so the hook
@@ -144,6 +132,35 @@ async function buildEnhancedEventObject(
     }
   } catch (error) {
     console.error("Error fetching organization info:", error);
+  }
+
+  // The roles in effect for this login (#1883): tenant-level roles, direct
+  // and from groups, plus for an organization login that organization's
+  // roles, direct and from groups. Resolved by the same code that computes
+  // the permissions of the login's tokens, under the same organization, so
+  // `roles` lists exactly the roles whose permissions reach the tokens.
+  // Organization roles only count when the user may get tokens for the
+  // organization, the gate token issuance applies (membership, or access to
+  // every organization). Some hook call sites run before that gate.
+  let authorization: LoginAuthorization = { roles: [], role_assignments: [] };
+  try {
+    const organizationId =
+      organizationInfo &&
+      (await userCanAccessOrganization(
+        ctx,
+        tenant_id,
+        user.user_id,
+        organizationInfo.id,
+      ))
+        ? organizationInfo.id
+        : undefined;
+    authorization = await resolveLoginAuthorization(data, {
+      tenantId: tenant_id,
+      userId: user.user_id,
+      organizationId,
+    });
+  } catch (error) {
+    console.error("Error fetching user roles:", error);
   }
 
   // Get countryCode from context (set by clientInfoMiddleware)
@@ -203,9 +220,8 @@ async function buildEnhancedEventObject(
         },
       ],
     },
-    authorization: {
-      roles: userRoles,
-    },
+    // `roles` is Auth0's shape; `role_assignments` is an AuthHero extension.
+    authorization,
     connection: connectionInfo ?? {
       id: connectionName || Strategy.USERNAME_PASSWORD,
       name: connectionName || Strategy.USERNAME_PASSWORD,

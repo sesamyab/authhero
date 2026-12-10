@@ -91,7 +91,22 @@ POST /api/v2/organizations/{orgId}/members/{userId}/roles
 { "roles": ["{roleId}"] }
 ```
 
-These permissions only apply when the user authenticates with that organization's context.
+These permissions only apply when the user authenticates with that organization's context and is a member of the organization.
+
+### Group Roles
+
+Roles can also be assigned to a group. Every member of the group then holds
+the role, under the same rule as a role assigned to the user directly:
+
+```http
+# Tenant-level: applies in every token of every member
+POST /api/v2/groups/{groupId}/roles
+{ "roles": ["{roleId}"] }
+
+# Organization-level: applies only in that organization's tokens
+POST /api/v2/organizations/{orgId}/groups/{groupId}/roles
+{ "roles": ["{roleId}"] }
+```
 
 ## Permission Resolution
 
@@ -100,13 +115,45 @@ When generating an access token, permissions are resolved from:
 1. **Direct user permissions**
 2. **Role permissions**: roles assigned to the user directly, and roles assigned to groups the user is a member of
 
-Every assignment is either tenant-level or tied to one organization. A token
-always includes the tenant-level ones. A token issued with an organization
-also includes that organization's assignments, and never another
-organization's. The same rule applies to direct permissions, direct roles and
-group roles.
-
 The final token contains the union of all sources.
+
+### Tenant-level and organization-level grants
+
+Every grant (a direct permission, a role assigned to the user, or a role
+assigned to one of the user's groups) is either **tenant-level** or tied to
+**one organization**:
+
+| Grant                     | Token without an organization | Token for organization A                     | Token for organization B |
+| ------------------------- | ----------------------------- | -------------------------------------------- | ------------------------ |
+| Tenant-level              | Included                      | Included                                     | Included                 |
+| Scoped to organization A  | Not included                  | Included, if the user is a member of A        | Not included             |
+
+- A **tenant-level** grant applies in every context, including organization
+  tokens.
+- An **organization-scoped** grant applies only in tokens for that
+  organization, and only when the user is a member of it (or may access every
+  organization, see
+  [Access to every organization](/entities/identity/organizations#access-to-every-organization)).
+  Organization tokens already require that.
+- The rule is the same for direct permissions, direct roles and group roles.
+
+::: info Differences from Auth0
+Auth0's documentation is ambiguous about whether permissions and roles
+assigned **directly to a user at tenant level** are included in organization
+tokens. AuthHero includes them, for direct grants and group grants alike. If
+your APIs assume that an organization token carries only that organization's
+grants, keep tenant-level assignments to what a user may do in every
+organization, or check the `org_id` claim in your API.
+:::
+
+### Roles in post-login Actions
+
+The roles used to compute a login's permissions are also what post-login
+Actions see in `event.authorization.roles`: tenant-level roles plus, for an
+organization login, that organization's roles, assigned directly or through
+groups. `event.authorization.role_assignments` (an AuthHero extension) says
+where each one comes from. See
+[`event.authorization`](/features/actions#event-authorization-in-post-login-actions).
 
 ## Best Practices
 

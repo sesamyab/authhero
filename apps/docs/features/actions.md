@@ -155,6 +155,48 @@ guide: [registration validation](./hooks.md#registration-validation-actions),
   a [`pre-screen`](./hooks.md#screen-action-pre-screen) Action before login.
 :::
 
+### `event.authorization` in post-login Actions
+
+`event.authorization.roles` lists the names of the roles in effect for the
+login: exactly the roles whose permissions reach the login's tokens.
+
+- Tenant-level roles, assigned to the user directly or to one of the user's
+  groups.
+- For an organization login, also that organization's roles, assigned to the
+  user as a member or to one of the user's groups within the organization.
+  Other organizations' roles are never listed, and neither are the
+  organization's roles when the user is not a member.
+
+Names are deduplicated and sorted, in Auth0's shape (an array of role names).
+See [tenant-level and organization-level grants](/security/rbac#tenant-level-and-organization-level-grants)
+for the rule.
+
+`event.authorization.role_assignments` is an **AuthHero extension**, not
+available in Auth0. It has one entry per assignment behind `roles`, so a role
+the user holds both directly and through a group appears twice:
+
+```json
+{
+  "roles": ["editor", "viewer"],
+  "role_assignments": [
+    { "id": "rol_1", "name": "viewer", "organization_id": "", "source": "direct" },
+    { "id": "rol_1", "name": "viewer", "organization_id": "", "source": "group", "group_id": "grp_1" },
+    { "id": "rol_2", "name": "editor", "organization_id": "org_1", "source": "group", "group_id": "grp_1" }
+  ]
+}
+```
+
+| Field             | Description                                                              |
+| ----------------- | ------------------------------------------------------------------------ |
+| `id`, `name`      | The role                                                                 |
+| `organization_id` | `""` for a tenant-level assignment, the organization's id otherwise      |
+| `source`          | `direct` (assigned to the user) or `group` (assigned to a group)         |
+| `group_id`        | The group the role is assigned to; only set when `source` is `group`     |
+
+More optional fields may be added later, for example for nested groups. Ignore
+fields your Action doesn't know. Code that must also run on Auth0 should read
+only `roles`.
+
 ### Post-login Actions and silent authentication
 
 Post-login Actions also run when an application asks for tokens silently with
@@ -361,6 +403,7 @@ Actions, their versions and their bindings are included in
 | Console output             | 256 characters per Action                                  | 256 characters per execution, across all Actions                                                   |
 | `credentials-exchange`     | Client credentials grant only                             | Every grant, including refresh tokens                                                              |
 | `post-login` API           | Full API                                                   | Claims, deny, account linking and MFA. No `api.redirect`, `api.prompt`, `api.authentication`, `api.session`, `api.refreshToken`, `api.cache`, `api.samlResponse`, `api.user.setUserMetadata`/`setAppMetadata` or `api.accessToken.addScope` |
+| `event.authorization.roles` | The user's assigned roles; reportedly leaves out roles from groups | The roles in effect for the login, including group roles and, for an organization login, that organization's roles. `event.authorization.role_assignments` (extension) gives each role's source |
 | Post-login on refresh      | Runs again on refresh-token exchanges                      | Doesn't run; claims from the login aren't re-applied on refresh                                    |
 | Post-login deny            | Redirects to the client with `error=access_denied`          | Returns 403 `access_denied`. Silent authentication answers the client with `error=access_denied`   |
 | `onContinuePostLogin`      | Supported                                                  | Not supported                                                                                      |
