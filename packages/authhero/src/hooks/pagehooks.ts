@@ -55,8 +55,8 @@ export async function handlePageHook(
 
   // Determine route prefix based on client metadata. Prefer the client the
   // login is already running with (the one that picked /u2 for the login
-  // screens) over a second lookup, which would silently fall back to /u.
-  let routePrefix = "/u";
+  // screens) over a second lookup, which would silently fall back to /u2.
+  let routePrefix = "/u2";
   let loginClient = client;
   if (!loginClient && loginSession.authParams.client_id) {
     try {
@@ -66,7 +66,7 @@ export async function handlePageHook(
         tenant_id,
       );
     } catch {
-      // If client lookup fails, use default /u prefix
+      // If client lookup fails, use default /u2 prefix
     }
   }
   if (loginClient) {

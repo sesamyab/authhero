@@ -8,13 +8,33 @@ type ClientLike = {
 /**
  * Picks the universal login a client uses.
  *
- * A client can override the tenant with `client_metadata.universal_login_version`
- * ("2" → /u2, "1" → /u). Without an override the tenant flag
- * `flags.universal_login_version` decides ("2" → /u2, "1" or unset → /u).
+ * Every client uses the widget login (/u2) unless it is explicitly pinned to
+ * the deprecated classic login (/u). A client can override the tenant with
+ * `client_metadata.universal_login_version` ("1" → /u, "2" → /u2). Without an
+ * override the tenant flag `flags.universal_login_version` decides: "1" → /u,
+ * "2" or unset → /u2.
+ *
+ * @deprecated The classic login (/u) is removed in 1.0, together with this
+ * setting.
  */
 export function resolveLoginRoutePrefix(client: ClientLike): LoginRoutePrefix {
   const override = client.client_metadata?.universal_login_version;
   if (override === "2") return "/u2";
   if (override === "1") return "/u";
-  return client.tenant?.flags?.universal_login_version === "2" ? "/u2" : "/u";
+  return client.tenant?.flags?.universal_login_version === "1" ? "/u" : "/u2";
+}
+
+const warnedTenants = new Set<string>();
+
+/**
+ * Logs, once per tenant per isolate, that a request was served by the
+ * deprecated classic login at /u.
+ */
+export function warnClassicLoginUsed(tenantId: string | undefined) {
+  const key = tenantId ?? "";
+  if (warnedTenants.has(key)) return;
+  warnedTenants.add(key);
+  console.warn(
+    `[authhero] Tenant ${tenantId ?? "(unknown)"} is using the deprecated classic login at /u, which is removed in 1.0. Clear flags.universal_login_version and client_metadata.universal_login_version (or set them to "2") to move to /u2. See https://docs.authhero.net/customization/login-version`,
+  );
 }

@@ -41,6 +41,7 @@ import { errorRoutes } from "./error";
 import { createUniversalLoginErrorHandler } from "./error-handler";
 import { frameAncestorsMiddleware } from "./embed";
 import { preScreenMiddleware } from "./pre-screen-gates";
+import { warnClassicLoginUsed } from "../../helpers/login-version";
 
 export default function create(config: AuthHeroConfig) {
   // Built once here rather than per request: the archive destinations validate
@@ -164,7 +165,13 @@ export default function create(config: AuthHeroConfig) {
       return next();
     })
     .use(clientInfoMiddleware)
-    .use(tenantMiddleware);
+    .use(tenantMiddleware)
+    .use(async (ctx, next) => {
+      // The classic login is deprecated and removed in 1.0 (#1742).
+      warnClassicLoginUsed(ctx.var.tenant_id);
+      ctx.header("Deprecation", "true");
+      return next();
+    });
 
   // The `pre-screen` trigger on the classic pages that have a u2 screen. The
   // account page's only submission (unlink) is gated in its handler, after

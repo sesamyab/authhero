@@ -84,7 +84,7 @@ async function returnError(
         sessionTenant.tenantId,
       );
     } catch {
-      // fall back to /u/login/identifier
+      // fall back to the identifier screen
     }
   }
 
@@ -107,13 +107,11 @@ async function returnError(
     });
   }
 
-  let routePrefix = "/u";
+  let routePrefix = client ? resolveLoginRoutePrefix(client) : "/u2";
   let loginPath = "/login/identifier";
   if (client) {
     try {
-      if (resolveLoginRoutePrefix(client) === "/u2") {
-        routePrefix = "/u2";
-
+      if (routePrefix === "/u2") {
         const promptSettings = await ctx.env.data.promptSettings.get(
           ctx.var.tenant_id,
         );

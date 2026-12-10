@@ -14,9 +14,10 @@
  *
  * `flip` sets the tenant flag `flags.universal_login_version` to "2" and
  * locks the tenant's branding to light mode with the dark mode toggle hidden;
- * `rollback` removes the flag again and leaves the branding as is. Client overrides are never changed, so a
- * rollback restores the earlier routing when the tenant had no flag or "1"
- * before; `flip` prints the previous value as `from`.
+ * `rollback` sets the flag to "1" (the deprecated classic login) and leaves
+ * the branding as is. Client overrides are never changed. An unset flag means
+ * /u2, so `rollback` is the only way back to /u; `flip` prints the previous
+ * value as `from`.
  */
 import { Kysely, SqliteDialect } from "kysely";
 import createAdapters, { Database } from "@authhero/kysely-adapter";
@@ -145,7 +146,7 @@ async function main() {
         const result = await setTenantLoginVersion(
           data,
           requireTenant(flags),
-          command === "flip" ? "2" : undefined,
+          command === "flip" ? "2" : "1",
           { dryRun },
         );
         console.log(JSON.stringify({ dryRun, ...result }, null, 2));

@@ -6,9 +6,9 @@ export function FeatureFlagsTab() {
       <BooleanInput
         source="flags.universal_login_version"
         label="Use the widget login (/u2)"
-        format={(value) => value === "2"}
+        format={(value) => value !== "1"}
         parse={(checked) => (checked ? "2" : "1")}
-        helperText="AuthHero extension. When on, the tenant's applications use the widget login at /u2; when off, the classic login at /u, which is removed in 1.0. An application can override this under Applications → Details → Login version."
+        helperText="AuthHero extension. On by default: the tenant's applications use the widget login at /u2. Turning it off moves them to the deprecated classic login at /u, which is removed in 1.0. An application can override this under Applications → Details → Login version."
       />
       <BooleanInput
         source="allow_organization_name_in_authentication_api"
