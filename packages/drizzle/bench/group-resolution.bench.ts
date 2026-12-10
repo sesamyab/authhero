@@ -53,6 +53,25 @@ const MEMBERSHIPS_PER_USER = 3;
 // groups have 5 ancestors (the default limit).
 const LEVEL_SHARES = [0.01, 0.03, 0.09, 0.27, 0.3, 0.3];
 
+/**
+ * Groups per level: the shares of GROUPS, at least one each, the last level
+ * taking the rest. Throws when GROUPS can't give every level a group, so the
+ * forest always holds exactly the reported count.
+ */
+function levelSizes(total: number): number[] {
+  const sizes = LEVEL_SHARES.slice(0, -1).map((share) =>
+    Math.max(1, Math.round(total * share)),
+  );
+  const last = total - sizes.reduce((sum, size) => sum + size, 0);
+  if (!Number.isInteger(total) || last < 1) {
+    throw new Error(
+      `BENCH_GROUPS=${total} is too small for ${LEVEL_SHARES.length} levels`,
+    );
+  }
+  return [...sizes, last];
+}
+const LEVEL_SIZES = levelSizes(GROUPS);
+
 // Deterministic PRNG so runs are comparable.
 let seed = 1883;
 function random(): number {
@@ -167,12 +186,7 @@ async function seedData(sqlite: Database.Database, data: DataAdapters) {
   const { groups, groupRoles } = data;
   if (!groups?.setParent || !groupRoles) throw new Error("groups adapter");
   const levels: string[][] = [];
-  let created = 0;
-  for (const [level, share] of LEVEL_SHARES.entries()) {
-    const size =
-      level === LEVEL_SHARES.length - 1
-        ? GROUPS - created
-        : Math.max(1, Math.round(GROUPS * share));
+  for (const [level, size] of LEVEL_SIZES.entries()) {
     const ids: string[] = [];
     for (let i = 0; i < size; i++) {
       const group = await groups.create(TENANT, { name: `g${level}-${i}` });
@@ -185,7 +199,6 @@ async function seedData(sqlite: Database.Database, data: DataAdapters) {
       }
     }
     levels.push(ids);
-    created += size;
   }
   const allGroups = levels.flat();
   // Memberships lean to the lower levels, as teams sit at the leaves.
