@@ -19,7 +19,7 @@ AuthHero follows Auth0's Groups Management API. Groups belong to the tenant; a r
 
 Connection groups are provisioned over [SCIM](./scim-provisioning.md) on an enterprise connection. Their name, external id and members belong to the identity provider: the Management API refuses to change them (`400`), and the admin UI shows them read-only. Their roles and description are managed in AuthHero, since SCIM has no notion of roles.
 
-Group names are 1–128 printable ASCII characters, unique among the groups of a connection (or among tenant groups).
+Group names are 1–128 printable ASCII characters, unique among the groups of a connection (or among tenant groups). Names and external ids compare exactly on every database: `Eng` and `eng` are two different groups, and the `name` and `external_id` filters match exactly. `search` is case-insensitive.
 
 ## How group roles reach tokens
 
