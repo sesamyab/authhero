@@ -636,6 +636,14 @@ export interface Database {
     group_id: string;
     created_at: string;
   };
+  // Transitive closure of groups.parent_id (#1883 phase 2), self-row at
+  // depth 0 for every group.
+  group_closure: {
+    tenant_id: string;
+    ancestor_id: string;
+    descendant_id: string;
+    depth: number;
+  };
   group_roles: {
     tenant_id: string;
     group_id: string;

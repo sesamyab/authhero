@@ -49,6 +49,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import { runAtomic, type AtomicStatementList } from "./atomic";
+import { insertSelfRow, removeGroup, setGroupParent } from "./group-tree";
 import type { DrizzleDb } from "./types";
 
 // D1 allows at most 100 bound parameters per statement. A user_groups or
@@ -294,10 +295,16 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
   return {
     async create(tenantId: string, params: GroupInsert): Promise<Group> {
       const row = newGroupRow(tenantId, params);
+      // The group and its closure self-row (#1883 phase 2) in one write.
       // Through runAtomic, so on a driver without batch() it waits for (or,
       // bound to a transaction, joins) the transaction open on the shared
       // connection instead of landing in one that may still roll back.
-      await withConflict(() => runAtomic(db, [db.insert(groups).values(row)]));
+      await withConflict(() =>
+        runAtomic(db, [
+          db.insert(groups).values(row),
+          insertSelfRow(db, tenantId, row.id),
+        ]),
+      );
       return groupFromRow(row);
     },
 
@@ -312,6 +319,8 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       const statements = toStatementList<AtomicStatementList[number]>([
         ...memberInserts(db, tenantId, row.id, userIds),
         db.insert(groups).values(row),
+        // The closure self-row (#1883 phase 2) belongs to the same write.
+        insertSelfRow(db, tenantId, row.id),
       ]);
       if (statements) await withConflict(() => runAtomic(db, statements));
       return groupFromRow(row);
@@ -443,31 +452,31 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       return Array.isArray(result) && result.length > 0;
     },
 
-    async remove(tenantId: string, groupId: string): Promise<boolean> {
-      const results = await runAtomic(db, [
-        db
-          .delete(userGroups)
-          .where(
-            and(
-              eq(userGroups.tenant_id, tenantId),
-              eq(userGroups.group_id, groupId),
-            ),
+    remove(tenantId: string, groupId: string, options = {}) {
+      return removeGroup(db, tenantId, groupId, options.recursive === true);
+    },
+
+    setParent(tenantId, groupId, parentId, options) {
+      return setGroupParent(db, tenantId, groupId, parentId, options);
+    },
+
+    async listChildren(tenantId, groupId, params = {}) {
+      const take = keysetTake(params);
+      const rows = await db
+        .select()
+        .from(groups)
+        .where(
+          and(
+            eq(groups.tenant_id, tenantId),
+            eq(groups.parent_id, groupId),
+            keysetCondition(params, groupKeyset),
           ),
-        db
-          .delete(groupRoles)
-          .where(
-            and(
-              eq(groupRoles.tenant_id, tenantId),
-              eq(groupRoles.group_id, groupId),
-            ),
-          ),
-        db
-          .delete(groups)
-          .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
-          .returning({ id: groups.id }),
-      ]);
-      const deleted = results[2];
-      return Array.isArray(deleted) && deleted.length > 0;
+        )
+        .orderBy(...keysetOrderBy(groupKeyset))
+        .limit(take + 1)
+        .all();
+      const page = sliceWithNext(rows, take, "id", "id");
+      return { groups: page.rows.map(groupFromRow), next: page.next };
     },
   };
 }

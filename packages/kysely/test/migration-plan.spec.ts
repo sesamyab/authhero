@@ -66,7 +66,7 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last nine migrations are rolled back together: a pending migration
+    // The last ten migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
@@ -78,6 +78,7 @@ describe("planMigrations", () => {
       "2026-12-09T12:00:00_branding_powered_by_logo_dark",
       "2026-12-10T12:00:00_branding_powered_by_logo_link",
       "2026-12-11T12:00:00_groups",
+      "2026-12-12T12:00:00_group_closure",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -119,10 +120,17 @@ describe("planMigrations", () => {
       expect(await tableNames(db)).not.toContain(table);
     }
     expect(output).toMatch(/create unique index "groups_connection_name_uq"/i);
+    expect(output).toMatch(/create table if not exists "group_closure"/i);
+    expect(output).toMatch(/create index "groups_parent_idx"/i);
 
     // The real run still applies it afterwards.
     await migrateToLatest(db, false);
-    for (const table of ["groups", "user_groups", "group_roles"]) {
+    for (const table of [
+      "groups",
+      "user_groups",
+      "group_roles",
+      "group_closure",
+    ]) {
       expect(await tableNames(db)).toContain(table);
     }
     for (const column of ["name", "created_by", "source"]) {
@@ -161,6 +169,49 @@ describe("2026-12-11T12:00:00_groups", () => {
     expect(await columnNames(db, "group_roles")).toEqual(
       expect.arrayContaining(["group_id", "role_id", "organization_id"]),
     );
+    await db.destroy();
+  });
+});
+
+describe("2026-12-12T12:00:00_group_closure", () => {
+  it("backfills self-rows, and can be rolled back and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    const name = "2026-12-12T12:00:00_group_closure";
+    await migrations[name].down(db);
+    expect(await tableNames(db)).not.toContain("group_closure");
+
+    // A group created before nesting existed.
+    const now = new Date().toISOString();
+    await db
+      .insertInto("groups")
+      .values({
+        tenant_id: "t1",
+        id: "grp_existing12345678",
+        type: "tenant",
+        connection_id: "",
+        external_id: null,
+        name: "Existing",
+        description: null,
+        metadata: null,
+        parent_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+
+    await migrations[name].up(db);
+    // Re-running is a no-op.
+    await migrations[name].up(db);
+    const rows = await db.selectFrom("group_closure").selectAll().execute();
+    expect(rows).toEqual([
+      {
+        tenant_id: "t1",
+        ancestor_id: "grp_existing12345678",
+        descendant_id: "grp_existing12345678",
+        depth: 0,
+      },
+    ]);
     await db.destroy();
   });
 });

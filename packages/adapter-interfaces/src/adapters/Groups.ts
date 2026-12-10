@@ -18,6 +18,42 @@ export interface ListGroupsResponse extends Totals {
   groups: Group[];
 }
 
+export interface RemoveGroupOptions {
+  /**
+   * Also remove every group nested below it, with their memberships and role
+   * assignments. Without it, removing a group that has child groups throws an
+   * HTTPException 409.
+   */
+  recursive?: boolean;
+}
+
+export interface SetGroupParentOptions {
+  /**
+   * Most ancestors any group may have after the change. Defaults to
+   * `DEFAULT_GROUP_MAX_DEPTH`.
+   */
+  maxDepth?: number;
+  /**
+   * Only attach the group when it has no parent yet. When it already has one,
+   * throws an HTTPException 409 and changes nothing. Used when a group is
+   * added as a member of another group.
+   */
+  requireNoParent?: boolean;
+  /**
+   * Only change the group when its current parent is this group. When it is
+   * not, resolves false and changes nothing. Used when a group is removed
+   * from another group's members.
+   */
+  ifParentId?: string;
+}
+
+export interface ListChildGroupsResponse {
+  /** Direct child groups, ordered by id. */
+  groups: Group[];
+  /** Opaque checkpoint cursor for the next page; absent on the last page. */
+  next?: string;
+}
+
 /** Membership changes written together with a group. */
 /**
  * The attributes a conditional group write expects to find: the write is
@@ -75,9 +111,14 @@ export interface GroupsAdapter {
   ): Promise<boolean>;
   /**
    * Remove a group together with its memberships and role assignments, in one
-   * atomic write. Resolves false when it did not exist.
+   * atomic write. Resolves false when it did not exist. Throws an
+   * HTTPException 409 when it has child groups, unless `recursive` is set.
    */
-  remove(tenantId: string, groupId: string): Promise<boolean>;
+  remove(
+    tenantId: string,
+    groupId: string,
+    options?: RemoveGroupOptions,
+  ): Promise<boolean>;
   /**
    * Create a group with its first members in one atomic write (one batch on
    * D1): the group and its memberships are stored together or not at all.
@@ -102,4 +143,38 @@ export interface GroupsAdapter {
     members: GroupMemberChanges,
     condition?: GroupWriteCondition,
   ): Promise<boolean>;
+  /**
+   * Nesting (#1883 phase 2, an AuthHero extension). Groups form a forest:
+   * `parent_id` is the source of truth and each group has at most one parent.
+   * A member of a group is a member of every ancestor group and inherits
+   * their role assignments.
+   *
+   * Move `groupId` (with everything nested below it) under `parentId`, or to
+   * the top level when `parentId` is null. One atomic write that re-checks
+   * every rule against the current state, so concurrent moves can't create a
+   * cycle or exceed the depth limit. Throws an HTTPException:
+   *
+   * - 404 when the group or the parent does not exist,
+   * - 400 when the parent is the group itself or nested below it (a cycle),
+   * - 400 when a group would end up with more than `maxDepth` ancestors,
+   * - 409 with `requireNoParent` when the group already has a parent.
+   *
+   * Resolves false (no change) when `ifParentId` is set and does not match,
+   * true otherwise. Optional: the nesting routes answer 501 without it.
+   */
+  setParent?(
+    tenantId: string,
+    groupId: string,
+    parentId: string | null,
+    options?: SetGroupParentOptions,
+  ): Promise<boolean>;
+  /**
+   * Groups whose parent is `groupId`, with checkpoint (`from`/`take`)
+   * pagination ordered by id. `take` defaults to 50.
+   */
+  listChildren?(
+    tenantId: string,
+    groupId: string,
+    params?: ListParams,
+  ): Promise<ListChildGroupsResponse>;
 }
