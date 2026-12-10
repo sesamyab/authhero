@@ -85,8 +85,13 @@ export async function issueTokensForGrant(
       if (error instanceof HTTPException) {
         throw error;
       }
-      // For other errors, log and continue with original scopes
+      // Any other error means the grants could not be resolved: issue no
+      // tokens rather than tokens carrying the requested scopes.
       console.error("Error calculating scopes and permissions:", error);
+      throw new JSONHTTPException(500, {
+        error: "server_error",
+        error_description: "Unable to resolve permissions",
+      });
     }
   }
 
