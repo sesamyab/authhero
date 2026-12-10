@@ -151,6 +151,25 @@ export function defineGroupTreeConformance(
       await expectConsistent();
     });
 
+    it("gives a group created with its members a self-row too", async () => {
+      const { groups, make, closure, tenantId, expectConsistent } =
+        await init();
+      const created = await groups.createWithMembers(
+        tenantId,
+        { name: "With members" },
+        ["auth0|member"],
+      );
+      expect(await closure(tenantId)).toEqual([
+        { ancestor_id: created.id, descendant_id: created.id, depth: 0 },
+      ]);
+
+      // Without the self-row it could not be nested, nor would the closure
+      // match parent_id afterwards.
+      const [parent] = await make(["Parent"]);
+      expect(await groups.setParent(tenantId, created.id, parent!)).toBe(true);
+      await expectConsistent();
+    });
+
     it("nests a group and lists children", async () => {
       const { groups, make, tenantId, expectConsistent, parentOf } =
         await init();
