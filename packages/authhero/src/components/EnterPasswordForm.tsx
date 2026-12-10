@@ -1,6 +1,7 @@
 import type { FC } from "hono/jsx";
 import { LoginSession, Theme, Branding } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
+import { isSelfServiceChangePasswordDisabled } from "../helpers/database-connection-scope";
 import i18next from "i18next";
 import Input from "./ui/input";
 import Button from "./ui/button";
@@ -26,6 +27,7 @@ const EnterPasswordForm: FC<Props> = ({
   branding,
   loginSession,
   email,
+  client,
   className,
 }) => {
   const styles = getThemeStyles(theme, branding, error);
@@ -67,13 +69,18 @@ const EnterPasswordForm: FC<Props> = ({
               <Label htmlFor="password" style={bodyStyle}>
                 {i18next.t("password", "Password")}
               </Label>
-              <a
-                href={`/u/forgot-password?state=${loginSession.id}`}
-                className="text-sm hover:underline"
-                style={{ color: primaryColor }}
-              >
-                {i18next.t("forgot_password", "Forgot password?")}
-              </a>
+              {!isSelfServiceChangePasswordDisabled(
+                client,
+                loginSession.authParams.connection,
+              ) && (
+                <a
+                  href={`/u/forgot-password?state=${loginSession.id}`}
+                  className="text-sm hover:underline"
+                  style={{ color: primaryColor }}
+                >
+                  {i18next.t("forgot_password", "Forgot password?")}
+                </a>
+              )}
             </div>
 
             {/* Password input with toggle - uses data attributes for client-side hydration */}

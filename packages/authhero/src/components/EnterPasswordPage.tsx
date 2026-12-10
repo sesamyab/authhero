@@ -8,6 +8,7 @@ import FormComponent from "./Form";
 import { GoBack } from "./GoBack";
 import { Theme, Branding } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
+import { isSelfServiceChangePasswordDisabled } from "../helpers/database-connection-scope";
 import PasswordInput from "./PasswordInput";
 
 type Props = {
@@ -17,10 +18,12 @@ type Props = {
   email: string;
   state: string;
   client: EnrichedClient;
+  /** The database connection the login session names, if any. */
+  connection?: string;
 };
 
 const EnterPasswordPage: FC<Props> = (params) => {
-  const { error, theme, branding, email, state, client } = params;
+  const { error, theme, branding, email, state, client, connection } = params;
 
   const loginLinkParams = new URLSearchParams({
     state,
@@ -55,12 +58,14 @@ const EnterPasswordPage: FC<Props> = (params) => {
             <Icon className="text-xs" name="arrow-right" />
           </Button>
         </FormComponent>
-        <a
-          href={`/u/forgot-password?${loginLinkParams.toString()}`}
-          className="text-primary hover:underline mb-4"
-        >
-          {i18next.t("forgot_password_link")}
-        </a>
+        {!isSelfServiceChangePasswordDisabled(client, connection) && (
+          <a
+            href={`/u/forgot-password?${loginLinkParams.toString()}`}
+            className="text-primary hover:underline mb-4"
+          >
+            {i18next.t("forgot_password_link")}
+          </a>
+        )}
         <div className="text-center mb-12">
           <div className="relative mb-5 block text-center text-gray-300 dark:text-gray-300">
             <div className="absolute left-0 right-0 top-1/2 border-b border-gray-200 dark:border-gray-600" />

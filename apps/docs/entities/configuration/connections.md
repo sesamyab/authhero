@@ -21,6 +21,27 @@ Username and password authentication with AuthHero storing credentials:
 }
 ```
 
+These options control the self-service parts of a database connection:
+
+| Option                                 | Effect                                                                                                                                                                                                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `disable_signup`                       | No public signup: the universal-login signup screens (also when `/authorize` has `screen_hint=signup`) and `/dbconnections/signup` refuse new users. Server-side creation (the Management API and [Custom Token Exchange](../../features/custom-token-exchange)) still works, as in Auth0. |
+| `disable_self_service_change_password` | As in Auth0: the login screens show no "Forgot password" link, the forgot-password screen sends no email, and `/dbconnections/change_password` answers `400 invalid_request`.                                                                                                              |
+| `non_interactive`                      | AuthHero option. The connection's users are created only by server-side flows (Custom Token Exchange and the Management API) and sign in through [session transfer](../../features/session-transfer). See below.                                                                           |
+
+#### Non-interactive database connections
+
+With `options.non_interactive: true`, a database connection is never offered for any interactive login or account flow, even when it is enabled on an application:
+
+- it is never the application's database connection for password login, signup or password reset, whatever its place in the connection list;
+- a request that names it (`/authorize?connection=`, the `realm` on `/co/authenticate`, the `connection` field of `/dbconnections/signup` and `/dbconnections/change_password`) is refused like a connection the application doesn't enable;
+- its users can't log in with a password, and no reset email is sent to them;
+- an application that enables no database connection still falls back to the generic `Username-Password-Authentication` name for signup, password reset and invitations, unless the tenant's connection with that name is non-interactive. In that case those flows are refused too.
+
+Custom Token Exchange (the `connection` user mapping, and `setUserByConnection` / `setUserById` in action profiles) and the Management API keep creating and updating its users. Enabling the connection on an application means that the application accepts [session transfers](../../features/session-transfer) for its users, not that it shows a login form for them.
+
+Auth0 has no single option for this. The closest is combining `disable_signup` and `disable_self_service_change_password`, which still leaves password login and `/authorize?connection=` open.
+
 ### Social Connections
 
 Third-party identity providers. The built-in strategies are `google-oauth2`, `apple`, `facebook`, `github`, `windowslive` (Microsoft accounts) and `vipps`:
@@ -105,9 +126,10 @@ Email or SMS-based authentication without passwords:
 
 Connections can be configured per application, allowing different apps to use different authentication methods. The body is the ordered list of connection ids:
 
-```typescript
-// Enable specific connections for an application
+```http
+# Enable specific connections for an application
 PATCH /api/v2/clients/{client_id}/connections
+
 ["con_database", "con_google", "con_corporate_oidc"]
 ```
 
@@ -125,7 +147,7 @@ An application can enable more than one database connection, as in Auth0. Passwo
 
 A login looks the user up in the chosen connection only, not across database connections. (User rows from before AuthHero recorded a database user's connection name stay visible to every connection.)
 
-A database connection that only receives users from a [Custom Token Exchange](../../features/custom-token-exchange) profile doesn't need to be enabled on any application. To transfer its users into an application with [session transfer](../../features/session-transfer), enable it on that application next to its login connection; put the login connection first so it stays the default.
+A database connection that only receives users from a [Custom Token Exchange](../../features/custom-token-exchange) profile doesn't need to be enabled on any application. Set `options.non_interactive` on it so that it is never used for password login, signup or password reset, whatever its place in an application's connection list (see [Non-interactive database connections](#non-interactive-database-connections)). To transfer its users into an application with [session transfer](../../features/session-transfer), enable it on that application.
 
 Not implemented yet, compared with Auth0:
 

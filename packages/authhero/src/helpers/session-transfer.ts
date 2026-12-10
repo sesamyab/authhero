@@ -125,7 +125,13 @@ function isConnectionEnabled(
   connectionName: string,
 ): boolean {
   const wanted = connectionName.toLowerCase();
-  return client.connections.some(
+  // Non-interactive connections are left out of `client.connections` because
+  // no login screen offers them, but enabling one on a client still means
+  // "accept sessions for its users".
+  return [
+    ...client.connections,
+    ...(client.non_interactive_connections ?? []),
+  ].some(
     (connection) =>
       connection.name.toLowerCase() === wanted ||
       connection.strategy === connectionName,

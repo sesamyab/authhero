@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { AuthParams, LogTypes, Strategy } from "@authhero/adapter-interfaces";
+import { JSONHTTPException } from "../../errors/json-http-exception";
 import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
 import {
@@ -22,8 +23,12 @@ import { setTenantId } from "../../helpers/set-tenant-id";
 import { getEnrichedClient } from "../../helpers/client";
 import { cimdTenantHint } from "../../helpers/cimd";
 import {
+  databaseConnectionNotEnabled,
+  hasNoSelfServiceDatabaseConnection,
+  isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
+  resolveEffectiveDatabaseConnection,
 } from "../../helpers/database-connection-scope";
 import { defineRoute } from "../../utils/define-route";
 import { normalizeEmail } from "../../utils/email";
@@ -83,6 +88,17 @@ const postSignup = defineRoute({
       client,
       connection,
     );
+    // Non-interactive database connections never take public signups, also
+    // not through the generic fallback name.
+    if (
+      await hasNoSelfServiceDatabaseConnection(
+        ctx.env.data.connections,
+        client,
+        resolveClientDatabaseConnection(client, connection),
+      )
+    ) {
+      throw databaseConnectionNotEnabled(connection);
+    }
 
     // Validate password against connection policy
     const policy = await getPasswordPolicy(
@@ -212,16 +228,46 @@ const postChangePassword = defineRoute({
       client,
       connection,
     );
+    // Auth0's `disable_self_service_change_password`, also on the generic
+    // fallback connection of a client that enables no database connection.
+    const effectiveConnection = await resolveEffectiveDatabaseConnection(
+      ctx.env.data.connections,
+      client.tenant.id,
+      databaseConnection,
+    );
+    if (effectiveConnection?.options?.disable_self_service_change_password) {
+      throw new JSONHTTPException(400, {
+        error: "invalid_request",
+        error_description:
+          "Self-service password change is disabled for this connection.",
+      });
+    }
     const connectionName =
       databaseConnection?.name ?? Strategy.USERNAME_PASSWORD;
-    const existingUser = await getUsernamePasswordUser({
-      env: ctx.env,
-      tenant_id: client.tenant.id,
-      username: email,
-      connection: connectionName,
-    });
+    // Without an interactive database connection there is no password to
+    // reset, also not for legacy rows found through the generic fallback name.
+    const existingUser = (await hasNoSelfServiceDatabaseConnection(
+      ctx.env.data.connections,
+      client,
+      databaseConnection,
+    ))
+      ? undefined
+      : await getUsernamePasswordUser({
+          env: ctx.env,
+          tenant_id: client.tenant.id,
+          username: email,
+          connection: connectionName,
+        });
 
-    if (!existingUser) {
+    if (
+      !existingUser ||
+      (await isUserInNonInteractiveConnection(
+        ctx.env.data.connections,
+        client.tenant.id,
+        existingUser,
+        databaseConnection,
+      ))
+    ) {
       // To prevent account enumeration, respond with a generic message
       return ctx.html(
         "If an account with that email exists, we've sent instructions to reset your password.",

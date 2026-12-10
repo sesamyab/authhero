@@ -375,6 +375,16 @@ export function DetailsTab() {
             label="Brute Force Protection"
           />
           <BooleanInput
+            source="options.disable_self_service_change_password"
+            label="Disable Self-Service Change Password"
+            helperText="Hide the Forgot password link and reject /dbconnections/change_password for this connection"
+          />
+          <BooleanInput
+            source="options.non_interactive"
+            label="Non-Interactive"
+            helperText="Users are created only by custom token exchange, actions and the Management API, and sign in through session transfer. The connection is never offered for password login, signup or password reset, even when enabled on an application."
+          />
+          <BooleanInput
             source="options.import_mode"
             label="Import Mode"
             helperText="On unknown passwords, fall back to an upstream auth server using the credentials below. On success the user/password are migrated locally. The upstream client must have the password grant type enabled."

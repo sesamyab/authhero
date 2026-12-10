@@ -46,9 +46,10 @@ Before a user even attempts to sign up, you can validate their eligibility using
 
 **Checks:**
 
-- Whether `disable_sign_ups` is set to `"true"` in client metadata
-- If `screen_hint=signup` is present in authorization URL (overrides the disable setting)
+- Whether `disable_signup` is set on the connection
 - If another user with the same email exists (allows linking)
+
+`screen_hint=signup` only selects the screen `/authorize` shows first. As in Auth0, it does not override `disable_signup`.
 
 ### 2. Pre-Registration Hook (Right Before User Creation)
 
@@ -75,8 +76,8 @@ When user creation is attempted through any signup flow (email/password, social,
 
 **Bypass Conditions:**
 
-- `screen_hint=signup` is present in the authorization URL
 - A user with the same verified email already exists (account linking)
+- The user is created by a server-side flow ([Custom Token Exchange](./custom-token-exchange)), which skips `disable_signup` but still runs the validate-registration and pre-registration hooks
 
 ### 3. User Creation Hook
 
@@ -168,9 +169,9 @@ When `disable_sign_ups` is enabled:
 **✅ Allowed:**
 
 - Signups via SMS/phone (not email-based, so not restricted)
-- Signups when `screen_hint=signup` is in the authorization URL (e.g., for invited users)
 - Signups when a user with the same verified email already exists (account linking)
 - User creation via Management API (admin operations bypass signup restrictions)
+- User creation via [Custom Token Exchange](./custom-token-exchange)
 - Login attempts for existing users
 
 **Important:** The `disable_sign_ups` setting only applies to **email-based** authentication methods. SMS/phone-based signups are not restricted because they don't use email addresses and follow a different validation flow.
@@ -178,7 +179,7 @@ When `disable_sign_ups` is enabled:
 ### Use Cases
 
 1. **Invite-Only Applications**
-   - Block public signups but allow invited users via `screen_hint=signup`
+   - Block public signups and create invited users ahead of time with the Management API. Organization invitations also need the invited user to exist while signup is disabled.
 2. **Account Linking**
    - User signs up with email/password
    - Later tries to sign in with Google using the same email
@@ -186,7 +187,7 @@ When `disable_sign_ups` is enabled:
 
 3. **Gradual Rollout**
    - Start with closed beta (signups disabled)
-   - Send invitation links with `screen_hint=signup`
+   - Create beta users with the Management API
    - Open to public later by removing the flag
 
 ## Hook Types
@@ -238,7 +239,7 @@ When creating users through the Management API (`POST /api/v2/users`):
 1. **Use `validateRegistrationUsername` early** - Check eligibility before showing signup forms
 2. **Log blocked signups** - Monitor failed signup attempts for security
 3. **Test with different methods** - Verify that all signup methods respect `disable_sign_ups`
-4. **Use `screen_hint=signup`** - For invitation flows and onboarding
+4. **Create invited users up front** - `screen_hint=signup` does not override `disable_signup`
 5. **Monitor account linking** - Ensure users with same email are properly linked
 
 ````
@@ -280,15 +281,21 @@ await clients.update("tenant-id", "client-id", {
   },
 });
 
-// 2. Send invitation with screen_hint
-const inviteUrl =
-  `https://your-domain/authorize?` +
-  `screen_hint=signup&` +
-  `client_id=client-id&` +
-  `redirect_uri=https://your-app/callback`;
+// 2. Create the invited user with the Management API
+await fetch("/api/v2/users", {
+  method: "POST",
+  headers: {
+    authorization: `Bearer ${managementToken}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    email: "invited@example.com",
+    connection: "Username-Password-Authentication",
+  }),
+});
 
-// 3. User clicks invite link and signs up
-// Result: Success - allowed via screen_hint=signup
+// 3. The invited user sets a password with "Forgot password" and logs in.
+// A signup link with screen_hint=signup is still refused, as in Auth0.
 ```
 
 ### Example 3: Account Linking

@@ -123,6 +123,11 @@ export type Variables = {
   // would let users through the identifier step (correctly) only to be
   // rejected at user-creation time.
   is_lazy_migration?: boolean;
+  // Set by custom token exchange around its `users.create` call. A
+  // server-side creation is not a public signup, so the connection's
+  // `disable_signup` setting doesn't apply (Auth0 parity); the
+  // validate-registration and pre-registration hooks still run.
+  is_server_side_user_creation?: boolean;
   // Set by the auth middleware when `client_id` was copied from a bearer
   // token's `azp`. Such a client_id is attribution only, never an auth-flow
   // signup, so user creation skips the signup gates.

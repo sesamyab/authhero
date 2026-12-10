@@ -28,6 +28,7 @@ import { getPrimaryUsernamePasswordUser } from "../../../utils/username-password
 import {
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
+  isSelfServiceChangePasswordDisabled,
 } from "../../../helpers/database-connection-scope";
 import { validateSignupEmail } from "../../../hooks";
 import { getConnectionFromIdentifier } from "../../../utils/username";
@@ -265,17 +266,25 @@ export async function loginScreen(
     );
 
     // Forgot password link (between password and submit)
-    const forgotPasswordUrl = `${routePrefix}/reset-password/request?state=${encodeURIComponent(state)}`;
-    components.push({
-      id: "forgot-password-link",
-      type: "RICH_TEXT",
-      category: "BLOCK",
-      visible: true,
-      config: {
-        content: `<div class="forgot-password-link"><a href="${forgotPasswordUrl}">${m.forgotPasswordText()}</a></div>`,
-      },
-      order: socialButtonCount + 3,
-    });
+    // (hidden with Auth0's disable_self_service_change_password)
+    if (
+      !isSelfServiceChangePasswordDisabled(
+        context.client,
+        context.ctx.var.loginSession?.authParams.connection,
+      )
+    ) {
+      const forgotPasswordUrl = `${routePrefix}/reset-password/request?state=${encodeURIComponent(state)}`;
+      components.push({
+        id: "forgot-password-link",
+        type: "RICH_TEXT",
+        category: "BLOCK",
+        visible: true,
+        config: {
+          content: `<div class="forgot-password-link"><a href="${forgotPasswordUrl}">${m.forgotPasswordText()}</a></div>`,
+        },
+        order: socialButtonCount + 3,
+      });
+    }
 
     // Continue button
     components.push({

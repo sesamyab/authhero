@@ -8,6 +8,111 @@ import {
 import { JSONHTTPException } from "../errors/json-http-exception";
 
 /**
+ * True for a database connection with `options.non_interactive` set. Its users
+ * are created and managed by server-side flows (custom token exchange,
+ * actions, the Management API) and signed in through session transfer; it is
+ * never offered for password login, signup or password reset.
+ */
+export function isNonInteractiveConnection(
+  connection: Pick<Connection, "strategy"> & {
+    options?: { non_interactive?: boolean };
+  },
+): boolean {
+  return (
+    isDatabaseConnectionStrategy(connection.strategy) &&
+    connection.options?.non_interactive === true
+  );
+}
+
+/**
+ * True when `user` was written with the name of one of the tenant's
+ * non-interactive database connections. Interactive password flows (login,
+ * reset, change) skip such users even when an unscoped lookup returns them.
+ */
+export async function isUserInNonInteractiveConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  user: { connection?: string },
+  // The database connection the flow already resolved for the client. A user
+  // written with the name of an interactive one is settled without listing
+  // the tenant's connections; other rows (legacy names, other connections)
+  // still get the tenant-wide check.
+  resolved?: Connection,
+): Promise<boolean> {
+  if (!user.connection) return false;
+  if (resolved && user.connection === resolved.name) {
+    return isNonInteractiveConnection(resolved);
+  }
+  return isNonInteractiveConnectionName(
+    connections,
+    tenant_id,
+    user.connection,
+  );
+}
+
+/** True when `name` is one of the tenant's non-interactive database connections. */
+async function isNonInteractiveConnectionName(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  name: string,
+): Promise<boolean> {
+  const all = await listAllTenantConnections(connections, tenant_id);
+  return all.some(
+    (connection) =>
+      connection.name === name && isNonInteractiveConnection(connection),
+  );
+}
+
+/**
+ * The database connection a flow for the client actually uses: `resolved`
+ * (what {@link resolveClientDatabaseConnection} returned), else the tenant's
+ * database connection with the generic `Username-Password-Authentication`
+ * name that flows fall back to. `undefined` when there is neither, the legacy
+ * fallback with no connection record and so no options.
+ */
+export async function resolveEffectiveDatabaseConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  resolved: Connection | undefined,
+): Promise<Connection | undefined> {
+  if (resolved) return resolved;
+  const all = await listAllTenantConnections(connections, tenant_id);
+  return all.find(
+    (connection) =>
+      connection.name === Strategy.USERNAME_PASSWORD &&
+      isDatabaseConnectionStrategy(connection.strategy),
+  );
+}
+
+/**
+ * True when a public signup, password reset or invitation acceptance for
+ * `client` has no database connection to use. `resolved` is what
+ * {@link resolveClientDatabaseConnection} returned for the request.
+ *
+ * Without a resolved connection these flows fall back to the generic
+ * `Username-Password-Authentication` name. That fallback is unavailable when
+ * the client enables only non-interactive database connections, or when the
+ * tenant connection with that exact name is non-interactive. When no tenant
+ * connection has the name, the fallback keeps working as before.
+ */
+export async function hasNoSelfServiceDatabaseConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  client: {
+    tenant: { id: string };
+    non_interactive_connections?: Connection[];
+  },
+  resolved: Pick<Connection, "name"> | undefined,
+): Promise<boolean> {
+  if (resolved) return false;
+  if (client.non_interactive_connections?.length) return true;
+  return isNonInteractiveConnectionName(
+    connections,
+    client.tenant.id,
+    Strategy.USERNAME_PASSWORD,
+  );
+}
+
+/**
  * Scopes a database-user lookup to one database connection (#1702).
  *
  * Every database connection stores its users under the same `auth0` (or
@@ -148,13 +253,26 @@ async function listAllTenantConnections(
  */
 export function resolveClientDatabaseConnection<
   T extends Pick<Connection, "name" | "strategy">,
->(client: { connections: T[] }, requested?: string): T | undefined {
+>(
+  client: {
+    connections: T[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
+  requested?: string,
+): T | undefined {
   const databaseConnections = client.connections.filter((connection) =>
     isDatabaseConnectionStrategy(connection.strategy),
   );
   if (requested) {
     const named = databaseConnections.find((c) => c.name === requested);
     if (named) return named;
+    // An exact name of one of the client's non-interactive connections is
+    // never read as the generic alias, also when that connection is called
+    // Username-Password-Authentication: it is refused like any connection
+    // the client doesn't offer for login.
+    if (client.non_interactive_connections?.some((c) => c.name === requested)) {
+      throw databaseConnectionNotEnabled(requested);
+    }
     if (requested !== Strategy.USERNAME_PASSWORD) {
       throw databaseConnectionNotEnabled(requested);
     }
@@ -168,13 +286,41 @@ export function resolveClientDatabaseConnection<
  * connection (the name such users were always written with).
  */
 export function resolveClientDatabaseConnectionName(
-  client: { connections: Pick<Connection, "name" | "strategy">[] },
+  client: {
+    connections: Pick<Connection, "name" | "strategy">[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
   requested?: string,
 ): string {
   return (
     resolveClientDatabaseConnection(client, requested)?.name ??
     Strategy.USERNAME_PASSWORD
   );
+}
+
+/**
+ * Whether the database connection a login for `client` targets has Auth0's
+ * `disable_self_service_change_password` set, in which case no "Forgot
+ * password" link is shown. A requested name the client doesn't enable counts
+ * as disabled: the login itself is rejected for it.
+ */
+export function isSelfServiceChangePasswordDisabled(
+  client: {
+    connections: Connection[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
+  // Required so a caller can't silently fall back to the client's default
+  // when the login session names another connection.
+  requested: string | undefined,
+): boolean {
+  try {
+    return (
+      resolveClientDatabaseConnection(client, requested)?.options
+        ?.disable_self_service_change_password === true
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** A request named a connection that isn't a database connection of the client. */

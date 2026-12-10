@@ -9,6 +9,7 @@ import { connectionSchema } from "@authhero/adapter-interfaces";
 import {
   DatabaseConnectionScope,
   isUserInConnectionScope,
+  isUserInNonInteractiveConnection,
   orderFallbackDatabaseConnections,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
@@ -130,6 +131,29 @@ describe("resolveClientDatabaseConnectionName", () => {
     expect(resolveClientDatabaseConnectionName({ connections: [email] })).toBe(
       "Username-Password-Authentication",
     );
+  });
+});
+
+describe("resolveClientDatabaseConnection with non-interactive connections", () => {
+  const login = { name: "login-db", strategy: "auth0" };
+  const generic = { name: "Username-Password-Authentication" };
+  const client = {
+    connections: [login],
+    non_interactive_connections: [generic],
+  };
+
+  it("refuses the exact name of a non-interactive connection", () => {
+    expect(() =>
+      resolveClientDatabaseConnection(
+        client,
+        "Username-Password-Authentication",
+      ),
+    ).toThrow(HTTPException);
+  });
+
+  it("still picks the interactive default without a requested name", () => {
+    expect(resolveClientDatabaseConnection(client)).toBe(login);
+    expect(resolveClientDatabaseConnection(client, "login-db")).toBe(login);
   });
 });
 
@@ -274,5 +298,65 @@ describe("resolveDatabaseConnectionScope paging", () => {
       "c",
       "d",
     ]);
+  });
+});
+
+describe("isUserInNonInteractiveConnection", () => {
+  const make = (name: string, non_interactive = false): Connection => ({
+    id: name,
+    name,
+    strategy: "auth0",
+    options: non_interactive ? { non_interactive } : {},
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  });
+  const login = make("login-db");
+  const server = make("server-db", true);
+
+  function countingAdapter() {
+    let calls = 0;
+    const connections: Pick<ConnectionsAdapter, "list"> = {
+      list: async () => {
+        calls++;
+        return {
+          connections: [login, server],
+          start: 0,
+          limit: 50,
+          length: 2,
+        };
+      },
+    };
+    return { connections, calls: () => calls };
+  }
+
+  it("settles a user of the resolved connection without listing connections", async () => {
+    const { connections, calls } = countingAdapter();
+    expect(
+      await isUserInNonInteractiveConnection(
+        connections,
+        "tenantId",
+        { connection: "login-db" },
+        login,
+      ),
+    ).toBe(false);
+    expect(calls()).toBe(0);
+  });
+
+  it("checks the tenant's connections for a user of another connection", async () => {
+    const { connections, calls } = countingAdapter();
+    expect(
+      await isUserInNonInteractiveConnection(
+        connections,
+        "tenantId",
+        { connection: "server-db" },
+        login,
+      ),
+    ).toBe(true);
+    expect(
+      await isUserInNonInteractiveConnection(connections, "tenantId", {
+        connection: "server-db",
+      }),
+    ).toBe(true);
+    expect(calls()).toBe(2);
   });
 });

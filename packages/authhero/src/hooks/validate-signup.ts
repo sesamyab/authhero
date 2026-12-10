@@ -71,19 +71,16 @@ export async function validateSignupEmail(
     (options.identifierPreflight === true ||
       ctx.var.is_lazy_migration === true) &&
     connectionRecord?.options?.import_mode === true;
-  if (connectionRecord?.options?.disable_signup && !skipForImportMode) {
-    const authorizeUrl = ctx.var.loginSession?.authorization_url;
-
-    // Check if screen_hint=signup was specified in the authorization URL
-    const isExplicitSignup =
-      authorizeUrl &&
-      new URL(authorizeUrl).searchParams.get("screen_hint") === "signup";
-
-    // If screen_hint=signup was specified, allow the signup
-    if (isExplicitSignup) {
-      return { allowed: true };
-    }
-
+  // `disable_signup` governs public signup only. A server-side creation (custom
+  // token exchange) is not a signup, as in Auth0. `screen_hint=signup` only
+  // picks the screen /authorize shows first and never overrides the setting.
+  const skipForServerSideCreation =
+    ctx.var.is_server_side_user_creation === true;
+  if (
+    connectionRecord?.options?.disable_signup &&
+    !skipForImportMode &&
+    !skipForServerSideCreation
+  ) {
     // If there is another user with the same email, allow — either they'll be
     // linked, or (with linking off) the address already belongs to a real
     // account on this tenant. Existence is the whole question; which row is

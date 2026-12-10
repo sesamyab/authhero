@@ -16,6 +16,8 @@ import {
   resolveUsernamePasswordProvider,
 } from "../../utils/username-password-provider";
 import {
+  databaseConnectionNotEnabled,
+  hasNoSelfServiceDatabaseConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../helpers/database-connection-scope";
@@ -153,6 +155,19 @@ const postRoot = defineRoute({
         loginSession.authParams.connection,
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
+      // Non-interactive database connections never take public signups, also
+      // not through the generic fallback name.
+      if (
+        await hasNoSelfServiceDatabaseConnection(
+          ctx.env.data.connections,
+          client,
+          passwordConnection,
+        )
+      ) {
+        throw databaseConnectionNotEnabled(
+          loginSession.authParams.connection ?? connection,
+        );
+      }
       ctx.set("connection", connection);
 
       if (loginParams.password !== loginParams["re-enter-password"]) {

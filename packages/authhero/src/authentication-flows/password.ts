@@ -51,7 +51,13 @@ import {
 import { findConnectionByName } from "../utils/connections";
 import { attemptUpstreamPasswordFallback } from "./auth0-migration";
 import { resolvePrimaryUser } from "../helpers/users";
-import { resolveClientDatabaseConnection } from "../helpers/database-connection-scope";
+import {
+  hasNoSelfServiceDatabaseConnection,
+  isNonInteractiveConnection,
+  isUserInNonInteractiveConnection,
+  resolveClientDatabaseConnection,
+  resolveEffectiveDatabaseConnection,
+} from "../helpers/database-connection-scope";
 import {
   LoginEmailVerification,
   sendLoginEmailVerificationCode,
@@ -368,12 +374,51 @@ export async function passwordGrant(
     }
   }
 
+  // Without an interactive database connection for this client (it enables
+  // only non-interactive ones, or the generic fallback name belongs to a
+  // non-interactive connection) no password login is possible, also not for
+  // legacy rows whose connection names no connection. Answer exactly as for an
+  // unknown user.
+  if (
+    await hasNoSelfServiceDatabaseConnection(
+      data.connections,
+      client,
+      databaseConnection,
+    )
+  ) {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_LOGIN_INVALID_EMAIL_USERNAME,
+      description: "Invalid user",
+    });
+    await runDummyPasswordCompare(authParams.password);
+    throw invalidCredentialsError();
+  }
+
   let user = await getUsernamePasswordUser({
     env: ctx.env,
     tenant_id: client.tenant.id,
     username,
     connection: connectionName,
   });
+
+  // Users of a non-interactive connection never sign in with a password.
+  // Answer exactly as for an unknown user.
+  if (
+    user &&
+    (await isUserInNonInteractiveConnection(
+      data.connections,
+      client.tenant.id,
+      user,
+      databaseConnection,
+    ))
+  ) {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_LOGIN_INVALID_EMAIL_USERNAME,
+      description: "Invalid user",
+    });
+    await runDummyPasswordCompare(authParams.password);
+    throw invalidCredentialsError();
+  }
 
   // Lazy migration: a DB connection flagged `import_mode: true` AND carrying
   // upstream credentials under `options.configuration` will attempt password
@@ -389,7 +434,10 @@ export async function passwordGrant(
     const realmDbConnection =
       databaseConnection ??
       (await findConnectionByName(ctx, client.tenant.id, connectionName));
-    if (realmDbConnection?.options?.import_mode === true) {
+    if (
+      realmDbConnection?.options?.import_mode === true &&
+      !isNonInteractiveConnection(realmDbConnection)
+    ) {
       const migrated = await attemptUpstreamPasswordFallback({
         ctx,
         client,
@@ -830,12 +878,49 @@ export async function requestPasswordReset(
   // Scoped like the login and reset-completion lookups, and a lazily created
   // user is written with the same connection, so the emailed reset and later
   // logins through this client find the same row.
+  // Auth0's `disable_self_service_change_password`: no reset credential is
+  // issued for this connection, also when it is the generic fallback. Stop
+  // silently so the page reads the same.
+  const effectiveConnection = await resolveEffectiveDatabaseConnection(
+    ctx.env.data.connections,
+    client.tenant.id,
+    targetConnection,
+  );
+  if (effectiveConnection?.options?.disable_self_service_change_password) {
+    return;
+  }
+
+  // Non-interactive database connections have no password to reset (and take
+  // no lazily created user below), also not through the generic fallback name.
+  if (
+    await hasNoSelfServiceDatabaseConnection(
+      ctx.env.data.connections,
+      client,
+      targetConnection,
+    )
+  ) {
+    return;
+  }
+
   const existingUser = await getUsernamePasswordUser({
     env: ctx.env,
     tenant_id: client.tenant.id,
     username: email,
     connection: databaseConnection,
   });
+
+  // Users of a non-interactive connection never get a password.
+  if (
+    existingUser &&
+    (await isUserInNonInteractiveConnection(
+      ctx.env.data.connections,
+      client.tenant.id,
+      existingUser,
+      targetConnection,
+    ))
+  ) {
+    return;
+  }
 
   if (!existingUser) {
     const validation = await validateSignupEmail(

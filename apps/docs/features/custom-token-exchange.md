@@ -20,10 +20,10 @@ Three things have to be in place:
 
 A profile verifies the subject token in one of two ways:
 
-| Mode | Where the logic lives | Use it when |
-| --- | --- | --- |
-| **Verify JWT** (AuthHero extension) | Declarative settings on the profile | Your backend signs a standard JWT with a key you can publish as a JWKS. No code needed. |
-| **Action** (Auth0-compatible) | An action on the `custom-token-exchange` trigger | The subject token is opaque, needs a lookup, or needs custom rules. |
+| Mode                                | Where the logic lives                            | Use it when                                                                             |
+| ----------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| **Verify JWT** (AuthHero extension) | Declarative settings on the profile              | Your backend signs a standard JWT with a key you can publish as a JWKS. No code needed. |
+| **Action** (Auth0-compatible)       | An action on the `custom-token-exchange` trigger | The subject token is opaque, needs a lookup, or needs custom rules.                     |
 
 ## Verify JWT profiles
 
@@ -43,7 +43,7 @@ AuthHero verifies the subject token itself:
   - `create_if_not_exists` (default `true`): when `false`, unknown users are rejected.
   - `trust_email_verified` (default `false`): copy the token's `email_verified` onto new users. A verified email is what [account linking](./account-linking) keys on, so enabling it lets your token issuer attach new identities to existing accounts with the same address. Only enable it if your backend really verifies emails.
 
-The connection doesn't need to be enabled on any application; the exchange finds it by name. A dedicated database connection that only receives exchanged users stays out of login, signup and password reset as long as no application uses it as its database connection: either it isn't enabled, or it isn't first and no login request names it. Applications with no connections enabled use the tenant's oldest database connection, so if the exchange connection is the oldest, enable connections on those applications explicitly. To move exchanged users into another application with [session transfer](./session-transfer), enable the connection on that application. See [Connections](../entities/configuration/connections#several-database-connections-on-one-application).
+The connection doesn't need to be enabled on any application; the exchange finds it by name. For a dedicated database connection that only receives exchanged users, set `options.non_interactive`: it is then never used for password login, signup or password reset, and `/authorize?connection=` can't select it, whichever applications enable it (see [Non-interactive database connections](../entities/configuration/connections#non-interactive-database-connections)). The exchange creates users in it whether or not `disable_signup` or `non_interactive` is set, as Auth0 applies `disable_signup` only to public signup. To move exchanged users into another application with [session transfer](./session-transfer), enable the connection on that application. See [Connections](../entities/configuration/connections#several-database-connections-on-one-application).
 
 ### Creating a profile
 
@@ -208,13 +208,14 @@ Actions run in a sandbox without `require`, so they can't load `jose` or other p
 
 ## Errors
 
-| Situation | Response |
-| --- | --- |
-| No profile for the `subject_token_type` | `400 invalid_request` "Unsupported subject_token_type" |
-| Application lacks the flag, or is third-party | `400 unauthorized_client` |
-| Confidential application without valid credentials | `401 invalid_client` |
-| Subject token fails verification, or the action rejects it | `400 invalid_request` "Invalid subject token" |
-| Too many invalid subject tokens from one IP | `429 too_many_attempts` (only when a rate-limit adapter is configured) |
+| Situation                                                                                                   | Response                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| No profile for the `subject_token_type`                                                                     | `400 invalid_request` "Unsupported subject_token_type"                 |
+| Application lacks the flag, or is third-party                                                               | `400 unauthorized_client`                                              |
+| Confidential application without valid credentials                                                          | `401 invalid_client`                                                   |
+| Subject token fails verification, or the action rejects it                                                  | `400 invalid_request` "Invalid subject token"                          |
+| Too many invalid subject tokens from one IP                                                                 | `429 too_many_attempts` (only when a rate-limit adapter is configured) |
+| A validate-registration hook, action or webhook, or a pre-registration hook or action, refuses the new user | `400 access_denied`, with the refusal reason as `error_description`    |
 
 The reason a subject token was rejected is written to the tenant logs as a **Failed Exchange Custom Token** (`fecte`) entry and is never returned to the caller. Successful exchanges are logged as `secte`.
 
