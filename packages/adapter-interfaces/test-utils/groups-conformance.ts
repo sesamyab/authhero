@@ -301,6 +301,17 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(await names("OPS")).toEqual(["100% Ops"]);
     });
 
+    it("searches with a term longer than 50 bytes", async () => {
+      const { groups, tenantId } = await init();
+      const name = `Department of ${"Very ".repeat(10)}Long Names`;
+      await groups.create(tenantId, { name });
+      await groups.create(tenantId, { name: "Other" });
+      const result = await groups.list(tenantId, {
+        search: name.slice(2).toUpperCase(),
+      });
+      expect(result.groups.map((g) => g.name)).toEqual([name]);
+    });
+
     it("lists with filters, offset and checkpoint pagination", async () => {
       const { groups, tenantId } = await init();
       for (let i = 0; i < 5; i++) {
