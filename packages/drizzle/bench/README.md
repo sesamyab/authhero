@@ -18,6 +18,8 @@ BENCH_USERS=10000 BENCH_GROUPS=500 BENCH_SAMPLES=200 pnpm --filter @authhero/dri
 - 20% of users have a direct role and 10% a direct permission.
 - 500 random users are timed after 50 warm-up calls. Before timing, both paths are checked to return the same permissions for 100 users.
 
+Both permission rows call authhero's own resolver, `resolveUserPermissionNames` in `packages/authhero/src/helpers/effective-authorization.ts`, as token issuance does. The fan-out row runs it on the same adapters with `listEffectivePermissions` and `listEffectiveRoles` removed, so it times the fallback an adapter without them gets: direct permissions and roles, the user's groups and their ancestors through `groups.get`, each group's roles, then each distinct role's permissions through `rolePermissions.listCheckpoint`.
+
 ## Engine
 
 SQLite 3.49.2 through better-sqlite3, in memory, in process, using the drizzle adapter and the same migrations D1 runs. **This is not D1.** On D1 every statement is a network round trip from the Worker, so the statement count matters more than the in-process time. The table reports both.
@@ -28,12 +30,12 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 | resolution | p50 ms | p95 ms | statements p50 / p95 |
 | --- | ---: | ---: | ---: |
-| permissions, single query (`listEffectivePermissions`) | 0.762 | 1.012 | 1 / 1 |
-| permissions, per-role fan-out (authhero fallback) | 4.110 | 5.309 | 60 / 72 |
-| roles, single query (`listEffectiveRoles`) | 0.318 | 0.404 | 1 / 1 |
-| groups claim (walk `parent_id` with `groups.get`) | 0.684 | 0.934 | 13 / 16 |
+| permissions, single query (`listEffectivePermissions`) | 0.856 | 1.546 | 1 / 1 |
+| permissions, per-role fan-out (authhero fallback) | 4.388 | 5.490 | 60 / 72 |
+| roles, single query (`listEffectiveRoles`) | 0.324 | 0.496 | 1 / 1 |
+| groups claim (walk `parent_id` with `groups.get`) | 0.724 | 1.217 | 13 / 16 |
 
-- **Single query vs fan-out:** about 5.4× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
+- **Single query vs fan-out:** about 5× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
 - **Scale:** the single query stays around 1 ms at 100k users and 300k memberships. Every table in its plan is an index search; the one scan is over `member_groups`, the user's own groups (read from `user_groups`, so a group missing its closure self-row keeps its roles) and their ancestors (closure rows with depth > 0). Cost grows with the user's own groups and roles, not with tenant size. The bench prints the plan:
 
   ```
@@ -57,8 +59,8 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 ## Decision: no `authz_version` cache
 
-The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
+The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1.5 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
 
 ## Follow-up: the groups claim on D1
 
-The `groups` claim (off by default) walks `parent_id` one level at a time through `groups.get`: 13–16 statements, up to 6 of them sequential. That's under 1 ms in process, but on D1 it's several dependent round trips per token for APIs that turn the claim on. An optional adapter method that reads a user's groups with their ancestors through `group_closure` in one statement would bring it down to one round trip, like the permissions path. It isn't part of phase 2.
+The `groups` claim (off by default) walks `parent_id` one level at a time through `groups.get`: 13–16 statements, up to 6 of them sequential. That's about 1 ms in process, but on D1 it's several dependent round trips per token for APIs that turn the claim on. An optional adapter method that reads a user's groups with their ancestors through `group_closure` in one statement would bring it down to one round trip, like the permissions path. It isn't part of phase 2.

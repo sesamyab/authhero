@@ -11,13 +11,17 @@
  * is reported next to the timings.
  *
  * Compared:
- * - single query: `userGroups.listEffectivePermissions` / `listEffectiveRoles`
- *   (user_groups → group_closure → group_roles → role_permissions in one
- *   statement), as token issuance uses when the adapter has it.
- * - per-role fan-out: the reads authhero makes without those methods
- *   (`helpers/effective-authorization.ts` fallback): direct permissions and
- *   roles, the user's groups, each group's ancestors through `groups.get`,
- *   each group's roles, then each distinct role's permissions.
+ * - single query: `resolveUserPermissionNames` with
+ *   `userGroups.listEffectivePermissions` (user_groups → group_closure →
+ *   group_roles → role_permissions in one statement), and
+ *   `listEffectiveRoles`, as token issuance uses when the adapter has them.
+ * - per-role fan-out: authhero's own resolver
+ *   (`resolveUserPermissionNames` in `helpers/effective-authorization.ts`)
+ *   on the same adapters with those methods removed, so it takes the
+ *   fallback token issuance takes: direct permissions and roles under the
+ *   token's scopes, the user's groups, each group's ancestors through
+ *   `groups.get`, each group's roles, then each distinct role's permissions
+ *   (`rolePermissions.listCheckpoint`).
  * - groups claim: the user's groups plus ancestors, as `resolveGroupsClaim`.
  */
 import { describe, it } from "vitest";
@@ -25,9 +29,15 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import fs from "fs";
 import path from "path";
-import type { DataAdapters, Group } from "@authhero/adapter-interfaces";
+import type {
+  DataAdapters,
+  Group,
+  UserGroupsAdapter,
+} from "@authhero/adapter-interfaces";
 import * as schema from "../src/schema/sqlite";
 import createAdapters from "../src/adapters";
+// authhero's resolver itself (type-only imports, so it loads standalone).
+import { resolveUserPermissionNames } from "../../authhero/src/helpers/effective-authorization";
 
 const TENANT = "bench";
 const AUDIENCE = "https://api.bench.example/";
@@ -231,7 +241,7 @@ async function seedData(sqlite: Database.Database, data: DataAdapters) {
   return { userIds, memberships: memberships.length };
 }
 
-// --- the per-role fan-out, as authhero's fallback ---------------------------
+// --- the groups claim, walking parent_id as resolveGroupsClaim ---------------
 
 async function collect<T>(
   page: (from?: string) => Promise<{ items: T[]; next?: string }>,
@@ -282,54 +292,25 @@ async function groupsWithAncestors(
   return chains.flat();
 }
 
-async function fanOutPermissions(
-  data: DataAdapters,
-  userId: string,
-): Promise<string[]> {
-  const { groupRoles } = data;
-  if (!groupRoles) return [];
-  const [direct, directRoles, groupList] = await Promise.all([
-    data.userPermissions.list(TENANT, userId, undefined, ""),
-    data.userRoles.list(TENANT, userId, undefined, ""),
-    groupsWithAncestors(data, userId),
-  ]);
-  const inherited = await Promise.all(
-    groupList.map((group) =>
-      collect(async (from) => {
-        const r = await groupRoles.listRoles(
-          TENANT,
-          group.id,
-          { from, take: 100 },
-          "",
-        );
-        return { items: r.roles, next: r.next };
-      }),
-    ),
-  );
-  const roleIds = [
-    ...new Set([...directRoles, ...inherited.flat()].map((role) => role.id)),
-  ];
-  const rolePermissions = await Promise.all(
-    roleIds.map((roleId) =>
-      data.rolePermissions.list(TENANT, roleId, { per_page: 1000 }),
-    ),
-  );
-  const names = new Set<string>();
-  for (const p of [...direct, ...rolePermissions.flat()]) {
-    if (p.resource_server_identifier === AUDIENCE) names.add(p.permission_name);
-  }
-  return [...names];
+/** The same adapters without the single-statement resolution methods. */
+function withoutResolution(data: DataAdapters): DataAdapters {
+  const { userGroups } = data;
+  if (!userGroups) return data;
+  const reduced: UserGroupsAdapter = {
+    assign: userGroups.assign.bind(userGroups),
+    remove: userGroups.remove.bind(userGroups),
+    listMembers: userGroups.listMembers.bind(userGroups),
+    listGroups: userGroups.listGroups.bind(userGroups),
+  };
+  return { ...data, userGroups: reduced };
 }
 
-async function singleQueryPermissions(
-  data: DataAdapters,
-  userId: string,
-): Promise<string[]> {
-  const rows =
-    (await data.userGroups?.listEffectivePermissions?.(TENANT, userId, {
-      audience: AUDIENCE,
-    })) ?? [];
-  return [...new Set(rows.map((row) => row.permission_name))];
+function permissionNames(data: DataAdapters, userId: string) {
+  return resolveUserPermissionNames(data, {
+    tenantId: TENANT,
+    userId,
+    audience: AUDIENCE,
+  });
 }
 
 // --- measurement --------------------------------------------------------------
@@ -387,6 +368,7 @@ describe("group resolution benchmark", () => {
       });
       applyMigrations(sqlite);
       const data = createAdapters(db, { controlPlane: false });
+      const fallback = withoutResolution(data);
 
       const seedStart = performance.now();
       const { userIds, memberships } = await seedData(sqlite, data);
@@ -398,8 +380,8 @@ describe("group resolution benchmark", () => {
 
       // Both paths must agree before their timings mean anything.
       for (const userId of sample.slice(0, 100)) {
-        const a = (await singleQueryPermissions(data, userId)).sort();
-        const b = (await fanOutPermissions(data, userId)).sort();
+        const a = (await permissionNames(data, userId)).sort();
+        const b = (await permissionNames(fallback, userId)).sort();
         if (JSON.stringify(a) !== JSON.stringify(b)) {
           throw new Error(`paths disagree for ${userId}`);
         }
@@ -407,10 +389,10 @@ describe("group resolution benchmark", () => {
 
       const results = [
         await measure("permissions, single query", sample, counter, (u) =>
-          singleQueryPermissions(data, u),
+          permissionNames(data, u),
         ),
         await measure("permissions, per-role fan-out", sample, counter, (u) =>
-          fanOutPermissions(data, u),
+          permissionNames(fallback, u),
         ),
         await measure(
           "roles, single query",
@@ -427,7 +409,7 @@ describe("group resolution benchmark", () => {
 
       // The plan of the single permissions statement, to show which
       // indexes it uses.
-      await singleQueryPermissions(data, pick(userIds));
+      await permissionNames(data, pick(userIds));
       const query = lastQuery;
       const plan = query
         ? sqlite
