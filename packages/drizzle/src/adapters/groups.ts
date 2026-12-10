@@ -310,21 +310,23 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       return groupFromRow(row);
     },
 
-    // One atomic batch; members come before the group row, so a conflict on
-    // the group also undoes them.
+    // One atomic write, so a conflict on the group also undoes the members.
+    // Through runAtomicWrites for the same reason as create: it is never
+    // fewer than two statements.
     async createWithMembers(
       tenantId: string,
       params: GroupInsert,
       userIds: string[],
     ): Promise<Group> {
       const row = newGroupRow(tenantId, params);
-      const statements = toStatementList<AtomicStatementList[number]>([
-        ...memberInserts(db, tenantId, row.id, userIds),
-        db.insert(groups).values(row),
-        // The closure self-row (#1883 phase 2) belongs to the same write.
-        insertSelfRow(db, tenantId, row.id),
-      ]);
-      if (statements) await withConflict(() => runAtomic(db, statements));
+      await withConflict(() =>
+        runAtomicWrites(db, [
+          db.insert(groups).values(row),
+          // The closure self-row (#1883 phase 2) belongs to the same write.
+          insertSelfRow(db, tenantId, row.id),
+          ...memberInserts(db, tenantId, row.id, userIds),
+        ]),
+      );
       return groupFromRow(row);
     },
 

@@ -230,6 +230,42 @@ describe("group writes on a driver without batch()", () => {
     expect((await groups.list("t1", { name: "Taken" })).groups).toHaveLength(1);
   });
 
+  it.each([
+    ["without members", []],
+    ["with members", ["auth0|u1", "auth0|u2"]],
+  ])(
+    "keeps a direct write that ran while a group creation %s failed",
+    async (_label, members) => {
+      const { data, db } = getTestServer();
+      await data.tenants.create({ id: "t1", name: "Tenant 1" });
+      const groups = data.groups!;
+      await groups.create("t1", { name: "Taken" });
+
+      // As above, for createWithMembers: the group, its self-row and any
+      // memberships are at least two statements.
+      let direct: Promise<string> | undefined;
+      const run = db.run.bind(db);
+      Object.assign(db, {
+        run: (query: Parameters<typeof run>[0]) => {
+          direct ??= Promise.resolve().then(
+            async () => (await data.roles.create("t1", { name: "R" })).id,
+          );
+          return run(query);
+        },
+      });
+
+      await expect(
+        groups.createWithMembers!("t1", { name: "Taken" }, members),
+      ).rejects.toMatchObject({ status: 409 });
+      const roleId = await direct;
+      expect(roleId).toBeDefined();
+      expect(await data.roles.get("t1", roleId!)).not.toBeNull();
+      expect((await groups.list("t1", { name: "Taken" })).groups).toHaveLength(
+        1,
+      );
+    },
+  );
+
   it("keeps a direct write that ran while a single-statement group write failed", async () => {
     const { data, db } = getTestServer();
     await data.tenants.create({ id: "t1", name: "Tenant 1" });
