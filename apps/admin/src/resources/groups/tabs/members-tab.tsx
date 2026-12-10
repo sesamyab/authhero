@@ -245,8 +245,14 @@ export function MembersTab() {
     load();
   }, [load]);
 
-  const visible = members.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(members.length / PAGE_SIZE));
+  // A refresh can shrink the list (removing the last member of the last
+  // page), so the selected page is clamped to the pages that still exist.
+  const currentPage = Math.min(page, pageCount - 1);
+  const visible = members.slice(
+    currentPage * PAGE_SIZE,
+    (currentPage + 1) * PAGE_SIZE,
+  );
 
   // Resolve emails for the visible page only.
   const visibleKey = visible.map((m) => m.id).join("\n");
@@ -370,20 +376,20 @@ export function MembersTab() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => p - 1)}
+                  disabled={currentPage === 0}
+                  onClick={() => setPage(currentPage - 1)}
                 >
                   Previous
                 </Button>
                 <span>
-                  Page {page + 1} of {pageCount}
+                  Page {currentPage + 1} of {pageCount}
                 </span>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={page + 1 >= pageCount}
-                  onClick={() => setPage((p) => p + 1)}
+                  disabled={currentPage + 1 >= pageCount}
+                  onClick={() => setPage(currentPage + 1)}
                 >
                   Next
                 </Button>
