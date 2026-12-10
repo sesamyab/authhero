@@ -1318,3 +1318,223 @@ describe("team writes (issue #1550)", () => {
     );
   });
 });
+
+describe("groups", () => {
+  it("lists groups with offset paging capped at 100 and maps q to search", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      groups: [{ id: "grp_1", name: "Eng" }],
+      total: 1,
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups", {
+      pagination: { page: 2, perPage: 500 },
+      sort: NO_SORT,
+      filter: { q: "eng" },
+    });
+
+    const url = new URL(calls[0].url);
+    expect(url.pathname).toBe("/api/v2/groups");
+    expect(url.searchParams.get("page")).toBe("1");
+    expect(url.searchParams.get("per_page")).toBe("100");
+    expect(url.searchParams.get("search")).toBe("eng");
+    expect(url.searchParams.get("q")).toBeNull();
+    expect(result).toEqual({ data: [{ id: "grp_1", name: "Eng" }], total: 1 });
+  });
+
+  it("reads checkpoint-only group sub-lists in full and pages them client-side", async () => {
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      return from
+        ? { members: [{ id: "u3" }] }
+        : { members: [{ id: "u1" }, { id: "u2" }], next: "cursor-1" };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 1, perPage: 2 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    expect(calls).toHaveLength(2);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe("/api/v2/groups/grp_1/members");
+    expect(first.searchParams.get("take")).toBe("100");
+    expect(first.searchParams.get("page")).toBeNull();
+    expect(new URL(calls[1].url).searchParams.get("from")).toBe("cursor-1");
+    expect(result).toEqual({ data: [{ id: "u1" }, { id: "u2" }], total: 3 });
+  });
+
+  it("follows every advancing cursor past 5,000 group members", async () => {
+    const pages = 60;
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const members = Array.from({ length: 100 }, (_, i) => ({
+        id: `u${index * 100 + i}`,
+      }));
+      return index < pages - 1
+        ? { members, next: `cursor-${index + 1}` }
+        : { members };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 60, perPage: 100 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    expect(calls).toHaveLength(pages);
+    expect(result.total).toBe(6000);
+    expect(result.data[99]).toEqual({ id: "u5999" });
+  });
+
+  it("returns every row of a group sub-list with meta.allRows", async () => {
+    const pages = 120;
+    const { client } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const members = Array.from({ length: 100 }, (_, i) => ({
+        id: `u${String(index * 100 + i).padStart(5, "0")}`,
+      }));
+      return index < pages - 1
+        ? { members, next: `cursor-${index + 1}` }
+        : { members };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "id", order: "ASC" },
+      filter: {},
+      meta: { allRows: true },
+    });
+
+    // Past the old 10,000-row page, nothing is dropped.
+    expect(result.total).toBe(12000);
+    expect(result.data).toHaveLength(12000);
+    expect(result.data[11999]).toEqual({ id: "u11999" });
+  });
+
+  it("stops when the server repeats a cursor", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      members: [{ id: "u1" }],
+      next: "stuck",
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 1, perPage: 25 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    // The first page, then the page at "stuck", which hands back "stuck".
+    expect(calls).toHaveLength(2);
+    expect(result.total).toBe(2);
+  });
+
+  it("sends only the changed fields when updating a group", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      id: "grp_1",
+      name: "Okta Eng",
+      description: "New",
+      type: "connection",
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.update("groups", {
+      id: "grp_1",
+      data: {
+        id: "grp_1",
+        name: "Okta Eng",
+        description: "New",
+        tenant_name: "t",
+      },
+      previousData: { id: "grp_1", name: "Okta Eng", description: "Old" },
+    });
+
+    expect(calls[0].options?.method).toBe("PATCH");
+    expect(new URL(calls[0].url).pathname).toBe("/api/v2/groups/grp_1");
+    // The name is unchanged, so it is not sent: the API refuses it on
+    // connection groups.
+    expect(bodyOf(calls[0])).toEqual({ description: "New" });
+  });
+
+  it("skips the request when nothing changed", async () => {
+    const { client, calls } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.update("groups", {
+      id: "grp_1",
+      data: { id: "grp_1", name: "Eng" },
+      previousData: { id: "grp_1", name: "Eng" },
+    });
+
+    expect(calls).toHaveLength(0);
+    expect(result.data).toEqual({ id: "grp_1", name: "Eng" });
+  });
+
+  it("assigns and removes group members and org-scoped group roles", async () => {
+    const { client, calls } = createHttpClient(() => undefined);
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.create("groups/grp_1/members", {
+      data: { members: ["u1", "u2"] },
+    });
+    await provider.delete("groups/grp_1/members", {
+      id: "u1",
+      previousData: { id: "u1" },
+    });
+    await provider.delete("organizations/org_1/groups/grp_1/roles", {
+      id: "rol_1",
+      previousData: { id: "rol_1" },
+    });
+
+    expect(calls[0].options?.method).toBe("POST");
+    expect(new URL(calls[0].url).pathname).toBe("/api/v2/groups/grp_1/members");
+    expect(bodyOf(calls[0])).toEqual({ members: ["u1", "u2"] });
+    expect(calls[1].options?.method).toBe("DELETE");
+    expect(bodyOf(calls[1])).toEqual({ members: ["u1"] });
+    expect(new URL(calls[2].url).pathname).toBe(
+      "/api/v2/organizations/org_1/groups/grp_1/roles",
+    );
+    expect(bodyOf(calls[2])).toEqual({ roles: ["rol_1"] });
+  });
+});
+
+describe("organizations with meta.allRows", () => {
+  it("follows the checkpoint cursor past the first page", async () => {
+    const pages = 3;
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const organizations = Array.from({ length: 500 }, (_, i) => ({
+        id: `org_${String(index * 500 + i).padStart(4, "0")}`,
+        name: `org-${String(index * 500 + i).padStart(4, "0")}`,
+      }));
+      return index < pages - 1
+        ? { organizations, next: `cursor-${index + 1}` }
+        : { organizations };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("organizations", {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "name", order: "ASC" },
+      filter: {},
+      meta: { allRows: true },
+    });
+
+    expect(calls).toHaveLength(pages);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe("/api/v2/organizations");
+    expect(first.searchParams.get("from")).toBeNull();
+    expect(new URL(calls[2].url).searchParams.get("from")).toBe("cursor-2");
+    expect(result.total).toBe(1500);
+    expect(result.data).toHaveLength(1500);
+    expect(result.data[1499]).toEqual({ id: "org_1499", name: "org-1499" });
+  });
+});

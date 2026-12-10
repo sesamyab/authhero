@@ -1,5 +1,8 @@
 import { DataAdapters } from "@authhero/adapter-interfaces";
-import { cleanupUsersImports } from "./users-import-cleanup";
+import {
+  cleanupScimGroupMemberOperations,
+  cleanupUsersImports,
+} from "./users-import-cleanup";
 import { cleanupActionExecutions } from "./action-executions-cleanup";
 import { cleanupCodes } from "./codes-cleanup";
 import { cleanupOutbox } from "./outbox-cleanup";
@@ -19,7 +22,8 @@ export interface RunRetentionConfig {
 
   /**
    * Hours to keep finished bulk user-import jobs and their staged rows.
-   * Default 24, matching Auth0's job-data retention.
+   * Default 24, matching Auth0's job-data retention. Also applies to finished
+   * staged SCIM group-membership operations.
    */
   usersImportRetentionHours?: number;
 
@@ -181,6 +185,13 @@ export async function runRetention(
       table: "tenant_operations (users_import)",
       run: () =>
         cleanupUsersImports(dataAdapter, {
+          retentionHours: usersImportRetentionHours,
+        }),
+    },
+    {
+      table: "tenant_operations (scim_group_members)",
+      run: () =>
+        cleanupScimGroupMemberOperations(dataAdapter, {
           retentionHours: usersImportRetentionHours,
         }),
     },

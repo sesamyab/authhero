@@ -1,9 +1,13 @@
 import { Kysely } from "kysely";
 import { WriteOptions } from "@authhero/adapter-interfaces";
-import { Database } from "../db";
+import { Database, databaseOptions } from "../db";
 import { insertOutboxEvent } from "../outbox/create";
+import { inTransactionWhereSupported } from "../helpers/transaction-where-supported";
 
-export function remove(db: Kysely<Database>) {
+export function remove(
+  db: Kysely<Database>,
+  databaseOptions: databaseOptions = { useTransactions: true },
+) {
   return async (
     tenant_id: string,
     user_id: string,
@@ -16,6 +20,26 @@ export function remove(db: Kysely<Database>) {
         .deleteFrom("authentication_methods")
         .where("authentication_methods.tenant_id", "=", tenant_id)
         .where("authentication_methods.user_id", "in", (qb) =>
+          qb
+            .selectFrom("users")
+            .select("users.user_id")
+            .where("users.tenant_id", "=", tenant_id)
+            .where((eb) =>
+              eb.or([
+                eb("users.user_id", "=", user_id),
+                eb("users.linked_to", "=", user_id),
+              ]),
+            ),
+        )
+        .execute();
+
+      // Group memberships of the user and its linked identities, so a
+      // deleted user is not listed as a member and a user later created with
+      // the same id does not inherit them.
+      await trx
+        .deleteFrom("user_groups")
+        .where("user_groups.tenant_id", "=", tenant_id)
+        .where("user_groups.user_id", "in", (qb) =>
           qb
             .selectFrom("users")
             .select("users.user_id")
@@ -54,12 +78,13 @@ export function remove(db: Kysely<Database>) {
       return results.length === 1;
     };
 
-    // Only pay for a transaction when there are companion events to keep atomic
-    // with the deletes; otherwise preserve the historical non-transactional
-    // cascade.
+    // Companion outbox events need a transaction, as before.
     if (options?.outboxEvents?.length && !db.isTransaction) {
       return db.transaction().execute(execute);
     }
-    return execute(db);
+    // Otherwise one transaction for the whole cascade where the database
+    // supports it, so a failed delete leaves the user, its linked identities,
+    // credentials and group memberships in place.
+    return inTransactionWhereSupported(db, databaseOptions, execute);
   };
 }

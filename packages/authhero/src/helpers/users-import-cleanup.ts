@@ -1,4 +1,7 @@
-import { DataAdapters } from "@authhero/adapter-interfaces";
+import {
+  DataAdapters,
+  TenantOperationKind,
+} from "@authhero/adapter-interfaces";
 
 /**
  * Auth0 deletes all job-related data 24 hours after the job is created.
@@ -30,6 +33,27 @@ export async function cleanupUsersImports(
   data: DataAdapters,
   params: UsersImportCleanupParams = {},
 ): Promise<number | null> {
+  return cleanupFinishedOperations(data, "users_import", params);
+}
+
+/**
+ * Delete finished staged SCIM group-membership operations (and their staged
+ * rows) older than the retention window. Same rules as the import cleanup:
+ * only terminal operations are removed, so a backlog the resume sweep is
+ * still working off is never dropped.
+ */
+export async function cleanupScimGroupMemberOperations(
+  data: DataAdapters,
+  params: UsersImportCleanupParams = {},
+): Promise<number | null> {
+  return cleanupFinishedOperations(data, "scim_group_members", params);
+}
+
+async function cleanupFinishedOperations(
+  data: DataAdapters,
+  kind: TenantOperationKind,
+  params: UsersImportCleanupParams,
+): Promise<number | null> {
   const operations = data.tenantOperations;
   if (!operations) return null;
 
@@ -40,7 +64,7 @@ export async function cleanupUsersImports(
   ).toISOString();
 
   const stale = await operations.list({
-    kind: "users_import",
+    kind,
     status: ["succeeded", "failed", "cancelled"],
     updated_before: cutoff,
     page: 0,

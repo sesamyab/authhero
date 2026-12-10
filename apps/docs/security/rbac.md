@@ -117,6 +117,9 @@ When generating an access token, permissions are resolved from:
 
 The final token contains the union of all sources.
 
+See [User Groups](../features/user-groups.md) for managing groups and how
+their roles reach tokens and Actions.
+
 ### Tenant-level and organization-level grants
 
 Every grant (a direct permission, a role assigned to the user, or a role

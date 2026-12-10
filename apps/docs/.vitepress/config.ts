@@ -375,6 +375,7 @@ gtag('config', 'G-DNZWG3PF2L');`,
             },
             { text: "Session Transfer", link: "/features/session-transfer" },
             { text: "RBAC & Scopes", link: "/features/rbac-and-scopes" },
+            { text: "User Groups", link: "/features/user-groups" },
             {
               text: "SCIM Provisioning",
               link: "/features/scim-provisioning",

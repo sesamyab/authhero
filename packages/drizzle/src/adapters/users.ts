@@ -23,6 +23,7 @@ import {
   userActivity,
   passwords,
   authenticationMethods,
+  userGroups,
 } from "../schema/sqlite";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
 import {
@@ -672,6 +673,17 @@ export function createUsersAdapter(db: DrizzleDb) {
             and(
               eq(userActivity.tenant_id, tenant_id),
               inArray(userActivity.user_id, allUserIds),
+            ),
+          ),
+        // Delete group memberships for all users, so a deleted user is not
+        // listed as a member and a user later created with the same id does
+        // not inherit them.
+        db
+          .delete(userGroups)
+          .where(
+            and(
+              eq(userGroups.tenant_id, tenant_id),
+              inArray(userGroups.user_id, allUserIds),
             ),
           ),
         // Delete linked users — by the same captured IDs the credential

@@ -538,7 +538,7 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       ]);
 
       // A name conflict stores neither the group nor its members.
-      const id = "grp_conflictingseedgrp";
+      const id = "grp_cnfctngseedgrpx";
       await expectStatus(
         groups.createWithMembers(tenantId, { id, name: "Seeded" }, ["auth0|c"]),
         409,
@@ -676,6 +676,86 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
 
       // A group with the same name can be created again.
       await groups.create(tenantId, { name: "Temp" });
+    });
+
+    it("finds non-ASCII names and external ids by their own spelling", async () => {
+      const { groups, tenantId } = await init();
+      const group = await groups.create(tenantId, {
+        name: "Équipe",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "Ä-team",
+      });
+      await groups.create(tenantId, { name: "Other" });
+      const found = async (search: string) =>
+        (await groups.list(tenantId, { search })).groups.map((g) => g.id);
+      expect(await found("Équipe")).toEqual([group.id]);
+      expect(await found("Ä-team")).toEqual([group.id]);
+      expect(await found("quipe")).toEqual([group.id]);
+    });
+
+    it("removes a tenant's groups, members and role assignments with it", async () => {
+      const { data, groups, userGroups, groupRoles, tenantId } = await init();
+      await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });
+      const kept = await groups.create("other-tenant", { name: "Kept" });
+      await userGroups.assign("other-tenant", kept.id, ["u1"]);
+
+      const role = await data.roles.create(tenantId, { name: "gone-role" });
+      const group = await groups.create(tenantId, {
+        id: "grp_tenantremovtest1",
+        name: "Gone",
+      });
+      await userGroups.assign(tenantId, group.id, ["u1"]);
+      await groupRoles.assign(tenantId, group.id, [role.id]);
+
+      expect(await data.tenants.remove(tenantId)).toBe(true);
+
+      // A tenant created again under the same id starts without them, even
+      // for a group created again under the same id.
+      await data.tenants.create({ id: tenantId, friendly_name: "Again" });
+      expect((await groups.list(tenantId)).groups).toEqual([]);
+      expect(
+        (await userGroups.listMembers(tenantId, group.id)).members,
+      ).toEqual([]);
+      await groups.create(tenantId, { id: group.id, name: "Gone" });
+      expect((await groupRoles.listRoles(tenantId, group.id)).roles).toEqual(
+        [],
+      );
+
+      // Other tenants keep theirs.
+      expect(
+        (await userGroups.listMembers("other-tenant", kept.id)).members.map(
+          (m) => m.user_id,
+        ),
+      ).toEqual(["u1"]);
+    });
+
+    it("removes a deleted user's memberships, linked identities included", async () => {
+      const { data, groups, userGroups, tenantId } = await init();
+      const newUser = (user_id: string, linked_to?: string) =>
+        data.users.create(tenantId, {
+          user_id,
+          email: `${user_id.split("|")[1]}@example.com`,
+          email_verified: true,
+          provider: "auth0",
+          connection: "Username-Password-Authentication",
+          is_social: false,
+          ...(linked_to ? { linked_to } : {}),
+        });
+      await newUser("auth0|primary");
+      await newUser("auth0|linked", "auth0|primary");
+      await newUser("auth0|other");
+      const group = await groups.create(tenantId, { name: "Members" });
+      await userGroups.assign(tenantId, group.id, [
+        "auth0|primary",
+        "auth0|linked",
+        "auth0|other",
+      ]);
+
+      expect(await data.users.remove(tenantId, "auth0|primary")).toBe(true);
+
+      const { members } = await userGroups.listMembers(tenantId, group.id);
+      expect(members.map((m) => m.user_id)).toEqual(["auth0|other"]);
     });
 
     it("resolves effective roles under the token's scopes", async () => {
