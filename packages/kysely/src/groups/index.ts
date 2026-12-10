@@ -119,6 +119,45 @@ function tokenScopes(organizationId: string | undefined): string[] {
   return organizationId ? ["", organizationId] : [""];
 }
 
+/**
+ * The groups whose role assignments reach a user, as rows of (`group_id`,
+ * `depth`): the user's own groups at depth 0, read from `user_groups` so a
+ * group missing its closure self-row (e.g. one written by a worker that
+ * predates the closure) still counts, and every group they are nested in,
+ * from the closure rows with depth > 0 (#1883).
+ */
+function memberGroups(
+  db: Kysely<Database>,
+  tenant_id: string,
+  user_id: string,
+) {
+  return db
+    .selectFrom("user_groups as ug")
+    .select([
+      sql<string>`ug.group_id`.as("group_id"),
+      sql<number>`0`.as("depth"),
+    ])
+    .where("ug.tenant_id", "=", tenant_id)
+    .where("ug.user_id", "=", user_id)
+    .unionAll(
+      db
+        .selectFrom("user_groups as ug")
+        .innerJoin("group_closure as gc", (join) =>
+          join
+            .onRef("gc.tenant_id", "=", "ug.tenant_id")
+            .onRef("gc.descendant_id", "=", "ug.group_id")
+            .on("gc.depth", ">", 0),
+        )
+        .select([
+          sql<string>`gc.ancestor_id`.as("group_id"),
+          sql<number>`gc.depth`.as("depth"),
+        ])
+        .where("ug.tenant_id", "=", tenant_id)
+        .where("ug.user_id", "=", user_id),
+    )
+    .as("mg");
+}
+
 function roleFromRow(row: RoleRow): Role {
   const role: Role = { id: row.id, name: row.name };
   if (row.description) role.description = row.description;
@@ -600,7 +639,8 @@ export function createUserGroupsAdapter(
     },
 
     // One statement (#1883): direct user_roles plus the group_roles of the
-    // user's groups, both under the token's scopes. The roles join drops
+    // user's groups and the groups they are nested in, all under the token's
+    // scopes. The roles join drops
     // assignments to deleted roles.
     async listEffectiveRoles(
       tenant_id: string,
@@ -627,17 +667,12 @@ export function createUserGroupsAdapter(
         .where("ur.organization_id", "in", scopes)
         .unionAll(
           db
-            .selectFrom("user_groups as ug")
             // The user's groups and every group they are nested in (#1883).
-            .innerJoin("group_closure as gc", (join) =>
-              join
-                .onRef("gc.tenant_id", "=", "ug.tenant_id")
-                .onRef("gc.descendant_id", "=", "ug.group_id"),
-            )
+            .selectFrom(memberGroups(db, tenant_id, user_id))
             .innerJoin("group_roles as gr", (join) =>
               join
-                .onRef("gr.tenant_id", "=", "gc.tenant_id")
-                .onRef("gr.group_id", "=", "gc.ancestor_id"),
+                .on("gr.tenant_id", "=", tenant_id)
+                .onRef("gr.group_id", "=", "mg.group_id"),
             )
             // Assignments written after their group was removed don't count.
             .innerJoin("groups as g", (join) =>
@@ -655,10 +690,8 @@ export function createUserGroupsAdapter(
               "r.name as name",
               "gr.organization_id as organization_id",
               sql<string | null>`gr.group_id`.as("group_id"),
-              sql<number | null>`gc.depth`.as("depth"),
+              sql<number | null>`mg.depth`.as("depth"),
             ])
-            .where("ug.tenant_id", "=", tenant_id)
-            .where("ug.user_id", "=", user_id)
             .where("gr.organization_id", "in", scopes),
         )
         .execute();
@@ -706,17 +739,12 @@ export function createUserGroupsAdapter(
         .where("rp.resource_server_identifier", "=", audience)
         .unionAll(
           db
-            .selectFrom("user_groups as ug")
             // The user's groups and every group they are nested in (#1883).
-            .innerJoin("group_closure as gc", (join) =>
-              join
-                .onRef("gc.tenant_id", "=", "ug.tenant_id")
-                .onRef("gc.descendant_id", "=", "ug.group_id"),
-            )
+            .selectFrom(memberGroups(db, tenant_id, user_id))
             .innerJoin("group_roles as gr", (join) =>
               join
-                .onRef("gr.tenant_id", "=", "gc.tenant_id")
-                .onRef("gr.group_id", "=", "gc.ancestor_id"),
+                .on("gr.tenant_id", "=", tenant_id)
+                .onRef("gr.group_id", "=", "mg.group_id"),
             )
             // Assignments written after their group was removed don't count.
             .innerJoin("groups as g", (join) =>
@@ -739,10 +767,8 @@ export function createUserGroupsAdapter(
               "rp.permission_name as permission_name",
               sql<string | null>`gr.role_id`.as("role_id"),
               sql<string | null>`gr.group_id`.as("group_id"),
-              sql<number | null>`gc.depth`.as("depth"),
+              sql<number | null>`mg.depth`.as("depth"),
             ])
-            .where("ug.tenant_id", "=", tenant_id)
-            .where("ug.user_id", "=", user_id)
             .where("gr.organization_id", "in", scopes)
             .where("rp.resource_server_identifier", "=", audience),
         )

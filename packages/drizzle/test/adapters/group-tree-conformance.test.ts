@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { defineGroupTreeConformance } from "../../../adapter-interfaces/test-utils/group-tree-conformance";
 import { groupClosure, groupRoles, userGroups } from "../../src/schema/sqlite";
 import { getTestServer } from "../helpers/test-server";
@@ -27,6 +27,18 @@ defineGroupTreeConformance({
           .from(groupClosure)
           .where(eq(groupClosure.tenant_id, tenantId))
           .all(),
+      dropSelfRow: async (tenantId, groupId) => {
+        await db
+          .delete(groupClosure)
+          .where(
+            and(
+              eq(groupClosure.tenant_id, tenantId),
+              eq(groupClosure.ancestor_id, groupId),
+              eq(groupClosure.descendant_id, groupId),
+            ),
+          )
+          .run();
+      },
       links: async (tenantId) => {
         const members = await db
           .select({ group_id: userGroups.group_id })
