@@ -488,13 +488,16 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
     },
 
     setParent(tenant_id, group_id, parent_id, options) {
-      return setGroupParent(
-        inTransaction,
-        db,
-        tenant_id,
-        group_id,
-        parent_id,
-        options,
+      return withConflict(() =>
+        setGroupParent(
+          inTransaction,
+          db,
+          tenant_id,
+          group_id,
+          parent_id,
+          options,
+          options?.updates ? groupUpdateValues(options.updates) : {},
+        ),
       );
     },
 

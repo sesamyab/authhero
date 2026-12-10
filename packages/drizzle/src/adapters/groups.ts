@@ -505,7 +505,18 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
     },
 
     setParent(tenantId, groupId, parentId, options) {
-      return setGroupParent(db, tenantId, groupId, parentId, options);
+      // A name or external id conflict fails the move's batch; the diagnosis
+      // finds no tree rule broken and rethrows it, which becomes the 409.
+      return withConflict(() =>
+        setGroupParent(
+          db,
+          tenantId,
+          groupId,
+          parentId,
+          options,
+          options?.updates ? groupUpdateValues(options.updates) : {},
+        ),
+      );
     },
 
     async listChildren(tenantId, groupId, params = {}) {

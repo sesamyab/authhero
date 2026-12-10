@@ -249,6 +249,34 @@ export function defineGroupTreeConformance(
       await expectConsistent();
     });
 
+    it("writes attribute updates in the same atomic write as the move", async () => {
+      const { groups, make, tenantId, expectConsistent, parentOf } =
+        await init();
+      const [a, b] = await make(["a", "b"]);
+      await make(["taken"]);
+
+      // A name conflict fails the whole move: the group stays where it was.
+      expect(
+        await statusOf(
+          groups.setParent(tenantId, b!, a!, { updates: { name: "taken" } }),
+        ),
+      ).toBe(409);
+      expect(await parentOf(b!)).toBeUndefined();
+      expect((await groups.get(tenantId, b!))?.name).toBe("b");
+      await expectConsistent();
+
+      expect(
+        await groups.setParent(tenantId, b!, a!, {
+          updates: { name: "renamed", description: "moved" },
+        }),
+      ).toBe(true);
+      const moved = await groups.get(tenantId, b!);
+      expect(moved?.parent_id).toBe(a);
+      expect(moved?.name).toBe("renamed");
+      expect(moved?.description).toBe("moved");
+      await expectConsistent();
+    });
+
     it("rejects cycles, including a group under itself", async () => {
       const { groups, chain, tenantId, expectConsistent, parentOf } =
         await init();

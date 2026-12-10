@@ -117,6 +117,7 @@ describe("createPassthroughAdapter setParent", () => {
           ifParentId?: string;
           requireNoParent?: boolean;
           maxDepth?: number;
+          updates?: { name?: string };
         } = {},
       ) => {
         if (
@@ -143,10 +144,12 @@ describe("createPassthroughAdapter setParent", () => {
       await adapter.setParent("t", "child", "parent", {
         requireNoParent: true,
         maxDepth: 3,
+        updates: { name: "renamed" },
       }),
     ).toBe(true);
     expect(secondary.setParent).toHaveBeenCalledWith("t", "child", "parent", {
       maxDepth: 3,
+      updates: { name: "renamed" },
     });
 
     expect(await adapter.setParent("t", "child", null)).toBe(true);

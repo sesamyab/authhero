@@ -3,6 +3,7 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   DataAdapters,
   DEFAULT_GROUP_MAX_DEPTH,
+  decodeCursor,
   GROUP_ID_PATTERN,
   Group,
   GroupRolesAdapter,
@@ -308,6 +309,9 @@ function decodeMembersCursor(from: string): MembersCursor {
   } catch {
     // fall through
   }
+  // Before nesting, `next` was the user list's own checkpoint. One issued
+  // then still resumes the users, which come after every child group.
+  if (decodeCursor(from)) return { s: "users", c: from };
   throw managementError(
     400,
     "Query validation error: 'from' is not a valid checkpoint",
@@ -514,17 +518,15 @@ const patchById = defineRoute({
       if (parent_id !== null) {
         requireParentGroup(await groups.get(tenantId, parent_id));
       }
+      // The move and the other fields in one atomic write: a name conflict
+      // (409) leaves the group where it was.
       await withTreeErrors(() =>
         tree.setParent(tenantId, id, parent_id, {
           maxDepth: maxDepth(ctx.env),
+          updates: fields,
         }),
       );
-    }
-
-    if (
-      (Object.keys(fields).length > 0 || parent_id === undefined) &&
-      !(await groups.update(tenantId, id, fields))
-    ) {
+    } else if (!(await groups.update(tenantId, id, fields))) {
       throw notFound.group();
     }
     const group = await requireGroup(groups, tenantId, id);

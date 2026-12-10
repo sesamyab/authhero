@@ -200,6 +200,62 @@ describe("nested groups", () => {
     expect((await json(bad)).errorCode).toBe("invalid_query_string");
   });
 
+  it("resumes the users from a checkpoint issued before nesting", async () => {
+    const server = await setup();
+    const { token } = server;
+    const parent = await createGroup(server, token, "Parent");
+    const child = await createGroup(server, token, "Child");
+    for (const user of ["auth0|u1", "auth0|u2", "auth0|u3"]) {
+      await createUser(server, user);
+    }
+    await call(server, token, "POST", `/groups/${parent}/members`, {
+      members: [child, "auth0|u1", "auth0|u2", "auth0|u3"],
+    });
+
+    // Before nesting, `next` was the user list's own checkpoint.
+    const legacy = await server.env.data.userGroups.listMembers(
+      TENANT_ID,
+      parent,
+      { take: 1 },
+    );
+    expect(typeof legacy.next).toBe("string");
+
+    const response = await call(
+      server,
+      token,
+      "GET",
+      `/groups/${parent}/members?take=5&from=${encodeURIComponent(String(legacy.next))}`,
+    );
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(members(body).map((m) => m.id)).toEqual(["auth0|u2", "auth0|u3"]);
+    expect(body.next).toBeUndefined();
+  });
+
+  it("does not move a group when a PATCH's other fields conflict", async () => {
+    const server = await setup();
+    const { token } = server;
+    const a = await createGroup(server, token, "A");
+    const b = await createGroup(server, token, "B");
+    await createGroup(server, token, "Taken");
+
+    const conflict = await call(server, token, "PATCH", `/groups/${b}`, {
+      parent_id: a,
+      name: "Taken",
+    });
+    expect(conflict.status).toBe(409);
+    expect(await parentOf(server, token, b)).toBeUndefined();
+
+    const moved = await call(server, token, "PATCH", `/groups/${b}`, {
+      parent_id: a,
+      name: "Renamed",
+    });
+    expect(moved.status).toBe(200);
+    const body = await json(moved);
+    expect(body.parent_id).toBe(a);
+    expect(body.name).toBe("Renamed");
+  });
+
   it("rejects a group that already has a parent with 409", async () => {
     const server = await setup();
     const { token } = server;
