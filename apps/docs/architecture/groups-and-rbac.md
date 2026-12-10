@@ -177,8 +177,9 @@ An API that uses `effective-permissions` as the fallback for a capped token (one
 
 1. Call it with the token's own context: `audience` = the token's `aud`, and `organization_id` = the token's `org_id` (or no `organization_id` for a token without one).
 2. Accept only permissions the resource server defines as scopes, the same filter token issuance applies. The token's `roles` claim is built from the filtered list, so it never names a role for an undefined permission.
+3. For an organization token, check that the user may still access that organization. The endpoint doesn't enforce this. A user who has left the organization can still hold an organization-scoped assignment, for example through a group, and the endpoint keeps returning it. Token issuance would refuse a fresh token at `userCanAccessOrganization`. Membership can be checked with `GET /api/v2/users/{id}/organizations`; a user with the global `access:all_organizations` permission (or `admin:organizations` with the tenant flag `inherit_global_permissions_in_organizations`) may access every organization without membership. See [Access to every organization](/entities/identity/organizations#access-to-every-organization).
 
-Read this way, the result matches what an uncapped token would carry in `permissions` if it were issued now. Assignments may have changed since the token was issued, in either direction.
+Read this way, the result matches what an uncapped token would carry in `permissions` if it were issued now, **provided** the user is still eligible for the token's organization. Without step 3 that equivalence doesn't hold for organization tokens. Assignments may also have changed since the token was issued, in either direction.
 
 ## Roles in post-login Actions
 
