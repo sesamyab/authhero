@@ -157,8 +157,8 @@ guide: [registration validation](./hooks.md#registration-validation-actions),
 
 ### `event.authorization` in post-login Actions
 
-`event.authorization.roles` lists the names of the roles in effect for the
-login: exactly the roles whose permissions reach the login's tokens.
+`event.authorization.roles` lists the names of the user's roles in the
+login's scope:
 
 - Tenant-level roles, assigned to the user directly or to one of the user's
   groups.
@@ -166,6 +166,14 @@ login: exactly the roles whose permissions reach the login's tokens.
   user as a member or to one of the user's groups within the organization.
   Other organizations' roles are never listed, and neither are the
   organization's roles when the user is not a member.
+
+These are the roles token issuance draws permissions from, resolved by the
+same code under the same scope rule. The list doesn't depend on the audience,
+though: the token's permissions are filtered to the requested API separately.
+A listed role whose permissions are all for another API adds nothing to this
+login's access token. Don't treat a role in this list as proof that the
+token grants anything; the API should rely on the token's `permissions` (or
+`scope`) claim.
 
 Names are deduplicated and sorted, in Auth0's shape (an array of role names).
 See [tenant-level and organization-level grants](/security/rbac#tenant-level-and-organization-level-grants)
@@ -403,7 +411,7 @@ Actions, their versions and their bindings are included in
 | Console output             | 256 characters per Action                                  | 256 characters per execution, across all Actions                                                   |
 | `credentials-exchange`     | Client credentials grant only                             | Every grant, including refresh tokens                                                              |
 | `post-login` API           | Full API                                                   | Claims, deny, account linking and MFA. No `api.redirect`, `api.prompt`, `api.authentication`, `api.session`, `api.refreshToken`, `api.cache`, `api.samlResponse`, `api.user.setUserMetadata`/`setAppMetadata` or `api.accessToken.addScope` |
-| `event.authorization.roles` | The user's assigned roles; reportedly leaves out roles from groups | The roles in effect for the login, including group roles and, for an organization login, that organization's roles. `event.authorization.role_assignments` (extension) gives each role's source |
+| `event.authorization.roles` | The user's assigned roles; reportedly leaves out roles from groups | The user's roles in the login's scope, including group roles and, for an organization login, that organization's roles. `event.authorization.role_assignments` (extension) gives each role's source |
 | Post-login on refresh      | Runs again on refresh-token exchanges                      | Doesn't run; claims from the login aren't re-applied on refresh                                    |
 | Post-login deny            | Redirects to the client with `error=access_denied`          | Returns 403 `access_denied`. Silent authentication answers the client with `error=access_denied`   |
 | `onContinuePostLogin`      | Supported                                                  | Not supported                                                                                      |

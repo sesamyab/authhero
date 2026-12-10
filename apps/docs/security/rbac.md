@@ -148,10 +148,11 @@ organization, or check the `org_id` claim in your API.
 
 ### Roles in post-login Actions
 
-The roles used to compute a login's permissions are also what post-login
-Actions see in `event.authorization.roles`: tenant-level roles plus, for an
-organization login, that organization's roles, assigned directly or through
-groups. `event.authorization.role_assignments` (an AuthHero extension) says
+Post-login Actions see the roles a login's permissions are drawn from in
+`event.authorization.roles`: tenant-level roles plus, for an organization
+login, that organization's roles, assigned directly or through groups. The
+list doesn't depend on the audience; the token only gets the permissions of
+those roles that are for the requested API. `event.authorization.role_assignments` (an AuthHero extension) says
 where each one comes from. See
 [`event.authorization`](/features/actions#event-authorization-in-post-login-actions).
 

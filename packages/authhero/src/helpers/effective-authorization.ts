@@ -193,8 +193,10 @@ export async function resolveUserRoles(
 /** `event.authorization` for a post-login action. */
 export interface LoginAuthorization {
   /**
-   * Names of the roles in effect for the login (Auth0's shape): the roles
-   * whose permissions reach the login's tokens. Deduplicated, sorted by name.
+   * Names of the user's roles in the login's scope (Auth0's shape): the
+   * roles token issuance draws permissions from. Audience-independent; the
+   * token only gets the permissions for its audience. Deduplicated, sorted by
+   * name.
    */
   roles: string[];
   /**

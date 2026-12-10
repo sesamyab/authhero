@@ -150,8 +150,10 @@ export type HookEvent = {
   };
   authorization?: {
     /**
-     * Names of the roles in effect for this login (Auth0's shape): the roles
-     * whose permissions reach the login's tokens. Tenant-level roles,
+     * Names of the user's roles in this login's scope (Auth0's shape): the
+     * roles token issuance draws permissions from. Not filtered by audience:
+     * a role whose permissions are all for another API adds nothing to this
+     * login's access token. Tenant-level roles,
      * assigned directly or through groups, plus for an organization login
      * that organization's roles. Deduplicated, sorted by name.
      */

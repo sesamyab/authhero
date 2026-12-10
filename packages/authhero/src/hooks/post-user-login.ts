@@ -139,11 +139,12 @@ async function buildEnhancedEventObject(
     console.error("Error fetching organization info:", error);
   }
 
-  // The roles in effect for this login (#1883): tenant-level roles, direct
+  // The user's roles in this login's scope (#1883): tenant-level roles, direct
   // and from groups, plus for an organization login that organization's
   // roles, direct and from groups. Resolved by the same code that computes
   // the permissions of the login's tokens, under the same organization, so
-  // `roles` lists exactly the roles whose permissions reach the tokens.
+  // `roles` lists the roles the tokens draw permissions from. It is not
+  // filtered by audience; the token's permissions are.
   // Organization roles only count when the user may get tokens for the
   // organization, the gate token issuance applies (membership, or access to
   // every organization). Some hook call sites run before that gate.

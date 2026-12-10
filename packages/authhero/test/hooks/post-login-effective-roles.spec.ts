@@ -18,8 +18,8 @@ import { getEnrichedClient } from "../../src/helpers/client";
 import { Bindings, Variables } from "../../src/types";
 import { getTestServer } from "../helpers/test-server";
 
-// #1883 follow-up: event.authorization.roles lists the roles in effect for the
-// login, exactly the roles whose permissions reach the login's tokens, and
+// #1883 follow-up: event.authorization.roles lists the user's roles in the
+// login's scope, the roles token issuance draws permissions from, and
 // event.authorization.role_assignments (AuthHero extension) says where each
 // one comes from.
 
@@ -382,12 +382,44 @@ describe.each([
     expect(authorization.role_assignments).toEqual([]);
   });
 
+  it("lists a role whose permissions are all for another API, which adds nothing to the token", async () => {
+    const { env, seen } = await setup();
+    const otherApi = "https://other.example.com/";
+    await env.data.resourceServers.create(TENANT_ID, {
+      name: "Other API",
+      identifier: otherApi,
+      scopes: [{ value: "perm:other-api", description: "other API" }],
+      options: { enforce_policies: true, token_dialect: "access_token_authz" },
+    });
+    const role = await env.data.roles.create(TENANT_ID, { name: "other-api" });
+    await env.data.rolePermissions.assign(TENANT_ID, role.id, [
+      {
+        role_id: role.id,
+        resource_server_identifier: otherApi,
+        permission_name: "perm:other-api",
+      },
+    ]);
+    await env.data.userRoles.create(TENANT_ID, MEMBER, role.id, "");
+
+    const authorization = await loginAuthorization(env, seen, MEMBER);
+    expect(authorization.roles).toContain("other-api");
+    // The login's audience is AUDIENCE: the role's permission is not there.
+    const permissions = await tokenPermissions(env, MEMBER);
+    expect(permissions).not.toContain("perm:other-api");
+    expect(permissions).toEqual(
+      authorization.roles
+        .filter((name) => name !== "other-api")
+        .map(permissionOf)
+        .sort(),
+    );
+  });
+
   it.each([
     ["without an organization", undefined],
     ["in organization a", "a"],
     ["in organization b", "b"],
   ])(
-    "lists exactly the roles whose permissions reach the token (%s)",
+    "lists the roles the token's permissions are drawn from (%s)",
     async (_case, orgName) => {
       const { env, seen, orgA, orgB } = await setup();
       const organizationId =
@@ -534,7 +566,7 @@ describe("silent authentication", () => {
     ["without an organization", undefined],
     ["in an organization", "a"],
   ])(
-    "gives the actions the roles whose permissions reach the token (%s)",
+    "gives the actions the roles the token's permissions are drawn from (%s)",
     async (_case, organization) => {
       const seen: unknown[] = [];
       const server = await getTestServer();
