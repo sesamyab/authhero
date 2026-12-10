@@ -295,7 +295,10 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
   return {
     async create(tenantId: string, params: GroupInsert): Promise<Group> {
       const row = newGroupRow(tenantId, params);
-      await withConflict(() => db.insert(groups).values(row));
+      // Through runAtomic, so on a driver without batch() it waits for (or,
+      // bound to a transaction, joins) the transaction open on the shared
+      // connection instead of landing in one that may still roll back.
+      await withConflict(() => runAtomic(db, [db.insert(groups).values(row)]));
       return groupFromRow(row);
     },
 
@@ -426,14 +429,17 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       updates: GroupUpdate,
       condition?: GroupWriteCondition,
     ): Promise<boolean> {
-      const result = await withConflict(() =>
-        db
-          .update(groups)
-          .set(groupUpdateValues(updates))
-          .where(groupFilter(tenantId, groupId, condition))
-          .returning({ id: groups.id }),
+      // Through runAtomic for the same reason as create.
+      const [result] = await withConflict(() =>
+        runAtomic(db, [
+          db
+            .update(groups)
+            .set(groupUpdateValues(updates))
+            .where(groupFilter(tenantId, groupId, condition))
+            .returning({ id: groups.id }),
+        ]),
       );
-      return result.length > 0;
+      return Array.isArray(result) && result.length > 0;
     },
 
     async remove(tenantId: string, groupId: string): Promise<boolean> {
