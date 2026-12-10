@@ -150,3 +150,50 @@ describe("group writes on a batch-capable driver (D1)", () => {
     expect((await groups.get("t1", group.id))?.name).toBe("Other");
   });
 });
+
+describe("group writes on a driver without batch()", () => {
+  it("keeps a direct write that ran alongside a failed atomic write", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    const target = await groups.create("t1", { name: "Target" });
+    const other = await groups.create("t1", { name: "Other" });
+    await groups.create("t1", { name: "Taken" });
+
+    // Opens once the atomic write has issued BEGIN on the shared connection.
+    let opened: () => void = () => {};
+    const transactionOpen = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    const run = db.run.bind(db);
+    Object.assign(db, {
+      run: (query: Parameters<typeof run>[0]) => {
+        opened();
+        return run(query);
+      },
+    });
+
+    // Fails with a 409 on its last statement and rolls back.
+    const failing = groups.updateWithMembers(
+      "t1",
+      target.id,
+      { name: "Taken" },
+      { add: ["auth0|a"] },
+    );
+    await transactionOpen;
+    const results = await Promise.allSettled([
+      failing,
+      groups.update("t1", other.id, { name: "Renamed" }),
+      groups.create("t1", { name: "Created" }),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual([
+      "rejected",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect((await groups.get("t1", other.id))?.name).toBe("Renamed");
+    const created = await groups.list("t1", { name: "Created" });
+    expect(created.groups).toHaveLength(1);
+  });
+});
