@@ -771,8 +771,9 @@ export async function calculateScopesAndPermissions(
     const maxPermissions = managementAudience
       ? undefined
       : resourceServer.options?.max_permissions_in_token;
+    // null (a cleared option) means no cap, like unset.
     if (
-      maxPermissions !== undefined &&
+      typeof maxPermissions === "number" &&
       allowedPermissions.length > maxPermissions
     ) {
       const allowed = new Set(allowedPermissions);

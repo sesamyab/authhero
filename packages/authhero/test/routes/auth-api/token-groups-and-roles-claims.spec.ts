@@ -6,6 +6,7 @@ import {
   UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
+import { getAdminToken } from "../../helpers/token";
 import { parseJWT } from "../../../src/utils/jwt";
 
 // #1883 phase 2, AuthHero extensions on user access tokens:
@@ -233,6 +234,57 @@ describe.each([
     // read:d is a direct permission: no role carries it, so it is only
     // visible through GET /users/{id}/effective-permissions.
     expect(payload.roles).toEqual(["engineer"]);
+  });
+
+  it("clears the cap and the groups override when they are set to null", async () => {
+    const s = await server();
+    await s.env.data.tenants.update(TENANT_ID, {
+      flags: { include_groups_claim: true },
+    });
+    await seed(s, {
+      ...RBAC,
+      include_groups_claim: false,
+      max_permissions_in_token: 3,
+    });
+    const before = await mint(s);
+    expect(before.permissions).toBeUndefined();
+    expect(before.groups).toBeUndefined();
+
+    // Options are merged on update, so null is the only way to unset one.
+    const rs = await s.env.data.resourceServers.list(TENANT_ID);
+    const api = rs.resource_servers.find((r) => r.identifier === API);
+    if (!api?.id) throw new Error("resource server missing");
+    const token = await getAdminToken();
+    const response = await s.managementApp.request(
+      `/resource-servers/${api.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "tenant-id": TENANT_ID,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          options: {
+            max_permissions_in_token: null,
+            include_groups_claim: null,
+          },
+        }),
+      },
+      s.env,
+    );
+    expect(response.status, await response.text()).toBe(200);
+
+    const after = await mint(s);
+    expect(after.roles).toBeUndefined();
+    expect(sorted(after.permissions)).toEqual([
+      "read:a",
+      "read:b",
+      "read:c",
+      "read:d",
+    ]);
+    // The API no longer overrides the tenant default.
+    expect(after.groups).toEqual(["Company", "Engineering"]);
   });
 
   it("keeps permissions at or below the cap", async () => {
