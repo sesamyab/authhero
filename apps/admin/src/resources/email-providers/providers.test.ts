@@ -6,11 +6,15 @@ import {
 } from "./providers";
 
 describe("getProviderChoices", () => {
-  it("lists the providers the server can send through", () => {
+  it("adds Cloudflare to the existing providers", () => {
     expect(PROVIDER_CHOICES.map((c) => c.id)).toEqual([
       "mailgun",
-      "resend",
-      "postmark",
+      "mandrill",
+      "sendgrid",
+      "ses",
+      "sparkpost",
+      "smtp",
+      "azure_cs",
       "cloudflare",
       "custom",
     ]);
@@ -22,10 +26,10 @@ describe("getProviderChoices", () => {
   });
 
   it("adds an entry for a stored name that is not listed", () => {
-    const choices = getProviderChoices("sendgrid");
+    const choices = getProviderChoices("resend");
     expect(choices.at(-1)).toEqual({
-      id: "sendgrid",
-      name: "sendgrid (not built in)",
+      id: "resend",
+      name: "resend (not built in)",
     });
   });
 });
@@ -47,36 +51,18 @@ describe("transformEmailProvider", () => {
     });
   });
 
-  it("keeps only the keys each provider accepts", () => {
-    expect(
-      transformEmailProvider({
-        name: "mailgun",
-        credentials: {
-          api_key: "key",
-          domain: "mg.example.com",
-          region: "eu",
-          smtp_host: "smtp.example.com",
-        },
-      }).credentials,
-    ).toEqual({ api_key: "key", domain: "mg.example.com", region: "eu" });
-    expect(
-      transformEmailProvider({
-        name: "resend",
-        credentials: { api_key: "re_123", domain: "x" },
-      }).credentials,
-    ).toEqual({ api_key: "re_123" });
-    expect(
-      transformEmailProvider({
-        name: "postmark",
-        credentials: { api_key: "pm", region: "us" },
-      }).credentials,
-    ).toEqual({ api_key: "pm" });
+  it("keeps other providers' credentials as stored", () => {
+    const data = {
+      name: "mailgun",
+      credentials: { api_key: "key", domain: "mg.example.com", region: "eu" },
+    };
+    expect(transformEmailProvider(data)).toEqual(data);
   });
 
   it("keeps an unlisted provider's name and credentials as stored", () => {
     const data = {
-      name: "sendgrid",
-      credentials: { api_key: "SG.123" },
+      name: "resend",
+      credentials: { api_key: "re_123" },
     };
     expect(transformEmailProvider(data)).toEqual(data);
   });

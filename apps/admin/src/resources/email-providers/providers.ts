@@ -1,30 +1,16 @@
-/**
- * Email providers the authhero server can send through. `mailgun`, `resend`
- * and `postmark` have built-in senders, `custom` runs the
- * custom-email-provider Action, and `cloudflare` is handed to the server's
- * `emailService` adapter (the Cloudflare `send_email` binding). Any other
- * stored name also goes to that adapter; see `getProviderChoices`.
- */
 export const PROVIDER_CHOICES = [
   { id: "mailgun", name: "Mailgun" },
-  { id: "resend", name: "Resend" },
-  { id: "postmark", name: "Postmark" },
+  { id: "mandrill", name: "Mandrill" },
+  { id: "sendgrid", name: "SendGrid" },
+  { id: "ses", name: "Amazon SES" },
+  { id: "sparkpost", name: "SparkPost" },
+  { id: "smtp", name: "SMTP" },
+  { id: "azure_cs", name: "Azure Communication Services" },
+  // No built-in sender: the server hands it to its `emailService` adapter
+  // (the Cloudflare `send_email` binding). Takes no credentials.
   { id: "cloudflare", name: "Cloudflare" },
   { id: "custom", name: "Custom (action)" },
 ];
-
-/**
- * Credential keys each provider's server-side schema accepts
- * (`mailgunCredentialsSchema`, `resendCredentialsSchema`,
- * `postmarkCredentialsSchema`). Cloudflare takes none: the binding lives on
- * the server. Providers not listed here keep their credentials untouched.
- */
-const CREDENTIAL_KEYS: Record<string, readonly string[]> = {
-  mailgun: ["api_key", "domain", "region"],
-  resend: ["api_key"],
-  postmark: ["api_key"],
-  cloudflare: [],
-};
 
 export function isKnownProvider(name: unknown): boolean {
   return PROVIDER_CHOICES.some((choice) => choice.id === name);
@@ -52,14 +38,12 @@ type EmailProviderFormData = {
 };
 
 /**
- * Shape the form values before saving. Fields not handled here (`enabled`,
- * and the config-inheritance fields `scope`, `override`, `enforce`) pass
- * through as loaded.
+ * Shape the form values before saving. Everything else (`name`, `enabled`,
+ * other providers' credentials, and the config-inheritance fields `scope`,
+ * `override`, `enforce`) passes through as loaded.
  *
- * - For a listed provider, keep only the credential keys it accepts, so
- *   switching from e.g. Mailgun to Cloudflare stores `credentials: {}`
- *   rather than the old Mailgun keys.
- * - For `custom` and unlisted names, credentials are kept as stored.
+ * - Cloudflare takes no credentials, so it saves `credentials: {}` even when
+ *   the form still holds keys from a previously selected provider.
  * - A cleared From address is dropped: the API accepts only a string.
  */
 export function transformEmailProvider<T extends EmailProviderFormData>(
@@ -74,16 +58,8 @@ export function transformEmailProvider<T extends EmailProviderFormData>(
     delete result.default_from_address;
   }
 
-  const keys = result.name ? CREDENTIAL_KEYS[result.name] : undefined;
-  if (keys) {
-    const credentials = result.credentials ?? {};
-    result.credentials = Object.fromEntries(
-      keys
-        .filter(
-          (key) => credentials[key] !== undefined && credentials[key] !== "",
-        )
-        .map((key) => [key, credentials[key]]),
-    );
+  if (result.name === "cloudflare") {
+    result.credentials = {};
   }
 
   return result as T;

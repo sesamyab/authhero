@@ -4,6 +4,7 @@ import {
   TextInput,
   SelectInput,
   BooleanInput,
+  NumberInput,
 } from "@/components/admin";
 import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
@@ -37,8 +38,58 @@ function ProviderCredentials() {
       </>
     );
   }
-  if (provider === "resend" || provider === "postmark") {
+  if (provider === "sendgrid" || provider === "mandrill") {
     return <SecretInput source="credentials.api_key" label="API Key" />;
+  }
+  if (provider === "sparkpost") {
+    return (
+      <>
+        <SecretInput source="credentials.api_key" label="API Key" />
+        <SelectInput
+          source="credentials.region"
+          label="Region"
+          choices={[
+            { id: "us", name: "US" },
+            { id: "eu", name: "EU" },
+          ]}
+        />
+      </>
+    );
+  }
+  if (provider === "ses") {
+    return (
+      <>
+        <TextInput source="credentials.accessKeyId" label="Access Key ID" />
+        <SecretInput
+          source="credentials.secretAccessKey"
+          label="Secret Access Key"
+        />
+        <TextInput source="credentials.region" label="Region" />
+      </>
+    );
+  }
+  if (provider === "smtp") {
+    return (
+      <>
+        <TextInput source="credentials.smtp_host" label="SMTP Host" />
+        <NumberInput source="credentials.smtp_port" label="SMTP Port" />
+        <TextInput source="credentials.smtp_user" label="SMTP User" />
+        <SecretInput source="credentials.smtp_pass" label="SMTP Password" />
+      </>
+    );
+  }
+  if (provider === "azure_cs") {
+    return (
+      <>
+        <TextInput source="credentials.tenantId" label="Tenant ID" />
+        <TextInput source="credentials.clientId" label="Client ID" />
+        <SecretInput source="credentials.clientSecret" label="Client Secret" />
+        <TextInput
+          source="credentials.connectionString"
+          label="Connection String"
+        />
+      </>
+    );
   }
   if (provider === "cloudflare") {
     return (

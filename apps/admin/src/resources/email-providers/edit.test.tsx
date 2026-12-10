@@ -121,14 +121,14 @@ describe("EmailProvidersEdit", () => {
 
   it("shows and keeps a stored provider name that is not listed", async () => {
     const { update } = renderEdit({
-      name: "sendgrid",
+      name: "resend",
       enabled: true,
-      credentials: { api_key: "SG.123" },
+      credentials: { api_key: "re_123" },
       default_from_address: "noreply@example.com",
     });
 
     expect(
-      (await screen.findAllByText("sendgrid (not built in)")).length,
+      (await screen.findAllByText("resend (not built in)")).length,
     ).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText("Default From address"), {
@@ -138,8 +138,8 @@ describe("EmailProvidersEdit", () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0]![1].data).toMatchObject({
-      name: "sendgrid",
-      credentials: { api_key: "SG.123" },
+      name: "resend",
+      credentials: { api_key: "re_123" },
       default_from_address: "hello@example.com",
     });
   });
