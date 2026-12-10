@@ -67,6 +67,18 @@ describe("groups migration", () => {
     );
   });
 
+  it("orders and compares group ids by bytes on MySQL", async () => {
+    const statements = await capture("mysql");
+    const binary = "varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+    expect(groupsTable(statements)).toContain(`\`id\` ${binary} not null`);
+    expect(table(statements, "user_groups")).toContain(
+      `\`group_id\` ${binary} not null`,
+    );
+    expect(table(statements, "group_roles")).toContain(
+      `\`group_id\` ${binary} not null`,
+    );
+  });
+
   it("sizes metadata and member ids for any stored value", async () => {
     const statements = await capture("mysql");
     expect(groupsTable(statements)).toContain("`metadata` text");
@@ -85,6 +97,7 @@ describe("groups migration", () => {
     const ddl = groupsTable(await capture("sqlite"));
     expect(ddl).toContain('"external_id" varchar(256)');
     expect(ddl).toContain('"name" varchar(128) not null');
+    expect(ddl).toContain('"id" varchar(26) not null');
     expect(ddl).not.toContain("COLLATE");
   });
 });
