@@ -607,4 +607,166 @@ describe("SCIM /Groups endpoints", () => {
       await cleanupScimGroupMemberOperations(env.data, { retentionHours: -1 }),
     ).toBe(5);
   });
+
+  describe("membership jobs under concurrency", () => {
+    async function setupQueued() {
+      const server = await getTestServer();
+      const { env } = server;
+      const { connection, token } = await setupScim(env);
+      const users = [];
+      for (let i = 0; i < 30; i++) {
+        users.push(await createUser(env, connection.name, `u${i}`));
+      }
+      const group = await env.data.groups!.create(TENANT, {
+        type: "connection",
+        name: "Concurrent",
+        connection_id: connection.id,
+      });
+      const params = {
+        tenantId: TENANT,
+        groupId: group.id,
+        connectionId: connection.id,
+        connectionName: connection.name,
+        changes: users.map((u) => ({ op: "add" as const, user_id: u.user_id })),
+      };
+      return { ...server, connection, token, users, group, params };
+    }
+
+    function gate() {
+      let open: () => void = () => {};
+      const opened = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { opened, open };
+    }
+
+    it("makes a replacement wait for a chunk that is mid-write", async () => {
+      const { app, env, connection, token, users, group, params } =
+        await setupQueued();
+      const operation = await stageMembershipChanges(env.data, params);
+
+      // A driver that pauses inside its chunk, before the add commits.
+      const userGroups = env.data.userGroups!;
+      const assign = userGroups.assign.bind(userGroups);
+      const paused = gate();
+      const reached = gate();
+      const driverData = {
+        ...env.data,
+        userGroups: {
+          ...userGroups,
+          assign: async (
+            tenantId: string,
+            groupId: string,
+            userIds: string[],
+          ) => {
+            reached.open();
+            await paused.opened;
+            return assign(tenantId, groupId, userIds);
+          },
+        },
+      };
+      const driver = advanceScimGroupMembers(driverData, operation.id, {
+        chunkSize: 100,
+      });
+      await reached.opened;
+
+      // The replacement keeps only the first user. Let the driver commit
+      // while the PUT is waiting on it.
+      setTimeout(() => paused.open(), 100);
+      const put = await app.request(
+        `/scim/v2/connections/${connection.id}/Groups/${group.id}`,
+        {
+          method: "PUT",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [GROUP_URN],
+            displayName: "Concurrent",
+            members: [{ value: users[0]!.user_id }],
+          }),
+        },
+        env,
+      );
+      expect(put.status).toBe(200);
+      await driver;
+
+      expect((await env.data.tenantOperations!.get(operation.id))?.status).toBe(
+        "cancelled",
+      );
+      // The driver's adds landed before the replacement read the members,
+      // so the replacement removed them.
+      expect(await memberIds(env, group.id)).toEqual([users[0]!.user_id]);
+    });
+
+    it("does not finish a job whose rows are still being staged", async () => {
+      const { env, group, params } = await setupQueued();
+      const rows = env.data.tenantOperationRows!;
+      const createMany = rows.createMany.bind(rows);
+      const paused = gate();
+      const created = gate();
+      const stagingData = {
+        ...env.data,
+        tenantOperationRows: {
+          ...rows,
+          createMany: async (inserts: Parameters<typeof createMany>[0]) => {
+            created.open();
+            await paused.opened;
+            return createMany(inserts);
+          },
+        },
+      };
+      const staging = stageMembershipChanges(stagingData, params);
+      await created.opened;
+
+      // A sweep finds the operation before any of its rows exist.
+      const [visible] = (
+        await env.data.tenantOperations!.list({
+          tenant_id: TENANT,
+          kind: SCIM_GROUP_MEMBERS_KIND,
+        })
+      ).operations;
+      expect(visible).toBeDefined();
+      const early = await advanceScimGroupMembers(env.data, visible!.id);
+      expect(early).toMatchObject({ done: false, staging: true });
+      expect((await env.data.tenantOperations!.get(visible!.id))?.status).toBe(
+        "pending",
+      );
+
+      paused.open();
+      const operation = await staging;
+      expect(operation.id).toBe(visible!.id);
+      const result = await advanceScimGroupMembers(env.data, operation.id);
+      expect(result).toMatchObject({ done: true, remaining: 0 });
+      expect(await memberIds(env, group.id)).toHaveLength(30);
+    });
+
+    it("leaves queued changes alone when a replacement is rejected", async () => {
+      const { app, env, connection, token, users, group, params } =
+        await setupQueued();
+      const operation = await stageMembershipChanges(env.data, params);
+
+      const put = await app.request(
+        `/scim/v2/connections/${connection.id}/Groups/${group.id}`,
+        {
+          method: "PUT",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [GROUP_URN],
+            displayName: "Concurrent",
+            members: [
+              { value: users[0]!.user_id },
+              { value: "oidc|not-a-user" },
+            ],
+          }),
+        },
+        env,
+      );
+      expect(put.status).toBe(400);
+      expect((await env.data.tenantOperations!.get(operation.id))?.status).toBe(
+        "pending",
+      );
+
+      await resumeScimGroupMemberships(env.data);
+      expect(await memberIds(env, group.id)).toHaveLength(30);
+    });
+  });
 });

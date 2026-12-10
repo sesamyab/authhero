@@ -26,6 +26,15 @@ import {
  * rather than applied inline. Each staged operation records the operation it
  * was queued behind (`input.after`) and is only advanced once that one has
  * finished, so the order does not depend on timestamps.
+ *
+ * An operation is created before its rows, so it also records how many rows
+ * it stages (`input.total`). No driver advances it, or marks it finished,
+ * until all of them exist; one whose staging never completes is failed after
+ * {@link STAGING_TIMEOUT_MS}.
+ *
+ * Cancelling (a full replacement, or deleting the group) also waits for the
+ * lease of each cancelled operation, so a driver that was mid-chunk has
+ * committed and stopped before the caller reads the member set.
  */
 
 export const SCIM_GROUP_MEMBERS_KIND = "scim_group_members";
@@ -35,6 +44,12 @@ export const INLINE_MEMBER_CHANGES = 100;
 
 export const DEFAULT_CHUNK_SIZE = 50;
 export const DEFAULT_LEASE_MS = 60_000;
+
+/** How long an operation may stay partly staged before it is failed. */
+export const STAGING_TIMEOUT_MS = 5 * 60_000;
+
+/** How long a cancellation waits for in-flight chunks by default. */
+export const CANCEL_WAIT_MS = 10_000;
 
 const MEMBER_PAGE = 500;
 const USER_LOOKUP_BATCH = 50;
@@ -164,17 +179,20 @@ interface MembersInput {
   connection_name: string;
   /** The operation of the same group this one was queued behind. */
   after?: string;
+  /** Number of rows staged for the operation. */
+  total?: number;
 }
 
 function parseInput(operation: TenantOperation): MembersInput | null {
   const input = operation.input;
   if (!input) return null;
-  const { group_id, connection_id, connection_name, after } = input;
+  const { group_id, connection_id, connection_name, after, total } = input;
   if (
     typeof group_id !== "string" ||
     typeof connection_id !== "string" ||
     typeof connection_name !== "string" ||
-    (after !== undefined && typeof after !== "string")
+    (after !== undefined && typeof after !== "string") ||
+    (total !== undefined && typeof total !== "number")
   ) {
     return null;
   }
@@ -183,6 +201,7 @@ function parseInput(operation: TenantOperation): MembersInput | null {
     connection_id,
     connection_name,
     ...(after ? { after } : {}),
+    ...(total !== undefined ? { total } : {}),
   };
 }
 
@@ -249,17 +268,29 @@ export async function unfinishedGroupOperations(
   return orderQueue(found);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Cancel a group's unfinished operations. Used when a full replacement (or
- * the group's deletion) supersedes every change accepted before it. A driver
- * mid-chunk notices at its next chunk boundary.
+ * the group's deletion) supersedes every change accepted before it.
+ *
+ * A driver checks for cancellation before each chunk while holding the
+ * operation's lease, so once the lease can be taken after the cancellation no
+ * chunk of it is still in flight and none will start. Resolves true when that
+ * holds for every operation, false when a lease was still held after
+ * `waitMs` (a slow driver, or one that died; its lease expires after
+ * {@link DEFAULT_LEASE_MS}). On false the caller must not rely on the member
+ * set and should ask the client to retry.
  */
 export async function cancelGroupOperations(
   data: DataAdapters,
   pending: TenantOperation[],
-): Promise<void> {
+  options: { waitMs?: number } = {},
+): Promise<boolean> {
   const operations = data.tenantOperations;
-  if (!operations) return;
+  if (!operations || pending.length === 0) return true;
   const now = new Date().toISOString();
   for (const op of pending) {
     await operations.update(op.id, {
@@ -268,6 +299,25 @@ export async function cancelGroupOperations(
       finished_at: now,
     });
   }
+
+  const deadline = Date.now() + (options.waitMs ?? CANCEL_WAIT_MS);
+  const fenceId = `scim-cancel-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
+  for (const op of pending) {
+    let delay = 25;
+    for (;;) {
+      if (await operations.claim(op.id, fenceId, DEFAULT_LEASE_MS)) {
+        // Any driver claiming it later sees the cancellation before its
+        // first chunk, so the lease does not need to be kept.
+        await operations.release(op.id, fenceId);
+        break;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      await sleep(Math.min(delay, left));
+      delay = Math.min(delay * 2, 500);
+    }
+  }
+  return true;
 }
 
 export async function stageMembershipChanges(
@@ -299,6 +349,7 @@ export async function stageMembershipChanges(
     connection_id: params.connectionId,
     connection_name: params.connectionName,
     ...(last ? { after: last.id } : {}),
+    total: params.changes.length,
   };
   const operation = await operations.create({
     tenant_id: params.tenantId,
@@ -314,6 +365,14 @@ export async function stageMembershipChanges(
       payload: { op: change.op, user_id: change.user_id },
     })),
   );
+  // Staging that outlived STAGING_TIMEOUT_MS has been failed by a driver;
+  // the rows just written will never be applied.
+  const staged = await operations.get(operation.id);
+  if (!staged || staged.status === "failed") {
+    throw new Error(
+      `Staging scim_group_members ${operation.id} did not complete in time`,
+    );
+  }
   await operations.update(operation.id, {
     current_step: `0/${params.changes.length} changes`,
     result: buildSummary({
@@ -359,6 +418,8 @@ export interface AdvanceResult {
   claimed: boolean;
   /** True when an older operation of the same group has to finish first. */
   blocked?: boolean;
+  /** True when the operation's rows are still being staged. */
+  staging?: boolean;
 }
 
 async function processChunk(
@@ -495,6 +556,34 @@ export async function advanceScimGroupMembers(
     }
   }
 
+  // The operation is visible before its rows are written. Until every row
+  // exists, a pass would see too few pending rows and could mark it finished.
+  if (input?.total !== undefined) {
+    const staged = await rowsAdapter.countByStatus(operationId);
+    if (staged.total < input.total) {
+      if (Date.now() - Date.parse(operation.created_at) < STAGING_TIMEOUT_MS) {
+        return {
+          done: false,
+          processed: 0,
+          remaining: input.total,
+          claimed: false,
+          staging: true,
+        };
+      }
+      await operationsAdapter.update(operationId, {
+        status: "failed",
+        error: "Staging the membership changes did not complete",
+        finished_at: new Date().toISOString(),
+      });
+      return {
+        done: true,
+        processed: 0,
+        remaining: staged.pending,
+        claimed: false,
+      };
+    }
+  }
+
   const claimed = await operationsAdapter.claim(operationId, workerId, leaseMs);
   if (!claimed) {
     const counts = await rowsAdapter.countByStatus(operationId);
@@ -542,6 +631,17 @@ export async function advanceScimGroupMembers(
     for (;;) {
       if (options.deadline !== undefined && Date.now() >= options.deadline) {
         break;
+      }
+      // Renew the lease before each chunk: a cancellation waits for it, so
+      // it must not lapse while this pass is still writing.
+      if (!(await operationsAdapter.claim(operationId, workerId, leaseMs))) {
+        const counts = await rowsAdapter.countByStatus(operationId);
+        return {
+          done: false,
+          processed,
+          remaining: counts.pending,
+          claimed: true,
+        };
       }
       // A full replacement or a delete of the group cancels the operation;
       // stop at the chunk boundary rather than re-adding superseded members.

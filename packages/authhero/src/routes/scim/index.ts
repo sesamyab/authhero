@@ -11,6 +11,7 @@ import {
   ScimConfiguration,
   User,
   DataAdapters,
+  TenantOperation,
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
@@ -72,6 +73,7 @@ import {
 import { parseGroupPatch, MemberStep } from "../../helpers/scim/group-patch";
 import {
   INLINE_MEMBER_CHANGES,
+  MembershipChange,
   MembershipPlan,
   applyChangesInline,
   cancelGroupOperations,
@@ -620,6 +622,52 @@ async function assertMembersInConnection(
   }
 }
 
+/** Collapse membership steps into one change per user. */
+function planChanges(
+  steps: MemberStep[],
+  current: string[] | undefined,
+): MembershipChange[] {
+  const plan = new MembershipPlan();
+  for (const step of steps) {
+    switch (step.kind) {
+      case "add":
+        plan.add(step.ids);
+        break;
+      case "remove":
+        plan.remove(step.ids);
+        break;
+      case "replace":
+        plan.replaceAll(current ?? [], step.ids);
+        break;
+      case "removeAll":
+        plan.removeAll(current ?? []);
+        break;
+    }
+  }
+  return plan.resolve(current ? new Set(current) : undefined);
+}
+
+function addedUserIds(changes: MembershipChange[]): string[] {
+  return changes.filter((c) => c.op === "add").map((c) => c.user_id);
+}
+
+/**
+ * Cancel a group's queued membership changes and wait until none of them is
+ * mid-write. Answers 503 when that does not happen in time, so the client
+ * retries rather than racing a write it superseded.
+ */
+async function cancelQueuedChanges(
+  s: ScimGroupContext,
+  queued: TenantOperation[],
+): Promise<void> {
+  if (!(await cancelGroupOperations(s.data, queued))) {
+    throw new ScimError(
+      503,
+      "Earlier membership changes to this group are still being applied; retry the request",
+    );
+  }
+}
+
 /**
  * Apply membership steps to a group. Steps are collapsed into one change per
  * user, so the write is idempotent. Small change sets are applied in the
@@ -643,33 +691,28 @@ async function applyMemberSteps(
 
   let current: string[] | undefined;
   if (steps.some((st) => st.kind === "replace" || st.kind === "removeAll")) {
+    current = await listAllMemberIds(s.data, s.tenant_id, group.id);
     // A full replacement defines the whole member set, so it supersedes any
     // changes still queued for the group.
     if (queued.length > 0) {
-      await cancelGroupOperations(s.data, queued);
+      // A replacement that will be rejected must not cancel accepted work:
+      // validate the inline case before cancelling anything.
+      const preview = planChanges(steps, current);
+      if (
+        !options.membersValidated &&
+        preview.length <= INLINE_MEMBER_CHANGES
+      ) {
+        await assertMembersInConnection(s, addedUserIds(preview));
+      }
+      await cancelQueuedChanges(s, queued);
       queued = [];
+      // Read again: the cancelled operations may have committed a chunk
+      // before they stopped.
+      current = await listAllMemberIds(s.data, s.tenant_id, group.id);
     }
-    current = await listAllMemberIds(s.data, s.tenant_id, group.id);
   }
 
-  const plan = new MembershipPlan();
-  for (const step of steps) {
-    switch (step.kind) {
-      case "add":
-        plan.add(step.ids);
-        break;
-      case "remove":
-        plan.remove(step.ids);
-        break;
-      case "replace":
-        plan.replaceAll(current ?? [], step.ids);
-        break;
-      case "removeAll":
-        plan.removeAll(current ?? []);
-        break;
-    }
-  }
-  const changes = plan.resolve(current ? new Set(current) : undefined);
+  const changes = planChanges(steps, current);
   if (changes.length === 0) return;
 
   if (
@@ -677,10 +720,7 @@ async function applyMemberSteps(
     (queued.length === 0 && changes.length <= INLINE_MEMBER_CHANGES)
   ) {
     if (!options.membersValidated) {
-      await assertMembersInConnection(
-        s,
-        changes.filter((c) => c.op === "add").map((c) => c.user_id),
-      );
+      await assertMembersInConnection(s, addedUserIds(changes));
     }
     await applyChangesInline(s.data, s.tenant_id, group.id, changes);
     return;
@@ -1342,8 +1382,8 @@ export function createScimApi(config: AuthHeroConfig) {
     const s = requireGroups(await resolveScim(ctx));
     const group = await loadGroupInConnection(s, ctx.req.param("id"));
     if (supportsStaging(s.data)) {
-      await cancelGroupOperations(
-        s.data,
+      await cancelQueuedChanges(
+        s,
         await unfinishedGroupOperations(s.data, s.tenant_id, group.id),
       );
     }
