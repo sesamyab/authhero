@@ -2,7 +2,11 @@ import type {
   DataAdapters,
   EffectivePermission,
   Group,
+  GroupRolesAdapter,
+  RolePermissionList,
+  UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
+import type { RoleAssignment } from "../types/Hooks";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
@@ -399,8 +403,9 @@ export async function resolveEffectivePermissions(
   const matches = (identifier: string) =>
     audience === undefined || identifier === audience;
 
-  if (data.userGroups?.listEffectivePermissions) {
-    const permissions = await data.userGroups.listEffectivePermissions(
+  const userGroups = groupAdapters(data)?.userGroups;
+  if (userGroups?.listEffectivePermissions) {
+    const permissions = await userGroups.listEffectivePermissions(
       tenantId,
       userId,
       { audience, organizationId },
