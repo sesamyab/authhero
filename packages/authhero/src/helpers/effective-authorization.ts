@@ -1,4 +1,9 @@
-import type { DataAdapters } from "@authhero/adapter-interfaces";
+import type {
+  DataAdapters,
+  GroupRolesAdapter,
+  RolePermissionList,
+  UserGroupsAdapter,
+} from "@authhero/adapter-interfaces";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
@@ -13,6 +18,10 @@ import type { DataAdapters } from "@authhero/adapter-interfaces";
  * The adapters resolve this in one statement (`userGroups.listEffectiveRoles`
  * / `listEffectivePermissions`). Adapters without those methods fall back to
  * one read per scope and per role, which gives the same result.
+ *
+ * Groups count only when all three group adapters (`groups`, `userGroups`,
+ * `groupRoles`) are configured, the same rule the management API applies.
+ * Otherwise only direct roles and permissions are resolved.
  */
 
 export interface EffectiveRoleSummary {
@@ -56,15 +65,60 @@ async function collectPages<T>(
   return out;
 }
 
+/** The group adapters, or undefined unless all three are configured. */
+function groupAdapters(
+  data: DataAdapters,
+):
+  | { userGroups: UserGroupsAdapter; groupRoles: GroupRolesAdapter }
+  | undefined {
+  const { groups, userGroups, groupRoles } = data;
+  return groups && userGroups && groupRoles
+    ? { userGroups, groupRoles }
+    : undefined;
+}
+
+// Page size for reading a role's permissions in the fallback path.
+const ROLE_PERMISSION_PAGE = 1000;
+
+/** Every permission of a role, across as many pages as it takes. */
+async function listAllRolePermissions(
+  data: DataAdapters,
+  tenantId: string,
+  roleId: string,
+): Promise<RolePermissionList> {
+  const { rolePermissions } = data;
+  if (rolePermissions.listCheckpoint) {
+    const listCheckpoint = rolePermissions.listCheckpoint.bind(rolePermissions);
+    return collectPages(async (from) => {
+      const result = await listCheckpoint(tenantId, roleId, {
+        from,
+        take: ROLE_PERMISSION_PAGE,
+      });
+      return { items: result.permissions, next: result.next };
+    });
+  }
+  const out: RolePermissionList = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const permissions = await rolePermissions.list(tenantId, roleId, {
+      page,
+      per_page: ROLE_PERMISSION_PAGE,
+    });
+    out.push(...permissions);
+    if (permissions.length < ROLE_PERMISSION_PAGE) break;
+  }
+  return out;
+}
+
 /** Fallback: the group-derived roles of a user, read group by group. */
 async function listGroupRoles(
   data: DataAdapters,
   { tenantId, userId, organizationId }: ResolveParams,
 ): Promise<EffectiveRoleSummary[]> {
-  const { userGroups, groupRoles } = data;
-  if (!userGroups || !groupRoles) {
+  const adapters = groupAdapters(data);
+  if (!adapters) {
     return [];
   }
+  const { userGroups, groupRoles } = adapters;
   const groups = await collectPages(async (from) => {
     const result = await userGroups.listGroups(tenantId, userId, {
       from,
@@ -107,8 +161,9 @@ export async function resolveUserRoles(
   params: ResolveParams,
 ): Promise<EffectiveRoleSummary[]> {
   const { tenantId, userId, organizationId } = params;
-  if (data.userGroups?.listEffectiveRoles) {
-    const roles = await data.userGroups.listEffectiveRoles(
+  const userGroups = groupAdapters(data)?.userGroups;
+  if (userGroups?.listEffectiveRoles) {
+    const roles = await userGroups.listEffectiveRoles(
       tenantId,
       userId,
       organizationId,
@@ -144,8 +199,9 @@ export async function resolveUserPermissionNames(
   params: ResolveParams & { audience: string },
 ): Promise<string[]> {
   const { tenantId, userId, organizationId, audience } = params;
-  if (data.userGroups?.listEffectivePermissions) {
-    const permissions = await data.userGroups.listEffectivePermissions(
+  const userGroups = groupAdapters(data)?.userGroups;
+  if (userGroups?.listEffectivePermissions) {
+    const permissions = await userGroups.listEffectivePermissions(
       tenantId,
       userId,
       { audience, organizationId },
@@ -180,9 +236,7 @@ export async function resolveUserPermissionNames(
   // One parallel batch over the distinct roles, not a round-trip per role.
   const roleIds = [...new Set(roles.map((role) => role.id))];
   const rolePermissionLists = await Promise.all(
-    roleIds.map((roleId) =>
-      data.rolePermissions.list(tenantId, roleId, { per_page: 1000 }),
-    ),
+    roleIds.map((roleId) => listAllRolePermissions(data, tenantId, roleId)),
   );
   for (const permissions of rolePermissionLists) {
     for (const permission of permissions) {
