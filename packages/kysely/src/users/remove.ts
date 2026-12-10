@@ -74,12 +74,9 @@ export function remove(db: Kysely<Database>) {
       return results.length === 1;
     };
 
-    // Only pay for a transaction when there are companion events to keep atomic
-    // with the deletes; otherwise preserve the historical non-transactional
-    // cascade.
-    if (options?.outboxEvents?.length && !db.isTransaction) {
-      return db.transaction().execute(execute);
-    }
-    return execute(db);
+    // One transaction for the whole cascade, so a failed delete leaves the
+    // user, its linked identities, credentials and group memberships in place.
+    // Join the caller's transaction when there is one.
+    return db.isTransaction ? execute(db) : db.transaction().execute(execute);
   };
 }

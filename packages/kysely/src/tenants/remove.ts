@@ -4,17 +4,25 @@ import { Database } from "../db";
 export function remove(db: Kysely<Database>) {
   return async (tenant_id: string): Promise<boolean> => {
     // The group tables have no foreign key to tenants, so their rows are
-    // removed here. They go first: if a delete fails, the tenant is still
-    // there and removing it again finishes the cleanup.
-    for (const table of ["group_roles", "user_groups", "groups"] as const) {
-      await db.deleteFrom(table).where("tenant_id", "=", tenant_id).execute();
-    }
+    // removed here, in one transaction with the tenant row: a failure leaves
+    // the tenant and all of its group rows in place.
+    const execute = async (trx: Kysely<Database>): Promise<boolean> => {
+      for (const table of ["group_roles", "user_groups", "groups"] as const) {
+        await trx
+          .deleteFrom(table)
+          .where("tenant_id", "=", tenant_id)
+          .execute();
+      }
 
-    const results = await db
-      .deleteFrom("tenants")
-      .where("tenants.id", "=", tenant_id)
-      .execute();
+      const results = await trx
+        .deleteFrom("tenants")
+        .where("tenants.id", "=", tenant_id)
+        .execute();
 
-    return results.length === 1;
+      return results.length === 1;
+    };
+
+    // Join the caller's transaction when there is one.
+    return db.isTransaction ? execute(db) : db.transaction().execute(execute);
   };
 }
