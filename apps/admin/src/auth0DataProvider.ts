@@ -208,7 +208,24 @@ const TOKEN_EXCHANGE_PROFILES_RES = "token-exchange-profiles";
 // returned ends the walk instead of looping.
 const GROUPS_RES = "groups";
 const GROUP_PAGE_SIZE = 100;
-const ORGANIZATIONS_PAGE_SIZE = 500;
+// Top-level lists a picker can read in full with `meta.allRows`, following
+// their checkpoint cursor: the group role scope and the effective-access
+// filters must reach every organization and API, not just the first page.
+const ALL_ROWS_LISTS: Record<
+  string,
+  { key: string; pageSize: number; searchFields: string[] }
+> = {
+  organizations: {
+    key: "organizations",
+    pageSize: 500,
+    searchFields: ["name", "display_name"],
+  },
+  "resource-servers": {
+    key: "resource_servers",
+    pageSize: 100,
+    searchFields: ["name", "identifier"],
+  },
+};
 const GROUP_CHECKPOINT_LIST =
   /^(groups\/[^/]+\/(members|roles)|users\/[^/]+\/groups|roles\/[^/]+\/groups|organizations\/[^/]+\/groups(\/[^/]+\/roles)?|organizations\/[^/]+\/roles\/[^/]+\/groups)$/;
 const GROUP_MEMBERS_PATH = /^groups\/[^/]+\/members$/;
@@ -1097,6 +1114,52 @@ export default (
         });
       }
 
+      // Every row of an ALL_ROWS_LISTS list: follow the checkpoint cursor to
+      // the end.
+      const allRowsList = Object.prototype.hasOwnProperty.call(
+        ALL_ROWS_LISTS,
+        resource,
+      )
+        ? ALL_ROWS_LISTS[resource]
+        : undefined;
+      if (
+        allRowsList &&
+        !resourcePath.includes("/") &&
+        params.meta?.allRows === true
+      ) {
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = {
+            take: allRowsList.pageSize,
+            ...(from ? { from } : {}),
+          };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/${resource}?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.[allRowsList.key];
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(...pageRows);
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        return clientSideListHandler({
+          data: rows,
+          page: 1,
+          perPage: Math.max(rows.length, 1),
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter?.q,
+          searchFields: allRowsList.searchFields,
+          idKey: "id",
+        });
+      }
+
       // SDK resource handlers configuration
       const sdkHandlers: Record<
         string,
@@ -1464,46 +1527,6 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["name", "client_id"],
           idKey: "client_id",
-        });
-      }
-
-      // Every organization, for pickers that must reach all of them (the
-      // group role scope): follow the checkpoint cursor to the end.
-      if (
-        resource === "organizations" &&
-        !resourcePath.includes("/") &&
-        params.meta?.allRows === true
-      ) {
-        const rows: ApiRecord[] = [];
-        const seenCursors = new Set<string>();
-        let from: string | undefined;
-        for (;;) {
-          const query = {
-            take: ORGANIZATIONS_PAGE_SIZE,
-            ...(from ? { from } : {}),
-          };
-          const res = await httpClient(
-            `${apiUrl}/api/v2/organizations?${stringify(query)}`,
-            { headers: createHeaders(tenantId) },
-          );
-          const items = res.json?.organizations;
-          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
-          rows.push(...pageRows);
-          const next =
-            typeof res.json?.next === "string" ? res.json.next : undefined;
-          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
-          seenCursors.add(next);
-          from = next;
-        }
-        return clientSideListHandler({
-          data: rows,
-          page: 1,
-          perPage: Math.max(rows.length, 1),
-          sortField: field,
-          sortOrder: order,
-          searchQuery: params.filter?.q,
-          searchFields: ["name", "display_name"],
-          idKey: "id",
         });
       }
 

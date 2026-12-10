@@ -87,11 +87,13 @@ describe("user EffectiveAccessTab", () => {
     // table, once in the permission's source.
     expect(screen.getAllByText("Admin")).toHaveLength(2);
 
-    // The organization picker reads every organization, past the first page.
-    expect(getList).toHaveBeenCalledWith(
-      "organizations",
-      expect.objectContaining({ meta: { allRows: true } }),
-    );
+    // The pickers read every API and organization, past the first page.
+    for (const resource of ["resource-servers", "organizations"]) {
+      expect(getList).toHaveBeenCalledWith(
+        resource,
+        expect.objectContaining({ meta: { allRows: true } }),
+      );
+    }
 
     // No organization is picked: only tenant-level assignments are asked for.
     for (const path of ["effective-permissions", "effective-roles"]) {

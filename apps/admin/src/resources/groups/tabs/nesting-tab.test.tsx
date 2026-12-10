@@ -6,7 +6,18 @@ import {
   TestMemoryRouter,
   testDataProvider,
 } from "ra-core";
+import { FormProvider, useForm } from "react-hook-form";
+import { useEffect } from "react";
 import { NestingTab } from "./nesting-tab";
+
+/** The edit form around the tab, with an unsaved description change. */
+function DirtyForm({ children }: { children: React.ReactNode }) {
+  const form = useForm({ defaultValues: { description: "" } });
+  useEffect(() => {
+    form.setValue("description", "edited", { shouldDirty: true });
+  }, [form]);
+  return <FormProvider {...form}>{children}</FormProvider>;
+}
 
 const GROUPS: Record<string, { id: string; name: string; type: string }> = {
   parent: { id: "parent", name: "Engineering", type: "tenant" },
@@ -17,6 +28,7 @@ const GROUPS: Record<string, { id: string; name: string; type: string }> = {
 function renderTab(
   record: Record<string, unknown>,
   overrides: Record<string, unknown> = {},
+  { dirty = false }: { dirty?: boolean } = {},
 ) {
   const getList = vi.fn((resource: string) =>
     resource === "groups/g1/members"
@@ -53,7 +65,13 @@ function renderTab(
     <TestMemoryRouter initialEntries={["/groups/g1"]}>
       <CoreAdminContext dataProvider={dataProvider}>
         <RecordContextProvider value={record}>
-          <NestingTab />
+          {dirty ? (
+            <DirtyForm>
+              <NestingTab />
+            </DirtyForm>
+          ) : (
+            <NestingTab />
+          )}
         </RecordContextProvider>
       </CoreAdminContext>
     </TestMemoryRouter>,
@@ -134,5 +152,27 @@ describe("group NestingTab", () => {
     expect(await screen.findByText("None (top level)")).toBeTruthy();
     expect(screen.queryByText("Child groups")).toBeNull();
     expect(getList).not.toHaveBeenCalled();
+  });
+
+  it("does not move the group while the edit form has unsaved changes", async () => {
+    const { update } = renderTab(
+      { id: "g1", name: "Platform", type: "tenant", parent_id: "parent" },
+      {},
+      { dirty: true },
+    );
+
+    expect(
+      await screen.findByText(
+        "Save or discard your changes to this group before moving it.",
+      ),
+    ).toBeTruthy();
+    const moveTop = screen.getByRole("button", {
+      name: "Move to the top level",
+    });
+    const change = screen.getByRole("button", { name: "Change parent" });
+    expect(moveTop.hasAttribute("disabled")).toBe(true);
+    expect(change.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(moveTop);
+    expect(update).not.toHaveBeenCalled();
   });
 });

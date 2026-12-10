@@ -110,7 +110,7 @@ GET /api/v2/users/auth0%7Calice/effective-permissions?audience=https://api.examp
 
 `GET /api/v2/users/{id}/effective-roles` returns `{ "roles": [{ "id", "name", "sources" }] }` the same way, with sources `{ "type": "direct" }` or `{ "type": "group", "group_id", "depth" }`.
 
-- They use the same resolution as token issuance, so they always agree with the next token.
+- They resolve grants with the same rules as token issuance for the chosen audience and organization, so they agree with the permissions and roles the next token is granted. What the token carries can still differ: the [token size cap](#token-size-cap) replaces `permissions` with `roles` above its limit, and an Action can change claims.
 - `sources` lists every assignment that grants the item: `direct`, a `role` (for permissions), or a `group`. `group_id` is the group the role is assigned to and `depth` how far it sits above the user's own group (0 = a group the user is a member of, 1 = its parent).
 - `audience` limits the result to one API, compared exactly. On `effective-roles` it keeps only roles that grant at least one permission on that API.
 - `organization_id` adds that organization's assignments, as in a token issued for it. Without it, only tenant-level assignments apply. Organization membership is not checked, so you can see what a user would get before adding them.

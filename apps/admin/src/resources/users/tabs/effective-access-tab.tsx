@@ -122,9 +122,12 @@ export function EffectiveAccessTab() {
     // The pickers are a convenience: without them the tab still shows the
     // unfiltered tenant-level view.
     Promise.allSettled([
-      dataProvider.getList<ResourceServer>("resource-servers", LIST_PARAMS),
-      // Every organization, not just the first page: the data provider
-      // follows the checkpoint cursor for `meta.allRows`.
+      // Every API and organization, not just the first page: the data
+      // provider follows the checkpoint cursor for `meta.allRows`.
+      dataProvider.getList<ResourceServer>("resource-servers", {
+        ...LIST_PARAMS,
+        meta: { allRows: true },
+      }),
       dataProvider.getList<Organization>("organizations", {
         ...LIST_PARAMS,
         meta: { allRows: true },

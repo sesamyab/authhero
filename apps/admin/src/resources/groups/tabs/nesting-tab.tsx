@@ -6,6 +6,7 @@ import {
   useRecordContext,
   useRefresh,
 } from "ra-core";
+import { useFormContext, type UseFormReturn } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,15 @@ interface MemberRecord {
   member_type: "user" | "group";
 }
 
+/**
+ * Whether the group's edit form holds unsaved changes. False outside a form
+ * (the context is then null).
+ */
+function useHasUnsavedEdits(): boolean {
+  const form: UseFormReturn | null = useFormContext();
+  return form?.formState.isDirty ?? false;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -41,6 +51,9 @@ export function NestingTab() {
   const notify = useNotify();
   const refresh = useRefresh();
   const createPath = useCreatePath();
+  // Moving the group refreshes the record, which resets the shared edit
+  // form: unsaved Details edits would be lost, so they must be saved first.
+  const hasUnsavedEdits = useHasUnsavedEdits();
   const [parent, setParent] = useState<GroupRecord | null>(null);
   const [children, setChildren] = useState<GroupRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -171,6 +184,7 @@ export function NestingTab() {
               type="button"
               variant="outline"
               size="sm"
+              disabled={hasUnsavedEdits}
               onClick={() => setPickParent(true)}
             >
               {parent ? "Change parent" : "Nest in a group"}
@@ -180,12 +194,18 @@ export function NestingTab() {
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={hasUnsavedEdits}
                 onClick={() => moveTo(null)}
               >
                 Move to the top level
               </Button>
             )}
           </div>
+        )}
+        {hasUnsavedEdits && (
+          <p className="text-sm text-muted-foreground">
+            Save or discard your changes to this group before moving it.
+          </p>
         )}
       </section>
 
