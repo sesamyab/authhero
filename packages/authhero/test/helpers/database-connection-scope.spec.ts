@@ -134,6 +134,29 @@ describe("resolveClientDatabaseConnectionName", () => {
   });
 });
 
+describe("resolveClientDatabaseConnection with non-interactive connections", () => {
+  const login = { name: "login-db", strategy: "auth0" };
+  const generic = { name: "Username-Password-Authentication" };
+  const client = {
+    connections: [login],
+    non_interactive_connections: [generic],
+  };
+
+  it("refuses the exact name of a non-interactive connection", () => {
+    expect(() =>
+      resolveClientDatabaseConnection(
+        client,
+        "Username-Password-Authentication",
+      ),
+    ).toThrow(HTTPException);
+  });
+
+  it("still picks the interactive default without a requested name", () => {
+    expect(resolveClientDatabaseConnection(client)).toBe(login);
+    expect(resolveClientDatabaseConnection(client, "login-db")).toBe(login);
+  });
+});
+
 describe("orderFallbackDatabaseConnections", () => {
   function connection(id: string, strategy: string, created_at: string) {
     return connectionSchema.parse({

@@ -253,13 +253,26 @@ async function listAllTenantConnections(
  */
 export function resolveClientDatabaseConnection<
   T extends Pick<Connection, "name" | "strategy">,
->(client: { connections: T[] }, requested?: string): T | undefined {
+>(
+  client: {
+    connections: T[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
+  requested?: string,
+): T | undefined {
   const databaseConnections = client.connections.filter((connection) =>
     isDatabaseConnectionStrategy(connection.strategy),
   );
   if (requested) {
     const named = databaseConnections.find((c) => c.name === requested);
     if (named) return named;
+    // An exact name of one of the client's non-interactive connections is
+    // never read as the generic alias, also when that connection is called
+    // Username-Password-Authentication: it is refused like any connection
+    // the client doesn't offer for login.
+    if (client.non_interactive_connections?.some((c) => c.name === requested)) {
+      throw databaseConnectionNotEnabled(requested);
+    }
     if (requested !== Strategy.USERNAME_PASSWORD) {
       throw databaseConnectionNotEnabled(requested);
     }
@@ -273,7 +286,10 @@ export function resolveClientDatabaseConnection<
  * connection (the name such users were always written with).
  */
 export function resolveClientDatabaseConnectionName(
-  client: { connections: Pick<Connection, "name" | "strategy">[] },
+  client: {
+    connections: Pick<Connection, "name" | "strategy">[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
   requested?: string,
 ): string {
   return (
@@ -289,7 +305,10 @@ export function resolveClientDatabaseConnectionName(
  * as disabled: the login itself is rejected for it.
  */
 export function isSelfServiceChangePasswordDisabled(
-  client: { connections: Connection[] },
+  client: {
+    connections: Connection[];
+    non_interactive_connections?: Pick<Connection, "name">[];
+  },
   // Required so a caller can't silently fall back to the client's default
   // when the login session names another connection.
   requested: string | undefined,

@@ -356,6 +356,45 @@ describe("non-interactive database connections", () => {
   });
 });
 
+describe("a non-interactive Username-Password-Authentication next to an interactive connection", () => {
+  it("refuses the explicit name instead of reading it as the generic alias", async () => {
+    const { signup, coAuthenticate, createUser, usersWithEmail } = await setup({
+      serverDbOptions: {},
+      loginDbOptions: { non_interactive: true },
+    });
+    await createUser(SERVER_DB, "member@example.com");
+
+    expect(
+      (await signup("serverFirstClient", "named@example.com", LOGIN_DB)).status,
+    ).toBe(400);
+    expect(await usersWithEmail("named@example.com")).toEqual([]);
+    expect(
+      (
+        await coAuthenticate(
+          "serverFirstClient",
+          "member@example.com",
+          LOGIN_DB,
+        )
+      ).status,
+    ).not.toBe(200);
+
+    // The interactive connection, named or as the default, keeps working.
+    expect(
+      (await signup("serverFirstClient", "other@example.com", SERVER_DB))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await coAuthenticate(
+          "serverFirstClient",
+          "member@example.com",
+          SERVER_DB,
+        )
+      ).status,
+    ).toBe(200);
+  });
+});
+
 describe("a client without a database connection", () => {
   async function acceptInvitation(
     { env, u2App }: Awaited<ReturnType<typeof setup>>,
