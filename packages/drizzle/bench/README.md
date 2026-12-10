@@ -18,7 +18,7 @@ BENCH_USERS=10000 BENCH_GROUPS=500 BENCH_SAMPLES=200 pnpm --filter @authhero/dri
 - 20% of users have a direct role and 10% a direct permission.
 - 500 random users are timed after 50 warm-up calls. Before timing, both paths are checked to return the same permissions for 100 users.
 
-Both permission rows call authhero's own resolver, `resolveUserPermissionNames` in `packages/authhero/src/helpers/effective-authorization.ts`, as token issuance does. The fan-out row runs it on the same adapters with `listEffectivePermissions` and `listEffectiveRoles` removed, so it times the fallback an adapter without them gets: direct permissions and roles, the user's groups and their ancestors through `groups.get`, each group's roles, then each distinct role's permissions through `rolePermissions.listCheckpoint`.
+Both permission rows call authhero's own resolver, `resolveUserPermissionNames` in `packages/authhero/src/helpers/effective-authorization.ts`: the call `calculateScopesAndPermissions` makes for every RBAC token. Only a token over `max_permissions_in_token` makes one more resolution, for its `roles` claim; that path isn't timed here. The fan-out row runs it on the same adapters with `listEffectivePermissions` and `listEffectiveRoles` removed, so it times the fallback an adapter without them gets: direct permissions and roles, the user's groups and their ancestors through `groups.get`, each group's roles, then each distinct role's permissions through `rolePermissions.listCheckpoint`.
 
 ## Engine
 
@@ -30,10 +30,10 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 | resolution | p50 ms | p95 ms | statements p50 / p95 |
 | --- | ---: | ---: | ---: |
-| permissions, single query (`listEffectivePermissions`) | 0.856 | 1.546 | 1 / 1 |
-| permissions, per-role fan-out (authhero fallback) | 4.388 | 5.490 | 60 / 72 |
-| roles, single query (`listEffectiveRoles`) | 0.324 | 0.496 | 1 / 1 |
-| groups claim (walk `parent_id` with `groups.get`) | 0.724 | 1.217 | 13 / 16 |
+| permissions, single query (`listEffectivePermissions`) | 0.767 | 1.195 | 1 / 1 |
+| permissions, per-role fan-out (authhero fallback) | 4.335 | 5.484 | 60 / 72 |
+| roles, single query (`listEffectiveRoles`) | 0.325 | 0.615 | 1 / 1 |
+| groups claim (walk `parent_id` with `groups.get`) | 0.696 | 1.045 | 13 / 16 |
 
 - **Single query vs fan-out:** about 5× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
 - **Scale:** the single query stays around 1 ms at 100k users and 300k memberships. Every table in its plan is an index search; the one scan is over `member_groups`, the user's own groups (read from `user_groups`, so a group missing its closure self-row keeps its roles) and their ancestors (closure rows with depth > 0). Cost grows with the user's own groups and roles, not with tenant size. The bench prints the plan:
@@ -59,7 +59,7 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 ## Decision: no `authz_version` cache
 
-The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1.5 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
+The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1.2 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
 
 ## Follow-up: the groups claim on D1
 
