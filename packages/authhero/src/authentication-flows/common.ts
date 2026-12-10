@@ -56,6 +56,7 @@ import renderAuthIframe from "../utils/authIframe";
 import { formPostResponse } from "../utils/form-post";
 import {
   calculateScopesAndPermissions,
+  TokenAuthorizationClaims,
   userCanAccessOrganization,
 } from "../helpers/scopes-permissions";
 import { getMissingConsentScopes } from "../helpers/consent";
@@ -135,6 +136,14 @@ export interface CreateAuthTokensParams {
   skipHooks?: boolean;
   organization?: { id: string; name: string };
   permissions?: string[];
+  /** `groups` claim for the access token (#1883); see ScopesAndPermissionsResult. */
+  groups?: string[];
+  /**
+   * `roles` claim for the access token (#1883). Set when the permissions
+   * exceeded the resource server's cap; the `permissions` claim is then
+   * left out.
+   */
+  roles?: string[];
   grantType?: GrantType;
   impersonatingUser?: User; // The original user who is impersonating
   /**
@@ -278,6 +287,8 @@ export async function createAuthTokens(
     session_id,
     organization,
     permissions,
+    groups,
+    roles,
     impersonatingUser,
     actClient,
     grantType,
@@ -456,7 +467,8 @@ export async function createAuthTokens(
       client.tenant.allow_organization_name_in_authentication_api
         ? organization.name.toLowerCase()
         : undefined,
-    permissions,
+    // Above the resource server's cap, `roles` replaces `permissions` (#1883).
+    permissions: roles ? undefined : permissions,
   };
 
   const accessTokenPayload: Record<string, unknown> = {
@@ -464,6 +476,12 @@ export async function createAuthTokens(
     // Spread custom claims last so they can add new fields but not override
     // reserved ones above — `sanitizedCustomClaims` no longer contains any.
     ...sanitizedCustomClaims,
+    // `groups` / `roles` (RFC 9068 §2.2.3.1, #1883) are not reserved: hooks
+    // have always been free to set claims with these names, and still are on
+    // resource servers that leave both features off. When AuthHero emits
+    // them, its value wins over a hook's.
+    ...(groups ? { groups } : {}),
+    ...(roles ? { roles } : {}),
   };
 
   // Parse scopes to determine which claims to include in id_token
@@ -2641,6 +2659,7 @@ export async function completeLogin(
   // This will throw a 403 error if user is not a member of the required organization
   let calculatedScopes = params.authParams.scope || "";
   let calculatedPermissions: string[] = [];
+  let calculatedClaims: TokenAuthorizationClaims = {};
   let calculatedTokenLifetime: number | undefined;
 
   // Fall back to the userinfo aud so the scopes-permissions security check
@@ -2699,6 +2718,14 @@ export async function completeLogin(
 
       calculatedScopes = scopesAndPermissions.scopes.join(" ");
       calculatedPermissions = scopesAndPermissions.permissions;
+      calculatedClaims = {
+        ...(scopesAndPermissions.groups
+          ? { groups: scopesAndPermissions.groups }
+          : {}),
+        ...(scopesAndPermissions.roles
+          ? { roles: scopesAndPermissions.roles }
+          : {}),
+      };
 
       // Use token_lifetime_for_web for SPA clients, token_lifetime for all others
       calculatedTokenLifetime =
@@ -2827,6 +2854,7 @@ export async function completeLogin(
       user,
       authParams: updatedAuthParams,
       permissions: calculatedPermissions,
+      ...calculatedClaims,
       token_lifetime: calculatedTokenLifetime,
       code: codeData.code,
     });
@@ -2846,6 +2874,7 @@ export async function completeLogin(
       user,
       authParams: updatedAuthParams,
       permissions: calculatedPermissions,
+      ...calculatedClaims,
       token_lifetime: calculatedTokenLifetime,
     });
 

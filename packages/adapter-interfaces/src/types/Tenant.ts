@@ -156,6 +156,11 @@ export const tenantInsertSchema = z.object({
       // requested scope is echoed into the token verbatim. Opt in for
       // tenants that want defense-in-depth against scope-string forgery.
       restrict_undefined_scopes: z.boolean().optional(),
+      // AuthHero extension — not part of Auth0 (#1883). Default for resource
+      // servers that leave `options.include_groups_claim` unset: add a
+      // `groups` claim (RFC 9068 §2.2.3.1) with the names of the user's
+      // groups and their ancestor groups to user access tokens.
+      include_groups_claim: z.boolean().optional(),
       // AuthHero extension — not part of Auth0. The universal login the
       // tenant's applications use: "2" → the widget login (/u2), "1" or
       // unset → the classic login (/u). An application can override it with

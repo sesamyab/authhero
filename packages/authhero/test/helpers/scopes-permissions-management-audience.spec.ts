@@ -59,6 +59,32 @@ describe("scopes for a Management API audience", () => {
       expect(result.permissions).toEqual([]);
     });
 
+    it("ignores max_permissions_in_token, which would strip the permissions it authorizes from", async () => {
+      const { env } = await getTestServer();
+      await env.data.resourceServers.create(TENANT, {
+        name: "Authhero Management API",
+        identifier: MANAGEMENT_API_AUDIENCE,
+        scopes: MANAGEMENT_API_SCOPES,
+        options: {
+          enforce_policies: true,
+          token_dialect: "access_token_authz",
+          max_permissions_in_token: 0,
+        },
+      });
+      await grantPermission(env.data, "read:users");
+
+      const result = await calculateScopesAndPermissions(contextFor(env), {
+        tenantId: TENANT,
+        clientId: "clientId",
+        userId: USER,
+        audience: MANAGEMENT_API_AUDIENCE,
+        requestedScopes: ["openid"],
+      });
+
+      expect(result.permissions).toEqual(["read:users"]);
+      expect(result.roles).toBeUndefined();
+    });
+
     it("drops them with the access_token dialect too", async () => {
       const { env } = await getTestServer();
       await createManagementApi(env.data, {
