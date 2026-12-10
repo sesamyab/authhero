@@ -108,6 +108,9 @@ group roles.
 
 The final token contains the union of all sources.
 
+See [User Groups](../features/user-groups.md) for managing groups and how
+their roles reach tokens and Actions.
+
 ## Best Practices
 
 1. **Define only restricted scopes** — Only scopes needing RBAC enforcement need to be on the resource server
