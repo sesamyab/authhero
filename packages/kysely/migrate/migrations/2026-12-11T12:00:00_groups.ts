@@ -44,7 +44,25 @@ async function safeCreateIndex(
   }
 }
 
+// `VERSION()` exists on MySQL and not on SQLite.
+async function isMysql(db: Kysely<Database>): Promise<boolean> {
+  try {
+    await sql`SELECT VERSION()`.execute(db);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function up(db: Kysely<Database>): Promise<void> {
+  // External ids come from the IdP and are compared exactly, as SQLite does.
+  // MySQL would otherwise inherit the table's case- and accent-insensitive
+  // collation, so two ids differing only by case would collide on the unique
+  // index and an exact lookup could return the other spelling.
+  const externalIdType = (await isMysql(db))
+    ? sql`varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`
+    : sql`varchar(256)`;
+
   await db.schema
     .createTable("groups")
     .ifNotExists()
@@ -54,7 +72,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("connection_id", sql`varchar(191)`, (col) =>
       col.notNull().defaultTo(""),
     )
-    .addColumn("external_id", sql`varchar(256)`)
+    .addColumn("external_id", externalIdType)
     .addColumn("name", sql`varchar(128)`, (col) => col.notNull())
     .addColumn("description", sql`varchar(255)`)
     .addColumn("metadata", sql`varchar(4096)`)
