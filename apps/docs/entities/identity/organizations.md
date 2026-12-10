@@ -101,7 +101,7 @@ Organizations support role-based access control (RBAC) to manage user permission
 
 ### Permission Inheritance
 
-An organization token carries the user's tenant-level grants (direct permissions, direct roles and group roles) plus the grants scoped to that organization. Grants scoped to another organization are never included, and organization grants only count for members. See [Tenant-level and organization-level grants](/security/rbac#tenant-level-and-organization-level-grants).
+An organization token carries the user's tenant-level grants (direct permissions, direct roles and group roles) plus the grants scoped to that organization. Grants scoped to another organization are never included. Organization grants count for users who may get tokens for the organization: its members, and users allowed into every organization (see [Access to every organization](#access-to-every-organization) below), who get their grants scoped to it, for example through a group, without joining. An organization-scoped permission in a token is therefore not proof of membership. See [Tenant-level and organization-level grants](/security/rbac#tenant-level-and-organization-level-grants).
 
 The `inherit_global_permissions_in_organizations` tenant flag is no longer needed for this. It still lets the global `admin:organizations` permission skip the membership check, see below and [Tenants](/entities/configuration/tenants#inherit_global_permissions_in_organizations).
 

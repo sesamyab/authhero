@@ -91,7 +91,7 @@ POST /api/v2/organizations/{orgId}/members/{userId}/roles
 { "roles": ["{roleId}"] }
 ```
 
-These permissions only apply when the user authenticates with that organization's context and is a member of the organization.
+These permissions only apply when the user authenticates with that organization's context and may get tokens for it: as a member, or as a user allowed into every organization (see [Access to every organization](/entities/identity/organizations#access-to-every-organization)). Such a user gets their grants scoped to the organization without joining it, so an organization-scoped permission is not proof of membership.
 
 ### Group Roles
 
