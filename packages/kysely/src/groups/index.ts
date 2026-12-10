@@ -289,21 +289,18 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
     ): Promise<boolean> {
       return withConflict(() =>
         inTransaction(db, async (trx) => {
-          const existing = await trx
-            .selectFrom("groups")
-            .select("id")
-            .where("tenant_id", "=", tenant_id)
-            .where("id", "=", group_id)
-            .executeTakeFirst();
-          if (!existing) return false;
-          await deleteMembers(trx, tenant_id, group_id, members.remove ?? []);
-          await insertMembers(trx, tenant_id, group_id, members.add ?? []);
-          await trx
+          // The update comes first: it locks the group row (MySQL) until the
+          // transaction ends, so a concurrent delete cannot slip in before
+          // the member writes, and a missing group writes nothing.
+          const updated = await trx
             .updateTable("groups")
             .set(groupUpdateValues(updates))
             .where("tenant_id", "=", tenant_id)
             .where("id", "=", group_id)
-            .execute();
+            .executeTakeFirst();
+          if (Number(updated.numUpdatedRows) === 0) return false;
+          await deleteMembers(trx, tenant_id, group_id, members.remove ?? []);
+          await insertMembers(trx, tenant_id, group_id, members.add ?? []);
           return true;
         }),
       );
