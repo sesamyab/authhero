@@ -194,22 +194,27 @@ the user holds both directly and through a group appears twice:
   "roles": ["editor", "viewer"],
   "role_assignments": [
     { "id": "rol_1", "name": "viewer", "organization_id": "", "source": "direct" },
-    { "id": "rol_1", "name": "viewer", "organization_id": "", "source": "group", "group_id": "grp_1" },
-    { "id": "rol_2", "name": "editor", "organization_id": "org_1", "source": "group", "group_id": "grp_1" }
+    { "id": "rol_1", "name": "viewer", "organization_id": "", "source": "group", "group_id": "grp_1", "depth": 0 },
+    { "id": "rol_2", "name": "editor", "organization_id": "org_1", "source": "group", "group_id": "grp_parent", "depth": 1 }
   ]
 }
 ```
 
-| Field             | Description                                                              |
-| ----------------- | ------------------------------------------------------------------------ |
-| `id`, `name`      | The role                                                                 |
-| `organization_id` | `""` for a tenant-level assignment, the organization's id otherwise      |
-| `source`          | `direct` (assigned to the user) or `group` (assigned to a group)         |
-| `group_id`        | The group the role is assigned to; only set when `source` is `group`     |
+| Field             | Description                                                             |
+| ----------------- | ----------------------------------------------------------------------- |
+| `id`, `name`      | The role                                                                |
+| `organization_id` | `""` for a tenant-level assignment, the organization's id otherwise     |
+| `source`          | `direct` (assigned to the user) or `group` (assigned to a group)        |
+| `group_id`        | The group that holds the role; only set when `source` is `group`        |
+| `depth`           | How far `group_id` is above the user's own group (`0`: their own group) |
 
-More optional fields may be added later, for example for nested groups. Ignore
-fields your Action doesn't know. Code that must also run on Auth0 should read
-only `roles`.
+With nested groups, a role assigned to an ancestor of the user's group is
+inherited like one assigned to the user's own group, under the same scope
+rule. Its entry names the ancestor in `group_id`, with its `depth`. When the
+user reaches the same group through two memberships (a group and a group
+nested in it), the entry appears once, with the nearest `depth`. More optional
+fields may be added later. Ignore fields your Action doesn't know. Code that
+must also run on Auth0 should read only `roles`.
 
 ### Post-login Actions and silent authentication
 

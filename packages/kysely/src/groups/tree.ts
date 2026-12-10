@@ -167,6 +167,8 @@ export async function setGroupParent(
   group_id: string,
   parent_id: string | null,
   options: SetGroupParentOptions = {},
+  /** Column values of `options.updates`, written with the move. */
+  fieldValues: Partial<Database["groups"]> = {},
 ): Promise<boolean> {
   const maxDepth = resolveGroupMaxDepth(options.maxDepth);
 
@@ -259,7 +261,11 @@ export async function setGroupParent(
 
     await trx
       .updateTable("groups")
-      .set({ parent_id, updated_at: new Date().toISOString() })
+      .set({
+        ...fieldValues,
+        parent_id,
+        updated_at: new Date().toISOString(),
+      })
       .where("tenant_id", "=", tenant_id)
       .where("id", "=", group_id)
       .execute();

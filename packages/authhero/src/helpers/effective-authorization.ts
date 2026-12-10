@@ -1,5 +1,6 @@
 import type {
   DataAdapters,
+  Group,
   GroupRolesAdapter,
   RolePermissionList,
   UserGroupsAdapter,
@@ -10,7 +11,8 @@ import type { RoleAssignment } from "../types/Hooks";
  * Effective roles and permissions of a user at token issuance (#1883).
  *
  * A user holds a role directly (`user_roles`) or through one of their groups
- * (`group_roles`). Every assignment carries an organization scope: `""` for
+ * or a group those are nested in (`group_roles`, #1883 phase 2). Every
+ * assignment carries an organization scope: `""` for
  * tenant-level, `"<id>"` for one organization. A token reads the tenant-level
  * scope always, plus its own organization when it has one, so an
  * organization assignment never reaches a token for another organization or
@@ -30,8 +32,14 @@ export interface EffectiveRoleSummary {
   name: string;
   /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
   organization_id: string;
-  /** The group the role is inherited from; absent for a direct assignment. */
+  /**
+   * The group the role is assigned to, when it is inherited: one of the
+   * user's groups or a group they are nested in. Absent for a direct
+   * assignment.
+   */
   group_id?: string;
+  /** How far `group_id` is above the user's own group (0 = that group). */
+  depth?: number;
 }
 
 interface ResolveParams {
@@ -110,6 +118,65 @@ async function listAllRolePermissions(
   return out;
 }
 
+export interface GroupWithDepth {
+  group: Group;
+  /** 0 for a group the user is a member of, 1 for its parent, and so on. */
+  depth: number;
+}
+
+/**
+ * The groups a user belongs to, each followed by the groups it is nested in
+ * (#1883 phase 2), read through `userGroups.listGroups` and `groups.get`. One
+ * entry per (membership, ancestor) path, so an ancestor shared by two of the
+ * user's groups appears twice.
+ */
+export async function listUserGroupsWithAncestors(
+  data: DataAdapters,
+  tenantId: string,
+  userId: string,
+): Promise<GroupWithDepth[]> {
+  const { userGroups, groups } = data;
+  if (!userGroups) return [];
+  const direct = await collectPages(async (from) => {
+    const result = await userGroups.listGroups(tenantId, userId, {
+      from,
+      take: 100,
+    });
+    return { items: result.groups, next: result.next };
+  });
+
+  const byId = new Map<string, Promise<Group | null>>();
+  const load = (id: string) => {
+    let group = byId.get(id);
+    if (!group) {
+      group = groups ? groups.get(tenantId, id) : Promise.resolve(null);
+      byId.set(id, group);
+    }
+    return group;
+  };
+
+  const chains = await Promise.all(
+    direct.map(async (membership) => {
+      const chain: GroupWithDepth[] = [{ group: membership, depth: 0 }];
+      // No hop limit, so any depth the nesting API allows (`groupsMaxDepth`)
+      // resolves in full; a repeated id ends the walk, so corrupt data (a
+      // parent_id cycle) can't loop forever.
+      const seen = new Set([membership.id]);
+      let parentId = membership.parent_id;
+      for (let hop = 1; parentId; hop++) {
+        if (seen.has(parentId)) break;
+        seen.add(parentId);
+        const parent = await load(parentId);
+        if (!parent) break;
+        chain.push({ group: parent, depth: hop });
+        parentId = parent.parent_id;
+      }
+      return chain;
+    }),
+  );
+  return chains.flat();
+}
+
 /** Fallback: the group-derived roles of a user, read group by group. */
 async function listGroupRoles(
   data: DataAdapters,
@@ -119,17 +186,11 @@ async function listGroupRoles(
   if (!adapters) {
     return [];
   }
-  const { userGroups, groupRoles } = adapters;
-  const groups = await collectPages(async (from) => {
-    const result = await userGroups.listGroups(tenantId, userId, {
-      from,
-      take: 100,
-    });
-    return { items: result.groups, next: result.next };
-  });
+  const { groupRoles } = adapters;
+  const groups = await listUserGroupsWithAncestors(data, tenantId, userId);
   const scopes = tokenScopes(organizationId);
   const perGroup = await Promise.all(
-    groups.flatMap((group) =>
+    groups.flatMap(({ group, depth }) =>
       scopes.map(async (scope) => {
         const roles = await collectPages(async (from) => {
           const result = await groupRoles.listRoles(
@@ -145,6 +206,7 @@ async function listGroupRoles(
           name: role.name,
           organization_id: scope,
           group_id: group.id,
+          depth,
         }));
       }),
     ),
@@ -174,6 +236,7 @@ export async function resolveUserRoles(
       name: role.name,
       organization_id: role.organization_id,
       ...(role.group_id ? { group_id: role.group_id } : {}),
+      ...(role.depth !== undefined ? { depth: role.depth } : {}),
     }));
   }
 
@@ -201,8 +264,10 @@ export interface LoginAuthorization {
   roles: string[];
   /**
    * AuthHero extension: one entry per assignment behind `roles`, so a role
-   * reached two ways appears twice. Sorted by organization, name, role id,
-   * source (direct first) and group id.
+   * reached two ways appears twice. A role inherited from a group the user is
+   * nested under names the group that holds it and its `depth` above the
+   * user's own group. Sorted by organization, name, role id, source (direct
+   * first) and group id.
    */
   role_assignments: RoleAssignment[];
 }
@@ -234,9 +299,25 @@ export function toLoginAuthorization(
       organization_id: role.organization_id,
     };
     const assignment: RoleAssignment = role.group_id
-      ? { ...base, source: "group", group_id: role.group_id }
+      ? {
+          ...base,
+          source: "group",
+          group_id: role.group_id,
+          ...(role.depth !== undefined ? { depth: role.depth } : {}),
+        }
       : { ...base, source: "direct" };
-    byKey.set(assignmentKey(assignment), assignment);
+    const key = assignmentKey(assignment);
+    // The same group's role reached through two memberships (the user is in
+    // a group and in one nested below it) is one assignment: keep the
+    // nearest depth.
+    const seen = byKey.get(key);
+    if (
+      seen?.depth !== undefined &&
+      (assignment.depth === undefined || seen.depth <= assignment.depth)
+    ) {
+      continue;
+    }
+    byKey.set(key, assignment);
   }
   const role_assignments = [...byKey.values()].sort(
     (a, b) =>

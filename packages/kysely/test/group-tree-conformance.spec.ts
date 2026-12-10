@@ -31,6 +31,14 @@ defineGroupTreeConformance({
           .execute();
         return rows.map((row) => ({ ...row, depth: Number(row.depth) }));
       },
+      dropSelfRow: async (tenantId, groupId) => {
+        await db
+          .deleteFrom("group_closure")
+          .where("tenant_id", "=", tenantId)
+          .where("ancestor_id", "=", groupId)
+          .where("descendant_id", "=", groupId)
+          .execute();
+      },
       links: async (tenantId) => {
         const groupIds = async (table: "user_groups" | "group_roles") =>
           (

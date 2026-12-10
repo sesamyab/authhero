@@ -74,6 +74,10 @@ export function applyConfigMiddleware(
       ctx.env.usersImportMaxBytes = config.usersImportMaxBytes;
     }
 
+    if (config.groupsMaxDepth !== undefined) {
+      ctx.env.groupsMaxDepth = config.groupsMaxDepth;
+    }
+
     if (config.usersImportMaxConcurrentJobs !== undefined) {
       ctx.env.usersImportMaxConcurrentJobs =
         config.usersImportMaxConcurrentJobs;

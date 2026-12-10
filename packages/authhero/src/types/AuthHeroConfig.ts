@@ -695,6 +695,15 @@ export interface AuthHeroConfig {
   usersImportMaxBytes?: number;
 
   /**
+   * Most ancestors a user group may have when groups are nested (#1883, an
+   * AuthHero extension): `PATCH /api/v2/groups/{id}` with `parent_id` and
+   * adding a group as a member of another group reject deeper nesting with a
+   * 400. Defaults to 5, so a tree has at most 6 levels. Every level is one
+   * more closure row per group below it, so keep it small.
+   */
+  groupsMaxDepth?: number;
+
+  /**
    * Maximum bulk user-import jobs a single tenant may have in flight.
    * Defaults to Auth0's limit of 2; further submissions get a 429.
    */

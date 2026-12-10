@@ -40,6 +40,11 @@ export interface GroupTreeConformanceOptions {
     otherTenantId: string;
     closure: (tenantId: string) => Promise<ClosureRow[]>;
     links: (tenantId: string) => Promise<GroupLinkRows>;
+    /**
+     * Deletes a group's depth-0 closure row, as for a group written by a
+     * worker that predates the closure.
+     */
+    dropSelfRow: (tenantId: string, groupId: string) => Promise<void>;
   }>;
 }
 
@@ -241,6 +246,34 @@ export function defineGroupTreeConformance(
       expect(await groups.setParent(tenantId, b!, null)).toBe(true);
       expect(await parentOf(b!)).toBeUndefined();
       expect(await parentOf(c!)).toBe(b);
+      await expectConsistent();
+    });
+
+    it("writes attribute updates in the same atomic write as the move", async () => {
+      const { groups, make, tenantId, expectConsistent, parentOf } =
+        await init();
+      const [a, b] = await make(["a", "b"]);
+      await make(["taken"]);
+
+      // A name conflict fails the whole move: the group stays where it was.
+      expect(
+        await statusOf(
+          groups.setParent(tenantId, b!, a!, { updates: { name: "taken" } }),
+        ),
+      ).toBe(409);
+      expect(await parentOf(b!)).toBeUndefined();
+      expect((await groups.get(tenantId, b!))?.name).toBe("b");
+      await expectConsistent();
+
+      expect(
+        await groups.setParent(tenantId, b!, a!, {
+          updates: { name: "renamed", description: "moved" },
+        }),
+      ).toBe(true);
+      const moved = await groups.get(tenantId, b!);
+      expect(moved?.parent_id).toBe(a);
+      expect(moved?.name).toBe("renamed");
+      expect(moved?.description).toBe("moved");
       await expectConsistent();
     });
 
@@ -458,6 +491,128 @@ export function defineGroupTreeConformance(
         expect(await parentOf(untouched!)).toBeUndefined();
         await expectConsistent();
       }
+    });
+
+    it("resolves roles and permissions through ancestor groups", async () => {
+      const { data, groups, chain, tenantId } = await init();
+      const listEffectiveRoles = data.userGroups?.listEffectiveRoles?.bind(
+        data.userGroups,
+      );
+      const listEffectivePermissions =
+        data.userGroups?.listEffectivePermissions?.bind(data.userGroups);
+      if (!listEffectiveRoles || !listEffectivePermissions) {
+        throw new Error("the single-statement resolution must be set");
+      }
+      const audience = "https://api.example.com/";
+      const [top, middle, leaf] = await chain(3);
+      const roleFor = async (roleName: string, permission: string) => {
+        const role = await data.roles.create(tenantId, { name: roleName });
+        await data.rolePermissions.assign(tenantId, role.id, [
+          {
+            role_id: role.id,
+            resource_server_identifier: audience,
+            permission_name: permission,
+          },
+        ]);
+        return role.id;
+      };
+      const topRole = await roleFor("top", "read:top");
+      const middleOrgRole = await roleFor("middle-org", "write:org");
+      const leafRole = await roleFor("leaf", "read:leaf");
+      await data.groupRoles!.assign(tenantId, top!, [topRole]);
+      await data.groupRoles!.assign(
+        tenantId,
+        middle!,
+        [middleOrgRole],
+        "org_1",
+      );
+      await data.groupRoles!.assign(tenantId, leaf!, [leafRole]);
+      await data.userGroups!.assign(tenantId, leaf!, ["auth0|u1"]);
+
+      const roles = await listEffectiveRoles(tenantId, "auth0|u1", "org_1");
+      expect(
+        roles
+          .map(
+            (r) =>
+              `${r.name}:${r.group_id === top ? "top" : r.group_id === middle ? "middle" : "leaf"}:${r.depth}:${r.organization_id}`,
+          )
+          .sort(),
+      ).toEqual(["leaf:leaf:0:", "middle-org:middle:1:org_1", "top:top:2:"]);
+
+      const tenantOnly = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+      });
+      expect(tenantOnly.map((p) => p.permission_name).sort()).toEqual([
+        "read:leaf",
+        "read:top",
+      ]);
+      expect(tenantOnly.find((p) => p.permission_name === "read:top")).toEqual({
+        resource_server_identifier: audience,
+        permission_name: "read:top",
+        role_id: topRole,
+        group_id: top,
+        depth: 2,
+      });
+
+      // Detaching the leaf drops what its former ancestors granted.
+      await groups.setParent(tenantId, leaf!, null);
+      const after = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+        organizationId: "org_1",
+      });
+      expect(after.map((p) => p.permission_name)).toEqual(["read:leaf"]);
+    });
+
+    it("resolves a group's own roles even without its closure self-row", async () => {
+      const { data, chain, make, tenantId, dropSelfRow } = await init();
+      const listEffectiveRoles = data.userGroups?.listEffectiveRoles?.bind(
+        data.userGroups,
+      );
+      const listEffectivePermissions =
+        data.userGroups?.listEffectivePermissions?.bind(data.userGroups);
+      if (!listEffectiveRoles || !listEffectivePermissions) {
+        throw new Error("the single-statement resolution must be set");
+      }
+      const audience = "https://api.example.com/";
+      const [top, leaf] = await chain(2);
+      const [loose] = await make(["Loose"]);
+      const assignRole = async (groupId: string, permission: string) => {
+        const role = await data.roles.create(tenantId, { name: permission });
+        await data.rolePermissions.assign(tenantId, role.id, [
+          {
+            role_id: role.id,
+            resource_server_identifier: audience,
+            permission_name: permission,
+          },
+        ]);
+        await data.groupRoles!.assign(tenantId, groupId, [role.id]);
+      };
+      await assignRole(top!, "read:top");
+      await assignRole(leaf!, "read:leaf");
+      await assignRole(loose!, "read:loose");
+      await data.userGroups!.assign(tenantId, leaf!, ["auth0|u1"]);
+      await data.userGroups!.assign(tenantId, loose!, ["auth0|u1"]);
+
+      // A nested group and a top-level one, both written without their
+      // self-row (e.g. between the closure migration and the deploy).
+      await dropSelfRow(tenantId, leaf!);
+      await dropSelfRow(tenantId, loose!);
+
+      const label = (groupId: string | undefined) =>
+        groupId === top ? "top" : groupId === leaf ? "leaf" : "loose";
+      const roles = await listEffectiveRoles(tenantId, "auth0|u1");
+      expect(
+        roles.map((r) => `${r.name}:${label(r.group_id)}:${r.depth}`).sort(),
+      ).toEqual(["read:leaf:leaf:0", "read:loose:loose:0", "read:top:top:1"]);
+
+      const permissions = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+      });
+      expect(
+        permissions
+          .map((p) => `${p.permission_name}:${label(p.group_id)}:${p.depth}`)
+          .sort(),
+      ).toEqual(["read:leaf:leaf:0", "read:loose:loose:0", "read:top:top:1"]);
     });
 
     it("keeps tenants' trees apart", async () => {

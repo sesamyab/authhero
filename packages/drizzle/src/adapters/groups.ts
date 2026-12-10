@@ -4,6 +4,7 @@ import {
   count,
   eq,
   exists,
+  gt,
   inArray,
   isNull,
   or,
@@ -33,6 +34,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import {
+  groupClosure,
   groupRoles,
   groups,
   rolePermissions,
@@ -77,6 +79,48 @@ function toStatementList<T extends AtomicStatementList[number]>(
 }
 
 type RoleRow = typeof roles.$inferSelect;
+
+/**
+ * The groups whose role assignments reach a user, as rows of
+ * (`member_group_id`, `member_depth`; names that clash with no joined
+ * column): the user's own groups at depth 0, read from `user_groups` so a
+ * group missing its closure self-row (e.g. one written by a worker that
+ * predates the closure) still counts, and every group they are nested in,
+ * from the closure rows with depth > 0 (#1883).
+ */
+function memberGroups(db: DrizzleDb, tenantId: string, userId: string) {
+  const own = db
+    .select({
+      member_group_id: sql<string>`${userGroups.group_id}`.as(
+        "member_group_id",
+      ),
+      member_depth: sql<number>`0`.as("member_depth"),
+    })
+    .from(userGroups)
+    .where(
+      and(eq(userGroups.tenant_id, tenantId), eq(userGroups.user_id, userId)),
+    );
+  const ancestors = db
+    .select({
+      member_group_id: sql<string>`${groupClosure.ancestor_id}`.as(
+        "member_group_id",
+      ),
+      member_depth: sql<number>`${groupClosure.depth}`.as("member_depth"),
+    })
+    .from(userGroups)
+    .innerJoin(
+      groupClosure,
+      and(
+        eq(groupClosure.tenant_id, userGroups.tenant_id),
+        eq(groupClosure.descendant_id, userGroups.group_id),
+        gt(groupClosure.depth, 0),
+      ),
+    )
+    .where(
+      and(eq(userGroups.tenant_id, tenantId), eq(userGroups.user_id, userId)),
+    );
+  return unionAll(own, ancestors).as("member_groups");
+}
 
 function roleFromRow(row: RoleRow): Role {
   const role: Role = { id: row.id, name: row.name };
@@ -461,7 +505,18 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
     },
 
     setParent(tenantId, groupId, parentId, options) {
-      return setGroupParent(db, tenantId, groupId, parentId, options);
+      // A name or external id conflict fails the move's batch; the diagnosis
+      // finds no tree rule broken and rethrows it, which becomes the 409.
+      return withConflict(() =>
+        setGroupParent(
+          db,
+          tenantId,
+          groupId,
+          parentId,
+          options,
+          options?.updates ? groupUpdateValues(options.updates) : {},
+        ),
+      );
     },
 
     async listChildren(tenantId, groupId, params = {}) {
@@ -625,7 +680,8 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
     },
 
     // One statement (#1883): direct user_roles plus the group_roles of the
-    // user's groups, both under the token's scopes. The roles join drops
+    // user's groups and of the groups they are nested in (group_closure),
+    // all under the token's scopes. The roles join drops
     // assignments to deleted roles.
     async listEffectiveRoles(
       tenantId: string,
@@ -633,12 +689,14 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
       organizationId?: string,
     ): Promise<EffectiveRole[]> {
       const scopes = tokenScopes(organizationId);
+      const member = memberGroups(db, tenantId, userId);
       const direct = db
         .select({
           role_id: userRoles.role_id,
           name: roles.name,
           organization_id: userRoles.organization_id,
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userRoles)
         .innerJoin(
@@ -661,13 +719,15 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           name: roles.name,
           organization_id: groupRoles.organization_id,
           group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+          depth: sql<number | null>`${member.member_depth}`.as("depth"),
         })
-        .from(userGroups)
+        // The user's groups and every group they are nested in (#1883).
+        .from(member)
         .innerJoin(
           groupRoles,
           and(
-            eq(groupRoles.tenant_id, userGroups.tenant_id),
-            eq(groupRoles.group_id, userGroups.group_id),
+            eq(groupRoles.tenant_id, tenantId),
+            eq(groupRoles.group_id, member.member_group_id),
           ),
         )
         // Assignments written after their group was removed don't count.
@@ -685,19 +745,16 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
             eq(roles.id, groupRoles.role_id),
           ),
         )
-        .where(
-          and(
-            eq(userGroups.tenant_id, tenantId),
-            eq(userGroups.user_id, userId),
-            inArray(groupRoles.organization_id, scopes),
-          ),
-        );
+        .where(and(inArray(groupRoles.organization_id, scopes)));
       const rows = await unionAll(direct, inherited).all();
       return rows.map((row) => ({
         role_id: row.role_id,
         name: row.name,
         organization_id: row.organization_id,
         ...(row.group_id ? { group_id: row.group_id } : {}),
+        ...(row.group_id && row.depth !== null
+          ? { depth: Number(row.depth) }
+          : {}),
       }));
     },
 
@@ -709,6 +766,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
       { audience, organizationId },
     ): Promise<EffectivePermission[]> {
       const scopes = tokenScopes(organizationId);
+      const member = memberGroups(db, tenantId, userId);
       const viaDirectRoles = db
         .select({
           resource_server_identifier:
@@ -716,6 +774,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: rolePermissions.permission_name,
           role_id: sql<string | null>`${userRoles.role_id}`.as("role_id"),
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userRoles)
         .innerJoin(
@@ -747,13 +806,15 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: rolePermissions.permission_name,
           role_id: sql<string | null>`${groupRoles.role_id}`.as("role_id"),
           group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+          depth: sql<number | null>`${member.member_depth}`.as("depth"),
         })
-        .from(userGroups)
+        // The user's groups and every group they are nested in (#1883).
+        .from(member)
         .innerJoin(
           groupRoles,
           and(
-            eq(groupRoles.tenant_id, userGroups.tenant_id),
-            eq(groupRoles.group_id, userGroups.group_id),
+            eq(groupRoles.tenant_id, tenantId),
+            eq(groupRoles.group_id, member.member_group_id),
           ),
         )
         // Assignments written after their group was removed don't count.
@@ -780,8 +841,6 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         )
         .where(
           and(
-            eq(userGroups.tenant_id, tenantId),
-            eq(userGroups.user_id, userId),
             inArray(groupRoles.organization_id, scopes),
             eq(rolePermissions.resource_server_identifier, audience),
           ),
@@ -793,6 +852,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: userPermissions.permission_name,
           role_id: sql<string | null>`NULL`.as("role_id"),
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userPermissions)
         .where(
@@ -809,6 +869,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         permission_name: row.permission_name,
         ...(row.role_id ? { role_id: row.role_id } : {}),
         ...(row.group_id ? { group_id: row.group_id } : {}),
+        ...(row.group_id && row.depth !== null
+          ? { depth: Number(row.depth) }
+          : {}),
       }));
     },
   };

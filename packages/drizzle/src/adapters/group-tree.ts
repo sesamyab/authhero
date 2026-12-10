@@ -186,6 +186,8 @@ export async function setGroupParent(
   groupId: string,
   parentId: string | null,
   options: SetGroupParentOptions = {},
+  /** Column values of `options.updates`, written with the move. */
+  fieldValues: Partial<typeof groups.$inferInsert> = {},
 ): Promise<boolean> {
   const maxDepth = resolveGroupMaxDepth(options.maxDepth);
   const now = new Date().toISOString();
@@ -250,7 +252,7 @@ export async function setGroupParent(
   statements.push(
     db
       .update(groups)
-      .set({ parent_id: parentId, updated_at: now })
+      .set({ ...fieldValues, parent_id: parentId, updated_at: now })
       .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId))),
   );
 

@@ -82,22 +82,24 @@ const defaultConditionalSyncMethods: Record<string, ConditionalSyncMapper> = {
   }),
   // Group nesting (#1883): a move the primary made is mirrored without its
   // conditions (`requireNoParent`, `ifParentId`), which the primary already
-  // checked. A move it refused (an error, or false for `ifParentId`) is not
-  // mirrored.
+  // checked, keeping `maxDepth` and the attribute `updates` written with it.
+  // A move it refused (an error, or false for `ifParentId`) is not mirrored.
   setParent: ([tenantId, groupId, parentId, options]) => {
-    const maxDepth =
-      typeof options === "object" &&
-      options !== null &&
-      "maxDepth" in options &&
-      typeof options.maxDepth === "number"
-        ? options.maxDepth
-        : undefined;
+    const kept: Record<string, unknown> = {};
+    if (typeof options === "object" && options !== null) {
+      if ("maxDepth" in options && options.maxDepth !== undefined) {
+        kept.maxDepth = options.maxDepth;
+      }
+      if ("updates" in options && options.updates !== undefined) {
+        kept.updates = options.updates;
+      }
+    }
     return {
       method: "setParent",
       args:
-        maxDepth === undefined
+        Object.keys(kept).length === 0
           ? [tenantId, groupId, parentId]
-          : [tenantId, groupId, parentId, { maxDepth }],
+          : [tenantId, groupId, parentId, kept],
     };
   },
 };

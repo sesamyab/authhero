@@ -2,6 +2,9 @@ import { HTTPException } from "hono/http-exception";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   DataAdapters,
+  DEFAULT_GROUP_MAX_DEPTH,
+  decodeCursor,
+  GROUP_ID_PATTERN,
   Group,
   GroupRolesAdapter,
   GroupsAdapter,
@@ -11,12 +14,16 @@ import {
   groupSchema,
   groupUpdateSchema,
   groupInsertSchema,
+  groupTreeMessages,
   roleSchema,
 } from "@authhero/adapter-interfaces";
 import {
+  conflict,
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
+import { isHTTPExceptionLike } from "../../errors/is-http-exception-like";
 import { Bindings, Variables } from "../../types";
 import { querySchema } from "../../types/auth0/Query";
 import { logMessage } from "../../helpers/logging";
@@ -113,16 +120,28 @@ export const groupsWithNextSchema = withNext({
 // ---------------------------------------------------------------------------
 
 const groupMemberSchema = z.object({
-  id: z.string().openapi({ description: "Id of the member (a user id)" }),
-  member_type: z.enum(["user", "group"]),
-  type: z.enum(["connection", "organization", "tenant"]),
+  id: z.string().openapi({
+    description: "Id of the member: a user id, or a group id (`grp_…`)",
+  }),
+  member_type: z.enum(["user", "group"]).openapi({
+    description:
+      "`group` for a nested group (an AuthHero extension; Auth0 reserves the value).",
+  }),
+  type: z.enum(["connection", "organization", "tenant"]).openapi({
+    description:
+      "For a user, the type of this group. For a nested group, the type of that group.",
+  }),
   connection_id: z.string().optional(),
-  created_at: z.string(),
+  created_at: z.string().openapi({
+    description:
+      "When the user was added. For a nested group, when that group was created: AuthHero does not record when a group was nested.",
+  }),
 });
 
 const membersBodySchema = z.object({
   members: z.array(z.string().min(1)).min(1).max(100).openapi({
-    description: "User ids. 1–100 per request.",
+    description:
+      "User ids, and (an AuthHero extension) ids of groups to nest in this group. Ids in Auth0's group format (`grp_…`) are groups. 1–100 per request.",
   }),
 });
 
@@ -153,6 +172,13 @@ const listQuerySchema = groupListQuerySchema.extend({
 });
 
 const groupIdParams = z.object({ id: z.string() });
+
+const groupPatchSchema = groupUpdateSchema.extend({
+  parent_id: z.string().min(1).nullable().optional().openapi({
+    description:
+      "AuthHero extension: nest the group (with its child groups) in this tenant group, or move it to the top level with null.",
+  }),
+});
 const tenantHeader = z.object({ "tenant-id": z.string().optional() });
 
 function selectFields(
@@ -187,6 +213,120 @@ function requireTenantGroup(group: Group) {
         "The members of a connection group are managed through SCIM by its connection",
     });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Nesting (#1883 phase 2, an AuthHero extension)
+// ---------------------------------------------------------------------------
+
+type GroupTree = Required<Pick<GroupsAdapter, "setParent" | "listChildren">>;
+
+/** The nesting methods, or 501 when the data adapter can't nest groups. */
+function requireGroupTree(groups: GroupsAdapter): GroupTree {
+  const { setParent, listChildren } = groups;
+  if (!setParent || !listChildren) {
+    throw new HTTPException(501, {
+      message: "Nested groups are not supported by this data adapter",
+    });
+  }
+  return {
+    setParent: setParent.bind(groups),
+    listChildren: listChildren.bind(groups),
+  };
+}
+
+/** Ids in Auth0's group format are groups; AuthHero user ids never match. */
+function isGroupId(id: string): boolean {
+  return GROUP_ID_PATTERN.test(id);
+}
+
+/** Nesting limit, set with init({ groupsMaxDepth }). */
+function maxDepth(env: Bindings): number {
+  return env.groupsMaxDepth ?? DEFAULT_GROUP_MAX_DEPTH;
+}
+
+/** Only tenant groups contain other groups: SCIM owns connection groups. */
+function requireParentGroup(parent: Group | null): Group {
+  if (!parent) {
+    throw managementError(
+      404,
+      groupTreeMessages.parentNotFound,
+      "inexistent_group",
+    );
+  }
+  if (parent.type !== "tenant") {
+    throw managementError(
+      400,
+      "Only tenant groups can contain other groups",
+      "invalid_body",
+    );
+  }
+  return parent;
+}
+
+/** The adapters' nesting errors (400, 404, 409) in Auth0's error shape. */
+async function withTreeErrors<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isHTTPExceptionLike(error) && error instanceof Error) {
+      if (error.status === 404) {
+        throw managementError(404, error.message, "inexistent_group");
+      }
+      if (error.status === 400) {
+        throw managementError(400, error.message, "invalid_body");
+      }
+      if (error.status === 409) {
+        throw conflict.other(error.message);
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Cursor of the members list: child groups come first (by id), then users
+ * (by user id). `c` is the cursor of the underlying list.
+ */
+const membersCursorSchema = z.object({
+  s: z.enum(["groups", "users"]),
+  c: z.string().optional(),
+});
+type MembersCursor = z.infer<typeof membersCursorSchema>;
+
+function encodeMembersCursor(cursor: MembersCursor): string {
+  return btoa(JSON.stringify(cursor))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function decodeMembersCursor(from: string): MembersCursor {
+  try {
+    const base64 = from.replace(/-/g, "+").replace(/_/g, "/");
+    const parsed = membersCursorSchema.safeParse(JSON.parse(atob(base64)));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // fall through
+  }
+  // Before nesting, `next` was the user list's own checkpoint. One issued
+  // then still resumes the users, which come after every child group.
+  if (decodeCursor(from)) return { s: "users", c: from };
+  throw managementError(
+    400,
+    "Query validation error: 'from' is not a valid checkpoint",
+    "invalid_query_string",
+  );
+}
+
+function toGroupMember(child: Group) {
+  return {
+    id: child.id,
+    member_type: "group" as const,
+    type: child.type,
+    ...(child.connection_id ? { connection_id: child.connection_id } : {}),
+    created_at: child.created_at,
+  };
 }
 
 function toMember(membership: UserGroup, group: Group) {
@@ -344,7 +484,7 @@ const patchById = defineRoute({
       params: groupIdParams,
       headers: tenantHeader,
       body: {
-        content: { "application/json": { schema: groupUpdateSchema } },
+        content: { "application/json": { schema: groupPatchSchema } },
       },
     },
     security: [{ Bearer: ["update:groups"] }],
@@ -361,10 +501,11 @@ const patchById = defineRoute({
     const tenantId = requireTenantId(ctx);
     const { groups } = requireGroupAdapters(ctx.env.data);
 
+    const { parent_id, ...fields } = body;
     const existing = await requireGroup(groups, tenantId, id);
     if (
       existing.type === "connection" &&
-      (body.name !== undefined || body.external_id !== undefined)
+      (fields.name !== undefined || fields.external_id !== undefined)
     ) {
       throw new HTTPException(400, {
         message:
@@ -372,7 +513,20 @@ const patchById = defineRoute({
       });
     }
 
-    if (!(await groups.update(tenantId, id, body))) {
+    if (parent_id !== undefined) {
+      const tree = requireGroupTree(groups);
+      if (parent_id !== null) {
+        requireParentGroup(await groups.get(tenantId, parent_id));
+      }
+      // The move and the other fields in one atomic write: a name conflict
+      // (409) leaves the group where it was.
+      await withTreeErrors(() =>
+        tree.setParent(tenantId, id, parent_id, {
+          maxDepth: maxDepth(ctx.env),
+          updates: fields,
+        }),
+      );
+    } else if (!(await groups.update(tenantId, id, fields))) {
       throw notFound.group();
     }
     const group = await requireGroup(groups, tenantId, id);
@@ -395,19 +549,35 @@ const deleteById = defineRoute({
     tags: ["groups"],
     method: "delete",
     path: "/{id}",
-    request: { params: groupIdParams, headers: tenantHeader },
+    request: {
+      params: groupIdParams,
+      headers: tenantHeader,
+      query: z.object({
+        recursive: z.enum(["true", "false"]).optional().openapi({
+          description:
+            "Also delete every group nested below it. Without it, a group with child groups is not deleted (409).",
+        }),
+      }),
+    },
     security: [{ Bearer: ["delete:groups"] }],
     responses: {
       204: { description: "Group deleted" },
+      409: { description: "The group has child groups" },
     },
   }),
   handler: async (ctx) => {
     const { id } = ctx.req.valid("param");
+    const { recursive } = ctx.req.valid("query");
     const tenantId = requireTenantId(ctx);
     const { groups } = requireGroupAdapters(ctx.env.data);
 
     const existing = await groups.get(tenantId, id);
-    if (!existing || !(await groups.remove(tenantId, id))) {
+    if (
+      !existing ||
+      !(await withTreeErrors(() =>
+        groups.remove(tenantId, id, { recursive: recursive === "true" }),
+      ))
+    ) {
       throw notFound.group();
     }
 
@@ -452,13 +622,51 @@ const getMembers = defineRoute({
     const { groups, userGroups } = requireGroupAdapters(ctx.env.data);
     const group = await requireGroup(groups, tenantId, id);
 
+    const pageSize = take ?? 50;
+    let cursor: MembersCursor = from
+      ? decodeMembersCursor(from)
+      : { s: groups.listChildren ? "groups" : "users" };
+    const members: z.infer<typeof groupMemberSchema>[] = [];
+
+    // Child groups first (an AuthHero extension), then users.
+    if (cursor.s === "groups") {
+      const children = await requireGroupTree(groups).listChildren(
+        tenantId,
+        id,
+        { from: cursor.c, take: pageSize },
+      );
+      members.push(...children.groups.map(toGroupMember));
+      if (children.next) {
+        return ctx.json({
+          members,
+          next: encodeMembersCursor({ s: "groups", c: children.next }),
+        });
+      }
+      cursor = { s: "users" };
+    }
+
+    const remaining = pageSize - members.length;
+    if (remaining === 0) {
+      // The page is full of groups: only point at the users if there are any.
+      const probe = await userGroups.listMembers(tenantId, id, { take: 1 });
+      return ctx.json({
+        members,
+        next:
+          probe.members.length > 0
+            ? encodeMembersCursor({ s: "users" })
+            : undefined,
+      });
+    }
     const result = await userGroups.listMembers(tenantId, id, {
-      from,
-      take: take ?? 50,
+      from: cursor.c,
+      take: remaining,
     });
+    members.push(...result.members.map((member) => toMember(member, group)));
     return ctx.json({
-      members: result.members.map((member) => toMember(member, group)),
-      next: result.next,
+      members,
+      next: result.next
+        ? encodeMembersCursor({ s: "users", c: result.next })
+        : undefined,
     });
   },
 });
@@ -487,14 +695,40 @@ const postMembers = defineRoute({
     const group = await requireGroup(groups, tenantId, id);
     requireTenantGroup(group);
 
+    const groupIds = [...new Set(members.filter(isGroupId))];
+    const userIds = members.filter((member) => !isGroupId(member));
+
     const users = await Promise.all(
-      members.map((userId) => ctx.env.data.users.get(tenantId, userId)),
+      userIds.map((userId) => ctx.env.data.users.get(tenantId, userId)),
     );
     if (users.some((user) => !user)) {
       throw notFound.users();
     }
 
-    await userGroups.assign(tenantId, id, members);
+    // Groups added as members are nested in this group (#1883 phase 2). A
+    // group that already has another parent is rejected with 409; move it
+    // with PATCH /groups/{id} instead. Each group is nested on its own, so a
+    // failure leaves the groups before it nested.
+    if (groupIds.length > 0) {
+      const tree = requireGroupTree(groups);
+      const children = await Promise.all(
+        groupIds.map((groupId) => groups.get(tenantId, groupId)),
+      );
+      for (const child of children) {
+        if (!child) throw notFound.group();
+        if (child.parent_id === id) continue;
+        await withTreeErrors(() =>
+          tree.setParent(tenantId, child.id, id, {
+            requireNoParent: true,
+            maxDepth: maxDepth(ctx.env),
+          }),
+        );
+      }
+    }
+
+    if (userIds.length > 0) {
+      await userGroups.assign(tenantId, id, userIds);
+    }
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,
@@ -531,7 +765,25 @@ const deleteMembers = defineRoute({
     const group = await requireGroup(groups, tenantId, id);
     requireTenantGroup(group);
 
-    await userGroups.remove(tenantId, id, members);
+    const groupIds = [...new Set(members.filter(isGroupId))];
+    const userIds = members.filter((member) => !isGroupId(member));
+
+    // Nested groups move back to the top level. Ids that are not nested in
+    // this group are ignored, as users that are not members are.
+    if (groupIds.length > 0) {
+      const tree = requireGroupTree(groups);
+      for (const groupId of groupIds) {
+        const child = await groups.get(tenantId, groupId);
+        if (child?.parent_id !== id) continue;
+        await withTreeErrors(() =>
+          tree.setParent(tenantId, groupId, null, { ifParentId: id }),
+        );
+      }
+    }
+
+    if (userIds.length > 0) {
+      await userGroups.remove(tenantId, id, userIds);
+    }
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,

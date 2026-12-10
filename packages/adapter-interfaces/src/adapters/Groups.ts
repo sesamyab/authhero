@@ -45,6 +45,12 @@ export interface SetGroupParentOptions {
    * from another group's members.
    */
   ifParentId?: string;
+  /**
+   * Attribute changes written in the same atomic write as the move. A name
+   * or external id conflict throws an HTTPException 409, as `update` does,
+   * and leaves the group where it was.
+   */
+  updates?: GroupUpdate;
 }
 
 export interface ListChildGroupsResponse {

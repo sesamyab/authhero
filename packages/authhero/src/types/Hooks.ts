@@ -129,8 +129,19 @@ export interface RoleAssignment {
   organization_id: string;
   /** `direct` for a role assigned to the user, `group` for one assigned to a group. */
   source: "direct" | "group";
-  /** The group the role is assigned to; only set when `source` is `group`. */
+  /**
+   * The group the role is assigned to; only set when `source` is `group`. For
+   * a role inherited through nested groups (#1883 phase 2) this is the
+   * ancestor group that holds the role, not the user's own group.
+   */
   group_id?: string;
+  /**
+   * How far `group_id` is above the user's own group: 0 when the user is a
+   * member of it, 1 for its parent, and so on. Only set when `source` is
+   * `group`. When the user reaches the group through several memberships,
+   * the nearest.
+   */
+  depth?: number;
 }
 
 export type HookEvent = {

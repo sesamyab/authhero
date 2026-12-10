@@ -26,8 +26,18 @@ export interface EffectiveRole {
   name: string;
   /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
   organization_id: string;
-  /** The group the role is inherited from; absent for a direct assignment. */
+  /**
+   * The group the role is assigned to, when it is inherited: one of the
+   * user's groups or a group they are nested in. Absent for a direct
+   * assignment.
+   */
   group_id?: string;
+  /**
+   * How far `group_id` is above the user's own group: 0 when the role is
+   * assigned to a group the user is a member of, 1 for its parent, and so on.
+   * Absent for a direct assignment.
+   */
+  depth?: number;
 }
 
 /** A permission that applies to a user in a token, with where it came from. */
@@ -36,8 +46,10 @@ export interface EffectivePermission {
   permission_name: string;
   /** The role it comes through; absent for a direct `user_permissions` row. */
   role_id?: string;
-  /** The group the role is inherited from, when it is. */
+  /** The group the role is assigned to, when it is inherited. */
   group_id?: string;
+  /** Distance of `group_id` above the user's own group (see EffectiveRole). */
+  depth?: number;
 }
 
 export interface EffectivePermissionsParams {
@@ -96,7 +108,8 @@ export interface UserGroupsAdapter {
   ): Promise<ListUserGroupsResponse>;
   /**
    * The roles that apply to a user in a token, in one read: direct
-   * `user_roles` plus the `group_roles` of the user's groups. Assignments are
+   * `user_roles` plus the `group_roles` of the user's groups and of every
+   * group those are nested in (through `group_closure`). Assignments are
    * read for `""` (tenant-level) and, when `organizationId` is set, for that
    * organization too. One row per assignment, so a role reached through two
    * paths appears twice. Assignments to deleted roles are skipped.
