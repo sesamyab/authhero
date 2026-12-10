@@ -101,6 +101,37 @@ describe("group RolesTab", () => {
     );
   });
 
+  it("asks for every organization in the scope picker", async () => {
+    const getList = vi.fn((resource: string) =>
+      Promise.resolve(
+        resource === "organizations"
+          ? { data: [{ id: "org1", name: "Org One" }], total: 1 }
+          : { data: [], total: 0 },
+      ),
+    );
+    const dataProvider = testDataProvider({
+      // @ts-expect-error partial provider for the calls this tab makes
+      getList,
+    });
+
+    render(
+      <TestMemoryRouter initialEntries={["/groups/g1"]}>
+        <CoreAdminContext dataProvider={dataProvider}>
+          <RecordContextProvider value={{ id: "g1", name: "Group" }}>
+            <RolesTab />
+          </RecordContextProvider>
+        </CoreAdminContext>
+      </TestMemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(getList).toHaveBeenCalledWith(
+        "organizations",
+        expect.objectContaining({ meta: { allRows: true } }),
+      ),
+    );
+  });
+
   it("keeps a removal's refresh from stalling another scope's load", async () => {
     function deferred<T>() {
       let resolve: (value: T) => void = () => {};
