@@ -457,6 +457,7 @@ export async function refreshTokenGrant(
     nextLastUa !== refreshToken.device?.last_user_agent;
 
   let outgoingWireToken: string | undefined = params.refresh_token;
+  let commit: (() => Promise<void>) | undefined;
 
   if (shouldRotate) {
     // Mint a fresh child row that inherits the parent's identity but gets a
@@ -482,61 +483,72 @@ export async function refreshTokenGrant(
     // marked rotated after the child durably exists; the reverse failure
     // (child created, parent update fails) is benign — the grant rejects, the
     // orphan child is never handed out, and the client safely retries.
-    await ctx.env.data.refreshTokens.create(client.tenant.id, {
-      id: childId,
-      login_id: refreshToken.login_id,
-      // Rotation mints a new row for the same authentication event, so the
-      // ownership edge and the auth-event facts carry over. These use the
-      // values resolved above rather than the parent's columns directly: a
-      // legacy parent has none, but its login session may still be alive, and
-      // copying the raw undefined would mint a child that is legacy too —
-      // leaving the family permanently unreachable by a session-keyed revoke.
-      // Rotating a legacy token while its parent survives heals it instead.
-      session_id: sessionId,
-      // The binding, not this exchange's `organization` param: a client that
-      // shares one refresh token across organizations (e.g. the admin UI)
-      // would otherwise get every later unscoped exchange pinned to whichever
-      // organization it asked for last.
-      organization: boundOrganization,
-      auth_connection:
-        refreshToken.auth_connection ?? loginSession?.auth_connection,
-      auth_strategy: refreshToken.auth_strategy ?? loginSession?.auth_strategy,
-      user_id: refreshToken.user_id,
-      client_id: refreshToken.client_id,
-      // Absolute expiry never extends across rotation — the family stays
-      // bounded by the expiry stamped at mint. The one exception is a client
-      // explicitly configured never to expire (`infinite_token_lifetime` /
-      // `expiration_type: "non-expiring"`): honour that on the next rotation
-      // instead of leaving rows minted under the old config bounded forever.
-      expires_at:
-        resolveAbsoluteRefreshTokenLifetime(client).kind === "infinite"
-          ? undefined
-          : refreshToken.expires_at,
-      idle_expires_at: newIdleExpiresAt,
-      device: {
-        ...refreshToken.device,
-        last_ip: nextLastIp,
-        last_user_agent: nextLastUa,
-      },
-      resource_servers: refreshToken.resource_servers,
-      rotating: true,
-      token_lookup: childLookup,
-      token_hash: childHash,
-      family_id: familyId,
-      // A rotated token is still the transferred session's token.
-      session_transfer: provenance,
-    });
-    // Anchor `rotated_at` to the *first* rotation so leeway-window siblings
-    // don't extend the parent's exposure. Always overwrite `rotated_to` to
-    // the most recent child for traceability. Also stamp `family_id` on the
-    // parent — for legacy rows (created before the rotation columns existed)
-    // this is the first time `family_id` gets a value, and without it
-    // `revokeFamily` would skip the parent itself when reuse is detected later.
-    await ctx.env.data.refreshTokens.update(client.tenant.id, refreshToken.id, {
-      rotated_to: childId,
-      rotated_at: refreshToken.rotated_at ?? new Date().toISOString(),
-      family_id: familyId,
-    });
+    // Deferred to `commit`, which issueTokensForGrant runs once scopes and
+    // permissions have resolved: a request refused there must not leave the
+    // presented token marked rotated with no child handed out, or a retry
+    // after the leeway would trip reuse detection and revoke the family.
+    commit = async () => {
+      await ctx.env.data.refreshTokens.create(client.tenant.id, {
+        id: childId,
+        login_id: refreshToken.login_id,
+        // Rotation mints a new row for the same authentication event, so the
+        // ownership edge and the auth-event facts carry over. These use the
+        // values resolved above rather than the parent's columns directly: a
+        // legacy parent has none, but its login session may still be alive, and
+        // copying the raw undefined would mint a child that is legacy too —
+        // leaving the family permanently unreachable by a session-keyed revoke.
+        // Rotating a legacy token while its parent survives heals it instead.
+        session_id: sessionId,
+        // The binding, not this exchange's `organization` param: a client that
+        // shares one refresh token across organizations (e.g. the admin UI)
+        // would otherwise get every later unscoped exchange pinned to whichever
+        // organization it asked for last.
+        organization: boundOrganization,
+        auth_connection:
+          refreshToken.auth_connection ?? loginSession?.auth_connection,
+        auth_strategy:
+          refreshToken.auth_strategy ?? loginSession?.auth_strategy,
+        user_id: refreshToken.user_id,
+        client_id: refreshToken.client_id,
+        // Absolute expiry never extends across rotation — the family stays
+        // bounded by the expiry stamped at mint. The one exception is a client
+        // explicitly configured never to expire (`infinite_token_lifetime` /
+        // `expiration_type: "non-expiring"`): honour that on the next rotation
+        // instead of leaving rows minted under the old config bounded forever.
+        expires_at:
+          resolveAbsoluteRefreshTokenLifetime(client).kind === "infinite"
+            ? undefined
+            : refreshToken.expires_at,
+        idle_expires_at: newIdleExpiresAt,
+        device: {
+          ...refreshToken.device,
+          last_ip: nextLastIp,
+          last_user_agent: nextLastUa,
+        },
+        resource_servers: refreshToken.resource_servers,
+        rotating: true,
+        token_lookup: childLookup,
+        token_hash: childHash,
+        family_id: familyId,
+        // A rotated token is still the transferred session's token.
+        session_transfer: provenance,
+      });
+      // Anchor `rotated_at` to the *first* rotation so leeway-window siblings
+      // don't extend the parent's exposure. Always overwrite `rotated_to` to
+      // the most recent child for traceability. Also stamp `family_id` on the
+      // parent — for legacy rows (created before the rotation columns existed)
+      // this is the first time `family_id` gets a value, and without it
+      // `revokeFamily` would skip the parent itself when reuse is detected later.
+      await ctx.env.data.refreshTokens.update(
+        client.tenant.id,
+        refreshToken.id,
+        {
+          rotated_to: childId,
+          rotated_at: refreshToken.rotated_at ?? new Date().toISOString(),
+          family_id: familyId,
+        },
+      );
+    };
 
     outgoingWireToken = formatRefreshToken(childLookup, childSecret);
   } else {
@@ -619,8 +631,9 @@ export async function refreshTokenGrant(
     }
   }
 
-  // Minted last, once the refresh token itself has been exchanged (and
-  // rotated), so a request that fails above leaves no usable token behind.
+  // Minted last, once the refresh token itself has been exchanged (rotation
+  // itself is deferred to `commit`), so a request that fails above leaves no
+  // usable token behind; one refused later is never returned.
   const sessionTransfer = sessionTransferAudience
     ? {
         audience: sessionTransferAudience,
@@ -648,6 +661,7 @@ export async function refreshTokenGrant(
     client,
     session_transfer: sessionTransfer,
     refresh_token: outgoingWireToken,
+    commit,
     session_id: sessionId,
     login_id: refreshToken.login_id,
     // Carry the connection the user originally authenticated with so the

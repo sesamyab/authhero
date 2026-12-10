@@ -32,6 +32,13 @@ export interface GrantFlowResult {
    * `token` in place of an access token; `audience` is what the request named.
    */
   session_transfer?: { token: string; audience: string };
+  /**
+   * Writes the grant defers until the tokens are authorized: run by
+   * `issueTokensForGrant` once scopes and permissions have resolved, before
+   * the tokens are minted. The refresh-token grant uses it for rotation, so
+   * a request that is refused there leaves the presented token unrotated.
+   */
+  commit?: () => Promise<void>;
 }
 
 export interface GrantFlowUserResult extends GrantFlowResult {

@@ -96,8 +96,13 @@ export async function issueTokensForGrant(
     }
   }
 
+  // Only now, with issuance authorized, apply the grant's deferred writes
+  // (refresh-token rotation).
+  const { commit, ...grant } = grantResult;
+  await commit?.();
+
   return createAuthTokens(ctx, {
-    ...grantResult,
+    ...grant,
     grantType,
     permissions:
       calculatedPermissions.length > 0 ? calculatedPermissions : undefined,

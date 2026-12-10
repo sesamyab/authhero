@@ -44,6 +44,55 @@ function failPermissionResolution(env: TestEnv) {
     .mockRejectedValue(new Error("read failed"));
 }
 
+async function seedRefreshToken(env: TestEnv, opts: { rotating: boolean }) {
+  const { lookup, secret } = generateRefreshTokenParts();
+  const id = ulid();
+  const inOneHour = new Date(Date.now() + 3600 * 1000).toISOString();
+  await env.data.refreshTokens.create(TENANT, {
+    id,
+    login_id: "resolution-error-login",
+    user_id: USER_ID,
+    client_id: "clientId",
+    device: {
+      last_ip: "",
+      initial_ip: "",
+      last_user_agent: "",
+      initial_user_agent: "",
+      initial_asn: "",
+      last_asn: "",
+    },
+    resource_servers: [
+      { audience: AUDIENCE, scopes: "openid offline_access update:users" },
+    ],
+    rotating: opts.rotating,
+    token_lookup: lookup,
+    token_hash: await hashRefreshTokenSecret(secret),
+    family_id: id,
+    expires_at: inOneHour,
+    idle_expires_at: inOneHour,
+  });
+  return { id, wire: formatRefreshToken(lookup, secret) };
+}
+
+function exchangeRefreshToken(
+  oauthApp: Awaited<ReturnType<typeof getTestServer>>["oauthApp"],
+  env: TestEnv,
+  refreshToken: string,
+) {
+  return testClient(oauthApp, env).oauth.token.$post(
+    // @ts-expect-error - testClient type requires both form and json
+    {
+      form: {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: "clientId",
+        client_secret: "clientSecret",
+      },
+    },
+    { headers: { "tenant-id": TENANT } },
+  );
+}
+
 async function expectServerError(response: Response) {
   expect(response.status).toBe(500);
   const body: unknown = await response.json();
@@ -131,50 +180,45 @@ describe("token issuance when scope and permission resolution fails", () => {
   it("refresh_token returns server_error and issues no tokens", async () => {
     const { oauthApp, env } = await getTestServer();
     await createRbacResourceServer(env);
-
-    const { lookup, secret } = generateRefreshTokenParts();
-    const id = ulid();
-    const inOneHour = new Date(Date.now() + 3600 * 1000).toISOString();
-    await env.data.refreshTokens.create(TENANT, {
-      id,
-      login_id: "resolution-error-login",
-      user_id: USER_ID,
-      client_id: "clientId",
-      device: {
-        last_ip: "",
-        initial_ip: "",
-        last_user_agent: "",
-        initial_user_agent: "",
-        initial_asn: "",
-        last_asn: "",
-      },
-      resource_servers: [
-        { audience: AUDIENCE, scopes: "openid offline_access update:users" },
-      ],
-      rotating: false,
-      token_lookup: lookup,
-      token_hash: await hashRefreshTokenSecret(secret),
-      family_id: id,
-      expires_at: inOneHour,
-      idle_expires_at: inOneHour,
-    });
+    const seeded = await seedRefreshToken(env, { rotating: false });
     const spy = failPermissionResolution(env);
 
-    const response = await testClient(oauthApp, env).oauth.token.$post(
-      // @ts-expect-error - testClient type requires both form and json
-      {
-        form: {
-          grant_type: "refresh_token",
-          refresh_token: formatRefreshToken(lookup, secret),
-          client_id: "clientId",
-          client_secret: "clientSecret",
-        },
-      },
-      { headers: { "tenant-id": TENANT } },
-    );
+    const response = await exchangeRefreshToken(oauthApp, env, seeded.wire);
 
     expect(spy).toHaveBeenCalled();
     await expectServerError(response);
+  });
+
+  it("refresh_token leaves a rotating token unrotated, so it still works once resolution recovers", async () => {
+    const { oauthApp, env } = await getTestServer();
+    await createRbacResourceServer(env);
+    const seeded = await seedRefreshToken(env, { rotating: true });
+    const spy = failPermissionResolution(env);
+
+    await expectServerError(
+      await exchangeRefreshToken(oauthApp, env, seeded.wire),
+    );
+    expect(spy).toHaveBeenCalled();
+
+    const afterFailure = await env.data.refreshTokens.get(TENANT, seeded.id);
+    expect(afterFailure?.rotated_at).toBeUndefined();
+    expect(afterFailure?.rotated_to).toBeUndefined();
+    const family = await env.data.refreshTokens.list(TENANT, {
+      q: `user_id:${USER_ID}`,
+    });
+    expect(
+      family.refresh_tokens.filter((token) => token.family_id === seeded.id),
+    ).toHaveLength(1);
+
+    spy.mockRestore();
+    const retry = await exchangeRefreshToken(oauthApp, env, seeded.wire);
+    expect(retry.status).toBe(200);
+    const body: unknown = await retry.json();
+    expect(body).toHaveProperty("access_token");
+    expect(body).toHaveProperty("refresh_token");
+
+    const afterRetry = await env.data.refreshTokens.get(TENANT, seeded.id);
+    expect(afterRetry?.rotated_at).toBeDefined();
   });
 
   it("completeLogin (implicit) rejects with server_error and issues no tokens", async () => {
