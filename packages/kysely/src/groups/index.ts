@@ -739,7 +739,9 @@ export function createUserGroupsAdapter(
         .where("ur.tenant_id", "=", tenant_id)
         .where("ur.user_id", "=", user_id)
         .where("ur.organization_id", "in", scopes)
-        .where("rp.resource_server_identifier", "=", audience)
+        .$if(audience !== undefined, (qb) =>
+          qb.where("rp.resource_server_identifier", "=", audience ?? ""),
+        )
         .unionAll(
           db
             // The user's groups and every group they are nested in (#1883).
@@ -773,7 +775,9 @@ export function createUserGroupsAdapter(
               sql<number | null>`mg.depth`.as("depth"),
             ])
             .where("gr.organization_id", "in", scopes)
-            .where("rp.resource_server_identifier", "=", audience),
+            .$if(audience !== undefined, (qb) =>
+              qb.where("rp.resource_server_identifier", "=", audience ?? ""),
+            ),
         )
         .unionAll(
           db
@@ -788,14 +792,20 @@ export function createUserGroupsAdapter(
             .where("up.tenant_id", "=", tenant_id)
             .where("up.user_id", "=", user_id)
             .where("up.organization_id", "in", scopes)
-            .where("up.resource_server_identifier", "=", audience),
+            .$if(audience !== undefined, (qb) =>
+              qb.where("up.resource_server_identifier", "=", audience ?? ""),
+            ),
         )
         .execute();
       // MySQL compares the audience with the table's case-insensitive
       // collation, so rows stored under another spelling of the identifier
       // match too. Keep only exact matches, as the per-role path does.
       return rows
-        .filter((row) => row.resource_server_identifier === audience)
+        .filter(
+          (row) =>
+            audience === undefined ||
+            row.resource_server_identifier === audience,
+        )
         .map((row) => ({
           resource_server_identifier: row.resource_server_identifier,
           permission_name: row.permission_name,

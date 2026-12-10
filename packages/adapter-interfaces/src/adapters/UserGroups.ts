@@ -56,9 +56,11 @@ export interface EffectivePermissionsParams {
   /**
    * Resource server identifier the permissions are for. Compared exactly:
    * rows stored under an identifier that differs only by case must not be
-   * returned.
+   * returned. When omitted, permissions for every resource server are
+   * returned (`GET /users/{id}/effective-permissions`); token issuance always
+   * sets it.
    */
-  audience: string;
+  audience?: string;
   /**
    * The token's organization. Assignments are read for `""` (tenant-level)
    * and, when this is set, for this organization too.

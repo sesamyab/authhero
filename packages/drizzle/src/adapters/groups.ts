@@ -796,7 +796,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
             eq(userRoles.tenant_id, tenantId),
             eq(userRoles.user_id, userId),
             inArray(userRoles.organization_id, scopes),
-            eq(rolePermissions.resource_server_identifier, audience),
+            audience === undefined
+              ? undefined
+              : eq(rolePermissions.resource_server_identifier, audience),
           ),
         );
       const viaGroupRoles = db
@@ -842,7 +844,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         .where(
           and(
             inArray(groupRoles.organization_id, scopes),
-            eq(rolePermissions.resource_server_identifier, audience),
+            audience === undefined
+              ? undefined
+              : eq(rolePermissions.resource_server_identifier, audience),
           ),
         );
       const direct = db
@@ -860,7 +864,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
             eq(userPermissions.tenant_id, tenantId),
             eq(userPermissions.user_id, userId),
             inArray(userPermissions.organization_id, scopes),
-            eq(userPermissions.resource_server_identifier, audience),
+            audience === undefined
+              ? undefined
+              : eq(userPermissions.resource_server_identifier, audience),
           ),
         );
       const rows = await unionAll(viaDirectRoles, viaGroupRoles, direct).all();

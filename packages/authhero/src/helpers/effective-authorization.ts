@@ -1,11 +1,8 @@
 import type {
   DataAdapters,
+  EffectivePermission,
   Group,
-  GroupRolesAdapter,
-  RolePermissionList,
-  UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
-import type { RoleAssignment } from "../types/Hooks";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
@@ -347,18 +344,22 @@ export async function resolveLoginAuthorization(
 }
 
 /**
- * The permission names a user holds for `audience` in a token: direct
- * `user_permissions` plus the permissions of direct and group roles, all
- * under the token's scopes. Deduplicated.
+ * The permissions that apply to a user, one row per source: a direct
+ * `user_permissions` row (no `role_id`), or a permission of a direct or
+ * group role. All under the token's scopes (`""` plus the organization).
+ * When `audience` is set, only rows for that resource server, compared
+ * exactly. Not deduplicated.
  */
-export async function resolveUserPermissionNames(
+export async function resolveEffectivePermissions(
   data: DataAdapters,
-  params: ResolveParams & { audience: string },
-): Promise<string[]> {
+  params: ResolveParams & { audience?: string },
+): Promise<EffectivePermission[]> {
   const { tenantId, userId, organizationId, audience } = params;
-  const userGroups = groupAdapters(data)?.userGroups;
-  if (userGroups?.listEffectivePermissions) {
-    const permissions = await userGroups.listEffectivePermissions(
+  const matches = (identifier: string) =>
+    audience === undefined || identifier === audience;
+
+  if (data.userGroups?.listEffectivePermissions) {
+    const permissions = await data.userGroups.listEffectivePermissions(
       tenantId,
       userId,
       { audience, organizationId },
@@ -366,16 +367,9 @@ export async function resolveUserPermissionNames(
     // Audiences compare exactly. An adapter on a case-insensitive collation
     // may also return rows stored under another spelling; drop them so this
     // path grants exactly what the per-role path below does.
-    return [
-      ...new Set(
-        permissions
-          .filter((p) => p.resource_server_identifier === audience)
-          .map((p) => p.permission_name),
-      ),
-    ];
+    return permissions.filter((p) => matches(p.resource_server_identifier));
   }
 
-  const names = new Set<string>();
   const [directPermissions, roles] = await Promise.all([
     Promise.all(
       tokenScopes(organizationId).map((scope) =>
@@ -384,9 +378,13 @@ export async function resolveUserPermissionNames(
     ),
     resolveUserRoles(data, params),
   ]);
+  const out: EffectivePermission[] = [];
   for (const permission of directPermissions.flat()) {
-    if (permission.resource_server_identifier === audience) {
-      names.add(permission.permission_name);
+    if (matches(permission.resource_server_identifier)) {
+      out.push({
+        resource_server_identifier: permission.resource_server_identifier,
+        permission_name: permission.permission_name,
+      });
     }
   }
 
@@ -395,12 +393,33 @@ export async function resolveUserPermissionNames(
   const rolePermissionLists = await Promise.all(
     roleIds.map((roleId) => listAllRolePermissions(data, tenantId, roleId)),
   );
-  for (const permissions of rolePermissionLists) {
-    for (const permission of permissions) {
-      if (permission.resource_server_identifier === audience) {
-        names.add(permission.permission_name);
-      }
+  const permissionsByRole = new Map(
+    roleIds.map((roleId, i) => [roleId, rolePermissionLists[i] ?? []]),
+  );
+  for (const role of roles) {
+    for (const permission of permissionsByRole.get(role.id) ?? []) {
+      if (!matches(permission.resource_server_identifier)) continue;
+      out.push({
+        resource_server_identifier: permission.resource_server_identifier,
+        permission_name: permission.permission_name,
+        role_id: role.id,
+        ...(role.group_id ? { group_id: role.group_id } : {}),
+        ...(role.depth !== undefined ? { depth: role.depth } : {}),
+      });
     }
   }
-  return [...names];
+  return out;
+}
+
+/**
+ * The permission names a user holds for `audience` in a token: direct
+ * `user_permissions` plus the permissions of direct and group roles, all
+ * under the token's scopes. Deduplicated.
+ */
+export async function resolveUserPermissionNames(
+  data: DataAdapters,
+  params: ResolveParams & { audience: string },
+): Promise<string[]> {
+  const permissions = await resolveEffectivePermissions(data, params);
+  return [...new Set(permissions.map((p) => p.permission_name))];
 }
