@@ -197,11 +197,17 @@ describe("group writes on a driver without batch()", () => {
     expect(created.groups).toHaveLength(1);
   });
 
-  it("keeps a direct write that ran while a single group write failed", async () => {
+  // groups.create is not a single statement: it writes the group and its
+  // group_closure self-row (#1883 phase 2) in one atomic write, so on a driver
+  // without batch() it opens a transaction like createWithMembers. A direct
+  // write that lands inside it shares its fate; that better-sqlite3 limitation
+  // is tracked in #1900. groups.update is still one statement.
+  it("keeps a direct write that ran while a single-statement group write failed", async () => {
     const { data, db } = getTestServer();
     await data.tenants.create({ id: "t1", name: "Tenant 1" });
     const groups = data.groups!;
     await groups.create("t1", { name: "Taken" });
+    const target = await groups.create("t1", { name: "Target" });
 
     // A role written directly (not queued) by another request as soon as the
     // group write touches the connection: inside its transaction, if it
@@ -218,9 +224,10 @@ describe("group writes on a driver without batch()", () => {
       },
     });
 
-    await expect(groups.create("t1", { name: "Taken" })).rejects.toMatchObject({
-      status: 409,
-    });
+    // A rename to a taken name fails with a 409.
+    await expect(
+      groups.update("t1", target.id, { name: "Taken" }),
+    ).rejects.toMatchObject({ status: 409 });
     roleId ??= (await data.roles.create("t1", { name: "R" })).id;
 
     expect(await data.roles.get("t1", roleId)).not.toBeNull();

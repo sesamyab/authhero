@@ -298,7 +298,10 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       // The group and its closure self-row (#1883 phase 2) in one write.
       // Through runAtomic, so on a driver without batch() it waits for (or,
       // bound to a transaction, joins) the transaction open on the shared
-      // connection instead of landing in one that may still roll back.
+      // connection instead of landing in one that may still roll back. Being
+      // two statements, it opens its own transaction there, like
+      // createWithMembers: an unqueued direct write that lands inside it rolls
+      // back with it (#1900).
       await withConflict(() =>
         runAtomic(db, [
           db.insert(groups).values(row),
