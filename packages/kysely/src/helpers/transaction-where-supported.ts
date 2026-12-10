@@ -6,10 +6,18 @@ import { Database, databaseOptions } from "../db";
  * caller's transaction when there is one.
  *
  * A driver without interactive transactions (kysely-d1 on D1) fails while
- * beginning it, before `fn` runs, even with the default options. `fn` then
- * runs as plain statements, as it would with `useTransactions: false`. Once
- * `fn` has started, a failure rolls back and is rethrown.
+ * beginning it, before `fn` runs, even with the default options. On that
+ * error only, `fn` runs as plain statements, as it would with
+ * `useTransactions: false`. Any other failure, including one while beginning
+ * the transaction, is rethrown, and once `fn` has started it rolls back.
  */
+// kysely-d1's `beginTransaction()` error.
+const UNSUPPORTED_TRANSACTIONS = /transactions are not supported/i;
+
+function isUnsupportedTransactions(err: unknown): boolean {
+  return err instanceof Error && UNSUPPORTED_TRANSACTIONS.test(err.message);
+}
+
 export async function inTransactionWhereSupported<T>(
   db: Kysely<Database>,
   options: databaseOptions,
@@ -24,7 +32,7 @@ export async function inTransactionWhereSupported<T>(
       return fn(trx);
     });
   } catch (err) {
-    if (started) throw err;
+    if (started || !isUnsupportedTransactions(err)) throw err;
     return fn(db);
   }
 }
