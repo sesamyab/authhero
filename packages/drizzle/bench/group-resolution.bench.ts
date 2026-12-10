@@ -332,7 +332,8 @@ async function measure(
   for (const userId of users.slice(0, WARMUP)) await fn(userId);
   const times: number[] = [];
   const statements: number[] = [];
-  for (const userId of users) {
+  // Only the users after the warm-up are timed.
+  for (const userId of users.slice(WARMUP)) {
     counter.statements = 0;
     const start = performance.now();
     await fn(userId);

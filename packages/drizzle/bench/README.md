@@ -30,10 +30,10 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 | resolution | p50 ms | p95 ms | statements p50 / p95 |
 | --- | ---: | ---: | ---: |
-| permissions, single query (`listEffectivePermissions`) | 0.767 | 1.195 | 1 / 1 |
-| permissions, per-role fan-out (authhero fallback) | 4.335 | 5.484 | 60 / 72 |
-| roles, single query (`listEffectiveRoles`) | 0.325 | 0.615 | 1 / 1 |
-| groups claim (walk `parent_id` with `groups.get`) | 0.696 | 1.045 | 13 / 16 |
+| permissions, single query (`listEffectivePermissions`) | 0.774 | 0.961 | 1 / 1 |
+| permissions, per-role fan-out (authhero fallback) | 4.303 | 5.482 | 60 / 72 |
+| roles, single query (`listEffectiveRoles`) | 0.318 | 0.417 | 1 / 1 |
+| groups claim (walk `parent_id` with `groups.get`) | 0.691 | 0.911 | 13 / 15 |
 
 - **Single query vs fan-out:** about 5× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
 - **Scale:** the single query stays around 1 ms at 100k users and 300k memberships. Every table in its plan is an index search; the one scan is over `member_groups`, the user's own groups (read from `user_groups`, so a group missing its closure self-row keeps its roles) and their ancestors (closure rows with depth > 0). Cost grows with the user's own groups and roles, not with tenant size. The bench prints the plan:
@@ -59,8 +59,8 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 ## Decision: no `authz_version` cache
 
-The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1.2 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
+The cache in #1883 was planned for the case where resolution turned out too slow for token issuance. It isn't: one indexed statement, about 1 ms at p95 in process and one round trip on D1, adds no more than the other reads a token already makes. A cache would add invalidation on every role, permission, group, membership and tree write for no measurable gain, so it is left out.
 
 ## Follow-up: the groups claim on D1
 
-The `groups` claim (off by default) walks `parent_id` one level at a time through `groups.get`: 13–16 statements, up to 6 of them sequential. That's about 1 ms in process, but on D1 it's several dependent round trips per token for APIs that turn the claim on. An optional adapter method that reads a user's groups with their ancestors through `group_closure` in one statement would bring it down to one round trip, like the permissions path. It isn't part of phase 2.
+The `groups` claim (off by default) walks `parent_id` one level at a time through `groups.get`: 13–15 statements, up to 6 of them sequential. That's about 1 ms in process, but on D1 it's several dependent round trips per token for APIs that turn the claim on. An optional adapter method that reads a user's groups with their ancestors through `group_closure` in one statement would bring it down to one round trip, like the permissions path. It isn't part of phase 2.
