@@ -17,6 +17,26 @@ export function generateGroupId(): string {
   return `${GROUP_ID_PREFIX}${base58()}`;
 }
 
+/**
+ * A connection group names its connection; any other group has none. Returns
+ * the problem with `group`, or undefined when it is consistent. `type`
+ * defaults to `tenant`, as on create.
+ */
+export function groupScopeError(group: {
+  type?: string;
+  connection_id?: string;
+}): string | undefined {
+  const type = group.type ?? "tenant";
+  const connectionId = group.connection_id ?? "";
+  if (type === "connection" && !connectionId) {
+    return "A connection group requires a connection_id";
+  }
+  if (type !== "connection" && connectionId) {
+    return `A ${type} group cannot have a connection_id`;
+  }
+  return undefined;
+}
+
 export type GroupRow = {
   tenant_id: string;
   id: string;
