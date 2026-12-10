@@ -44,7 +44,9 @@ export const groups = sqliteTable(
       table.connection_id,
       table.external_id,
     ),
-    index("groups_parent_idx").on(table.tenant_id, table.parent_id),
+    // Ends with id so a page of child groups is read in id order straight
+    // from the index.
+    index("groups_parent_idx").on(table.tenant_id, table.parent_id, table.id),
   ],
 );
 

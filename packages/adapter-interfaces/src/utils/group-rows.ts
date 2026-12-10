@@ -1,5 +1,10 @@
 import { customAlphabet } from "nanoid";
-import { Group, GROUP_ID_PREFIX, groupTypeSchema } from "../types/Group";
+import {
+  DEFAULT_GROUP_MAX_DEPTH,
+  Group,
+  GROUP_ID_PREFIX,
+  groupTypeSchema,
+} from "../types/Group";
 
 /**
  * Row mapping shared by the SQL adapters (drizzle, kysely) for the `groups`
@@ -122,6 +127,22 @@ export const groupTreeMessages = {
   concurrentChange:
     "The group tree changed while it was being updated. Retry the request.",
 } as const;
+
+/**
+ * The depth limit a tree change applies: `maxDepth`, or
+ * `DEFAULT_GROUP_MAX_DEPTH` when it is not set. Throws a RangeError unless
+ * the limit is a non-negative integer, so a value such as NaN cannot turn
+ * the check off.
+ */
+export function resolveGroupMaxDepth(maxDepth: number | undefined): number {
+  const limit = maxDepth ?? DEFAULT_GROUP_MAX_DEPTH;
+  if (!Number.isInteger(limit) || limit < 0) {
+    throw new RangeError(
+      `maxDepth must be a non-negative integer, got ${limit}`,
+    );
+  }
+  return limit;
+}
 
 /**
  * Whether nesting a group of height `groupHeight` (0 for a group with no

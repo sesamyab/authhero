@@ -4841,7 +4841,8 @@
           "name": "groups_parent_idx",
           "columns": [
             "tenant_id",
-            "parent_id"
+            "parent_id",
+            "id"
           ],
           "isUnique": false
         }

@@ -1,9 +1,9 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import {
-  DEFAULT_GROUP_MAX_DEPTH,
   exceedsGroupMaxDepth,
   groupTreeMessages,
+  resolveGroupMaxDepth,
   type SetGroupParentOptions,
 } from "@authhero/adapter-interfaces";
 import { groupClosure, groupRoles, groups, userGroups } from "../schema/sqlite";
@@ -180,7 +180,7 @@ export async function setGroupParent(
   parentId: string | null,
   options: SetGroupParentOptions = {},
 ): Promise<boolean> {
-  const maxDepth = options.maxDepth ?? DEFAULT_GROUP_MAX_DEPTH;
+  const maxDepth = resolveGroupMaxDepth(options.maxDepth);
   const now = new Date().toISOString();
 
   const statements: AtomicStatementList = [

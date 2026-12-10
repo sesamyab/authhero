@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { defineGroupTreeConformance } from "../../../adapter-interfaces/test-utils/group-tree-conformance";
-import { groupClosure } from "../../src/schema/sqlite";
+import { groupClosure, groupRoles, userGroups } from "../../src/schema/sqlite";
 import { getTestServer } from "../helpers/test-server";
 
 defineGroupTreeConformance({
@@ -27,6 +27,22 @@ defineGroupTreeConformance({
           .from(groupClosure)
           .where(eq(groupClosure.tenant_id, tenantId))
           .all(),
+      links: async (tenantId) => {
+        const members = await db
+          .select({ group_id: userGroups.group_id })
+          .from(userGroups)
+          .where(eq(userGroups.tenant_id, tenantId))
+          .all();
+        const assignments = await db
+          .select({ group_id: groupRoles.group_id })
+          .from(groupRoles)
+          .where(eq(groupRoles.tenant_id, tenantId))
+          .all();
+        return {
+          user_groups: members.map((row) => row.group_id).sort(),
+          group_roles: assignments.map((row) => row.group_id).sort(),
+        };
+      },
     };
   },
 });

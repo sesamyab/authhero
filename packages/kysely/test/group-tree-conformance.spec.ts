@@ -31,6 +31,22 @@ defineGroupTreeConformance({
           .execute();
         return rows.map((row) => ({ ...row, depth: Number(row.depth) }));
       },
+      links: async (tenantId) => {
+        const groupIds = async (table: "user_groups" | "group_roles") =>
+          (
+            await db
+              .selectFrom(table)
+              .select("group_id")
+              .where("tenant_id", "=", tenantId)
+              .execute()
+          )
+            .map((row) => row.group_id)
+            .sort();
+        return {
+          user_groups: await groupIds("user_groups"),
+          group_roles: await groupIds("group_roles"),
+        };
+      },
     };
   },
 });

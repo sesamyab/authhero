@@ -1,9 +1,9 @@
 import { Kysely, MysqlAdapter, sql } from "kysely";
 import { HTTPException } from "hono/http-exception";
 import {
-  DEFAULT_GROUP_MAX_DEPTH,
   exceedsGroupMaxDepth,
   groupTreeMessages,
+  resolveGroupMaxDepth,
   SetGroupParentOptions,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
@@ -63,7 +63,11 @@ export type Atomic = <T>(
   fn: (trx: Kysely<Database>) => Promise<T>,
 ) => Promise<T>;
 
-async function lockTenantTree(
+/**
+ * Takes the tenant's tree lock (MySQL only). Every write that locks the
+ * tenant row takes it first, before any group row.
+ */
+export async function lockTenantTree(
   trx: Kysely<Database>,
   tenant_id: string,
 ): Promise<void> {
@@ -85,6 +89,16 @@ async function readParent(
     .where("id", "=", group_id)
     .$if(isMysql(trx), (qb) => qb.forUpdate())
     .executeTakeFirst();
+}
+
+/** The largest depth among `rows`, 0 when there are none. */
+function deepest(rows: { depth: number }[]): number {
+  let max = 0;
+  for (const row of rows) {
+    const depth = Number(row.depth);
+    if (depth > max) max = depth;
+  }
+  return max;
 }
 
 /** Rows of the closure where `column` is `group_id`. */
@@ -154,7 +168,7 @@ export async function setGroupParent(
   parent_id: string | null,
   options: SetGroupParentOptions = {},
 ): Promise<boolean> {
-  const maxDepth = options.maxDepth ?? DEFAULT_GROUP_MAX_DEPTH;
+  const maxDepth = resolveGroupMaxDepth(options.maxDepth);
 
   return atomic(db, async (trx) => {
     await lockTenantTree(trx, tenant_id);
@@ -201,12 +215,9 @@ export async function setGroupParent(
         "descendant_id",
         parent_id,
       );
-      const ancestorCount = Math.max(
-        0,
-        ...parentAncestors.map((row) => Number(row.depth)),
-      );
-      const groupHeight = Math.max(0, ...below.map((row) => Number(row.depth)));
-      if (exceedsGroupMaxDepth(ancestorCount, groupHeight, maxDepth)) {
+      if (
+        exceedsGroupMaxDepth(deepest(parentAncestors), deepest(below), maxDepth)
+      ) {
         throw new HTTPException(400, {
           message: groupTreeMessages.maxDepth(maxDepth),
         });
@@ -256,7 +267,6 @@ export async function setGroupParent(
   });
 }
 
-/** See `GroupsAdapter.remove`. */
 /**
  * The group and every group below it, found level by level through
  * `parent_id` with locking reads, so the subtree's group rows are locked
@@ -292,6 +302,32 @@ async function lockSubtree(
   return [...ids];
 }
 
+/** Memberships, role assignments and closure rows of the groups `ids`. */
+async function deleteGroupLinks(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  ids: string[],
+): Promise<void> {
+  for (const part of chunk(ids, CHUNK)) {
+    await trx
+      .deleteFrom("user_groups")
+      .where("tenant_id", "=", tenant_id)
+      .where("group_id", "in", part)
+      .execute();
+    await trx
+      .deleteFrom("group_roles")
+      .where("tenant_id", "=", tenant_id)
+      .where("group_id", "in", part)
+      .execute();
+    await trx
+      .deleteFrom("group_closure")
+      .where("tenant_id", "=", tenant_id)
+      .where("descendant_id", "in", part)
+      .execute();
+  }
+}
+
+/** See `GroupsAdapter.remove`. */
 export async function removeGroup(
   atomic: Atomic,
   db: Kysely<Database>,
@@ -302,7 +338,12 @@ export async function removeGroup(
   return atomic(db, async (trx) => {
     await lockTenantTree(trx, tenant_id);
 
-    if (!(await readParent(trx, tenant_id, group_id))) return false;
+    if (!(await readParent(trx, tenant_id, group_id))) {
+      // Rows written for the group after an earlier removal (a late
+      // assignment) still go, as phase 1's remove did.
+      await deleteGroupLinks(trx, tenant_id, [group_id]);
+      return false;
+    }
 
     const children = await trx
       .selectFrom("groups")
@@ -329,23 +370,7 @@ export async function removeGroup(
         .where("id", "in", part)
         .execute();
     }
-    for (const part of chunk(ids, CHUNK)) {
-      await trx
-        .deleteFrom("user_groups")
-        .where("tenant_id", "=", tenant_id)
-        .where("group_id", "in", part)
-        .execute();
-      await trx
-        .deleteFrom("group_roles")
-        .where("tenant_id", "=", tenant_id)
-        .where("group_id", "in", part)
-        .execute();
-      await trx
-        .deleteFrom("group_closure")
-        .where("tenant_id", "=", tenant_id)
-        .where("descendant_id", "in", part)
-        .execute();
-    }
+    await deleteGroupLinks(trx, tenant_id, ids);
     return true;
   });
 }

@@ -49,23 +49,29 @@ async function safeCreateIndex(
   }
 }
 
-// MySQL needs `DROP INDEX … ON table`, SQLite rejects the `ON`. Tolerate an
-// index that is already gone.
+// MySQL needs `DROP INDEX … ON table` and has no `IF EXISTS` for it; SQLite
+// rejects the `ON`. Only an index that is already gone (MySQL errno 1091) is
+// tolerated: any other failure stops the migration.
+function isMissingIndexError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  if ("errno" in error && error.errno === 1091) return true;
+  return error instanceof Error && error.message.includes("1091");
+}
+
 async function safeDropIndex(
   db: Kysely<Database>,
+  mysql: boolean,
   indexName: string,
   tableName: string,
 ): Promise<void> {
-  try {
-    await db.schema.dropIndex(indexName).on(tableName).execute();
+  if (!mysql) {
+    await db.schema.dropIndex(indexName).ifExists().execute();
     return;
-  } catch {
-    // fall through to the SQLite form
   }
   try {
-    await db.schema.dropIndex(indexName).ifExists().execute();
-  } catch {
-    // already gone
+    await db.schema.dropIndex(indexName).on(tableName).execute();
+  } catch (error: unknown) {
+    if (!isMissingIndexError(error)) throw error;
   }
 }
 
@@ -107,9 +113,12 @@ export async function up(db: Kysely<Database>): Promise<void> {
     "tenant_id",
     "descendant_id",
   ]);
+  // Ends with id so a page of child groups is read in id order straight from
+  // the index.
   await safeCreateIndex(db, "groups_parent_idx", "groups", [
     "tenant_id",
     "parent_id",
+    "id",
   ]);
 
   await db
@@ -140,6 +149,6 @@ export async function up(db: Kysely<Database>): Promise<void> {
 }
 
 export async function down(db: Kysely<Database>): Promise<void> {
-  await safeDropIndex(db, "groups_parent_idx", "groups");
+  await safeDropIndex(db, await isMysql(db), "groups_parent_idx", "groups");
   await db.schema.dropTable("group_closure").ifExists().execute();
 }

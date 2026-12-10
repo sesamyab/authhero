@@ -17,6 +17,12 @@ export interface ClosureRow {
   depth: number;
 }
 
+/** Group ids of a tenant's raw link rows, without joining live groups. */
+export interface GroupLinkRows {
+  user_groups: string[];
+  group_roles: string[];
+}
+
 export interface GroupTreeConformanceOptions {
   describe: (name: string, fn: () => void) => void;
   it: (name: string, fn: () => Promise<void>) => void;
@@ -25,14 +31,15 @@ export interface GroupTreeConformanceOptions {
   name: string;
   /**
    * Returns a fresh, empty data layer with `tenantId` and `otherTenantId`
-   * already created, and a reader for the raw `group_closure` rows of a
-   * tenant.
+   * already created, and readers for the raw `group_closure` rows and the
+   * raw membership and role-assignment rows of a tenant.
    */
   setup: () => Promise<{
     data: DataAdapters;
     tenantId: string;
     otherTenantId: string;
     closure: (tenantId: string) => Promise<ClosureRow[]>;
+    links: (tenantId: string) => Promise<GroupLinkRows>;
   }>;
 }
 
@@ -52,10 +59,15 @@ function treeAdapter(data: DataAdapters): TreeGroups {
   };
 }
 
-async function statusOf(promise: Promise<unknown>): Promise<number | "ok"> {
+/**
+ * "ok" when the write resolved true (or a value other than false), "skipped"
+ * when it resolved false, else the HTTP status it threw.
+ */
+async function statusOf(
+  promise: Promise<unknown>,
+): Promise<number | "ok" | "skipped"> {
   try {
-    await promise;
-    return "ok";
+    return (await promise) === false ? "skipped" : "ok";
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -281,6 +293,20 @@ export function defineGroupTreeConformance(
       await expectConsistent();
     });
 
+    it("rejects a depth limit that is not a non-negative integer", async () => {
+      const { groups, make, tenantId, parentOf } = await init();
+      const [a, b] = await make(["A", "B"]);
+      for (const maxDepth of [Number.NaN, -1, 1.5]) {
+        await expect(
+          groups.setParent(tenantId, b!, a!, { maxDepth }),
+        ).rejects.toThrow(RangeError);
+      }
+      expect(await parentOf(b!)).toBeUndefined();
+      expect(
+        await statusOf(groups.setParent(tenantId, b!, a!, { maxDepth: 1 })),
+      ).toBe("ok");
+    });
+
     it("honours requireNoParent and ifParentId", async () => {
       const { groups, make, tenantId, expectConsistent, parentOf } =
         await init();
@@ -295,8 +321,10 @@ export function defineGroupTreeConformance(
       expect(await parentOf(c!)).toBe(a);
 
       expect(
-        await groups.setParent(tenantId, c!, null, { ifParentId: b! }),
-      ).toBe(false);
+        await statusOf(
+          groups.setParent(tenantId, c!, null, { ifParentId: b! }),
+        ),
+      ).toBe("skipped");
       expect(await parentOf(c!)).toBe(a);
       expect(
         await groups.setParent(tenantId, c!, null, { ifParentId: a! }),
@@ -325,7 +353,7 @@ export function defineGroupTreeConformance(
     });
 
     it("refuses to delete a group with children unless recursive", async () => {
-      const { data, groups, chain, make, tenantId, expectConsistent } =
+      const { data, groups, chain, make, tenantId, expectConsistent, links } =
         await init();
       const [a, b, c] = await chain(3);
       const [other] = await make(["Other"]);
@@ -353,6 +381,11 @@ export function defineGroupTreeConformance(
       expect(memberships.groups.map((g) => g.id)).toEqual([other]);
       const assigned = await data.groupRoles!.listGroups(tenantId, role.id);
       expect(assigned.groups.map((g) => g.id)).toEqual([other]);
+      // The rows themselves are gone, not only hidden by a join to groups.
+      expect(await links(tenantId)).toEqual({
+        user_groups: [other],
+        group_roles: [other],
+      });
       await expectConsistent();
 
       expect(await groups.remove(tenantId, a!, { recursive: true })).toBe(
@@ -360,8 +393,27 @@ export function defineGroupTreeConformance(
       );
     });
 
+    it("clears links written after a group was removed when removing it again", async () => {
+      const { data, groups, make, tenantId, links } = await init();
+      const [gone, kept] = await make(["Gone", "Kept"]);
+      const role = await data.roles.create(tenantId, { name: "late" });
+      await data.userGroups!.assign(tenantId, kept!, ["auth0|u1"]);
+      expect(await groups.remove(tenantId, gone!)).toBe(true);
+
+      // A late assignment lands after the group was removed.
+      await data.userGroups!.assign(tenantId, gone!, ["auth0|u1"]);
+      await data.groupRoles!.assign(tenantId, gone!, [role.id]);
+
+      expect(await groups.remove(tenantId, gone!)).toBe(false);
+      expect(await links(tenantId)).toEqual({
+        user_groups: [kept],
+        group_roles: [],
+      });
+    });
+
     it("lets only one of two concurrent opposite moves through", async () => {
-      const { groups, make, tenantId, expectConsistent } = await init();
+      const { groups, make, tenantId, expectConsistent, parentOf } =
+        await init();
       for (let round = 0; round < 5; round++) {
         const [a, b] = await make([`A${round}`, `B${round}`]);
         const results = await Promise.all([
@@ -370,12 +422,17 @@ export function defineGroupTreeConformance(
         ]);
         expect(results.filter((r) => r === "ok")).toHaveLength(1);
         expect(results.filter((r) => r === 400 || r === 409)).toHaveLength(1);
+        // The move that succeeded is the one stored.
+        const [child, parent] = results[0] === "ok" ? [a, b] : [b, a];
+        expect(await parentOf(child!)).toBe(parent);
+        expect(await parentOf(parent!)).toBeUndefined();
         await expectConsistent();
       }
     });
 
     it("does not let concurrent moves of separate subtrees close a cycle", async () => {
-      const { groups, make, tenantId, expectConsistent } = await init();
+      const { groups, make, tenantId, expectConsistent, parentOf } =
+        await init();
       for (let round = 0; round < 5; round++) {
         // A > X and B > Y. Moving A under Y and B under X at the same time
         // would close A > X > B > Y > A.
@@ -392,6 +449,13 @@ export function defineGroupTreeConformance(
           statusOf(groups.setParent(tenantId, b!, x!)),
         ]);
         expect(results.filter((r) => r === "ok")).toHaveLength(1);
+        expect(results.filter((r) => r === 400 || r === 409)).toHaveLength(1);
+        // The move that succeeded is the one stored; the other root stays
+        // at the top level.
+        const [moved, parent, untouched] =
+          results[0] === "ok" ? [a, y, b] : [b, x, a];
+        expect(await parentOf(moved!)).toBe(parent);
+        expect(await parentOf(untouched!)).toBeUndefined();
         await expectConsistent();
       }
     });

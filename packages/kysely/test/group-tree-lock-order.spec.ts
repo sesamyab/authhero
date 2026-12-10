@@ -22,23 +22,32 @@ function tableOf(node: OperationNode | undefined): string | undefined {
   return node && TableNode.is(node) ? node.table.identifier.name : undefined;
 }
 
-function tableOfQuery(node: OperationNode): string | undefined {
-  if (SelectQueryNode.is(node)) return tableOf(node.from?.froms[0]);
-  if (DeleteQueryNode.is(node)) return tableOf(node.from.froms[0]);
-  if (UpdateQueryNode.is(node)) return tableOf(node.table);
-  if (InsertQueryNode.is(node)) return tableOf(node.into);
-  return undefined;
+/** `kind:table` of a statement, e.g. `select:groups`. */
+function statementOf(node: OperationNode): string | undefined {
+  const [kind, table] = SelectQueryNode.is(node)
+    ? ["select", tableOf(node.from?.froms[0])]
+    : DeleteQueryNode.is(node)
+      ? ["delete", tableOf(node.from.froms[0])]
+      : UpdateQueryNode.is(node)
+        ? ["update", tableOf(node.table)]
+        : InsertQueryNode.is(node)
+          ? ["insert", tableOf(node.into)]
+          : [undefined, undefined];
+  return kind && table ? `${kind}:${table}` : undefined;
 }
+
+const tableOfStatement = (statement: string) =>
+  statement.slice(statement.indexOf(":") + 1);
 
 async function setup() {
   const { db } = await getTestServer();
-  const tables: string[] = [];
+  const statements: string[] = [];
   let recording = false;
   const data = createAdapters(
     db.withPlugin({
       transformQuery(args) {
-        const table = tableOfQuery(args.node);
-        if (recording && table) tables.push(table);
+        const statement = statementOf(args.node);
+        if (recording && statement) statements.push(statement);
         return args.node;
       },
       async transformResult(args) {
@@ -56,20 +65,21 @@ async function setup() {
   const groups = data.groups;
   if (!groups?.setParent) throw new Error("kysely implements nested groups");
   const record = async (fn: () => Promise<unknown>) => {
-    tables.length = 0;
+    statements.length = 0;
     recording = true;
     try {
       await fn();
     } finally {
       recording = false;
     }
-    return [...tables];
+    return [...statements];
   };
   return { data, groups, setParent: groups.setParent.bind(groups), record };
 }
 
 /** Every `groups` statement runs before the first `group_closure` one. */
-function expectGroupsBeforeClosure(tables: string[]) {
+function expectGroupsBeforeClosure(statements: string[]) {
+  const tables = statements.map(tableOfStatement);
   const firstClosure = tables.indexOf("group_closure");
   const lastGroups = tables.lastIndexOf("groups");
   expect(firstClosure, tables.join(" → ")).toBeGreaterThan(-1);
@@ -82,14 +92,22 @@ describe("kysely group tree lock order", () => {
     const parent = await groups.create(TENANT, { name: "Parent" });
     const child = await groups.create(TENANT, { name: "Child" });
 
-    const tables = await record(() => setParent(TENANT, child.id, parent.id));
+    const statements = await record(() =>
+      setParent(TENANT, child.id, parent.id),
+    );
 
+    // The locking reads of both groups come before any closure statement.
     // The final parent_id update touches only the moved group, which is
-    // already locked; the reads before the closure lock both groups.
-    const closureStart = tables.indexOf("group_closure");
+    // already locked, and does not count as one of them.
+    const closureStart = statements.findIndex(
+      (s) => tableOfStatement(s) === "group_closure",
+    );
+    expect(closureStart, statements.join(" → ")).toBeGreaterThan(-1);
     expect(
-      tables.slice(0, closureStart).filter((t) => t === "groups"),
+      statements.slice(0, closureStart).filter((s) => s === "select:groups"),
+      statements.join(" → "),
     ).toHaveLength(2);
+    expect(statements.slice(0, closureStart)).not.toContain("update:groups");
   });
 
   it("locks the whole subtree's group rows before the closure when deleting it", async () => {
@@ -102,11 +120,12 @@ describe("kysely group tree lock order", () => {
     await setParent(TENANT, middle!.id, top!.id);
     await setParent(TENANT, bottom!.id, middle!.id);
 
-    const tables = await record(() =>
+    const statements = await record(() =>
       groups.remove(TENANT, top!.id, { recursive: true }),
     );
 
-    expectGroupsBeforeClosure(tables);
+    expectGroupsBeforeClosure(statements);
+    const tables = statements.map(tableOfStatement);
     // Memberships and role assignments come after the group rows too.
     expect(tables.indexOf("user_groups")).toBeGreaterThan(
       tables.lastIndexOf("groups"),
