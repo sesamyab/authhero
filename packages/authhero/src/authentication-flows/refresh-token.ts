@@ -553,6 +553,31 @@ export async function refreshTokenGrant(
           family_id: familyId,
         },
       );
+
+      // The parent was validated before scopes and permissions resolved. A
+      // revocation in between (a session revoke, a user block, a family
+      // revoke) swept the parent before the child existed, so it missed the
+      // child. Re-read the parent now that the child is written: a sweep that
+      // ran earlier shows on it, and one that runs later catches the child.
+      const parentNow = await ctx.env.data.refreshTokens.get(
+        client.tenant.id,
+        refreshToken.id,
+      );
+      if (!parentNow || parentNow.revoked_at) {
+        await ctx.env.data.refreshTokens.update(client.tenant.id, childId, {
+          revoked_at: parentNow?.revoked_at ?? new Date().toISOString(),
+        });
+        appendLog(ctx, `Refresh token revoked during exchange: ${childId}`);
+        logMessage(ctx, client.tenant.id, {
+          type: LogTypes.FAILED_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
+          description: "Refresh token has been revoked",
+          ...(await resolveFailureLogFields()),
+        });
+        throw new JSONHTTPException(invalidGrantStatus, {
+          error: "invalid_grant",
+          error_description: "Refresh token has been revoked",
+        });
+      }
     };
 
     outgoingWireToken = formatRefreshToken(childLookup, childSecret);

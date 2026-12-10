@@ -46,7 +46,7 @@ function failPermissionResolution(env: TestEnv) {
 
 async function seedRefreshToken(
   env: TestEnv,
-  opts: { rotating: boolean; idle_expires_at?: string },
+  opts: { rotating: boolean; idle_expires_at?: string; session_id?: string },
 ) {
   const { lookup, secret } = generateRefreshTokenParts();
   const id = ulid();
@@ -73,6 +73,7 @@ async function seedRefreshToken(
     family_id: id,
     expires_at: inOneHour,
     idle_expires_at: opts.idle_expires_at ?? inOneHour,
+    ...(opts.session_id ? { session_id: opts.session_id } : {}),
   });
   return { id, wire: formatRefreshToken(lookup, secret) };
 }
@@ -258,6 +259,49 @@ describe("token issuance when scope and permission resolution fails", () => {
     expect(
       new Date(afterRetry?.idle_expires_at ?? 0).getTime(),
     ).toBeGreaterThan(new Date(idleExpiresAt).getTime());
+  });
+
+  it("refresh_token revokes the rotated child when the session is revoked during resolution", async () => {
+    const { oauthApp, env } = await getTestServer();
+    await createRbacResourceServer(env);
+    const sessionId = "session-revoked-mid-exchange";
+    const seeded = await seedRefreshToken(env, {
+      rotating: true,
+      session_id: sessionId,
+    });
+    const userGroups = env.data.userGroups;
+    if (!userGroups?.listEffectivePermissions) {
+      throw new Error("test adapter has no listEffectivePermissions");
+    }
+    const original = userGroups.listEffectivePermissions.bind(userGroups);
+    // An admin revokes the session after the parent was validated but before
+    // the rotation is written.
+    vi.spyOn(userGroups, "listEffectivePermissions").mockImplementation(
+      async (...args: Parameters<typeof original>) => {
+        await env.data.refreshTokens.revokeBySession(
+          TENANT,
+          sessionId,
+          new Date().toISOString(),
+        );
+        return original(...args);
+      },
+    );
+
+    const response = await exchangeRefreshToken(oauthApp, env, seeded.wire);
+
+    expect(response.status).toBe(403);
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({ error: "invalid_grant" });
+    expect(body).not.toHaveProperty("access_token");
+    const { refresh_tokens } = await env.data.refreshTokens.list(TENANT, {
+      q: `user_id:${USER_ID}`,
+    });
+    const family = refresh_tokens.filter(
+      (token) => token.family_id === seeded.id,
+    );
+    // The parent and the child the exchange wrote, both revoked.
+    expect(family).toHaveLength(2);
+    expect(family.every((token) => !!token.revoked_at)).toBe(true);
   });
 
   it("completeLogin (implicit) rejects with server_error and issues no tokens", async () => {
