@@ -6,16 +6,19 @@ import { list } from "./list";
 import { remove } from "./remove";
 import { update } from "./update";
 import { unlink } from "./unlink";
-import { Database } from "../db";
+import { Database, databaseOptions } from "../db";
 import { UserDataAdapter } from "@authhero/adapter-interfaces";
 
-export function createUsersAdapter(db: Kysely<Database>): UserDataAdapter {
+export function createUsersAdapter(
+  db: Kysely<Database>,
+  options?: databaseOptions,
+): UserDataAdapter {
   const createFn = create(db);
   return {
     create: createFn,
     rawCreate: createFn,
     createMany: createMany(db),
-    remove: remove(db),
+    remove: remove(db, options),
     get: get(db),
     list: list(db),
     update: update(db),
