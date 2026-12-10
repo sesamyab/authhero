@@ -1940,26 +1940,6 @@ const deleteByIdEnabledConnectionsByConnection_id = defineRoute({
 // applies in that organization's tokens.
 // ---------------------------------------------------------------------------
 
-// Pages read per source when merging the organization's groups, so a broken
-// cursor can't loop forever. 100 pages of 100 groups.
-const MAX_GROUP_PAGES = 100;
-
-async function collectGroups(
-  fetchPage: (
-    from: string | undefined,
-  ) => Promise<{ groups: Group[]; next?: string }>,
-): Promise<Group[]> {
-  const out: Group[] = [];
-  let from: string | undefined;
-  for (let page = 0; page < MAX_GROUP_PAGES; page++) {
-    const result = await fetchPage(from);
-    out.push(...result.groups);
-    if (!result.next) break;
-    from = result.next;
-  }
-  return out;
-}
-
 async function requireOrganization(
   data: DataAdapters,
   tenantId: string,
@@ -2016,37 +1996,44 @@ const getByIdGroups = defineRoute({
       tenantId,
       organizationId,
     );
+
+    // Every source is ordered by group id, so one bounded page per source,
+    // starting after the incoming checkpoint, is enough: the first `limit`
+    // distinct ids of the merge are each within the first `limit + 1` ids of
+    // their own source. The adapters' id-ordered checkpoint lists accept
+    // `encodeCursor({ i: <group id> })` as "start after this id".
+    const limit = take ?? 50;
+    const after = from ? decodeCursor(from)?.i : undefined;
+    const sourceParams = {
+      from: after !== undefined ? encodeCursor({ i: after }) : undefined,
+      take: limit + 1,
+    };
     const sources = await Promise.all([
-      collectGroups((cursor) =>
-        groupRoles.listOrganizationGroups(tenantId, organizationId, {
-          from: cursor,
-          take: 100,
-        }),
-      ),
+      groupRoles.listOrganizationGroups(tenantId, organizationId, sourceParams),
       ...connections.map((connection) =>
-        collectGroups((cursor) =>
-          groups.list(tenantId, {
-            connection_id: connection.connection_id,
-            type: "connection",
-            from: cursor,
-            take: 100,
-          }),
-        ),
+        groups.list(tenantId, {
+          connection_id: connection.connection_id,
+          type: "connection",
+          ...sourceParams,
+        }),
       ),
     ]);
     const byId = new Map<string, Group>();
-    for (const group of sources.flat()) {
-      byId.set(group.id, group);
+    for (const source of sources) {
+      for (const group of source.groups) {
+        if (after === undefined || group.id > after) {
+          byId.set(group.id, group);
+        }
+      }
     }
-    const after = from ? decodeCursor(from)?.i : undefined;
-    const sorted = [...byId.values()]
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .filter((group) => after === undefined || group.id > after);
-    const limit = take ?? 50;
-    const page = sorted.slice(0, limit);
+    const merged = [...byId.values()].sort((a, b) =>
+      a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+    );
+    const page = merged.slice(0, limit);
     const last = page[page.length - 1];
-    const next =
-      sorted.length > limit && last ? encodeCursor({ i: last.id }) : undefined;
+    const hasMore =
+      merged.length > limit || sources.some((source) => source.next);
+    const next = hasMore && last ? encodeCursor({ i: last.id }) : undefined;
 
     return ctx.json({
       groups: page.map((group) => toGroupResponse(group, tenantId)),

@@ -58,7 +58,9 @@ export interface GroupRolesAdapter {
   ): Promise<ListRoleGroupsResponse>;
   /**
    * Groups with at least one role assigned in the organization, ordered by
-   * group id.
+   * group id. Like the other id-ordered checkpoint lists, `from` also accepts
+   * `encodeCursor({ i: <group id> })` to start after that id, so callers can
+   * merge several sources from one checkpoint.
    */
   listOrganizationGroups(
     tenantId: string,

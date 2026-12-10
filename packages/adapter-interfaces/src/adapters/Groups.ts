@@ -5,9 +5,9 @@ import { Totals } from "../types";
 export interface ListGroupsParams extends ListParams {
   /** Exact match on the connection; `""` selects groups without one. */
   connection_id?: string;
-  /** Exact match on the name. */
+  /** Exact (case- and accent-sensitive) match on the name. */
   name?: string;
-  /** Exact match on the external id. */
+  /** Exact (case- and accent-sensitive) match on the external id. */
   external_id?: string;
   type?: GroupType;
   /** Case-insensitive substring match on name or external id. */
@@ -23,14 +23,17 @@ export interface ListGroupsResponse extends Totals {
  * 501 when it is missing.
  *
  * List methods support offset (`page`/`per_page`, ordered by name, then id)
- * and checkpoint (`from`/`take`, ordered by id) pagination.
+ * and checkpoint (`from`/`take`, ordered by id) pagination. On checkpoint
+ * lists `from` also accepts `encodeCursor({ i: <group id> })` to start after
+ * that id.
  */
 export interface GroupsAdapter {
   /**
    * Create a group. The id is generated (`grp_…`) when omitted and `type`
    * defaults to `tenant`. Throws an HTTPException 409 when the name, or the
    * external id, is already used by another group of the same connection
-   * (tenant groups count as connection `""`).
+   * (tenant groups count as connection `""`). Names and external ids
+   * compare exactly: values differing only by case are different groups.
    */
   create(tenantId: string, group: GroupInsert): Promise<Group>;
   get(tenantId: string, groupId: string): Promise<Group | null>;

@@ -512,6 +512,83 @@ describe("groups management API", () => {
     expect(afterRemove.roles).toEqual([]);
   });
 
+  it("pages a large set of organization groups with bounded source reads", async () => {
+    const server = await setup();
+    const { token } = server;
+    const { data } = server.env;
+    const { groups, groupRoles } = data;
+    if (!groups || !groupRoles) throw new Error("groups adapters missing");
+    const organization = await data.organizations.create(TENANT_ID, {
+      name: "big",
+    });
+    const orgId = organization.id;
+    await data.organizationConnections.create(TENANT_ID, orgId, {
+      connection_id: "mock-strategy",
+    });
+    const role = await data.roles.create(TENANT_ID, { name: "member" });
+
+    const expected = new Set<string>();
+    // 150 connection groups, 60 tenant groups with an organization role, and
+    // 10 connection groups that are in both sources.
+    for (let i = 0; i < 160; i++) {
+      const group = await groups.create(TENANT_ID, {
+        name: `idp-${i}`,
+        type: "connection",
+        connection_id: "mock-strategy",
+      });
+      expected.add(group.id);
+      if (i < 10)
+        await groupRoles.assign(TENANT_ID, group.id, [role.id], orgId);
+    }
+    for (let i = 0; i < 60; i++) {
+      const group = await groups.create(TENANT_ID, { name: `tenant-${i}` });
+      expected.add(group.id);
+      await groupRoles.assign(TENANT_ID, group.id, [role.id], orgId);
+    }
+    // Not in the organization.
+    await groups.create(TENANT_ID, { name: "elsewhere" });
+
+    // Record every source read the handler makes.
+    const takes: (number | undefined)[] = [];
+    const list = groups.list.bind(groups);
+    groups.list = (tenantId, params) => {
+      takes.push(params?.take);
+      return list(tenantId, params);
+    };
+    const listOrganizationGroups =
+      groupRoles.listOrganizationGroups.bind(groupRoles);
+    groupRoles.listOrganizationGroups = (tenantId, organizationId, params) => {
+      takes.push(params?.take);
+      return listOrganizationGroups(tenantId, organizationId, params);
+    };
+
+    const seen: string[] = [];
+    let from: string | undefined;
+    let pages = 0;
+    do {
+      const query: string = from
+        ? `?take=40&from=${encodeURIComponent(from)}`
+        : "?take=40";
+      const response = await call(
+        server,
+        token,
+        "GET",
+        `/organizations/${orgId}/groups${query}`,
+      );
+      expect(response.status).toBe(200);
+      const body = await json(response);
+      seen.push(...ids(body.groups));
+      from = typeof body.next === "string" ? body.next : undefined;
+      pages++;
+    } while (from && pages < 20);
+
+    expect(seen).toEqual([...expected].sort());
+    expect(new Set(seen).size).toBe(seen.length);
+    // One read per source per request, each a single bounded page.
+    expect(takes.length).toBe(pages * 2);
+    expect(takes.every((take) => take === 41)).toBe(true);
+  });
+
   it("requires the group scopes", async () => {
     const server = await setup();
     const token = await getAdminToken({ permissions: ["read:users"] });
