@@ -71,6 +71,12 @@ export async function up(db: Kysely<Database>): Promise<void> {
   // `search` lowercases both sides, so it stays case-insensitive.
   // utf8mb4_0900_bin (MySQL 8.0.17+) is NO PAD, so trailing spaces count too;
   // utf8mb4_bin would treat "Eng" and "Eng " as equal.
+  //
+  // Group ids are mixed-case base58 (`grp_a…` and `grp_A…` are different
+  // ids), so `groups.id` and the `group_id` columns that join to it are
+  // binary too: otherwise MySQL would treat such ids as duplicates and order
+  // them differently from the byte order checkpoints and merges rely on. The
+  // joined columns must share the collation, or MySQL rejects the comparison.
   const mysql = await isMysql(db);
   const exactVarchar = (length: number) =>
     mysql
@@ -81,7 +87,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .createTable("groups")
     .ifNotExists()
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
-    .addColumn("id", sql`varchar(26)`, (col) => col.notNull())
+    .addColumn("id", exactVarchar(26), (col) => col.notNull())
     .addColumn("type", sql`varchar(16)`, (col) => col.notNull())
     .addColumn("connection_id", sql`varchar(191)`, (col) =>
       col.notNull().defaultTo(""),
@@ -116,7 +122,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
     // As wide as users.user_id, so every stored user can be a member.
     .addColumn("user_id", sql`varchar(255)`, (col) => col.notNull())
-    .addColumn("group_id", sql`varchar(26)`, (col) => col.notNull())
+    .addColumn("group_id", exactVarchar(26), (col) => col.notNull())
     .addColumn("created_at", sql`varchar(35)`, (col) => col.notNull())
     .addPrimaryKeyConstraint("user_groups_pk", [
       "tenant_id",
@@ -136,7 +142,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .createTable("group_roles")
     .ifNotExists()
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
-    .addColumn("group_id", sql`varchar(26)`, (col) => col.notNull())
+    .addColumn("group_id", exactVarchar(26), (col) => col.notNull())
     .addColumn("role_id", sql`varchar(21)`, (col) => col.notNull())
     .addColumn("organization_id", sql`varchar(191)`, (col) =>
       col.notNull().defaultTo(""),
