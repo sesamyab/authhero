@@ -9,9 +9,9 @@ import { JSONHTTPException } from "../errors/json-http-exception";
 import { MANAGEMENT_API_AUDIENCE } from "../middlewares/authentication";
 import { isManagementApiAudience } from "./management-audience";
 import {
-  resolveEffectivePermissions,
   resolveGroupsClaim,
   resolveRolesClaim,
+  resolveUserPermissionNames,
 } from "./effective-authorization";
 
 // Base interface with common properties
@@ -706,14 +706,15 @@ export async function calculateScopesAndPermissions(
   // RBAC is enabled - resolve the user's permissions for this audience:
   // direct permissions plus the permissions of direct and group roles, under
   // the token's scopes ("" always, plus its organization). See #1883.
-  const effectivePermissions = await resolveEffectivePermissions(ctx.env.data, {
-    tenantId,
-    userId,
-    audience,
-    organizationId,
-  });
+  // Distinct names only: no row per (group x role permission) on the hot
+  // path. The roles claim over the cap resolves its roles separately.
   const allUserPermissions = new Set(
-    effectivePermissions.map((p) => p.permission_name),
+    await resolveUserPermissionNames(ctx.env.data, {
+      tenantId,
+      userId,
+      audience,
+      organizationId,
+    }),
   );
 
   // Check if we should inherit tenant-level permissions in organization context
@@ -776,14 +777,13 @@ export async function calculateScopesAndPermissions(
       typeof maxPermissions === "number" &&
       allowedPermissions.length > maxPermissions
     ) {
-      const allowed = new Set(allowedPermissions);
       return {
         scopes: allScopes,
         permissions: [],
         roles: await resolveRolesClaim(
           ctx.env.data,
-          { tenantId, userId, organizationId },
-          effectivePermissions.filter((p) => allowed.has(p.permission_name)),
+          { tenantId, userId, organizationId, audience },
+          new Set(allowedPermissions),
         ),
         ...tokenLifetimeFields,
       };

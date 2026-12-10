@@ -488,19 +488,39 @@ export async function resolveGroupsClaim(
 
 /**
  * The `roles` claim that replaces `permissions` above a resource server's
- * cap: names of the roles behind the given permission rows (as returned by
- * `resolveEffectivePermissions`), deduplicated, in ordinal order.
+ * cap: names of the user's roles that grant at least one of `allowed` on
+ * `audience`, deduplicated, in ordinal order. Only built over the cap; the
+ * fallback path reads each distinct role's permissions once, as
+ * `resolveUserPermissionNames` does, without expanding provenance rows.
  */
 export async function resolveRolesClaim(
   data: DataAdapters,
-  params: ResolveParams,
-  permissions: EffectivePermission[],
+  params: ResolveParams & { audience: string },
+  allowed: ReadonlySet<string>,
 ): Promise<string[]> {
-  const roleIds = new Set(
-    permissions.flatMap((p) => (p.role_id ? [p.role_id] : [])),
-  );
-  if (roleIds.size === 0) return [];
-  const roles = await resolveUserRoles(data, params);
+  let roles: EffectiveRoleSummary[];
+  const roleIds = new Set<string>();
+  if (groupAdapters(data)?.userGroups?.listEffectivePermissions) {
+    for (const p of await resolveEffectivePermissions(data, params)) {
+      if (p.role_id && allowed.has(p.permission_name)) roleIds.add(p.role_id);
+    }
+    if (roleIds.size === 0) return [];
+    roles = await resolveUserRoles(data, params);
+  } else {
+    const sources = await readPermissionSources(data, params);
+    for (const [roleId, permissions] of sources.permissionsByRole) {
+      if (
+        permissions.some(
+          (p) =>
+            p.resource_server_identifier === params.audience &&
+            allowed.has(p.permission_name),
+        )
+      ) {
+        roleIds.add(roleId);
+      }
+    }
+    roles = sources.roles;
+  }
   return ordinalSort(
     roles.filter((role) => roleIds.has(role.id)).map((role) => role.name),
   );
