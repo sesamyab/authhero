@@ -233,19 +233,12 @@ async function insertMembers(
   userIds: string[],
 ): Promise<void> {
   const now = new Date().toISOString();
+  // No pre-read of existing rows: under MySQL REPEATABLE READ a plain read
+  // sees the snapshot, which can still show a member another transaction has
+  // since removed. The insert checks the current rows instead.
   for (const ids of chunk([...new Set(userIds)], CHUNK)) {
-    const existing = await trx
-      .selectFrom("user_groups")
-      .select("user_id")
-      .where("tenant_id", "=", tenant_id)
-      .where("group_id", "=", group_id)
-      .where("user_id", "in", ids)
-      .execute();
-    const present = new Set(existing.map((row) => row.user_id));
     await insertIgnoringDuplicates(
-      ids
-        .filter((user_id) => !present.has(user_id))
-        .map((user_id) => ({ tenant_id, user_id, group_id, created_at: now })),
+      ids.map((user_id) => ({ tenant_id, user_id, group_id, created_at: now })),
       (rows) => trx.insertInto("user_groups").values(rows).execute(),
     );
   }
@@ -624,26 +617,16 @@ export function createGroupRolesAdapter(
       const organization_id = organizationId || "";
       const now = new Date().toISOString();
       await inTransaction(db, async (trx) => {
+        // No pre-read of existing rows; see insertMembers.
         for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
-          const existing = await trx
-            .selectFrom("group_roles")
-            .select("role_id")
-            .where("tenant_id", "=", tenant_id)
-            .where("group_id", "=", group_id)
-            .where("organization_id", "=", organization_id)
-            .where("role_id", "in", ids)
-            .execute();
-          const present = new Set(existing.map((row) => row.role_id));
           await insertIgnoringDuplicates(
-            ids
-              .filter((role_id) => !present.has(role_id))
-              .map((role_id) => ({
-                tenant_id,
-                group_id,
-                role_id,
-                organization_id,
-                created_at: now,
-              })),
+            ids.map((role_id) => ({
+              tenant_id,
+              group_id,
+              role_id,
+              organization_id,
+              created_at: now,
+            })),
             (rows) => trx.insertInto("group_roles").values(rows).execute(),
           );
         }

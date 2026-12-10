@@ -197,3 +197,25 @@ describe("group writes on a driver without batch()", () => {
     expect(created.groups).toHaveLength(1);
   });
 });
+
+describe("group search on D1", () => {
+  it("does not use a LIKE pattern, which D1 caps at 50 bytes", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    const name = `Department of ${"Very ".repeat(10)}Long Names`;
+    await groups.create("t1", { name });
+    // D1 fails a query whose LIKE pattern exceeds 50 bytes; SQLite's default
+    // limit is far higher. Overriding like() reproduces the D1 failure.
+    const like = (pattern: unknown) => {
+      if (typeof pattern === "string" && Buffer.byteLength(pattern) > 50) {
+        throw new Error("LIKE or GLOB pattern too complex");
+      }
+      return 0;
+    };
+    db.$client.function("like", { varargs: true }, like);
+
+    const result = await groups.list("t1", { search: name.slice(1) });
+    expect(result.groups.map((g) => g.name)).toEqual([name]);
+  });
+});

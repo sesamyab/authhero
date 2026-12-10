@@ -89,7 +89,10 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
     .addColumn("id", exactVarchar(26), (col) => col.notNull())
     .addColumn("type", sql`varchar(16)`, (col) => col.notNull())
-    .addColumn("connection_id", sql`varchar(191)`, (col) =>
+    // Part of both unique keys and the connection filter, so it compares
+    // exactly too: connection ids that differ only by case are different
+    // connections, and their groups must not collide.
+    .addColumn("connection_id", exactVarchar(191), (col) =>
       col.notNull().defaultTo(""),
     )
     .addColumn("external_id", exactVarchar(256))
