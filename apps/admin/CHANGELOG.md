@@ -1,5 +1,42 @@
 # @authhero/admin
 
+## 0.39.0
+
+### Minor Changes
+
+- ec64dc9: Email provider page: add a Cloudflare option (no credentials; sends through the server's `emailService` adapter). A stored row with an unlisted provider name is now shown and kept on save, and the config-inheritance fields (`scope`, `override`, `enforce`) are preserved, so editing an inherited Cloudflare row doesn't break it.
+- 3368ade: Nested groups and effective access in the admin UI (#1883 phase 2).
+  - A **Nesting** tab on the group page shows the parent group, nests the group in another one or moves it back to the top level, and for tenant groups lists, adds and removes child groups. The **Members** tab lists users only.
+  - An **Effective access** tab on the user page lists every role and permission the user gets, per API and organization, and where each comes from: direct, a role, or a group with how far up the tree it sits.
+  - An API's **RBAC** tab sets the groups claim (tenant default, on or off) and the maximum number of permissions in a token. **Settings → Feature flags** sets the tenant default for the groups claim.
+
+- 4adcb72: User groups in the admin UI (#1883).
+  - **Identity → Groups**: list and search groups, create tenant groups, and edit a group's details, members and roles. Roles can be assigned at tenant level or per organization. Connection groups from SCIM are shown with their name, external id and members read-only.
+  - A **Groups** tab on the user page lists the user's groups, and one on the role page lists the groups holding the role at tenant level.
+
+- a150754: Database connections get two new options, both stored in the connection options (no migration):
+  - `options.non_interactive`: the connection's users are created only by server-side flows (custom token exchange, including its action profiles, and the Management API) and sign in through session transfer. The connection is never offered for password login, signup or password reset, whatever its place in an application's connection list, and `/authorize?connection=`, the `/co/authenticate` realm and `/dbconnections` refuse it like a connection the application doesn't enable. Enabling it on an application lets that application accept session transfers for its users.
+  - `options.disable_self_service_change_password` (Auth0): hides the "Forgot password" link, sends no reset email and makes `/dbconnections/change_password` answer `400 invalid_request`.
+
+  Auth0 parity for `disable_signup`: `screen_hint=signup` no longer overrides it on the universal-login signup screens, and custom token exchange creates users in a connection with `disable_signup` (or `non_interactive`) whether or not the exchange application enables that connection. When a validate-registration hook, action or webhook, or a pre-registration hook or action, refuses a user created by custom token exchange, the token endpoint answers with an OAuth error body (`access_denied`).
+
+  Both options are available in the admin UI's database connection settings.
+
+### Patch Changes
+
+- 09af5d3: Default powered-by logo link now points to https://www.authhero.net
+- Updated dependencies [a150754]
+- Updated dependencies [523a760]
+- Updated dependencies [d6f58d2]
+- Updated dependencies [e2c3191]
+- Updated dependencies [2dc517b]
+- Updated dependencies [44f25f5]
+- Updated dependencies [fe53636]
+- Updated dependencies [ddde38f]
+- Updated dependencies [507e2e4]
+  - @authhero/adapter-interfaces@4.41.0
+  - @authhero/widget@0.45.3
+
 ## 0.38.2
 
 ### Patch Changes

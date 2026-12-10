@@ -1,5 +1,92 @@
 # authhero
 
+## 9.47.0
+
+### Minor Changes
+
+- a150754: Database connections get two new options, both stored in the connection options (no migration):
+  - `options.non_interactive`: the connection's users are created only by server-side flows (custom token exchange, including its action profiles, and the Management API) and sign in through session transfer. The connection is never offered for password login, signup or password reset, whatever its place in an application's connection list, and `/authorize?connection=`, the `/co/authenticate` realm and `/dbconnections` refuse it like a connection the application doesn't enable. Enabling it on an application lets that application accept session transfers for its users.
+  - `options.disable_self_service_change_password` (Auth0): hides the "Forgot password" link, sends no reset email and makes `/dbconnections/change_password` answer `400 invalid_request`.
+
+  Auth0 parity for `disable_signup`: `screen_hint=signup` no longer overrides it on the universal-login signup screens, and custom token exchange creates users in a connection with `disable_signup` (or `non_interactive`) whether or not the exchange application enables that connection. When a validate-registration hook, action or webhook, or a pre-registration hook or action, refuses a user created by custom token exchange, the token endpoint answers with an OAuth error body (`access_denied`).
+
+  Both options are available in the admin UI's database connection settings.
+
+- f23b16d: `event.authorization.roles` in post-login Actions now lists the user's roles in the login's scope: tenant-level roles plus, for an organization login, that organization's roles (#1883). These are the roles token issuance draws permissions from. The list doesn't depend on the audience: token permissions are filtered by audience separately, so a listed role whose permissions are all for another API adds nothing to this login's access token.
+  - **Behaviour change for organization logins:** `roles` now also lists that organization's roles, assigned to the user as a member or to one of the user's groups within the organization. Before, it only listed tenant-level roles. Actions that read `event.authorization.roles` during organization logins can see more roles than before. Other organizations' roles are never listed. An organization's roles are only listed when the user may get tokens for it: as a member, or through the global `access:all_organizations` permission (or `admin:organizations` with the tenant flag). Such a user's organization assignments, for example through a group, are listed without membership, so an organization role in `roles` is not proof of membership.
+  - Logins without an organization are unchanged, apart from tenant-level roles inherited from groups (added with user groups).
+  - Names are deduplicated and sorted by name.
+  - New AuthHero extension (not in Auth0): `event.authorization.role_assignments`, one `{ id, name, organization_id, source: "direct" | "group", group_id? }` per assignment, where `organization_id` is `""` for a tenant-level assignment. A role reached two ways appears twice.
+  - The roles are resolved by the same code and scope rule as the token's permissions, so an Action never sees a role from a scope the token doesn't use. Silent authentication (`prompt=none`) gets the same values.
+  - Fix: an organization login completed on the front channel (universal-login password, OTP, TOTP and similar handlers) now resolves the requested organization once and uses it for both the post-login Actions and the tokens of an implicit or hybrid response. Before, those tokens were issued without the organization (no `org_id`, no organization grants). Such a login now also checks organization membership when it completes, so a non-member is refused there instead of at the code exchange. An organization that doesn't exist is refused with `400 invalid_request` ("Organization '<id>' not found"), as refresh-token and token-exchange grants do, instead of being signed into `org_id` for a user allowed into every organization.
+
+  The scope rule, now documented on the RBAC page: a tenant-level grant applies in every context, including organization tokens. An organization-scoped grant applies only in tokens for that organization, and only for users who may get tokens for it (its members, or users allowed into every organization). This holds for direct permissions, direct roles and group roles. Auth0's documentation is ambiguous about whether directly assigned tenant-level grants are included in organization tokens; AuthHero includes them. The `inherit_global_permissions_in_organizations` tenant flag no longer changes which permissions a token carries; it still lets `admin:organizations` skip the membership check.
+
+- 523a760: SCIM `/Groups` on each connection's SCIM endpoint (#1883).
+  - `GET`, `POST`, `PUT`, `PATCH`, `DELETE /Groups` and `POST /Groups/.search`, mapped to user groups of type `connection`. `displayName` is unique per connection and `externalId` is supported. Members are users of the same connection only.
+  - Group PATCH accepts the Okta and Entra operation shapes, including `members[value eq "…"]` removes and `remove` with a member list. Membership changes are idempotent.
+  - More than 100 membership changes in one request are staged as a durable `scim_group_members` tenant operation, applied in chunks and in the order they were accepted. An operation is not advanced until all of its rows are staged. A full replacement cancels queued changes only once it has been validated, and it waits for any chunk still being written before reading the member set (`503` if that takes longer than 10 seconds; the retry waits for the same chunk, because an operation is only marked cancelled once nothing is writing it). A rejected request changes nothing: members are validated before the group's attributes are written, and inline attribute and member changes are one atomic write (`groups.createWithMembers` / `updateWithMembers`, a single batch on D1). When a large `POST` fails to stage its members, the new group is removed and the operation marked failed, so a retry of the same request succeeds instead of answering `409`. A large `PUT`/`PATCH` stages its job held (`stageMembershipChanges({ hold: true })`, then `releaseMembershipChanges`) and writes the attributes in between, so neither half survives the other failing. The held job records the attributes it waits for: a pass that finds them on the group releases it (the request could write them but not release the job), and one whose attributes never arrive fails after the staging timeout. A later SCIM rename first releases the group's held jobs whose attributes are on the group (`releasePublishedOperations`), so it cannot strand them, and every SCIM attribute write is compare-and-set on the name and external id it saw (`GroupWriteCondition`): a rename that raced another re-reads the group, releases what it must, and retries (`503` after three attempts). An inline update of a group deleted concurrently answers `404`. `resumeScimGroupMemberships` resumes them from a scheduled handler, and `runRetention` removes finished ones.
+  - SCIM tokens can be scoped with `get:groups`, `post:groups`, `put:groups`, `patch:groups` and `delete:groups`.
+  - `/ResourceTypes` and `/Schemas` advertise the Group resource.
+
+- d6f58d2: Add the user groups Management API and group roles in tokens (#1883).
+  - Auth0's group endpoints: `GET /groups`, `GET|PATCH|DELETE /groups/{id}`, `GET /groups/{id}/members`, `GET|POST|DELETE /groups/{id}/roles`, `GET /users/{id}/groups`, `GET /roles/{id}/groups`, `GET /organizations/{id}/groups`, `GET|POST|DELETE /organizations/{id}/groups/{group_id}/roles` and `GET /organizations/{id}/roles/{role_id}/groups`, with Auth0's scopes and `from`/`take` pagination. AuthHero extensions: `POST /groups` (creates `type: "tenant"` groups), `PATCH /groups/{id}` and `POST|DELETE /groups/{id}/members` for tenant groups. The routes answer 501 when the data adapter has no groups.
+  - New management scopes are seeded: `read|create|update|delete:groups`, `read|create|delete:group_members`, `read|create|delete:group_roles`, `read:organization_groups` and `read|create|delete:organization_group_roles`.
+  - Token issuance resolves permissions in one statement (`userGroups.listEffectivePermissions`) instead of one `rolePermissions.list` per role. Group roles follow the scope rule of direct roles: tenant-level roles always, organization roles only in that organization's tokens. Org tokens still require membership.
+  - Organization tokens now also carry the user's tenant-level direct permissions, the same rule as for roles.
+  - `event.authorization.roles` lists tenant-level roles inherited from groups as well as direct ones.
+
+- e2c3191: Effective permissions and roles of a user (#1883 phase 2, AuthHero extensions):
+  - `GET /api/v2/users/{id}/effective-permissions` lists the permissions a token for the user would carry (direct permissions, permissions of direct roles, and permissions of roles assigned to the user's groups and their ancestor groups), each with every source: `{ type: "direct" }` or `{ type: "role", role_id, group_id?, depth? }`. Filters: `audience` (exact, case-sensitive) and `organization_id` (adds that organization's assignments, as in an organization token). Ordered by `resource_server_identifier`, then `permission_name`, with `from`/`take` checkpoint pagination. Scope `read:users`.
+  - `GET /api/v2/users/{id}/effective-roles` lists the roles that apply to the user, each with its sources: `{ type: "direct" }` or `{ type: "group", group_id, depth }`. Same filters; `audience` keeps roles that grant at least one permission on it. Ordered by `name`, then `id`.
+  - `userGroups.listEffectivePermissions` accepts a missing `audience` and then returns every resource server's permissions.
+
+- 2dc517b: Nested user groups in the Management API and in tokens (#1883 phase 2, AuthHero extensions):
+  - `GET /api/v2/groups/{id}/members` lists child groups first, in Auth0's member shape with `member_type: "group"`, then users. One `from`/`take` cursor pages through both; a `next` issued before nesting still resumes the users.
+  - `POST` / `DELETE /api/v2/groups/{id}/members` accept group ids (`grp_…`) next to user ids: adding nests the group in this tenant group (409 when it already has another parent, 400 on a cycle or past the depth limit), removing moves it back to the top level.
+  - `PATCH /api/v2/groups/{id}` accepts `parent_id` (a tenant group, or `null`) to move a group with everything below it. The move and the PATCH's other fields are written atomically (`groups.setParent` takes them as `updates`), so a name conflict answers 409 and leaves the group where it was. Groups expose `parent_id` when nested.
+  - `DELETE /api/v2/groups/{id}` answers 409 when the group has child groups, unless `?recursive=true`, which deletes the whole subtree.
+  - Members of a nested group inherit the roles of every ancestor group in tokens and in `event.authorization.roles` (tenant-level roles always, an ancestor's organization roles in that organization's logins), through the same resolution as token issuance. `event.authorization.role_assignments` entries for inherited roles name the ancestor group that holds the role in `group_id` and add `depth` (0 for the user's own group, 1 for its parent, …; the nearest when a group is reached through two memberships). The single-statement resolution (`userGroups.listEffectiveRoles` / `listEffectivePermissions`) now also reads the groups the user is nested in from `group_closure` and returns the `depth` of the group a role comes from. The user's own groups are read from `user_groups` directly, so a group missing its closure self-row (written by a worker that predates the closure migration) keeps its roles. The fallback path walks `parent_id`.
+  - New `init({ groupsMaxDepth })` (default 5).
+
+- ddde38f: Groups and roles claims in user access tokens (#1883 phase 2, AuthHero extensions):
+  - `resource_servers.options.include_groups_claim` adds a `groups` claim (RFC 9068 §2.2.3.1) with the names of the user's groups and of every group they are nested in, deduplicated and sorted. Unset falls back to the new tenant flag `flags.include_groups_claim`; off by default. Independent of RBAC.
+  - `resource_servers.options.max_permissions_in_token` caps the `permissions` claim (with `token_dialect: access_token_authz`). Above the cap the token has no `permissions` claim and carries a `roles` claim with the names of the roles behind those permissions; direct user permissions are then only visible through `GET /api/v2/users/{id}/effective-permissions`. Ignored for the Management API audience. Unset means no cap.
+  - Neither claim name is reserved: hooks can still set `groups` / `roles` on resource servers that leave these features off. When AuthHero emits them, its value wins.
+
+### Patch Changes
+
+- f919bc3: `GET /account` now opens the requested account screen after a login. A user without a session was sent to log in and then to `redirect_url` with an authorization code, never reaching `screen_hint=change-email` (or the account page). A social login from that login screen failed with `Missing required parameter: response_type`.
+
+  The account screens now act on the primary user when the session belongs to an identity that a post-login action linked to another account.
+
+- d167a86: Emails no longer show a broken logo for tenants without a logo of their own. A branding read could fill in the built-in AuthHero logo, a relative SVG path that mail clients can't load, and an empty logo still rendered an `<img>` because `""` is truthy in Liquid. Emails now use only an absolute http(s) logo the tenant set, and the default layout shows the tenant name as text when there is none. This applies to every email that renders the default layout (password reset by link or code, login code, magic link, email verification, invitations).
+- 816e879: Return an OAuth `server_error` (500) when scopes and permissions cannot be resolved during token issuance, instead of issuing tokens with the requested scopes. Applies to the `/oauth/token` grants and to front-channel completion on `/authorize`.
+
+  A refresh exchange now writes rotation, the in-place idle-window update and session activity, and mints any session_transfer_token, only once issuance is authorized. A refresh request refused at that point leaves the token and its session exactly as they were.
+
+- 09af5d3: Default powered-by logo link now points to https://www.authhero.net
+- 507e2e4: Make every adapter read the `organization_id` argument of `userPermissions.list` / `listCheckpoint` the same way as `userRoles.list`: `undefined` returns every scope, `""` tenant-level only, `"<id>"` that organization only (#1885).
+  - drizzle: `""` now filters to tenant-level permissions instead of returning every scope.
+  - aws: `undefined` now reads every scope for both `userPermissions` and `userRoles` (previously only the tenant-level partition). New writes are indexed under GSI1 per user. Assignments written before this release are still returned without a backfill: the every-scope read also reads the tenant-level partition and the partition of each organization the user is a member of. An older organization-scoped assignment in an organization the user has since left is only returned once it is written again (before this release the every-scope read never returned it).
+  - drizzle and aws: `userPermissions.create` falls back to `permission.organization_id` when no organization argument is given (as kysely already did), so tenant import keeps the scope.
+  - Tenant export writes `organization_id` on organization-scoped `user_roles` rows (read per scope: tenant-level plus each organization the user belongs to), and import restores it. Before, an organization role came back as a tenant-level role after export and import.
+  - Tokens without an organization, impersonation and page hooks now read tenant-level direct permissions only. Org tokens keep reading that organization's direct permissions.
+
+- Updated dependencies [a150754]
+- Updated dependencies [523a760]
+- Updated dependencies [d6f58d2]
+- Updated dependencies [e2c3191]
+- Updated dependencies [2dc517b]
+- Updated dependencies [44f25f5]
+- Updated dependencies [fe53636]
+- Updated dependencies [ddde38f]
+- Updated dependencies [507e2e4]
+  - @authhero/adapter-interfaces@4.41.0
+  - @authhero/proxy@0.11.28
+  - @authhero/saml@0.7.4
+  - @authhero/widget@0.45.3
+
 ## 9.46.1
 
 ### Patch Changes

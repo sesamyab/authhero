@@ -1,5 +1,66 @@
 # @authhero/kysely-adapter
 
+## 12.29.0
+
+### Minor Changes
+
+- d6f58d2: Add the user groups Management API and group roles in tokens (#1883).
+  - Auth0's group endpoints: `GET /groups`, `GET|PATCH|DELETE /groups/{id}`, `GET /groups/{id}/members`, `GET|POST|DELETE /groups/{id}/roles`, `GET /users/{id}/groups`, `GET /roles/{id}/groups`, `GET /organizations/{id}/groups`, `GET|POST|DELETE /organizations/{id}/groups/{group_id}/roles` and `GET /organizations/{id}/roles/{role_id}/groups`, with Auth0's scopes and `from`/`take` pagination. AuthHero extensions: `POST /groups` (creates `type: "tenant"` groups), `PATCH /groups/{id}` and `POST|DELETE /groups/{id}/members` for tenant groups. The routes answer 501 when the data adapter has no groups.
+  - New management scopes are seeded: `read|create|update|delete:groups`, `read|create|delete:group_members`, `read|create|delete:group_roles`, `read:organization_groups` and `read|create|delete:organization_group_roles`.
+  - Token issuance resolves permissions in one statement (`userGroups.listEffectivePermissions`) instead of one `rolePermissions.list` per role. Group roles follow the scope rule of direct roles: tenant-level roles always, organization roles only in that organization's tokens. Org tokens still require membership.
+  - Organization tokens now also carry the user's tenant-level direct permissions, the same rule as for roles.
+  - `event.authorization.roles` lists tenant-level roles inherited from groups as well as direct ones.
+
+- 2dc517b: Nested user groups in the Management API and in tokens (#1883 phase 2, AuthHero extensions):
+  - `GET /api/v2/groups/{id}/members` lists child groups first, in Auth0's member shape with `member_type: "group"`, then users. One `from`/`take` cursor pages through both; a `next` issued before nesting still resumes the users.
+  - `POST` / `DELETE /api/v2/groups/{id}/members` accept group ids (`grp_…`) next to user ids: adding nests the group in this tenant group (409 when it already has another parent, 400 on a cycle or past the depth limit), removing moves it back to the top level.
+  - `PATCH /api/v2/groups/{id}` accepts `parent_id` (a tenant group, or `null`) to move a group with everything below it. The move and the PATCH's other fields are written atomically (`groups.setParent` takes them as `updates`), so a name conflict answers 409 and leaves the group where it was. Groups expose `parent_id` when nested.
+  - `DELETE /api/v2/groups/{id}` answers 409 when the group has child groups, unless `?recursive=true`, which deletes the whole subtree.
+  - Members of a nested group inherit the roles of every ancestor group in tokens and in `event.authorization.roles` (tenant-level roles always, an ancestor's organization roles in that organization's logins), through the same resolution as token issuance. `event.authorization.role_assignments` entries for inherited roles name the ancestor group that holds the role in `group_id` and add `depth` (0 for the user's own group, 1 for its parent, …; the nearest when a group is reached through two memberships). The single-statement resolution (`userGroups.listEffectiveRoles` / `listEffectivePermissions`) now also reads the groups the user is nested in from `group_closure` and returns the `depth` of the group a role comes from. The user's own groups are read from `user_groups` directly, so a group missing its closure self-row (written by a worker that predates the closure migration) keeps its roles. The fallback path walks `parent_id`.
+  - New `init({ groupsMaxDepth })` (default 5).
+
+- 44f25f5: Add storage for nested user groups (#1883 phase 2): a `group_closure` table derived from `groups.parent_id` (drizzle migration `0032_group_closure`, kysely migration `2026-12-12T12:00:00_group_closure`, both backfilling a self-row for existing groups) and an index on `groups (tenant_id, parent_id, id)`.
+
+  `GroupsAdapter` gets optional `setParent` and `listChildren`, and `remove` takes `{ recursive }`. Every group has a closure self-row written together with it. Moving a group (with its subtree) is one atomic write that re-checks the rules against the current state: it rejects cycles (including a group under itself) with 400, nesting deeper than `maxDepth` ancestors (default `DEFAULT_GROUP_MAX_DEPTH` = 5) with 400, and supports `requireNoParent` (409) and `ifParentId` (no-op) conditions. Concurrent moves can't create a cycle: drizzle checks the rules with guard statements inside the D1 batch, kysely serialises tree changes per tenant (a tenant-row lock on MySQL). Removing a group with child groups throws 409 unless `recursive` is set, which removes the whole subtree with its memberships and role assignments. Groups now expose `parent_id` when they are nested. On MySQL, `group_closure.ancestor_id` / `descendant_id` use the binary `utf8mb4_0900_bin` collation, like `groups.id` and `groups.parent_id`, so ids that differ only by case stay different groups. `createPassthroughAdapter` mirrors a `setParent` the primary applied, without its conditions.
+
+- fe53636: Add storage for user groups (#1883): the `groups`, `user_groups` and `group_roles` tables, the `Group` / `UserGroup` / `GroupRole` schemas, and optional `groups`, `userGroups` and `groupRoles` adapters on `DataAdapters`, implemented by drizzle (migration `0031_groups`) and kysely (migration `2026-12-11T12:00:00_groups`).
+
+  Group ids follow Auth0's `grp_` format. Names are unique per connection (tenant groups share connection `''`), and so are external ids. Both compare exactly (case- and accent-sensitive) on every engine; on MySQL the two columns (and the mixed-case base58 group id, `parent_id` and the `group_id` columns that join to it) use the NO PAD `utf8mb4_0900_bin` collation (MySQL 8.0.17+), so trailing spaces count too. Values that differ only by case are different groups, so an IdP that pushes `Eng` and `eng` is not rejected. The `search` filter stays case-insensitive (Unicode on MySQL; ASCII letters only on SQLite and D1, so a non-ASCII value matches its own spelling) and matches `%` and `_` literally. A connection group must have a `connection_id` and any other group must not (400 otherwise). `group_roles.organization_id` follows `user_roles`: `''` is a tenant-level assignment, `'<org>'` applies only in that organization. Removing a group removes its memberships and role assignments in the same atomic write, also inside `data.transaction` (kysely runs it behind a savepoint there, and runs every group write of one transaction in turn, so a rolled-back write cannot undo a concurrent one). `groups.createWithMembers` and `groups.updateWithMembers` write a group and its membership changes as one atomic write on every engine, including D1, where `data.transaction` is not atomic and drizzle sends a single batch instead; a rename that conflicts (409) leaves the members untouched, and `updateWithMembers` returns `false` without adding members when the group was deleted concurrently (on D1 the additions are guarded by the group's existence inside the batch). `update` and `updateWithMembers` take an optional `GroupWriteCondition` (`name` and `external_id` the caller saw): the write applies only while the group still has them and resolves `false` otherwise, so callers can do compare-and-set renames. The aws adapter does not implement groups yet.
+
+### Patch Changes
+
+- 117470c: User groups storage fixes (#1883):
+  - Removing a tenant also removes its `groups`, `user_groups` and `group_roles` rows (the group tables have no foreign key to `tenants`).
+  - Removing a user also removes the group memberships of the user and its linked identities.
+  - Kysely: tenant and user removal run their cascade in one transaction (or the caller's), so a failed delete no longer leaves the tenant or user in place with its group rows, linked identities or credentials already removed. Where the driver cannot begin a transaction (kysely-d1 on D1, with `useTransactions: false` or the defaults) both run as plain statements, group rows first, as before; user removal with outbox events still needs a transaction, as before.
+  - Kysely: group `search` on SQLite and D1 uses `instr()` like drizzle, so a non-ASCII value finds itself and a long search term no longer exceeds D1's 50-byte `LIKE` pattern limit. MySQL keeps the escaped `LIKE`.
+  - Kysely: the `groups` migration picks its column types from the configured dialect's compiler instead of probing `SELECT VERSION()`, so `export-sql` (SQLite and D1) no longer emits MySQL-only `CHARACTER SET … COLLATE` clauses.
+
+- a150754: Database connections get two new options, both stored in the connection options (no migration):
+  - `options.non_interactive`: the connection's users are created only by server-side flows (custom token exchange, including its action profiles, and the Management API) and sign in through session transfer. The connection is never offered for password login, signup or password reset, whatever its place in an application's connection list, and `/authorize?connection=`, the `/co/authenticate` realm and `/dbconnections` refuse it like a connection the application doesn't enable. Enabling it on an application lets that application accept session transfers for its users.
+  - `options.disable_self_service_change_password` (Auth0): hides the "Forgot password" link, sends no reset email and makes `/dbconnections/change_password` answer `400 invalid_request`.
+
+  Auth0 parity for `disable_signup`: `screen_hint=signup` no longer overrides it on the universal-login signup screens, and custom token exchange creates users in a connection with `disable_signup` (or `non_interactive`) whether or not the exchange application enables that connection. When a validate-registration hook, action or webhook, or a pre-registration hook or action, refuses a user created by custom token exchange, the token endpoint answers with an OAuth error body (`access_denied`).
+
+  Both options are available in the admin UI's database connection settings.
+
+- e2c3191: Effective permissions and roles of a user (#1883 phase 2, AuthHero extensions):
+  - `GET /api/v2/users/{id}/effective-permissions` lists the permissions a token for the user would carry (direct permissions, permissions of direct roles, and permissions of roles assigned to the user's groups and their ancestor groups), each with every source: `{ type: "direct" }` or `{ type: "role", role_id, group_id?, depth? }`. Filters: `audience` (exact, case-sensitive) and `organization_id` (adds that organization's assignments, as in an organization token). Ordered by `resource_server_identifier`, then `permission_name`, with `from`/`take` checkpoint pagination. Scope `read:users`.
+  - `GET /api/v2/users/{id}/effective-roles` lists the roles that apply to the user, each with its sources: `{ type: "direct" }` or `{ type: "group", group_id, depth }`. Same filters; `audience` keeps roles that grant at least one permission on it. Ordered by `name`, then `id`.
+  - `userGroups.listEffectivePermissions` accepts a missing `audience` and then returns every resource server's permissions.
+
+- Updated dependencies [a150754]
+- Updated dependencies [523a760]
+- Updated dependencies [d6f58d2]
+- Updated dependencies [e2c3191]
+- Updated dependencies [2dc517b]
+- Updated dependencies [44f25f5]
+- Updated dependencies [fe53636]
+- Updated dependencies [ddde38f]
+- Updated dependencies [507e2e4]
+  - @authhero/adapter-interfaces@4.41.0
+  - @authhero/proxy@0.11.28
+
 ## 12.28.0
 
 ### Minor Changes
