@@ -2,6 +2,7 @@ import { Kysely } from "kysely";
 import { WriteOptions } from "@authhero/adapter-interfaces";
 import { Database, databaseOptions } from "../db";
 import { insertOutboxEvent } from "../outbox/create";
+import { inTransactionWhereSupported } from "../helpers/transaction-where-supported";
 
 export function remove(
   db: Kysely<Database>,
@@ -77,15 +78,13 @@ export function remove(
       return results.length === 1;
     };
 
-    // One transaction for the whole cascade, so a failed delete leaves the
-    // user, its linked identities, credentials and group memberships in place.
-    // Join the caller's transaction when there is one.
-    if (db.isTransaction) return execute(db);
-    // Without transactions (D1), a transaction is only opened for companion
-    // outbox events, as before.
-    if (databaseOptions.useTransactions || options?.outboxEvents?.length) {
+    // Companion outbox events need a transaction, as before.
+    if (options?.outboxEvents?.length && !db.isTransaction) {
       return db.transaction().execute(execute);
     }
-    return execute(db);
+    // Otherwise one transaction for the whole cascade where the database
+    // supports it, so a failed delete leaves the user, its linked identities,
+    // credentials and group memberships in place.
+    return inTransactionWhereSupported(db, databaseOptions, execute);
   };
 }

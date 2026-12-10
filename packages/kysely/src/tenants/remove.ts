@@ -1,5 +1,6 @@
 import { Kysely } from "kysely";
 import { Database, databaseOptions } from "../db";
+import { inTransactionWhereSupported } from "../helpers/transaction-where-supported";
 
 export function remove(
   db: Kysely<Database>,
@@ -27,8 +28,6 @@ export function remove(
       return results.length === 1;
     };
 
-    // Join the caller's transaction when there is one.
-    if (db.isTransaction || !options.useTransactions) return execute(db);
-    return db.transaction().execute(execute);
+    return inTransactionWhereSupported(db, options, execute);
   };
 }

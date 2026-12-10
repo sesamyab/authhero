@@ -113,74 +113,82 @@ class NoTransactionsDialect extends SqliteDialect {
   }
 }
 
-describe("kysely removal cascades with useTransactions: false", () => {
-  /**
-   * Seeds through the regular adapters, then returns adapters over the same
-   * database whose driver cannot begin a transaction.
-   */
-  async function seeded(
-    seed: (data: ReturnType<typeof createAdapters>) => Promise<string>,
-  ) {
-    const sqlite = new SQLite(":memory:");
-    const db = new Kysely<Database>({
-      dialect: new SqliteDialect({ database: sqlite }),
-    });
-    await migrateToLatest(db, false);
-    const data = createAdapters(db);
-    await data.tenants.create({
-      id: TENANT,
-      friendly_name: "Test Tenant",
-      audience: "https://example.com",
-      sender_email: "login@example.com",
-      sender_name: "SenderName",
-    });
-    const groupId = await seed(data);
-    const noTrx = new Kysely<Database>({
-      dialect: new NoTransactionsDialect({ database: sqlite }),
-    });
-    return {
-      data: createAdapters(noTrx, { useTransactions: false }),
-      groupId,
-    };
-  }
-
-  it("removes a tenant and its group rows", async () => {
-    const { data, groupId } = await seeded(async (d) => {
-      const group = await d.groups!.create(TENANT, { name: "Team" });
-      await d.userGroups!.assign(TENANT, group.id, ["auth0|member"]);
-      return group.id;
-    });
-
-    expect(await data.tenants.remove(TENANT)).toBe(true);
-
-    expect(await data.tenants.get(TENANT)).toBeNull();
-    const members = await data.userGroups!.listMembers(TENANT, groupId, {
-      take: 10,
-    });
-    expect(members.members).toEqual([]);
-  });
-
-  it("removes a user and its memberships", async () => {
-    const { data, groupId } = await seeded(async (d) => {
-      await d.users.create(TENANT, {
-        user_id: "auth0|primary",
-        email: "primary@example.com",
-        email_verified: true,
-        provider: "auth0",
-        connection: "Username-Password-Authentication",
-        is_social: false,
+// kysely-d1 setups use `useTransactions: false` or, as the kysely llms.txt
+// shows, the defaults.
+describe.each([
+  ["useTransactions: false", { useTransactions: false }],
+  ["the default options", undefined],
+])(
+  "kysely removal cascades on a driver without transactions, with %s",
+  (_, options) => {
+    /**
+     * Seeds through the regular adapters, then returns adapters over the same
+     * database whose driver cannot begin a transaction.
+     */
+    async function seeded(
+      seed: (data: ReturnType<typeof createAdapters>) => Promise<string>,
+    ) {
+      const sqlite = new SQLite(":memory:");
+      const db = new Kysely<Database>({
+        dialect: new SqliteDialect({ database: sqlite }),
       });
-      const group = await d.groups!.create(TENANT, { name: "Team" });
-      await d.userGroups!.assign(TENANT, group.id, ["auth0|primary"]);
-      return group.id;
+      await migrateToLatest(db, false);
+      const data = createAdapters(db);
+      await data.tenants.create({
+        id: TENANT,
+        friendly_name: "Test Tenant",
+        audience: "https://example.com",
+        sender_email: "login@example.com",
+        sender_name: "SenderName",
+      });
+      const groupId = await seed(data);
+      const noTrx = new Kysely<Database>({
+        dialect: new NoTransactionsDialect({ database: sqlite }),
+      });
+      return {
+        data: createAdapters(noTrx, options),
+        groupId,
+      };
+    }
+
+    it("removes a tenant and its group rows", async () => {
+      const { data, groupId } = await seeded(async (d) => {
+        const group = await d.groups!.create(TENANT, { name: "Team" });
+        await d.userGroups!.assign(TENANT, group.id, ["auth0|member"]);
+        return group.id;
+      });
+
+      expect(await data.tenants.remove(TENANT)).toBe(true);
+
+      expect(await data.tenants.get(TENANT)).toBeNull();
+      const members = await data.userGroups!.listMembers(TENANT, groupId, {
+        take: 10,
+      });
+      expect(members.members).toEqual([]);
     });
 
-    expect(await data.users.remove(TENANT, "auth0|primary")).toBe(true);
+    it("removes a user and its memberships", async () => {
+      const { data, groupId } = await seeded(async (d) => {
+        await d.users.create(TENANT, {
+          user_id: "auth0|primary",
+          email: "primary@example.com",
+          email_verified: true,
+          provider: "auth0",
+          connection: "Username-Password-Authentication",
+          is_social: false,
+        });
+        const group = await d.groups!.create(TENANT, { name: "Team" });
+        await d.userGroups!.assign(TENANT, group.id, ["auth0|primary"]);
+        return group.id;
+      });
 
-    expect(await data.users.get(TENANT, "auth0|primary")).toBeNull();
-    const members = await data.userGroups!.listMembers(TENANT, groupId, {
-      take: 10,
+      expect(await data.users.remove(TENANT, "auth0|primary")).toBe(true);
+
+      expect(await data.users.get(TENANT, "auth0|primary")).toBeNull();
+      const members = await data.userGroups!.listMembers(TENANT, groupId, {
+        take: 10,
+      });
+      expect(members.members).toEqual([]);
     });
-    expect(members.members).toEqual([]);
-  });
-});
+  },
+);
