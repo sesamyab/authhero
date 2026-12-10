@@ -25,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ALL_ROWS, GroupRecord } from "../types";
+import { GroupRecord, allRows } from "../types";
 
 interface MemberRecord {
   id: string;
@@ -231,11 +231,7 @@ export function MembersTab() {
     try {
       const { data } = await dataProvider.getList<MemberRecord>(
         `groups/${groupId}/members`,
-        {
-          pagination: ALL_ROWS,
-          sort: { field: "id", order: "ASC" },
-          filter: {},
-        },
+        allRows({ field: "id", order: "ASC" }),
       );
       setMembers(data);
     } catch {

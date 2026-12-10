@@ -1030,10 +1030,13 @@ export default (
           seenCursors.add(next);
           from = next;
         }
+        // `meta.allRows` asks for every row (the group tabs page and count
+        // them themselves); otherwise the rows are paged here.
+        const allRows = params.meta?.allRows === true;
         return clientSideListHandler({
           data: rows,
-          page,
-          perPage: perPage || 25,
+          page: allRows ? 1 : page,
+          perPage: allRows ? Math.max(rows.length, 1) : perPage || 25,
           sortField: field,
           sortOrder: order,
           searchQuery: params.filter?.q,

@@ -1391,6 +1391,33 @@ describe("groups", () => {
     expect(result.data[99]).toEqual({ id: "u5999" });
   });
 
+  it("returns every row of a group sub-list with meta.allRows", async () => {
+    const pages = 120;
+    const { client } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const members = Array.from({ length: 100 }, (_, i) => ({
+        id: `u${String(index * 100 + i).padStart(5, "0")}`,
+      }));
+      return index < pages - 1
+        ? { members, next: `cursor-${index + 1}` }
+        : { members };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "id", order: "ASC" },
+      filter: {},
+      meta: { allRows: true },
+    });
+
+    // Past the old 10,000-row page, nothing is dropped.
+    expect(result.total).toBe(12000);
+    expect(result.data).toHaveLength(12000);
+    expect(result.data[11999]).toEqual({ id: "u11999" });
+  });
+
   it("stops when the server repeats a cursor", async () => {
     const { client, calls } = createHttpClient(() => ({
       members: [{ id: "u1" }],

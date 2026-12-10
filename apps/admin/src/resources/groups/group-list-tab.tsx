@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ALL_ROWS, GROUP_TYPE_LABELS, GroupRecord } from "./types";
+import { GROUP_TYPE_LABELS, GroupRecord, allRows } from "./types";
 
 /**
  * Read-only list of groups from a nested endpoint, such as
@@ -38,11 +38,7 @@ export function GroupListTab({
     if (!path) return;
     setLoading(true);
     dataProvider
-      .getList<GroupRecord>(path, {
-        pagination: ALL_ROWS,
-        sort: { field: "name", order: "ASC" },
-        filter: {},
-      })
+      .getList<GroupRecord>(path, allRows({ field: "name", order: "ASC" }))
       .then(({ data }) => setGroups(data))
       .catch(() => notify("Error loading groups", { type: "error" }))
       .finally(() => setLoading(false));

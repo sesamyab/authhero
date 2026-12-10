@@ -100,4 +100,71 @@ describe("group RolesTab", () => {
       expect.objectContaining({ id: "rol_tenant" }),
     );
   });
+
+  it("keeps a removal's refresh from stalling another scope's load", async () => {
+    function deferred<T>() {
+      let resolve: (value: T) => void = () => {};
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    }
+    const orgList = deferred<{ data: unknown[]; total: number }>();
+    const deletion = deferred<{ data: unknown }>();
+    const getList = vi.fn((resource: string) => {
+      if (resource === "organizations") {
+        return Promise.resolve({
+          data: [{ id: "org1", name: "Org One" }],
+          total: 1,
+        });
+      }
+      if (resource === ORG_PATH) return orgList.promise;
+      if (resource === TENANT_PATH) {
+        return Promise.resolve({
+          data: [{ id: "rol_tenant", name: "tenant-role" }],
+          total: 1,
+        });
+      }
+      return Promise.resolve({ data: [], total: 0 });
+    });
+    const dataProvider = testDataProvider({
+      // @ts-expect-error partial provider for the calls this tab makes
+      getList,
+      // @ts-expect-error the mock returns one concrete record
+      delete: vi.fn(() => deletion.promise),
+    });
+
+    render(
+      <TestMemoryRouter initialEntries={["/groups/g1"]}>
+        <CoreAdminContext dataProvider={dataProvider}>
+          <RecordContextProvider value={{ id: "g1", name: "Group" }}>
+            <RolesTab />
+          </RecordContextProvider>
+        </CoreAdminContext>
+      </TestMemoryRouter>,
+    );
+    expect(await screen.findByText("tenant-role")).toBeTruthy();
+
+    // Start removing a tenant role, then switch to the organization while
+    // both the DELETE and the organization's roles are pending.
+    fireEvent.click(screen.getByRole("button", { name: "Remove role" }));
+    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.click(await screen.findByRole("option", { name: "Org One" }));
+    await waitFor(() =>
+      expect(getList).toHaveBeenCalledWith(ORG_PATH, expect.anything()),
+    );
+
+    // The DELETE resolves first and refreshes the tenant scope.
+    deletion.resolve({ data: { id: "rol_tenant" } });
+    await waitFor(() =>
+      expect(
+        getList.mock.calls.filter(([resource]) => resource === TENANT_PATH),
+      ).toHaveLength(2),
+    );
+
+    // The organization's response still lands.
+    orgList.resolve({ data: [{ id: "rol_org", name: "org-role" }], total: 1 });
+    expect(await screen.findByText("org-role")).toBeTruthy();
+    expect(screen.queryByText("tenant-role")).toBeNull();
+  });
 });

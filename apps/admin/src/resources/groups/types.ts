@@ -1,3 +1,5 @@
+import type { GetListParams, SortPayload } from "ra-core";
+
 export type GroupType = "connection" | "organization" | "tenant";
 
 export interface GroupRecord {
@@ -20,7 +22,15 @@ export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
 };
 
 /**
- * Fetch every row of a nested list. The data provider reads the group
- * sub-lists in full and pages them client-side, so one large page is enough.
+ * getList params for every row of a group sub-list. The data provider follows
+ * all of the server's cursors; `meta.allRows` makes it return every row it
+ * read instead of one page, however large the list is.
  */
-export const ALL_ROWS = { page: 1, perPage: 10000 };
+export function allRows(sort: SortPayload): GetListParams {
+  return {
+    pagination: { page: 1, perPage: 100 },
+    sort,
+    filter: {},
+    meta: { allRows: true },
+  };
+}

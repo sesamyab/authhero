@@ -25,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ALL_ROWS, GroupRecord } from "../types";
+import { GroupRecord, allRows } from "../types";
 
 interface RoleRecord {
   id: string;
@@ -43,11 +43,9 @@ const TENANT_SCOPE = "__tenant__";
 // POST/DELETE group roles take 1–10 role ids per request, as in Auth0.
 const ROLES_PER_REQUEST = 10;
 
-/** Roles loaded for one group and scope. */
-interface LoadedRoles {
-  groupId: string;
-  scope: string;
-  roles: RoleRecord[];
+/** Key of one group and scope, for its loaded roles and its requests. */
+function scopeKey(groupId: string, scope: string): string {
+  return `${groupId}\u0000${scope}`;
 }
 
 function rolesPath(groupId: string, scope: string): string {
@@ -180,10 +178,12 @@ export function RolesTab() {
   const notify = useNotify();
   const [scope, setScope] = useState(TENANT_SCOPE);
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
-  const [loaded, setLoaded] = useState<LoadedRoles | null>(null);
-  // Only the latest request may set `loaded`: a slower response for a scope
-  // that is no longer selected must not replace the table.
-  const latestRequest = useRef(0);
+  // Roles per group and scope. Requests are counted per group and scope too,
+  // so a refresh of one scope (say, after a removal that resolves once
+  // another scope is selected) never discards the load of another; only the
+  // newest request of a scope may set its roles.
+  const [loaded, setLoaded] = useState<Record<string, RoleRecord[]>>({});
+  const latestRequest = useRef(new Map<string, number>());
   const groupId = record?.id;
 
   useEffect(() => {
@@ -199,51 +199,60 @@ export function RolesTab() {
       });
   }, [dataProvider]);
 
-  const load = useCallback(async () => {
-    if (!groupId) return;
-    const request = ++latestRequest.current;
-    const requestScope = scope;
-    let roles: RoleRecord[];
-    try {
-      const { data } = await dataProvider.getList<RoleRecord>(
-        rolesPath(groupId, requestScope),
-        {
-          pagination: ALL_ROWS,
-          sort: { field: "name", order: "ASC" },
-          filter: {},
-        },
-      );
-      roles = data;
-    } catch {
-      if (request !== latestRequest.current) return;
-      notify("Error loading roles", { type: "error" });
-      roles = [];
-    }
-    if (request !== latestRequest.current) return;
-    setLoaded({ groupId, scope: requestScope, roles });
-  }, [dataProvider, notify, groupId, scope]);
+  const load = useCallback(
+    async (forGroup: string, forScope: string) => {
+      const key = scopeKey(forGroup, forScope);
+      const request = (latestRequest.current.get(key) ?? 0) + 1;
+      latestRequest.current.set(key, request);
+      const isLatest = () => latestRequest.current.get(key) === request;
+      let roles: RoleRecord[];
+      try {
+        const { data } = await dataProvider.getList<RoleRecord>(
+          rolesPath(forGroup, forScope),
+          allRows({ field: "name", order: "ASC" }),
+        );
+        roles = data;
+      } catch {
+        if (!isLatest()) return;
+        notify("Error loading roles", { type: "error" });
+        roles = [];
+      }
+      if (!isLatest()) return;
+      setLoaded((prev) => ({ ...prev, [key]: roles }));
+    },
+    [dataProvider, notify],
+  );
 
+  // Selecting a scope shows "Loading" until its roles are read afresh.
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!groupId) return;
+    const key = scopeKey(groupId, scope);
+    setLoaded((prev) => {
+      if (!(key in prev)) return prev;
+      const rest = { ...prev };
+      delete rest[key];
+      return rest;
+    });
+    load(groupId, scope);
+  }, [load, groupId, scope]);
 
   // What is shown, and what removals target, is only ever the data loaded
   // for the selected group and scope.
+  const currentRoles = groupId ? loaded[scopeKey(groupId, scope)] : undefined;
   const current =
-    loaded && loaded.groupId === groupId && loaded.scope === scope
-      ? loaded
-      : null;
+    groupId && currentRoles ? { groupId, scope, roles: currentRoles } : null;
   const roles = current?.roles ?? [];
 
   const handleRemove = async (role: RoleRecord) => {
     if (!current) return;
+    const { groupId: forGroup, scope: forScope } = current;
     try {
-      await dataProvider.delete(rolesPath(current.groupId, current.scope), {
+      await dataProvider.delete(rolesPath(forGroup, forScope), {
         id: role.id,
         previousData: role,
       });
       notify("Role removed", { type: "success" });
-      load();
+      load(forGroup, forScope);
     } catch {
       notify("Error removing role", { type: "error" });
     }
@@ -273,7 +282,7 @@ export function RolesTab() {
             groupId={current.groupId}
             scope={current.scope}
             assigned={new Set(roles.map((r) => r.id))}
-            onAdded={load}
+            onAdded={() => load(current.groupId, current.scope)}
           />
         ) : (
           <Button type="button" disabled>
