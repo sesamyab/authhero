@@ -218,6 +218,10 @@ const GROUP_UPDATABLE_FIELDS = [
   "description",
   "external_id",
   "metadata",
+  // AuthHero extension (#1883 phase 2): `null` moves the group to the top
+  // level. A top-level group has no `parent_id` in the API response, so
+  // null and absent count as the same value.
+  "parent_id",
 ];
 
 // The group PATCH refuses `name`/`external_id` on connection groups even when
@@ -229,12 +233,20 @@ function pickChangedGroupFields(
   const out: ApiRecord = {};
   for (const key of GROUP_UPDATABLE_FIELDS) {
     if (data[key] === undefined) continue;
-    if (JSON.stringify(data[key]) !== JSON.stringify(previous?.[key])) {
+    const before =
+      key === "parent_id" ? (previous?.[key] ?? null) : previous?.[key];
+    if (JSON.stringify(data[key]) !== JSON.stringify(before)) {
       out[key] = data[key];
     }
   }
   return out;
 }
+
+// GET /users/{id}/effective-permissions and /effective-roles (#1883 phase 2,
+// AuthHero extensions): checkpoint pages, filtered by `audience` and
+// `organization_id`. Permissions have no id of their own, so one is made
+// from the API and permission name.
+const EFFECTIVE_LIST = /^users\/[^/]+\/effective-(permissions|roles)$/;
 const TOKEN_EXCHANGE_PROFILES_PAGE_SIZE = 100;
 const TOKEN_EXCHANGE_PROFILES_MAX_PAGES = 50;
 
@@ -1009,6 +1021,46 @@ export default (
           ? res.json.groups
           : [];
         return { data: rows, total: res.json?.total ?? rows.length };
+      }
+
+      const effectiveMatch = resourcePath.match(EFFECTIVE_LIST);
+      if (effectiveMatch) {
+        const key = effectiveMatch[1] === "roles" ? "roles" : "permissions";
+        const { audience, organization_id } = params.filter || {};
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = {
+            take: GROUP_PAGE_SIZE,
+            ...(audience ? { audience } : {}),
+            ...(organization_id ? { organization_id } : {}),
+            ...(from ? { from } : {}),
+          };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/${resourcePath}?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.[key];
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(
+            ...pageRows.map((row) =>
+              key === "permissions"
+                ? {
+                    ...row,
+                    id: `${row.resource_server_identifier} ${row.permission_name}`,
+                  }
+                : row,
+            ),
+          );
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        // Already in the server's order; every row is returned.
+        return { data: rows, total: rows.length };
       }
 
       if (GROUP_CHECKPOINT_LIST.test(resourcePath)) {

@@ -6,6 +6,7 @@ import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { DetailsTab } from "./tabs/details-tab";
 import { MembersTab } from "./tabs/members-tab";
+import { NestingTab } from "./tabs/nesting-tab";
 import { RolesTab } from "./tabs/roles-tab";
 import { GROUP_TYPE_LABELS, GroupRecord } from "./types";
 
@@ -31,6 +32,7 @@ export function GroupEdit() {
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="members">Members</TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
+            <TabsTrigger value="nesting">Nesting</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="details" className="mt-4">
@@ -41,6 +43,9 @@ export function GroupEdit() {
           </TabsContent>
           <TabsContent value="roles" className="mt-4">
             <RolesTab />
+          </TabsContent>
+          <TabsContent value="nesting" className="mt-4">
+            <NestingTab />
           </TabsContent>
           <TabsContent value="raw" className="mt-4">
             <RawJsonTab />

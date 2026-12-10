@@ -13,6 +13,11 @@ export interface GroupRecord {
   updated_at?: string;
   /** Set by `GET /users/{id}/groups`. */
   membership_created_at?: string;
+  /**
+   * The tenant group this group is nested in (AuthHero extension, #1883
+   * phase 2). Absent for a top-level group.
+   */
+  parent_id?: string | null;
 }
 
 export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
