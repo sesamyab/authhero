@@ -1,6 +1,11 @@
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { Context } from "hono";
-import { Bindings, Variables, GrantFlowUserResult } from "../types";
+import {
+  Bindings,
+  Variables,
+  GrantFlowUserResult,
+  GrantCommitResult,
+} from "../types";
 import {
   AuthorizationResponseMode,
   LogTypes,
@@ -620,7 +625,7 @@ export async function refreshTokenGrant(
   // scopes and permissions have resolved, right before the tokens are
   // minted. A request refused there leaves the refresh token and its session
   // exactly as they were.
-  const commit = async () => {
+  const commit = async (): Promise<GrantCommitResult> => {
     await commitRefreshToken?.();
 
     // The exchange succeeded, so the session behind it is still alive. Nothing
@@ -642,13 +647,12 @@ export async function refreshTokenGrant(
         });
       }
     }
-  };
 
-  // Minted last, once the refresh token itself has been validated (its writes
-  // are deferred to `commit`), so a request that fails above leaves no usable
-  // token behind; one refused later is never returned.
-  const sessionTransfer = sessionTransferAudience
-    ? {
+    // Minted last, once the exchange's own writes have landed, so a request
+    // refused at issuance (or failing a write above) persists no carrier.
+    if (!sessionTransferAudience) return {};
+    return {
+      session_transfer: {
         audience: sessionTransferAudience,
         token: await mintSessionTransferToken(ctx, {
           client,
@@ -666,13 +670,13 @@ export async function refreshTokenGrant(
             ctx.var.client_authenticated_via_assertion === true ||
             (!!params.client_secret && !!client.client_secret),
         }),
-      }
-    : undefined;
+      },
+    };
+  };
 
   return {
     user,
     client,
-    session_transfer: sessionTransfer,
     refresh_token: outgoingWireToken,
     commit,
     session_id: sessionId,

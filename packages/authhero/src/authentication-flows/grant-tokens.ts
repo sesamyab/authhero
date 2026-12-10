@@ -99,7 +99,12 @@ export async function issueTokensForGrant(
   // Only now, with issuance authorized, apply the grant's deferred writes
   // (refresh-token rotation).
   const { commit, ...grant } = grantResult;
-  await commit?.();
+  if (commit) {
+    const committed = await commit();
+    if (committed.session_transfer) {
+      grantResult.session_transfer = committed.session_transfer;
+    }
+  }
 
   return createAuthTokens(ctx, {
     ...grant,
