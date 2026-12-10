@@ -6,7 +6,13 @@ import type {
   CreateTenantParams,
   ListParams,
 } from "@authhero/adapter-interfaces";
-import { tenants } from "../schema/sqlite";
+import {
+  groupClosure,
+  groupRoles,
+  groups,
+  tenants,
+  userGroups,
+} from "../schema/sqlite";
 import {
   removeNullProperties,
   stringifyProperties,
@@ -15,6 +21,7 @@ import {
 } from "../helpers/transform";
 import { buildLuceneFilter } from "../helpers/filter";
 import type { DrizzleDb } from "./types";
+import { runAtomic } from "./atomic";
 
 const JSON_FIELDS = [
   "session_cookie",
@@ -196,12 +203,17 @@ export function createTenantsAdapter(db: DrizzleDb) {
     },
 
     async remove(tenant_id: string): Promise<boolean> {
-      const results = await db
-        .delete(tenants)
-        .where(eq(tenants.id, tenant_id))
-        .returning();
-
-      return results.length > 0;
+      // The group tables have no foreign key to tenants, so their rows are
+      // removed with the tenant in one atomic write.
+      const results = await runAtomic(db, [
+        db.delete(groupRoles).where(eq(groupRoles.tenant_id, tenant_id)),
+        db.delete(userGroups).where(eq(userGroups.tenant_id, tenant_id)),
+        db.delete(groups).where(eq(groups.tenant_id, tenant_id)),
+        db.delete(groupClosure).where(eq(groupClosure.tenant_id, tenant_id)),
+        db.delete(tenants).where(eq(tenants.id, tenant_id)).returning(),
+      ]);
+      const deleted = results[4];
+      return Array.isArray(deleted) && deleted.length > 0;
     },
   };
 }

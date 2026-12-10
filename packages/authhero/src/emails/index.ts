@@ -362,7 +362,7 @@ async function buildEmailContext(
   // built-in AuthHero logo is an SVG, which many mail clients don't show, so
   // `withBuiltInBranding` is deliberately not applied here.
   const branding = await ctx.env.data.branding.get(tenantId);
-  const logo = branding?.logo_url || "";
+  const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -372,6 +372,28 @@ async function buildEmailContext(
   };
 
   return { tenant, logo, buttonColor, options, language };
+}
+
+/**
+ * The logo URL an email may show, or "" for none (the template then shows
+ * only the tenant name). A mail client has no base URL to resolve a relative
+ * path against, so only absolute http(s) URLs are kept. That also drops the
+ * built-in AuthHero logo when a branding read fills it in: it is a relative
+ * path on the auth server, and an SVG, which Gmail and Outlook don't render.
+ */
+export function emailLogoUrl(logoUrl: string | null | undefined): string {
+  const url = logoUrl?.trim();
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    if (!parsed.hostname) return "";
+  } catch {
+    return "";
+  }
+  return url;
 }
 
 interface SendTemplatedEmailParams {
@@ -437,7 +459,9 @@ async function sendTemplatedEmail(
       support_url: params.tenant.support_url || null,
     },
     branding: {
-      logo: params.branding.logo,
+      // null, not "": an empty string is truthy in Liquid, so
+      // `{% if branding.logo %}` would render an <img> with no source.
+      logo: emailLogoUrl(params.branding.logo) || null,
       primary_color: params.branding.primary_color,
       // Resolve here, not via Liquid `| default:` — React Email escapes
       // single quotes in inline styles to `&#x27;`, which liquidjs then
@@ -672,7 +696,7 @@ export async function sendCode(
   const { connectionType } = getConnectionFromIdentifier(to);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -763,7 +787,7 @@ export async function sendLink(
   const { connectionType } = getConnectionFromIdentifier(to);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor = branding?.colors?.primary || "";
 
   const magicLink = new URL(getAuthUrl(ctx.env));
@@ -908,7 +932,7 @@ export async function sendValidateEmailAddress(
   }
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -1109,7 +1133,7 @@ export async function sendSignupValidateEmailAddress(
   language = resolveTenantLanguage(language, tenant.enabled_locales);
 
   const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = branding?.logo_url || "";
+  const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
@@ -1313,7 +1337,8 @@ export async function sendTestEmail(
       support_url: tenant.support_url || null,
     },
     branding: {
-      logo,
+      // null, not "": an empty string is truthy in Liquid.
+      logo: logo || null,
       primary_color: buttonColor,
       button_text_color: "#ffffff",
       button_border_radius: "4px",

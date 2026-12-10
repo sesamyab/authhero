@@ -410,5 +410,20 @@ export function defineGroupTreeConformance(
       await expectConsistent(otherTenantId);
       expect(await groups.get(otherTenantId, q.id)).not.toBeNull();
     });
+
+    it("removes a tenant's closure rows with the tenant", async () => {
+      const { data, groups, chain, closure, tenantId, otherTenantId } =
+        await init();
+      await chain(3);
+      const p = await data.groups!.create(otherTenantId, { name: "P" });
+      const q = await data.groups!.create(otherTenantId, { name: "Q" });
+      await groups.setParent(otherTenantId, q.id, p.id);
+      const otherRows = (await closure(otherTenantId)).length;
+
+      expect(await data.tenants.remove(tenantId)).toBe(true);
+
+      expect(await closure(tenantId)).toEqual([]);
+      expect(await closure(otherTenantId)).toHaveLength(otherRows);
+    });
   });
 }

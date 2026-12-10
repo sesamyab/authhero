@@ -196,6 +196,37 @@ describe("group writes on a driver without batch()", () => {
     const created = await groups.list("t1", { name: "Created" });
     expect(created.groups).toHaveLength(1);
   });
+
+  it("keeps a direct write that ran while a single group write failed", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    await groups.create("t1", { name: "Taken" });
+
+    // A role written directly (not queued) by another request as soon as the
+    // group write touches the connection: inside its transaction, if it
+    // opened one.
+    let roleId: string | undefined;
+    let transactionStatements = 0;
+    const run = db.run.bind(db);
+    Object.assign(db, {
+      run: async (query: Parameters<typeof run>[0]) => {
+        const result = run(query);
+        transactionStatements++;
+        if (!roleId) roleId = (await data.roles.create("t1", { name: "R" })).id;
+        return result;
+      },
+    });
+
+    await expect(groups.create("t1", { name: "Taken" })).rejects.toMatchObject({
+      status: 409,
+    });
+    roleId ??= (await data.roles.create("t1", { name: "R" })).id;
+
+    expect(await data.roles.get("t1", roleId)).not.toBeNull();
+    // No BEGIN/COMMIT/ROLLBACK for a single statement.
+    expect(transactionStatements).toBe(0);
+  });
 });
 
 describe("group search on D1", () => {

@@ -200,6 +200,42 @@ function getApiPath(resource: string): string {
 const SCOPE_RES = "resource-server-scopes";
 
 const TOKEN_EXCHANGE_PROFILES_RES = "token-exchange-profiles";
+
+// User groups (#1883). The group sub-lists only page with checkpoints
+// (`from`/`take`, at most 100 per page), so they are read in full and paged
+// client-side, like the other small nested lists. Every advancing cursor is
+// followed, so large groups are read completely; a cursor the server already
+// returned ends the walk instead of looping.
+const GROUPS_RES = "groups";
+const GROUP_PAGE_SIZE = 100;
+const ORGANIZATIONS_PAGE_SIZE = 500;
+const GROUP_CHECKPOINT_LIST =
+  /^(groups\/[^/]+\/(members|roles)|users\/[^/]+\/groups|roles\/[^/]+\/groups|organizations\/[^/]+\/groups(\/[^/]+\/roles)?|organizations\/[^/]+\/roles\/[^/]+\/groups)$/;
+const GROUP_MEMBERS_PATH = /^groups\/[^/]+\/members$/;
+const GROUP_ROLES_PATH =
+  /^(groups\/[^/]+|organizations\/[^/]+\/groups\/[^/]+)\/roles$/;
+const GROUP_UPDATABLE_FIELDS = [
+  "name",
+  "description",
+  "external_id",
+  "metadata",
+];
+
+// The group PATCH refuses `name`/`external_id` on connection groups even when
+// unchanged, so only send the fields the form actually changed.
+function pickChangedGroupFields(
+  data: ApiRecord,
+  previous: ApiRecord | undefined,
+): ApiRecord {
+  const out: ApiRecord = {};
+  for (const key of GROUP_UPDATABLE_FIELDS) {
+    if (data[key] === undefined) continue;
+    if (JSON.stringify(data[key]) !== JSON.stringify(previous?.[key])) {
+      out[key] = data[key];
+    }
+  }
+  return out;
+}
 const TOKEN_EXCHANGE_PROFILES_PAGE_SIZE = 100;
 const TOKEN_EXCHANGE_PROFILES_MAX_PAGES = 50;
 
@@ -957,6 +993,58 @@ export default (
       const { field, order } = params.sort || {};
       const managementClient = await getManagementClient();
 
+      if (resource === GROUPS_RES && !resourcePath.includes("/")) {
+        const { q, ...filters } = params.filter || {};
+        const query = {
+          include_totals: true,
+          page: page - 1,
+          per_page: Math.min(perPage || 25, 100),
+          ...(q ? { search: q } : {}),
+          ...filters,
+        };
+        const res = await httpClient(
+          `${apiUrl}/api/v2/groups?${stringify(query)}`,
+          { headers: createHeaders(tenantId) },
+        );
+        const rows: ApiRecord[] = Array.isArray(res.json?.groups)
+          ? res.json.groups
+          : [];
+        return { data: rows, total: res.json?.total ?? rows.length };
+      }
+
+      if (GROUP_CHECKPOINT_LIST.test(resourcePath)) {
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = { take: GROUP_PAGE_SIZE, ...(from ? { from } : {}) };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/${resourcePath}?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.[resource];
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(...pageRows);
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        // `meta.allRows` asks for every row (the group tabs page and count
+        // them themselves); otherwise the rows are paged here.
+        const allRows = params.meta?.allRows === true;
+        return clientSideListHandler({
+          data: rows,
+          page: allRows ? 1 : page,
+          perPage: allRows ? Math.max(rows.length, 1) : perPage || 25,
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter?.q,
+          searchFields: ["name", "id", "description"],
+        });
+      }
+
       // SDK resource handlers configuration
       const sdkHandlers: Record<
         string,
@@ -1324,6 +1412,46 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["name", "client_id"],
           idKey: "client_id",
+        });
+      }
+
+      // Every organization, for pickers that must reach all of them (the
+      // group role scope): follow the checkpoint cursor to the end.
+      if (
+        resource === "organizations" &&
+        !resourcePath.includes("/") &&
+        params.meta?.allRows === true
+      ) {
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = {
+            take: ORGANIZATIONS_PAGE_SIZE,
+            ...(from ? { from } : {}),
+          };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/organizations?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.organizations;
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(...pageRows);
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        return clientSideListHandler({
+          data: rows,
+          page: 1,
+          perPage: Math.max(rows.length, 1),
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter?.q,
+          searchFields: ["name", "display_name"],
+          idKey: "id",
         });
       }
 
@@ -2297,6 +2425,23 @@ export default (
     },
 
     update: async (resource, params) => {
+      if (resource === GROUPS_RES) {
+        const changes = pickChangedGroupFields(
+          params.data,
+          params.previousData,
+        );
+        if (Object.keys(changes).length === 0) {
+          return { data: { ...params.previousData, id: params.id } };
+        }
+        const headers = createHeaders(tenantId);
+        headers.set("Content-Type", "application/json");
+        const res = await httpClient(
+          `${apiUrl}/api/v2/groups/${encodeURIComponent(String(params.id))}`,
+          { method: "PATCH", headers, body: JSON.stringify(changes) },
+        );
+        return { data: { ...res.json, id: res.json.id } };
+      }
+
       const cleanParams = removeExtraFields(params);
       const managementClient = await getManagementClient();
       const headers = createHeaders(tenantId);
@@ -3020,6 +3165,15 @@ export default (
         };
       }
 
+      // Group members and group roles answer 204 without a body.
+      if (
+        GROUP_MEMBERS_PATH.test(resource) ||
+        GROUP_ROLES_PATH.test(resource)
+      ) {
+        await post(resource, params.data);
+        return { data: { id: resource, ...params.data } };
+      }
+
       // User roles assignment
       const userRolesMatch = resource.match(/^users\/([^/]+)\/roles$/);
       if (userRolesMatch) {
@@ -3067,6 +3221,19 @@ export default (
       const managementClient = await getManagementClient();
       const headers = new Headers({ "content-type": "application/json" });
       if (tenantId) headers.set("tenant-id", tenantId);
+
+      if (
+        GROUP_MEMBERS_PATH.test(resource) ||
+        GROUP_ROLES_PATH.test(resource)
+      ) {
+        const key = GROUP_MEMBERS_PATH.test(resource) ? "members" : "roles";
+        await httpClient(`${apiUrl}/api/v2/${resource}`, {
+          method: "DELETE",
+          headers,
+          body: JSON.stringify({ [key]: [String(params.id)] }),
+        });
+        return { data: params.previousData ?? { id: params.id } };
+      }
 
       // Virtual scope delete: filter out from the parent's scopes array
       if (resource === SCOPE_RES) {

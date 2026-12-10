@@ -1,13 +1,13 @@
 ---
 title: SCIM Inbound Provisioning
-description: Provision and deprovision users into AuthHero from an upstream identity provider (Okta, Microsoft Entra ID) over SCIM 2.0, attached to an enterprise connection.
+description: Provision and deprovision users and groups into AuthHero from an upstream identity provider (Okta, Microsoft Entra ID) over SCIM 2.0, attached to an enterprise connection.
 ---
 
 # SCIM Inbound Provisioning
 
-AuthHero implements a **SCIM 2.0 server** so an upstream identity provider (Okta, Microsoft Entra ID, OneLogin, …) can provision, update, and deprovision users into an AuthHero tenant automatically. This follows the Auth0 model: SCIM is **inbound provisioning attached to an enterprise connection**, authenticated with a dedicated bearer token and configured through the Management API.
+AuthHero implements a **SCIM 2.0 server** so an upstream identity provider (Okta, Microsoft Entra ID, OneLogin, …) can provision, update, and deprovision users and groups into an AuthHero tenant automatically. This follows the Auth0 model: SCIM is **inbound provisioning attached to an enterprise connection**, authenticated with a dedicated bearer token and configured through the Management API.
 
-- **Users only.** Groups (`/Groups`) are not supported yet.
+- **Users and groups.** `/Users` and `/Groups` are supported. Groups provisioned over SCIM are [user groups](../security/rbac.md) of type `connection`; roles assigned to a group reach its members' tokens.
 - **Per connection.** Each connection has its own SCIM endpoint and its own tokens.
 - **Standard pipeline.** Provisioned users flow through the normal user pipeline, so hooks and the outbox fire exactly as they do for any other user write.
 
@@ -65,7 +65,7 @@ Content-Type: application/json
 
 The response contains the raw `token` **once** — it is stored only as a hash and cannot be retrieved later. Copy it into your IdP's SCIM configuration.
 
-`scopes` restricts what the token may do: `get:users`, `post:users`, `put:users`, `patch:users`, `delete:users` (a `POST /Users/.search` counts as `get:users`). A token minted **without** scopes may perform every supported operation; a scoped token gets a `403` for anything it was not granted. Tokens are deleted through the connection they belong to.
+`scopes` restricts what the token may do: `get:users`, `post:users`, `put:users`, `patch:users`, `delete:users`, and the same verbs for groups (`get:groups`, `post:groups`, `put:groups`, `patch:groups`, `delete:groups`). A `POST /Users/.search` counts as `get:users` and a `POST /Groups/.search` as `get:groups`. A token minted **without** scopes may perform every supported operation; a scoped token gets a `403` for anything it was not granted. Tokens are deleted through the connection they belong to.
 
 | Method   | Path                                    | Description                            |
 | -------- | --------------------------------------- | -------------------------------------- |
@@ -84,6 +84,13 @@ The response contains the raw `token` **once** — it is stored only as a hash a
 | `PUT`    | `/Users/{id}`                                          | Full replace                                                                                                  |
 | `PATCH`  | `/Users/{id}`                                          | Partial update (RFC 7644 PatchOp)                                                                             |
 | `DELETE` | `/Users/{id}`                                          | Hard delete (see below)                                                                                       |
+| `GET`    | `/Groups`                                              | List; supports `filter`, `startIndex`, `count` and `excludedAttributes=members`                               |
+| `POST`   | `/Groups`                                              | Create (`409` with `scimType: uniqueness` on a duplicate `displayName` or `externalId`)                       |
+| `POST`   | `/Groups/.search`                                      | Filter-based search (filter in the request body)                                                              |
+| `GET`    | `/Groups/{id}`                                         | `{id}` is the AuthHero group id (`grp_…`)                                                                     |
+| `PUT`    | `/Groups/{id}`                                         | Replace the name, externalId and member set                                                                   |
+| `PATCH`  | `/Groups/{id}`                                         | Rename and add/remove members (RFC 7644 PatchOp); answers `204`                                               |
+| `DELETE` | `/Groups/{id}`                                         | Delete the group, its memberships and its role assignments                                                    |
 | `GET`    | `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Discovery documents                                                                                           |
 
 ### Filtering
@@ -106,6 +113,49 @@ A filter answer is always evaluated over the connection's **complete** user set:
   "Operations": [{ "op": "replace", "path": "active", "value": false }]
 }
 ```
+
+## Groups
+
+A SCIM group is stored as an AuthHero group with `type: "connection"` and the connection's id. The group's `displayName` is its `name`, unique within the connection (1–128 printable ASCII characters), and `externalId` is stored on the group. Groups created through the Management API (`type: "tenant"`) and groups of other connections are invisible to a connection's SCIM endpoint. Roles are not part of SCIM: assign them to the group through the Management API or the admin UI, and they reach the members' tokens.
+
+Only **user members** are supported, and only users of the same connection: a member of any other `type` (a nested group) or a user of another connection is rejected with `400` and `scimType: invalidValue`.
+
+The `filter` on `/Groups` supports `displayName eq "..."` and `externalId eq "..."` as targeted lookups; other filters are evaluated in memory over at most 1,000 groups, as for users.
+
+### Membership changes
+
+Group PATCH accepts what Okta and Entra send:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+  "Operations": [
+    { "op": "add", "path": "members", "value": [{ "value": "oidc|alice" }] },
+    { "op": "remove", "path": "members[value eq \"oidc|bob\"]" },
+    { "op": "Remove", "path": "members", "value": [{ "value": "oidc|carol" }] },
+    { "op": "replace", "path": "displayName", "value": "Engineering" }
+  ]
+}
+```
+
+A `remove` on `members` without a value removes every member; a `replace` on `members` sets the exact member set. Membership changes are idempotent: adding a member twice, or removing a user who is not a member, is a no-op.
+
+Up to 100 membership changes per request are applied before the response. Larger changes — a `PUT` with thousands of members, or the first `POST` of a big group — are **staged** as a durable `scim_group_members` tenant operation with one row per change, and applied in the background in chunks of 50. Changes to one group are always applied in the order they were accepted: while a group has staged changes outstanding, later changes are queued behind them, and a full replacement (`PUT`, or `replace`/`remove` on `members`) cancels what is still queued, since it defines the whole member set. A replacement that is rejected (for example, a member who is not on the connection) cancels nothing; whether it is applied in the request or staged is decided before anything is cancelled. Before reading the member set, a replacement waits for any chunk that is still being written; if one is still running after 10 seconds, the request is answered `503` and the client should retry. The retry waits for that same chunk: a cancelled operation stays outstanding until nothing is writing it. In a staged change, a user who is not on the connection is recorded as a failed row instead of failing the request. A rejected `POST`, `PUT` or `PATCH` changes nothing: the members are checked before the group's name or external id is written, and an inline change writes the group's attributes and its members in one atomic write (a single batch on Cloudflare D1). If a large `POST` cannot stage its members, the group it created is removed again, so the client can retry the same request. A large `PUT` or `PATCH` stages its job held, writes the new name or external id, and only then lets the job run: a failed staging leaves the attributes unchanged, and a failed attribute write (for example a `409`) leaves no job behind. Once the attributes are written the request succeeds: if the job cannot be released right away, the next background pass finds the new attributes on the group and releases it. A later `PUT` or `PATCH` that changes the name or external id first releases any such job (it fails, writing nothing, if it cannot), so a rename does not erase the evidence. Name and external id writes are compare-and-set: when another request renamed the group in the meantime, the write re-reads the group, releases any job whose attributes it now has, and tries again (`503` if the group keeps changing). A held job whose attributes never reach the group fails after the staging timeout (5 minutes). A group deleted while an update is being written is a `404`, and gets no members.
+
+Staged changes start right away, but a request that ends before they finish leaves the rest to a resume sweep. Wire `resumeScimGroupMemberships` to a scheduled handler next to `runRetention`:
+
+```ts
+import { resumeScimGroupMemberships, runRetention } from "authhero";
+
+export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(resumeScimGroupMemberships(dataAdapter));
+    ctx.waitUntil(runRetention({ dataAdapter }));
+  },
+};
+```
+
+`runRetention` removes finished operations after 24 hours (the `usersImportRetentionHours` setting). A deployment whose adapter has no `tenantOperations` applies every change before the response.
 
 ## Attribute mapping
 
@@ -140,7 +190,9 @@ Every successful SCIM operation writes a `Successful SCIM Operation` (`sscim`) a
 
 ## Limitations
 
-- **No Groups.** Only the `/Users` resource is implemented.
+- **Groups hold users only.** Nested groups are not supported.
+- **A `PUT /Groups/{id}` without `members` leaves the members unchanged** instead of clearing them, so a client that renames a group cannot empty it by accident. Send `"members": []` to clear it. `externalId` cannot be removed from a group, only replaced.
+- **Staged membership changes are eventually consistent.** Until a staged change has been applied, `GET /Groups/{id}` shows the members as they currently are.
 - **Default mapping.** The per-connection `mapping` is stored but the provisioning path currently applies the default mapping; custom attribute maps are a planned enhancement.
 - **`PUT` replaces the attributes it carries.** Attributes omitted from a `PUT` body (and attributes cleared with a `remove` PATCH op) are left as they are rather than being emptied, because the user store has no representation for "clear this field".
 - Filters other than a single `userName`/`externalId` equality are evaluated in memory and are refused with `400` / `tooMany` on connections holding more than 1,000 users (see [Filtering](#filtering)).

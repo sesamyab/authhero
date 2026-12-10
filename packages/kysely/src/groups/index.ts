@@ -236,16 +236,14 @@ async function insertMembers(
   // exists (checked on the current rows) and keeps their created_at; any
   // other error still fails it.
   for (const ids of chunk([...new Set(userIds)], CHUNK)) {
-    const insert = trx
-      .insertInto("user_groups")
-      .values(
-        ids.map((user_id) => ({
-          tenant_id,
-          user_id,
-          group_id,
-          created_at: now,
-        })),
-      );
+    const insert = trx.insertInto("user_groups").values(
+      ids.map((user_id) => ({
+        tenant_id,
+        user_id,
+        group_id,
+        created_at: now,
+      })),
+    );
     await (
       mysql
         ? insert.onDuplicateKeyUpdate((eb) => ({
@@ -366,14 +364,28 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
         query = query.where("type", "=", params.type);
       }
       if (params.search) {
-        // A literal substring: `%` and `_` in the search are escaped.
-        const pattern = likeContains(params.search);
-        query = query.where((eb) =>
-          eb.or([
-            sql<boolean>`lower(name) like ${pattern} escape '!'`,
-            sql<boolean>`lower(external_id) like ${pattern} escape '!'`,
-          ]),
-        );
+        const search = params.search;
+        if (compilesForMysql(db)) {
+          // A literal substring: `%` and `_` in the search are escaped.
+          const pattern = likeContains(search);
+          query = query.where((eb) =>
+            eb.or([
+              sql<boolean>`lower(name) like ${pattern} escape '!'`,
+              sql<boolean>`lower(external_id) like ${pattern} escape '!'`,
+            ]),
+          );
+        } else {
+          // SQLite and D1: instr(), not LIKE. D1 rejects LIKE patterns longer
+          // than 50 bytes, and instr() has no wildcards to escape. Both sides
+          // go through SQLite's lower(), which folds ASCII letters only, so a
+          // non-ASCII value always matches itself.
+          query = query.where((eb) =>
+            eb.or([
+              sql<boolean>`instr(lower(name), lower(${search})) > 0`,
+              sql<boolean>`instr(lower(external_id), lower(${search})) > 0`,
+            ]),
+          );
+        }
       }
 
       if (isKeysetRequest(params)) {

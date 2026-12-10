@@ -14,12 +14,13 @@ import { up } from "../migrate/migrations/2026-12-11T12:00:00_groups";
 
 /**
  * Run the groups migration against a compiler-only Kysely and capture the
- * DDL. With the dummy driver every statement succeeds, so `SELECT VERSION()`
- * reports MySQL; the SQLite case makes the probe fail instead.
+ * DDL. The dummy driver answers every statement, like the SQL export; the
+ * dialect must come from the compiler. `probeError` makes a `SELECT
+ * VERSION()` fail on SQLite, as a real SQLite database would.
  */
 async function capture(
   dialect: "mysql" | "sqlite",
-  probeError = "no such function: VERSION",
+  probeError: string | null = "no such function: VERSION",
 ): Promise<string[]> {
   const statements: string[] = [];
   const db = new Kysely<Database>({
@@ -37,7 +38,11 @@ async function capture(
           : new SqliteQueryCompiler(),
     },
     log: (event) => {
-      if (dialect === "sqlite" && event.query.sql === "SELECT VERSION()") {
+      if (
+        dialect === "sqlite" &&
+        probeError &&
+        event.query.sql === "SELECT VERSION()"
+      ) {
         throw new Error(probeError);
       }
       statements.push(event.query.sql);
@@ -95,10 +100,13 @@ describe("groups migration", () => {
     );
   });
 
-  it("fails instead of guessing when the dialect probe errors", async () => {
-    await expect(
-      capture("sqlite", "Connection lost: The server closed the connection."),
-    ).rejects.toThrow("Connection lost");
+  it("emits plain SQLite DDL when every query succeeds, as in the SQL export", async () => {
+    const statements = await capture("sqlite", null);
+    for (const statement of statements) {
+      expect(statement).not.toContain("COLLATE");
+      expect(statement).not.toContain("CHARACTER SET");
+    }
+    expect(groupsTable(statements)).toContain('"name" varchar(128) not null');
   });
 
   it("keeps a plain column on SQLite, which already compares exactly", async () => {

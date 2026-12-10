@@ -46,19 +46,12 @@ async function safeCreateIndex(
   }
 }
 
-// `VERSION()` exists on MySQL and not on SQLite. Only SQLite's "no such
-// function" answer means SQLite; any other failure of the probe is rethrown,
-// so a transient error cannot pick the SQLite column types on MySQL.
-async function isMysql(db: Kysely<Database>): Promise<boolean> {
-  try {
-    await sql`SELECT VERSION()`.execute(db);
-    return true;
-  } catch (error: unknown) {
-    if (error instanceof Error && /no such function/i.test(error.message)) {
-      return false;
-    }
-    throw error;
-  }
+// Whether the configured dialect speaks MySQL: its compiler quotes
+// identifiers with backticks, SQLite's with double quotes. Read from the
+// compiler rather than probed with a query, so the SQL export (a SQLite
+// compiler whose driver answers every query) emits plain SQLite DDL.
+function isMysql(db: Kysely<Database>): boolean {
+  return db.selectFrom("groups").select("id").compile().sql.includes("`");
 }
 
 export async function up(db: Kysely<Database>): Promise<void> {
@@ -77,7 +70,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
   // binary too: otherwise MySQL would treat such ids as duplicates and order
   // them differently from the byte order checkpoints and merges rely on. The
   // joined columns must share the collation, or MySQL rejects the comparison.
-  const mysql = await isMysql(db);
+  const mysql = isMysql(db);
   const exactVarchar = (length: number) =>
     mysql
       ? sql`varchar(${sql.raw(String(length))}) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`

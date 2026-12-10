@@ -1,4 +1,5 @@
 import { SCIM_USER_SCHEMA_URN } from "./user-mapping";
+import { SCIM_GROUP_SCHEMA_URN } from "./group-mapping";
 import { scimListResponse, ScimListResponse } from "./responses";
 
 /**
@@ -50,7 +51,19 @@ export function resourceTypes(baseUrl: string): ScimListResponse<unknown> {
       location: `${baseUrl}/ResourceTypes/User`,
     },
   };
-  return scimListResponse([userType], 1, 1, 1);
+  const groupType = {
+    schemas: ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"],
+    id: "Group",
+    name: "Group",
+    endpoint: "/Groups",
+    description: "Group",
+    schema: SCIM_GROUP_SCHEMA_URN,
+    meta: {
+      resourceType: "ResourceType",
+      location: `${baseUrl}/ResourceTypes/Group`,
+    },
+  };
+  return scimListResponse([userType, groupType], 2, 1, 2);
 }
 
 export function schemas(baseUrl: string): ScimListResponse<unknown> {
@@ -108,5 +121,56 @@ export function schemas(baseUrl: string): ScimListResponse<unknown> {
       location: `${baseUrl}/Schemas/${SCIM_USER_SCHEMA_URN}`,
     },
   };
-  return scimListResponse([userSchema], 1, 1, 1);
+  const groupSchema = {
+    id: SCIM_GROUP_SCHEMA_URN,
+    name: "Group",
+    description: "Group",
+    attributes: [
+      {
+        name: "displayName",
+        type: "string",
+        multiValued: false,
+        required: true,
+        caseExact: true,
+        mutability: "readWrite",
+        returned: "default",
+        uniqueness: "server",
+      },
+      {
+        name: "members",
+        type: "complex",
+        multiValued: true,
+        required: false,
+        mutability: "readWrite",
+        returned: "default",
+        subAttributes: [
+          {
+            name: "value",
+            type: "string",
+            multiValued: false,
+            mutability: "immutable",
+          },
+          {
+            name: "$ref",
+            type: "reference",
+            referenceTypes: ["User"],
+            multiValued: false,
+            mutability: "immutable",
+          },
+          {
+            name: "type",
+            type: "string",
+            multiValued: false,
+            canonicalValues: ["User"],
+            mutability: "immutable",
+          },
+        ],
+      },
+    ],
+    meta: {
+      resourceType: "Schema",
+      location: `${baseUrl}/Schemas/${SCIM_GROUP_SCHEMA_URN}`,
+    },
+  };
+  return scimListResponse([userSchema, groupSchema], 2, 1, 2);
 }
