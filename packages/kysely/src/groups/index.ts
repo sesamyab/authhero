@@ -443,6 +443,12 @@ export function createUserGroupsAdapter(
                 .onRef("gr.tenant_id", "=", "ug.tenant_id")
                 .onRef("gr.group_id", "=", "ug.group_id"),
             )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
+            )
             .innerJoin("roles as r", (join) =>
               join
                 .onRef("r.tenant_id", "=", "gr.tenant_id")
@@ -504,6 +510,12 @@ export function createUserGroupsAdapter(
               join
                 .onRef("gr.tenant_id", "=", "ug.tenant_id")
                 .onRef("gr.group_id", "=", "ug.group_id"),
+            )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
             )
             .innerJoin("roles as r", (join) =>
               join

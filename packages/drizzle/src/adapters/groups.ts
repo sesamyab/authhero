@@ -480,6 +480,14 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
             eq(groupRoles.group_id, userGroups.group_id),
           ),
         )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
+          ),
+        )
         .innerJoin(
           roles,
           and(
@@ -556,6 +564,14 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           and(
             eq(groupRoles.tenant_id, userGroups.tenant_id),
             eq(groupRoles.group_id, userGroups.group_id),
+          ),
+        )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
           ),
         )
         .innerJoin(
