@@ -121,6 +121,7 @@ export const notFound = {
   action: notFoundError("That action does not exist.", "inexistent_action"),
   // authhero resources / resources not captured from Auth0
   tenant: notFoundError("The tenant does not exist.", "inexistent_tenant"),
+  group: notFoundError("The group does not exist.", "inexistent_group"),
   invitation: notFoundError(
     "The invitation does not exist.",
     "inexistent_invitation",

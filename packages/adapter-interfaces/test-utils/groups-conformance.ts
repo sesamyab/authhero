@@ -59,6 +59,17 @@ async function expectStatus(promise: Promise<unknown>, status: number) {
 
 const sorted = (values: string[]) => [...values].sort();
 
+function effective(userGroups: UserGroupsAdapter) {
+  const roles = userGroups.listEffectiveRoles?.bind(userGroups);
+  const permissions = userGroups.listEffectivePermissions?.bind(userGroups);
+  if (!roles || !permissions) {
+    throw new Error(
+      "userGroups.listEffectiveRoles and listEffectivePermissions must be set",
+    );
+  }
+  return { roles, permissions };
+}
+
 export function defineGroupsConformance(options: GroupsConformanceOptions) {
   const { describe, it, expect, name, setup } = options;
 
@@ -745,6 +756,228 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
 
       const { members } = await userGroups.listMembers(tenantId, group.id);
       expect(members.map((m) => m.user_id)).toEqual(["auth0|other"]);
+    });
+
+    it("resolves effective roles under the token's scopes", async () => {
+      const { data, groups, userGroups, groupRoles, tenantId } = await init();
+      const resolveRoles = effective(userGroups).roles;
+      await data.organizations.create(tenantId, { id: "org_a", name: "a" });
+      await data.organizations.create(tenantId, { id: "org_b", name: "b" });
+      const role = async (name: string) =>
+        (await data.roles.create(tenantId, { name })).id;
+      const directTenant = await role("direct-tenant");
+      const directOrgA = await role("direct-org-a");
+      const groupTenant = await role("group-tenant");
+      const groupOrgA = await role("group-org-a");
+      const groupOrgB = await role("group-org-b");
+      const deleted = await role("deleted");
+
+      await data.userRoles.create(tenantId, "u1", directTenant, "");
+      await data.userRoles.create(tenantId, "u1", directOrgA, "org_a");
+      const group = await groups.create(tenantId, { name: "Ops" });
+      await userGroups.assign(tenantId, group.id, ["u1"]);
+      await groupRoles.assign(tenantId, group.id, [groupTenant, deleted]);
+      await groupRoles.assign(tenantId, group.id, [groupOrgA], "org_a");
+      await groupRoles.assign(tenantId, group.id, [groupOrgB], "org_b");
+      await data.roles.remove(tenantId, deleted);
+
+      const resolve = async (org?: string) =>
+        (await resolveRoles(tenantId, "u1", org))
+          .map((r) => `${r.name}|${r.organization_id}|${r.group_id ?? ""}`)
+          .sort();
+
+      expect(await resolve(undefined)).toEqual([
+        "direct-tenant||",
+        `group-tenant||${group.id}`,
+      ]);
+      expect(await resolve("")).toEqual(await resolve(undefined));
+      expect(await resolve("org_a")).toEqual([
+        "direct-org-a|org_a|",
+        "direct-tenant||",
+        `group-org-a|org_a|${group.id}`,
+        `group-tenant||${group.id}`,
+      ]);
+      expect(await resolve("org_b")).toEqual([
+        "direct-tenant||",
+        `group-org-b|org_b|${group.id}`,
+        `group-tenant||${group.id}`,
+      ]);
+      // Another user sees none of it.
+      expect(await resolveRoles(tenantId, "u2")).toEqual([]);
+    });
+
+    it("resolves effective permissions with their sources", async () => {
+      const { data, groups, userGroups, groupRoles, tenantId } = await init();
+      const resolvePermissions = effective(userGroups).permissions;
+      await data.organizations.create(tenantId, { id: "org_a", name: "a" });
+      const api = "https://api.example.com/";
+      const other = "https://other.example.com/";
+      const roleWith = async (name: string, perms: [string, string][]) => {
+        const created = await data.roles.create(tenantId, { name });
+        await data.rolePermissions.assign(
+          tenantId,
+          created.id,
+          perms.map(([resource_server_identifier, permission_name]) => ({
+            role_id: created.id,
+            resource_server_identifier,
+            permission_name,
+          })),
+        );
+        return created.id;
+      };
+      const viaGroup = await roleWith("via-group", [
+        [api, "read:items"],
+        [other, "read:other"],
+      ]);
+      const viaGroupOrg = await roleWith("via-group-org", [
+        [api, "write:items"],
+      ]);
+      const direct = await roleWith("direct", [[api, "read:items"]]);
+      await data.userRoles.create(tenantId, "u1", direct, "");
+      const group = await groups.create(tenantId, { name: "Readers" });
+      await userGroups.assign(tenantId, group.id, ["u1"]);
+      await groupRoles.assign(tenantId, group.id, [viaGroup]);
+      await groupRoles.assign(tenantId, group.id, [viaGroupOrg], "org_a");
+      await data.userPermissions.create(tenantId, "u1", {
+        user_id: "u1",
+        resource_server_identifier: api,
+        permission_name: "read:self",
+      });
+      await data.userPermissions.create(
+        tenantId,
+        "u1",
+        {
+          user_id: "u1",
+          resource_server_identifier: api,
+          permission_name: "admin:org",
+        },
+        "org_a",
+      );
+
+      const resolve = async (organizationId?: string) =>
+        (
+          await resolvePermissions(tenantId, "u1", {
+            audience: api,
+            organizationId,
+          })
+        )
+          .map(
+            (p) =>
+              `${p.permission_name}|${p.role_id ?? ""}|${p.group_id ?? ""}`,
+          )
+          .sort();
+
+      expect(await resolve(undefined)).toEqual(
+        sorted([
+          `read:items|${direct}|`,
+          `read:items|${viaGroup}|${group.id}`,
+          "read:self||",
+        ]),
+      );
+      expect(await resolve("org_a")).toEqual(
+        sorted([
+          "admin:org||",
+          `read:items|${direct}|`,
+          `read:items|${viaGroup}|${group.id}`,
+          "read:self||",
+          `write:items|${viaGroupOrg}|${group.id}`,
+        ]),
+      );
+      const otherAudience = await resolvePermissions(tenantId, "u1", {
+        audience: other,
+      });
+      expect(otherAudience.map((p) => p.permission_name)).toEqual([
+        "read:other",
+      ]);
+    });
+
+    it("matches the per-role path for a user without groups", async () => {
+      const { data, userGroups, tenantId } = await init();
+      const resolvePermissions = effective(userGroups).permissions;
+      await data.organizations.create(tenantId, { id: "org_a", name: "a" });
+      const api = "https://api.example.com/";
+      const tenantRole = await data.roles.create(tenantId, { name: "t" });
+      const orgRole = await data.roles.create(tenantId, { name: "o" });
+      await data.rolePermissions.assign(tenantId, tenantRole.id, [
+        {
+          role_id: tenantRole.id,
+          resource_server_identifier: api,
+          permission_name: "read:a",
+        },
+        {
+          role_id: tenantRole.id,
+          resource_server_identifier: "https://x/",
+          permission_name: "read:x",
+        },
+      ]);
+      await data.rolePermissions.assign(tenantId, orgRole.id, [
+        {
+          role_id: orgRole.id,
+          resource_server_identifier: api,
+          permission_name: "write:a",
+        },
+      ]);
+      await data.userRoles.create(tenantId, "u1", tenantRole.id, "");
+      await data.userRoles.create(tenantId, "u1", orgRole.id, "org_a");
+      await data.userPermissions.create(tenantId, "u1", {
+        user_id: "u1",
+        resource_server_identifier: api,
+        permission_name: "read:direct",
+      });
+
+      // The per-role path token issuance used before #1883: one
+      // rolePermissions.list per role, for the tenant-level scope plus the
+      // token's organization. Direct permissions are read for the same
+      // scopes, as the #1883 resolution does.
+      const perRole = async (organizationId?: string) => {
+        const scopes = organizationId ? ["", organizationId] : [""];
+        const names = new Set<string>();
+        for (const scope of scopes) {
+          const roles = await data.userRoles.list(
+            tenantId,
+            "u1",
+            undefined,
+            scope,
+          );
+          for (const role of roles) {
+            const perms = await data.rolePermissions.list(tenantId, role.id, {
+              per_page: 1000,
+            });
+            perms
+              .filter((p) => p.resource_server_identifier === api)
+              .forEach((p) => names.add(p.permission_name));
+          }
+          const direct = await data.userPermissions.list(
+            tenantId,
+            "u1",
+            undefined,
+            scope,
+          );
+          direct
+            .filter((p) => p.resource_server_identifier === api)
+            .forEach((p) => names.add(p.permission_name));
+        }
+        return sorted([...names]);
+      };
+      const single = async (organizationId?: string) =>
+        sorted([
+          ...new Set(
+            (
+              await resolvePermissions(tenantId, "u1", {
+                audience: api,
+                organizationId,
+              })
+            ).map((p) => p.permission_name),
+          ),
+        ]);
+
+      expect(await single(undefined)).toEqual(await perRole(undefined));
+      expect(await single("org_a")).toEqual(await perRole("org_a"));
+      expect(await single("org_a")).toEqual([
+        "read:a",
+        "read:direct",
+        "write:a",
+      ]);
     });
 
     it("isolates tenants", async () => {

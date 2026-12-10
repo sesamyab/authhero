@@ -41,7 +41,9 @@ export interface GroupMemberChanges {
  * 501 when it is missing.
  *
  * List methods support offset (`page`/`per_page`, ordered by name, then id)
- * and checkpoint (`from`/`take`, ordered by id) pagination.
+ * and checkpoint (`from`/`take`, ordered by id) pagination. On checkpoint
+ * lists `from` also accepts `encodeCursor({ i: <group id> })` to start after
+ * that id.
  */
 export interface GroupsAdapter {
   /**

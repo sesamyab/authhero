@@ -17,6 +17,44 @@ export interface ListUserGroupsResponse extends Totals {
 }
 
 /**
+ * A role that applies to a user in a token: assigned directly (`user_roles`)
+ * or inherited from one of the user's groups (`group_roles`).
+ */
+export interface EffectiveRole {
+  role_id: string;
+  /** Name of the role. */
+  name: string;
+  /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
+  organization_id: string;
+  /** The group the role is inherited from; absent for a direct assignment. */
+  group_id?: string;
+}
+
+/** A permission that applies to a user in a token, with where it came from. */
+export interface EffectivePermission {
+  resource_server_identifier: string;
+  permission_name: string;
+  /** The role it comes through; absent for a direct `user_permissions` row. */
+  role_id?: string;
+  /** The group the role is inherited from, when it is. */
+  group_id?: string;
+}
+
+export interface EffectivePermissionsParams {
+  /**
+   * Resource server identifier the permissions are for. Compared exactly:
+   * rows stored under an identifier that differs only by case must not be
+   * returned.
+   */
+  audience: string;
+  /**
+   * The token's organization. Assignments are read for `""` (tenant-level)
+   * and, when this is set, for this organization too.
+   */
+  organizationId?: string;
+}
+
+/**
  * Group memberships (#1883). Optional on `DataAdapters`, together with
  * `groups` and `groupRoles`.
  */
@@ -56,4 +94,37 @@ export interface UserGroupsAdapter {
     userId: string,
     params?: ListParams,
   ): Promise<ListUserGroupsResponse>;
+  /**
+   * The roles that apply to a user in a token, in one read: direct
+   * `user_roles` plus the `group_roles` of the user's groups. Assignments are
+   * read for `""` (tenant-level) and, when `organizationId` is set, for that
+   * organization too. One row per assignment, so a role reached through two
+   * paths appears twice. Assignments to deleted roles are skipped.
+   *
+   * Optional: without it, token issuance falls back to listing roles per
+   * scope.
+   */
+  listEffectiveRoles?(
+    tenantId: string,
+    userId: string,
+    organizationId?: string,
+  ): Promise<EffectiveRole[]>;
+  /**
+   * The permissions that apply to a user in a token for one audience, in one
+   * read: direct `user_permissions` plus the permissions of the effective
+   * roles (see `listEffectiveRoles`). The same scope rule applies to every
+   * source. One row per source, so a permission can appear more than once.
+   *
+   * Lives on `userGroups` rather than `userPermissions` because the auth API
+   * caches `userPermissions` reads; this read has to see role and group
+   * changes as soon as they are written, as the per-role path does.
+   *
+   * Optional: without it, token issuance falls back to one
+   * `rolePermissions.list` per role.
+   */
+  listEffectivePermissions?(
+    tenantId: string,
+    userId: string,
+    params: EffectivePermissionsParams,
+  ): Promise<EffectivePermission[]>;
 }

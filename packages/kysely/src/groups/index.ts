@@ -16,6 +16,8 @@ import {
   GroupUpdate,
   ListGroupsParams,
   ListParams,
+  EffectivePermission,
+  EffectiveRole,
   Role,
   UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
@@ -107,6 +109,14 @@ function conflict(): HTTPException {
 }
 
 type RoleRow = Database["roles"];
+
+/**
+ * Organization scopes a token reads: tenant-level (`""`) always, plus the
+ * token's organization when it has one.
+ */
+function tokenScopes(organizationId: string | undefined): string[] {
+  return organizationId ? ["", organizationId] : [""];
+}
 
 function roleFromRow(row: RoleRow): Role {
   const role: Role = { id: row.id, name: row.name };
@@ -572,6 +582,162 @@ export function createUserGroupsAdapter(
         length: rows.length,
         total: Number(total?.count ?? 0),
       };
+    },
+
+    // One statement (#1883): direct user_roles plus the group_roles of the
+    // user's groups, both under the token's scopes. The roles join drops
+    // assignments to deleted roles.
+    async listEffectiveRoles(
+      tenant_id: string,
+      user_id: string,
+      organizationId?: string,
+    ): Promise<EffectiveRole[]> {
+      const scopes = tokenScopes(organizationId);
+      const rows = await db
+        .selectFrom("user_roles as ur")
+        .innerJoin("roles as r", (join) =>
+          join
+            .onRef("r.tenant_id", "=", "ur.tenant_id")
+            .onRef("r.id", "=", "ur.role_id"),
+        )
+        .select([
+          "ur.role_id as role_id",
+          "r.name as name",
+          "ur.organization_id as organization_id",
+          sql<string | null>`NULL`.as("group_id"),
+        ])
+        .where("ur.tenant_id", "=", tenant_id)
+        .where("ur.user_id", "=", user_id)
+        .where("ur.organization_id", "in", scopes)
+        .unionAll(
+          db
+            .selectFrom("user_groups as ug")
+            .innerJoin("group_roles as gr", (join) =>
+              join
+                .onRef("gr.tenant_id", "=", "ug.tenant_id")
+                .onRef("gr.group_id", "=", "ug.group_id"),
+            )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
+            )
+            .innerJoin("roles as r", (join) =>
+              join
+                .onRef("r.tenant_id", "=", "gr.tenant_id")
+                .onRef("r.id", "=", "gr.role_id"),
+            )
+            .select([
+              "gr.role_id as role_id",
+              "r.name as name",
+              "gr.organization_id as organization_id",
+              sql<string | null>`gr.group_id`.as("group_id"),
+            ])
+            .where("ug.tenant_id", "=", tenant_id)
+            .where("ug.user_id", "=", user_id)
+            .where("gr.organization_id", "in", scopes),
+        )
+        .execute();
+      return rows.map((row) => ({
+        role_id: row.role_id,
+        name: row.name,
+        organization_id: row.organization_id ?? "",
+        ...(row.group_id ? { group_id: row.group_id } : {}),
+      }));
+    },
+
+    // One statement (#1883): permissions of direct roles, of group roles and
+    // direct user_permissions, all under the token's scopes and audience.
+    async listEffectivePermissions(
+      tenant_id: string,
+      user_id: string,
+      { audience, organizationId },
+    ): Promise<EffectivePermission[]> {
+      const scopes = tokenScopes(organizationId);
+      const rows = await db
+        .selectFrom("user_roles as ur")
+        .innerJoin("roles as r", (join) =>
+          join
+            .onRef("r.tenant_id", "=", "ur.tenant_id")
+            .onRef("r.id", "=", "ur.role_id"),
+        )
+        .innerJoin("role_permissions as rp", (join) =>
+          join
+            .onRef("rp.tenant_id", "=", "ur.tenant_id")
+            .onRef("rp.role_id", "=", "ur.role_id"),
+        )
+        .select([
+          "rp.resource_server_identifier as resource_server_identifier",
+          "rp.permission_name as permission_name",
+          sql<string | null>`ur.role_id`.as("role_id"),
+          sql<string | null>`NULL`.as("group_id"),
+        ])
+        .where("ur.tenant_id", "=", tenant_id)
+        .where("ur.user_id", "=", user_id)
+        .where("ur.organization_id", "in", scopes)
+        .where("rp.resource_server_identifier", "=", audience)
+        .unionAll(
+          db
+            .selectFrom("user_groups as ug")
+            .innerJoin("group_roles as gr", (join) =>
+              join
+                .onRef("gr.tenant_id", "=", "ug.tenant_id")
+                .onRef("gr.group_id", "=", "ug.group_id"),
+            )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
+            )
+            .innerJoin("roles as r", (join) =>
+              join
+                .onRef("r.tenant_id", "=", "gr.tenant_id")
+                .onRef("r.id", "=", "gr.role_id"),
+            )
+            .innerJoin("role_permissions as rp", (join) =>
+              join
+                .onRef("rp.tenant_id", "=", "gr.tenant_id")
+                .onRef("rp.role_id", "=", "gr.role_id"),
+            )
+            .select([
+              "rp.resource_server_identifier as resource_server_identifier",
+              "rp.permission_name as permission_name",
+              sql<string | null>`gr.role_id`.as("role_id"),
+              sql<string | null>`gr.group_id`.as("group_id"),
+            ])
+            .where("ug.tenant_id", "=", tenant_id)
+            .where("ug.user_id", "=", user_id)
+            .where("gr.organization_id", "in", scopes)
+            .where("rp.resource_server_identifier", "=", audience),
+        )
+        .unionAll(
+          db
+            .selectFrom("user_permissions as up")
+            .select([
+              "up.resource_server_identifier as resource_server_identifier",
+              "up.permission_name as permission_name",
+              sql<string | null>`NULL`.as("role_id"),
+              sql<string | null>`NULL`.as("group_id"),
+            ])
+            .where("up.tenant_id", "=", tenant_id)
+            .where("up.user_id", "=", user_id)
+            .where("up.organization_id", "in", scopes)
+            .where("up.resource_server_identifier", "=", audience),
+        )
+        .execute();
+      // MySQL compares the audience with the table's case-insensitive
+      // collation, so rows stored under another spelling of the identifier
+      // match too. Keep only exact matches, as the per-role path does.
+      return rows
+        .filter((row) => row.resource_server_identifier === audience)
+        .map((row) => ({
+          resource_server_identifier: row.resource_server_identifier,
+          permission_name: row.permission_name,
+          ...(row.role_id ? { role_id: row.role_id } : {}),
+          ...(row.group_id ? { group_id: row.group_id } : {}),
+        }));
     },
   };
 }
