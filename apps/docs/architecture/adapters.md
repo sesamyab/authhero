@@ -20,9 +20,15 @@ interface DataAdapters {
   codes: CodesAdapter;
   tickets: TicketsAdapter;
   keys: KeysAdapter;
+  // Optional: user groups (#1883). All three or none.
+  groups?: GroupsAdapter;
+  userGroups?: UserGroupsAdapter;
+  groupRoles?: GroupRolesAdapter;
   // ... ~39 entity modules in total
 }
 ```
+
+Some adapters are optional. When one is missing, the routes that need it answer `501` and the rest of AuthHero carries on without the feature. For example, without the three group adapters tokens simply ignore groups. Some optional **methods** have a slower generic fallback instead, such as `userGroups.listEffectivePermissions`, which resolves a user's permissions in one statement. See [Groups & Effective RBAC](/architecture/groups-and-rbac#adapter-contract).
 
 You inject a concrete adapter when initializing AuthHero:
 
@@ -48,6 +54,16 @@ Each route group wraps the adapter you pass in with request-scoped layers (cachi
 | `@authhero/kysely-adapter` | SQLite, MySQL (PlanetScale) | Existing deployments |
 | `@authhero/aws-adapter` | DynamoDB | AWS Lambda deployments |
 | `@authhero/cloudflare-adapter` | Platform services (custom domains, cache, R2 storage, logs, rate limiting) — used alongside a database adapter | Cloudflare Workers deployments |
+
+## Atomic Writes
+
+An adapter call that writes several rows must be all-or-nothing, for example a user and their password, a group and its first members, or a move of a nested group that rewrites part of the closure table. How that is done depends on the database:
+
+- **Drizzle on Cloudflare D1.** Interactive `BEGIN`/`COMMIT` is not atomic on D1, so multi-statement writes go through `runAtomic` (`packages/drizzle/src/adapters/atomic.ts`), which sends them as one `db.batch()`. Rules that depend on current state (no cycles, depth limits) are written as guard statements inside the batch, so they're checked against the same state the writes apply to.
+- **Drizzle on better-sqlite3.** The same `runAtomic` falls back to `BEGIN … COMMIT` on the single shared connection, queued behind any open transaction. Inside a `transaction()` callback it joins that transaction behind a `SAVEPOINT`. `runAtomicWrites` is the variant for writes that must not let another request's statement slip into the open transaction: it runs from `BEGIN` to `COMMIT` without yielding.
+- **Kysely.** Writes use real transactions. Inside a caller's `data.transaction` they run behind a savepoint, and savepoints of one transaction are queued so concurrent writes can't roll back each other. Where concurrent writers could break an invariant (group nesting), a `SELECT … FOR UPDATE` on MySQL serializes them in a fixed lock order.
+
+Hooks never run inside these transactions. See [Hooks & Outbox Pipeline](/architecture/hooks-pipeline#the-core-principle) for why, and [Groups & Effective RBAC](/architecture/groups-and-rbac#atomic-writes) for a worked example of both adapters.
 
 ## Layering Adapters
 

@@ -202,6 +202,15 @@ The core executor was decoupled from the request `ctx`: `codehooks.ts::executeCo
 
 > Code hooks that mutate tokens (`post-user-login`, `credentials-exchange`) still run inline — they must observe/alter the live token in the request, so they cannot be deferred to the outbox.
 
+## Roles in the post-login event
+
+`post-user-login.ts` builds `event.authorization` before any post-login hook or Action runs. It resolves the login's organization, keeps it only when `userCanAccessOrganization` allows the user tokens for it, and calls `resolveLoginAuthorization` from `helpers/effective-authorization.ts`. That is the same resolver and scope rule the login's tokens use, so an Action never sees roles the tokens don't draw from:
+
+- `roles`: Auth0's shape, the names of the user's **effective** roles in the login's scope (tenant-level, plus the login organization's), direct or inherited through groups at any nesting depth. It is not filtered by audience.
+- `role_assignments`: an AuthHero extension with one entry per assignment, its `source` (`direct` or `group`), and for group roles the `group_id` that holds the role and its `depth` above the user's own group.
+
+The resolution is a plain read and runs outside any transaction. If it fails, the error is logged and both lists are empty; the login continues. See [Groups & Effective RBAC](./groups-and-rbac.md#roles-in-post-login-actions).
+
 ## Further reading
 
 - [Hooks feature guide](../features/hooks.md) — user-facing reference for each trigger.
@@ -209,3 +218,4 @@ The core executor was decoupled from the request `ctx`: `codehooks.ts::executeCo
 - [Outbox adapter](../customization/adapter-interfaces/outbox.md) — schema + adapter contract.
 - [Failed events admin reference](../customization/failed-events.md) — dead-letter replay endpoints.
 - [Account linking guide](../features/account-linking.md) — template usage and options.
+- [Groups & Effective RBAC](./groups-and-rbac.md) — how `event.authorization` is resolved.

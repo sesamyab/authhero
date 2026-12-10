@@ -14,6 +14,7 @@ AuthHero implements the Auth0 Management API v2 and Authentication API, which me
 - **OAuth2/OIDC** — Standard authorization code flow, PKCE, client credentials, refresh tokens, and device authorization
 - **Token format** — JWT access tokens and ID tokens with the same claim structure
 - **RBAC** — Resource servers, scopes, roles, and permissions work the same way
+- **Groups** — The `/api/v2/groups` endpoints, SCIM `/Groups` on enterprise connections, and group roles in tokens follow Auth0's model, with the extensions listed below
 - **Organizations** — Organization membership, roles, and invitations follow the same model
 - **Actions** — Stored Actions, versions, deploys, trigger bindings and execution records use the same API and the same `exports.onExecute…(event, api)` code format
 
@@ -48,6 +49,21 @@ template hooks.
 
 See [Actions](/features/actions) for the full reference and
 [Auth0 Comparison — Actions & Hooks](/auth0-comparison/hooks) for a mapping.
+
+### User Groups and RBAC
+
+AuthHero follows Auth0's Groups Management API and adds to it. A role assigned to a group reaches every member's tokens under the same tenant-level/organization rule as a direct role. Where AuthHero goes beyond Auth0:
+
+- **Tenant groups.** Groups can be created and filled through the Management API or the admin UI. Auth0 creates groups only through inbound SCIM.
+- **Nested groups.** A group can be nested in a tenant group, and its members inherit the roles of every group above it. Auth0 has no nesting.
+- **Roles in Actions.** `event.authorization.roles` lists the user's effective roles for the login, including group roles at any depth and the login organization's roles. `event.authorization.role_assignments` is an extension that says where each role comes from (`source`, `group_id`, `depth`).
+- **Tenant-level grants in organization tokens.** An organization token carries the user's tenant-level permissions and roles as well as that organization's, without a tenant flag.
+- **Effective access.** `GET /users/{id}/effective-permissions` and `/effective-roles` show what a token would carry and why.
+- **Token options.** An optional `groups` claim, and a per-API cap on the `permissions` claim that switches to a `roles` claim above it (never for the Management API).
+
+`GET /users/{id}/roles` and `GET /roles/{id}/users` keep Auth0's meaning and list direct assignments only.
+
+See [Groups & Effective RBAC](/architecture/groups-and-rbac) for how this works and [User Groups](/features/user-groups) for the API.
 
 ### Account Linking
 

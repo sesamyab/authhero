@@ -190,7 +190,7 @@ Every successful SCIM operation writes a `Successful SCIM Operation` (`sscim`) a
 
 ## Limitations
 
-- **Groups hold users only.** Nested groups are not supported.
+- **SCIM groups hold users only.** SCIM can't nest groups. A connection group can still be nested in a tenant group through the Management API, see [Nested groups](./user-groups.md#nested-groups).
 - **A `PUT /Groups/{id}` without `members` leaves the members unchanged** instead of clearing them, so a client that renames a group cannot empty it by accident. Send `"members": []` to clear it. `externalId` cannot be removed from a group, only replaced.
 - **Staged membership changes are eventually consistent.** Until a staged change has been applied, `GET /Groups/{id}` shows the members as they currently are.
 - **Default mapping.** The per-connection `mapping` is stored but the provisioning path currently applies the default mapping; custom attribute maps are a planned enhancement.
