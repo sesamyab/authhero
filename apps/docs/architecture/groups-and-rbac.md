@@ -22,12 +22,12 @@ A user holds a role **directly** (`user_roles`) or **through a group** (`group_r
 
 Groups add four tables. They exist in both the Drizzle (SQLite/D1) and Kysely (MySQL/SQLite) adapters with the same columns.
 
-| Table           | Primary key                                          | Holds                                                                                                                         |
-| --------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `groups`        | `(tenant_id, id)`                                    | The group: `type`, `connection_id`, `name`, `external_id`, `description`, `metadata`, and `parent_id` for nesting             |
-| `user_groups`   | `(tenant_id, user_id, group_id)`                     | Direct memberships. Only users: a nested group is a `parent_id`, never a row here                                             |
-| `group_roles`   | `(tenant_id, group_id, role_id, organization_id)`    | Roles assigned to a group. `organization_id` is `''` for a tenant-level assignment, the organization's id otherwise           |
-| `group_closure` | `(tenant_id, ancestor_id, descendant_id)`            | Transitive closure of `groups.parent_id`, with `depth`. One self-row (depth 0) per group                                      |
+| Table           | Primary key                                       | Holds                                                                                                               |
+| --------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `groups`        | `(tenant_id, id)`                                 | The group: `type`, `connection_id`, `name`, `external_id`, `description`, `metadata`, and `parent_id` for nesting   |
+| `user_groups`   | `(tenant_id, user_id, group_id)`                  | Direct memberships. Only users: a nested group is a `parent_id`, never a row here                                   |
+| `group_roles`   | `(tenant_id, group_id, role_id, organization_id)` | Roles assigned to a group. `organization_id` is `''` for a tenant-level assignment, the organization's id otherwise |
+| `group_closure` | `(tenant_id, ancestor_id, descendant_id)`         | Transitive closure of `groups.parent_id`, with `depth`. One self-row (depth 0) per group                            |
 
 ```mermaid
 erDiagram
@@ -52,12 +52,12 @@ Details worth knowing:
 
 The contract lives in `@authhero/adapter-interfaces` (`adapters/Groups.ts`, `UserGroups.ts`, `GroupRoles.ts`). Everything about groups is **optional** on `DataAdapters`:
 
-| Adapter method                                       | When missing                                                                                   |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `groups`, `userGroups`, `groupRoles`                 | All three are needed. Without them the group routes answer `501` and tokens ignore groups      |
-| `groups.setParent`, `groups.listChildren`            | The nesting routes answer `501`; flat groups keep working                                      |
-| `userGroups.listEffectiveRoles`                      | Roles are resolved by listing per scope and per group (the fallback path below)                |
-| `userGroups.listEffectivePermissions`                | Permissions are resolved with one `rolePermissions` read per distinct role                     |
+| Adapter method                            | When missing                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `groups`, `userGroups`, `groupRoles`      | All three are needed. Without them the group routes answer `501` and tokens ignore groups |
+| `groups.setParent`, `groups.listChildren` | The nesting routes answer `501`; flat groups keep working                                 |
+| `userGroups.listEffectiveRoles`           | Roles are resolved by listing per scope and per group (the fallback path below)           |
+| `userGroups.listEffectivePermissions`     | Permissions are resolved with one `rolePermissions` read per distinct role                |
 
 `listEffectivePermissions` sits on `userGroups` rather than `userPermissions` on purpose: the auth API caches `userPermissions` reads, and this read has to see a role or group change as soon as it is written. A change to groups or their roles therefore applies to the **next** token issued; tokens already issued keep their claims until they expire or are refreshed.
 
@@ -129,11 +129,11 @@ Adapters without those methods take the **fallback**: list direct roles per scop
 
 The rows come back **one per assignment path**: a role held directly and through a group, or through two groups, appears more than once. What each caller does with that differs:
 
-| Resolver                       | Used by                                | Returns                                                                                                    |
-| ------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `resolveUserPermissionNames`   | Token issuance (hot path)              | **Distinct** permission names for one audience. Never expands a row per group × role permission            |
-| `resolveUserRoles`             | Post-login Actions, `effective-roles`  | One row per assignment, with `group_id` and `depth` for inherited ones                                     |
-| `resolveEffectivePermissions`  | `effective-permissions`, roles claim   | One row per source (direct, or `role_id` + `group_id` + `depth`), optionally for one audience              |
+| Resolver                      | Used by                               | Returns                                                                                         |
+| ----------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `resolveUserPermissionNames`  | Token issuance (hot path)             | **Distinct** permission names for one audience. Never expands a row per group × role permission |
+| `resolveUserRoles`            | Post-login Actions, `effective-roles` | One row per assignment, with `group_id` and `depth` for inherited ones                          |
+| `resolveEffectivePermissions` | `effective-permissions`, roles claim  | One row per source (direct, or `role_id` + `group_id` + `depth`), optionally for one audience   |
 
 Audiences compare **exactly**. An adapter on a case-insensitive collation may return rows stored under another spelling of the identifier, so the resolver filters them out again, keeping both paths identical.
 
@@ -159,10 +159,10 @@ The **Management API is exempt** from the cap: it authorizes from the `permissio
 
 Two read-only **AuthHero extensions** answer "what would a token for this user carry, and why" (`routes/management-api/user-effective-authorization.ts`):
 
-| Endpoint                                     | Returns                                                                                                                       |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v2/users/{id}/effective-permissions` | Each permission once, with every `source`: `{type: "direct"}` or `{type: "role", role_id, group_id?, depth?}`                |
-| `GET /api/v2/users/{id}/effective-roles`       | Each role once, with every `source`: `{type: "direct"}` or `{type: "group", group_id, depth}`                               |
+| Endpoint                                       | Returns                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v2/users/{id}/effective-permissions` | Each permission once, with every `source`: `{type: "direct"}` or `{type: "role", role_id, group_id?, depth?}` |
+| `GET /api/v2/users/{id}/effective-roles`       | Each role once, with every `source`: `{type: "direct"}` or `{type: "group", group_id, depth}`                 |
 
 Both take `audience` (exact match; on `effective-roles` it keeps only roles that grant at least one permission on that API), `organization_id` (adds that organization's assignments, as in a token issued for it; membership is **not** checked), and checkpoint pagination (`from`/`take`). They need `read:users`, like the other user reads, and use the same resolver as token issuance, so they can't drift from what tokens contain.
 
@@ -189,14 +189,14 @@ Large membership changes are staged as a durable tenant operation and applied in
 
 Auth0's Groups API creates groups only through inbound SCIM, has no nesting and leaves group roles out of `event.authorization.roles`. AuthHero follows its API and adds:
 
-| Extension                                                  | Where                                                         |
-| ---------------------------------------------------------- | ------------------------------------------------------------- |
-| Tenant groups created and filled through the Management API | `POST /groups`, `PATCH /groups/{id}`, `POST/DELETE /groups/{id}/members` |
-| Nested groups (`parent_id`, `member_type: "group"`)        | `PATCH /groups/{id}`, group ids in `/groups/{id}/members`, `DELETE ?recursive=true` |
-| Group roles (at any depth) in `event.authorization.roles`  | Post-login Actions                                            |
-| `event.authorization.role_assignments` with `group_id`/`depth` | Post-login Actions                                        |
-| Effective-access endpoints                                 | `GET /users/{id}/effective-permissions`, `/effective-roles`   |
-| `groups` claim and permission cap with `roles` fallback    | Resource server options, tenant flag                          |
+| Extension                                                      | Where                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Tenant groups created and filled through the Management API    | `POST /groups`, `PATCH /groups/{id}`, `POST/DELETE /groups/{id}/members`            |
+| Nested groups (`parent_id`, `member_type: "group"`)            | `PATCH /groups/{id}`, group ids in `/groups/{id}/members`, `DELETE ?recursive=true` |
+| Group roles (at any depth) in `event.authorization.roles`      | Post-login Actions                                                                  |
+| `event.authorization.role_assignments` with `group_id`/`depth` | Post-login Actions                                                                  |
+| Effective-access endpoints                                     | `GET /users/{id}/effective-permissions`, `/effective-roles`                         |
+| `groups` claim and permission cap with `roles` fallback        | Resource server options, tenant flag                                                |
 
 ## Code map
 
