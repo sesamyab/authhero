@@ -20,6 +20,12 @@ import { getDefaultUserPicture } from "../../helpers/avatar";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId, withTotals, listResponse } from "./helpers";
+import {
+  checkpointOnlyQuerySchema,
+  groupsWithNextSchema,
+  requireGroupAdapters,
+  toGroupResponse,
+} from "./groups";
 const rolesWithTotalsSchema = withTotals({
   roles: z.array(roleSchema),
 });
@@ -729,6 +735,51 @@ const deleteByIdPermissions = defineRoute({
   },
 });
 
+// Groups the role is assigned to at tenant level (#1883), as Auth0's
+// GET /roles/{id}/groups. Organization assignments are listed under
+// /organizations/{id}/roles/{role_id}/groups.
+const getByIdGroups = defineRoute({
+  route: createRoute({
+    tags: ["roles"],
+    method: "get",
+    path: "/{id}/groups",
+    request: {
+      params: z.object({ id: z.string() }),
+      headers: z.object({ "tenant-id": z.string().optional() }),
+      query: checkpointOnlyQuerySchema,
+    },
+    security: [{ Bearer: ["read:group_roles"] }],
+    responses: {
+      200: {
+        content: { "application/json": { schema: groupsWithNextSchema } },
+        description: "Groups the role is assigned to",
+      },
+    },
+  }),
+  handler: async (ctx) => {
+    const { id } = ctx.req.valid("param");
+    const { from, take } = ctx.req.valid("query");
+    const tenantId = requireTenantId(ctx);
+    const { groupRoles } = requireGroupAdapters(ctx.env.data);
+
+    const role = await ctx.env.data.roles.get(tenantId, id);
+    if (!role) {
+      throw notFound.role();
+    }
+
+    const result = await groupRoles.listGroups(
+      tenantId,
+      id,
+      { from, take: take ?? 50 },
+      "",
+    );
+    return ctx.json({
+      groups: result.groups.map((group) => toGroupResponse(group, tenantId)),
+      next: result.next,
+    });
+  },
+});
+
 export const roleRoutes = new OpenAPIHono<{
   Bindings: Bindings;
   Variables: Variables;
@@ -740,6 +791,7 @@ export const roleRoutes = new OpenAPIHono<{
   deleteById,
   getByIdPermissions,
   getByIdUsers,
+  getByIdGroups,
   postByIdPermissions,
   deleteByIdPermissions,
 ] as const);

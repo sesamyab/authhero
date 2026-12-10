@@ -1,0 +1,249 @@
+import type {
+  DataAdapters,
+  GroupRolesAdapter,
+  RolePermissionList,
+  UserGroupsAdapter,
+} from "@authhero/adapter-interfaces";
+
+/**
+ * Effective roles and permissions of a user at token issuance (#1883).
+ *
+ * A user holds a role directly (`user_roles`) or through one of their groups
+ * (`group_roles`). Every assignment carries an organization scope: `""` for
+ * tenant-level, `"<id>"` for one organization. A token reads the tenant-level
+ * scope always, plus its own organization when it has one, so an
+ * organization assignment never reaches a token for another organization or
+ * for none.
+ *
+ * The adapters resolve this in one statement (`userGroups.listEffectiveRoles`
+ * / `listEffectivePermissions`). Adapters without those methods fall back to
+ * one read per scope and per role, which gives the same result.
+ *
+ * Groups count only when all three group adapters (`groups`, `userGroups`,
+ * `groupRoles`) are configured, the same rule the management API applies.
+ * Otherwise only direct roles and permissions are resolved.
+ */
+
+export interface EffectiveRoleSummary {
+  id: string;
+  name: string;
+  /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
+  organization_id: string;
+  /** The group the role is inherited from; absent for a direct assignment. */
+  group_id?: string;
+}
+
+interface ResolveParams {
+  tenantId: string;
+  userId: string;
+  /** The token's organization, if any. */
+  organizationId?: string;
+}
+
+function tokenScopes(organizationId: string | undefined): string[] {
+  return organizationId ? ["", organizationId] : [""];
+}
+
+// Upper bound on pages read per list in the fallback path, so a broken
+// cursor can't loop forever.
+const MAX_PAGES = 1000;
+
+async function collectPages<T>(
+  fetchPage: (from: string | undefined) => Promise<{
+    items: T[];
+    next?: string;
+  }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  let from: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await fetchPage(from);
+    out.push(...result.items);
+    if (!result.next) break;
+    from = result.next;
+  }
+  return out;
+}
+
+/** The group adapters, or undefined unless all three are configured. */
+function groupAdapters(
+  data: DataAdapters,
+):
+  | { userGroups: UserGroupsAdapter; groupRoles: GroupRolesAdapter }
+  | undefined {
+  const { groups, userGroups, groupRoles } = data;
+  return groups && userGroups && groupRoles
+    ? { userGroups, groupRoles }
+    : undefined;
+}
+
+// Page size for reading a role's permissions in the fallback path.
+const ROLE_PERMISSION_PAGE = 1000;
+
+/** Every permission of a role, across as many pages as it takes. */
+async function listAllRolePermissions(
+  data: DataAdapters,
+  tenantId: string,
+  roleId: string,
+): Promise<RolePermissionList> {
+  const { rolePermissions } = data;
+  if (rolePermissions.listCheckpoint) {
+    const listCheckpoint = rolePermissions.listCheckpoint.bind(rolePermissions);
+    return collectPages(async (from) => {
+      const result = await listCheckpoint(tenantId, roleId, {
+        from,
+        take: ROLE_PERMISSION_PAGE,
+      });
+      return { items: result.permissions, next: result.next };
+    });
+  }
+  const out: RolePermissionList = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const permissions = await rolePermissions.list(tenantId, roleId, {
+      page,
+      per_page: ROLE_PERMISSION_PAGE,
+    });
+    out.push(...permissions);
+    if (permissions.length < ROLE_PERMISSION_PAGE) break;
+  }
+  return out;
+}
+
+/** Fallback: the group-derived roles of a user, read group by group. */
+async function listGroupRoles(
+  data: DataAdapters,
+  { tenantId, userId, organizationId }: ResolveParams,
+): Promise<EffectiveRoleSummary[]> {
+  const adapters = groupAdapters(data);
+  if (!adapters) {
+    return [];
+  }
+  const { userGroups, groupRoles } = adapters;
+  const groups = await collectPages(async (from) => {
+    const result = await userGroups.listGroups(tenantId, userId, {
+      from,
+      take: 100,
+    });
+    return { items: result.groups, next: result.next };
+  });
+  const scopes = tokenScopes(organizationId);
+  const perGroup = await Promise.all(
+    groups.flatMap((group) =>
+      scopes.map(async (scope) => {
+        const roles = await collectPages(async (from) => {
+          const result = await groupRoles.listRoles(
+            tenantId,
+            group.id,
+            { from, take: 100 },
+            scope,
+          );
+          return { items: result.roles, next: result.next };
+        });
+        return roles.map((role) => ({
+          id: role.id,
+          name: role.name,
+          organization_id: scope,
+          group_id: group.id,
+        }));
+      }),
+    ),
+  );
+  return perGroup.flat();
+}
+
+/**
+ * The roles that apply to a user in a token, direct and inherited from
+ * groups. One entry per assignment: a role held through two paths appears
+ * twice.
+ */
+export async function resolveUserRoles(
+  data: DataAdapters,
+  params: ResolveParams,
+): Promise<EffectiveRoleSummary[]> {
+  const { tenantId, userId, organizationId } = params;
+  const userGroups = groupAdapters(data)?.userGroups;
+  if (userGroups?.listEffectiveRoles) {
+    const roles = await userGroups.listEffectiveRoles(
+      tenantId,
+      userId,
+      organizationId,
+    );
+    return roles.map((role) => ({
+      id: role.role_id,
+      name: role.name,
+      organization_id: role.organization_id,
+      ...(role.group_id ? { group_id: role.group_id } : {}),
+    }));
+  }
+
+  const [direct, inherited] = await Promise.all([
+    Promise.all(
+      tokenScopes(organizationId).map(async (scope) =>
+        (await data.userRoles.list(tenantId, userId, undefined, scope)).map(
+          (role) => ({ id: role.id, name: role.name, organization_id: scope }),
+        ),
+      ),
+    ),
+    listGroupRoles(data, params),
+  ]);
+  return [...direct.flat(), ...inherited];
+}
+
+/**
+ * The permission names a user holds for `audience` in a token: direct
+ * `user_permissions` plus the permissions of direct and group roles, all
+ * under the token's scopes. Deduplicated.
+ */
+export async function resolveUserPermissionNames(
+  data: DataAdapters,
+  params: ResolveParams & { audience: string },
+): Promise<string[]> {
+  const { tenantId, userId, organizationId, audience } = params;
+  const userGroups = groupAdapters(data)?.userGroups;
+  if (userGroups?.listEffectivePermissions) {
+    const permissions = await userGroups.listEffectivePermissions(
+      tenantId,
+      userId,
+      { audience, organizationId },
+    );
+    // Audiences compare exactly. An adapter on a case-insensitive collation
+    // may also return rows stored under another spelling; drop them so this
+    // path grants exactly what the per-role path below does.
+    return [
+      ...new Set(
+        permissions
+          .filter((p) => p.resource_server_identifier === audience)
+          .map((p) => p.permission_name),
+      ),
+    ];
+  }
+
+  const names = new Set<string>();
+  const [directPermissions, roles] = await Promise.all([
+    Promise.all(
+      tokenScopes(organizationId).map((scope) =>
+        data.userPermissions.list(tenantId, userId, undefined, scope),
+      ),
+    ),
+    resolveUserRoles(data, params),
+  ]);
+  for (const permission of directPermissions.flat()) {
+    if (permission.resource_server_identifier === audience) {
+      names.add(permission.permission_name);
+    }
+  }
+
+  // One parallel batch over the distinct roles, not a round-trip per role.
+  const roleIds = [...new Set(roles.map((role) => role.id))];
+  const rolePermissionLists = await Promise.all(
+    roleIds.map((roleId) => listAllRolePermissions(data, tenantId, roleId)),
+  );
+  for (const permissions of rolePermissionLists) {
+    for (const permission of permissions) {
+      if (permission.resource_server_identifier === audience) {
+        names.add(permission.permission_name);
+      }
+    }
+  }
+  return [...names];
+}

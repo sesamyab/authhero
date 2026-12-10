@@ -206,6 +206,16 @@ export const MANAGEMENT_API_SCOPES = [
   { description: "Create roles", value: "create:roles" },
   { description: "Delete roles", value: "delete:roles" },
   { description: "Update roles", value: "update:roles" },
+  { description: "Read groups", value: "read:groups" },
+  { description: "Create groups", value: "create:groups" },
+  { description: "Update groups", value: "update:groups" },
+  { description: "Delete groups", value: "delete:groups" },
+  { description: "Read group members", value: "read:group_members" },
+  { description: "Create group members", value: "create:group_members" },
+  { description: "Delete group members", value: "delete:group_members" },
+  { description: "Read group roles", value: "read:group_roles" },
+  { description: "Create group roles", value: "create:group_roles" },
+  { description: "Delete group roles", value: "delete:group_roles" },
   { description: "Read prompts settings", value: "read:prompts" },
   { description: "Update prompts settings", value: "update:prompts" },
   { description: "Read branding settings", value: "read:branding" },
@@ -330,6 +340,22 @@ export const MANAGEMENT_API_SCOPES = [
   {
     description: "Delete organization member roles",
     value: "delete:organization_member_roles",
+  },
+  {
+    description: "Read organization groups",
+    value: "read:organization_groups",
+  },
+  {
+    description: "Create organization group roles",
+    value: "create:organization_group_roles",
+  },
+  {
+    description: "Read organization group roles",
+    value: "read:organization_group_roles",
+  },
+  {
+    description: "Delete organization group roles",
+    value: "delete:organization_group_roles",
   },
   {
     description: "Create organization invitations",

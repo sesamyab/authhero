@@ -217,8 +217,8 @@ The `inexistent_<resource>` codes are: `inexistent_invitation`,
 `inexistent_action_execution`, `inexistent_hook_code`,
 `inexistent_failed_event`, `inexistent_migration_source`,
 `inexistent_proxy_route`, `inexistent_scim_configuration`,
-`inexistent_scim_token`, `inexistent_tenant_operation`, `inexistent_rollout` and
-`inexistent_token_exchange_profile`.
+`inexistent_scim_token`, `inexistent_tenant_operation`, `inexistent_rollout`,
+`inexistent_token_exchange_profile` and `inexistent_group`.
 
 **Behaviour that differs from Auth0:**
 

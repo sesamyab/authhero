@@ -26,10 +26,21 @@ import {
   type GroupUpdate,
   type ListGroupsParams,
   type ListParams,
+  type EffectivePermission,
+  type EffectiveRole,
   type Role,
   type UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
-import { groupRoles, groups, roles, userGroups } from "../schema/sqlite";
+import { unionAll } from "drizzle-orm/sqlite-core";
+import {
+  groupRoles,
+  groups,
+  rolePermissions,
+  roles,
+  userGroups,
+  userPermissions,
+  userRoles,
+} from "../schema/sqlite";
 import {
   isKeysetRequest,
   keysetCondition,
@@ -96,6 +107,14 @@ function scopeCondition(organizationId: string | undefined): SQL | undefined {
   return organizationId === undefined
     ? undefined
     : eq(groupRoles.organization_id, organizationId);
+}
+
+/**
+ * Organization scopes a token reads: tenant-level (`""`) always, plus the
+ * token's organization when it has one.
+ */
+function tokenScopes(organizationId: string | undefined): string[] {
+  return organizationId ? ["", organizationId] : [""];
 }
 
 const groupKeyset = {
@@ -590,6 +609,194 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         length: rows.length,
         total: Number(total?.count ?? 0),
       };
+    },
+
+    // One statement (#1883): direct user_roles plus the group_roles of the
+    // user's groups, both under the token's scopes. The roles join drops
+    // assignments to deleted roles.
+    async listEffectiveRoles(
+      tenantId: string,
+      userId: string,
+      organizationId?: string,
+    ): Promise<EffectiveRole[]> {
+      const scopes = tokenScopes(organizationId);
+      const direct = db
+        .select({
+          role_id: userRoles.role_id,
+          name: roles.name,
+          organization_id: userRoles.organization_id,
+          group_id: sql<string | null>`NULL`.as("group_id"),
+        })
+        .from(userRoles)
+        .innerJoin(
+          roles,
+          and(
+            eq(roles.tenant_id, userRoles.tenant_id),
+            eq(roles.id, userRoles.role_id),
+          ),
+        )
+        .where(
+          and(
+            eq(userRoles.tenant_id, tenantId),
+            eq(userRoles.user_id, userId),
+            inArray(userRoles.organization_id, scopes),
+          ),
+        );
+      const inherited = db
+        .select({
+          role_id: groupRoles.role_id,
+          name: roles.name,
+          organization_id: groupRoles.organization_id,
+          group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+        })
+        .from(userGroups)
+        .innerJoin(
+          groupRoles,
+          and(
+            eq(groupRoles.tenant_id, userGroups.tenant_id),
+            eq(groupRoles.group_id, userGroups.group_id),
+          ),
+        )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
+          ),
+        )
+        .innerJoin(
+          roles,
+          and(
+            eq(roles.tenant_id, groupRoles.tenant_id),
+            eq(roles.id, groupRoles.role_id),
+          ),
+        )
+        .where(
+          and(
+            eq(userGroups.tenant_id, tenantId),
+            eq(userGroups.user_id, userId),
+            inArray(groupRoles.organization_id, scopes),
+          ),
+        );
+      const rows = await unionAll(direct, inherited).all();
+      return rows.map((row) => ({
+        role_id: row.role_id,
+        name: row.name,
+        organization_id: row.organization_id,
+        ...(row.group_id ? { group_id: row.group_id } : {}),
+      }));
+    },
+
+    // One statement (#1883): permissions of direct roles, of group roles and
+    // direct user_permissions, all under the token's scopes and audience.
+    async listEffectivePermissions(
+      tenantId: string,
+      userId: string,
+      { audience, organizationId },
+    ): Promise<EffectivePermission[]> {
+      const scopes = tokenScopes(organizationId);
+      const viaDirectRoles = db
+        .select({
+          resource_server_identifier:
+            rolePermissions.resource_server_identifier,
+          permission_name: rolePermissions.permission_name,
+          role_id: sql<string | null>`${userRoles.role_id}`.as("role_id"),
+          group_id: sql<string | null>`NULL`.as("group_id"),
+        })
+        .from(userRoles)
+        .innerJoin(
+          roles,
+          and(
+            eq(roles.tenant_id, userRoles.tenant_id),
+            eq(roles.id, userRoles.role_id),
+          ),
+        )
+        .innerJoin(
+          rolePermissions,
+          and(
+            eq(rolePermissions.tenant_id, userRoles.tenant_id),
+            eq(rolePermissions.role_id, userRoles.role_id),
+          ),
+        )
+        .where(
+          and(
+            eq(userRoles.tenant_id, tenantId),
+            eq(userRoles.user_id, userId),
+            inArray(userRoles.organization_id, scopes),
+            eq(rolePermissions.resource_server_identifier, audience),
+          ),
+        );
+      const viaGroupRoles = db
+        .select({
+          resource_server_identifier:
+            rolePermissions.resource_server_identifier,
+          permission_name: rolePermissions.permission_name,
+          role_id: sql<string | null>`${groupRoles.role_id}`.as("role_id"),
+          group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+        })
+        .from(userGroups)
+        .innerJoin(
+          groupRoles,
+          and(
+            eq(groupRoles.tenant_id, userGroups.tenant_id),
+            eq(groupRoles.group_id, userGroups.group_id),
+          ),
+        )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
+          ),
+        )
+        .innerJoin(
+          roles,
+          and(
+            eq(roles.tenant_id, groupRoles.tenant_id),
+            eq(roles.id, groupRoles.role_id),
+          ),
+        )
+        .innerJoin(
+          rolePermissions,
+          and(
+            eq(rolePermissions.tenant_id, groupRoles.tenant_id),
+            eq(rolePermissions.role_id, groupRoles.role_id),
+          ),
+        )
+        .where(
+          and(
+            eq(userGroups.tenant_id, tenantId),
+            eq(userGroups.user_id, userId),
+            inArray(groupRoles.organization_id, scopes),
+            eq(rolePermissions.resource_server_identifier, audience),
+          ),
+        );
+      const direct = db
+        .select({
+          resource_server_identifier:
+            userPermissions.resource_server_identifier,
+          permission_name: userPermissions.permission_name,
+          role_id: sql<string | null>`NULL`.as("role_id"),
+          group_id: sql<string | null>`NULL`.as("group_id"),
+        })
+        .from(userPermissions)
+        .where(
+          and(
+            eq(userPermissions.tenant_id, tenantId),
+            eq(userPermissions.user_id, userId),
+            inArray(userPermissions.organization_id, scopes),
+            eq(userPermissions.resource_server_identifier, audience),
+          ),
+        );
+      const rows = await unionAll(viaDirectRoles, viaGroupRoles, direct).all();
+      return rows.map((row) => ({
+        resource_server_identifier: row.resource_server_identifier,
+        permission_name: row.permission_name,
+        ...(row.role_id ? { role_id: row.role_id } : {}),
+        ...(row.group_id ? { group_id: row.group_id } : {}),
+      }));
     },
   };
 }
