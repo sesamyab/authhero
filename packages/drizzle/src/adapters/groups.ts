@@ -1,4 +1,14 @@
-import { and, asc, count, eq, inArray, or, sql, SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  exists,
+  inArray,
+  or,
+  sql,
+  SQL,
+} from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import {
   generateGroupId,
@@ -34,6 +44,8 @@ import type { DrizzleDb } from "./types";
 // on at most 90 ids per delete. All chunks go into one atomic batch.
 const INSERT_CHUNK = 20;
 const DELETE_CHUNK = 90;
+// One bound parameter per member plus four (D1 allows 100 per statement).
+const GUARDED_INSERT_CHUNK = 90;
 
 function chunk<T>(values: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -164,6 +176,49 @@ function memberInserts(
   );
 }
 
+/**
+ * Member inserts that add nothing once the group is gone: each row is selected
+ * from the member list only while the group exists, so a group deleted just
+ * before the batch gets no stray memberships.
+ */
+function guardedMemberInserts(
+  db: DrizzleDb,
+  tenantId: string,
+  groupId: string,
+  userIds: string[],
+) {
+  const now = new Date().toISOString();
+  return chunk([...new Set(userIds)], GUARDED_INSERT_CHUNK).map((ids) => {
+    const memberList = sql.join(
+      ids.map((id) => sql`(${id})`),
+      sql`, `,
+    );
+    return db
+      .insert(userGroups)
+      .select(
+        db
+          .select({
+            tenant_id: sql<string>`${tenantId}`.as("tenant_id"),
+            user_id: sql<string>`member.column1`.as("user_id"),
+            group_id: sql<string>`${groupId}`.as("group_id"),
+            created_at: sql<string>`${now}`.as("created_at"),
+          })
+          .from(sql`(values ${memberList}) as member`)
+          .where(
+            exists(
+              db
+                .select({ id: groups.id })
+                .from(groups)
+                .where(
+                  and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)),
+                ),
+            ),
+          ),
+      )
+      .onConflictDoNothing();
+  });
+}
+
 function memberDeletes(
   db: DrizzleDb,
   tenantId: string,
@@ -207,30 +262,28 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       return groupFromRow(row);
     },
 
-    // One atomic batch: member removals, additions, then the group update.
-    // Existence is checked before the batch (D1 cannot branch inside one).
+    // One atomic batch: the group update, member removals, then additions.
+    // D1 cannot branch inside a batch, so the additions are guarded by the
+    // group's existence and the update's result tells whether it was there.
     async updateWithMembers(
       tenantId: string,
       groupId: string,
       updates: GroupUpdate,
       members: GroupMemberChanges,
     ): Promise<boolean> {
-      const existing = await db
-        .select({ id: groups.id })
-        .from(groups)
-        .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
-        .get();
-      if (!existing) return false;
-      const statements = toStatementList<AtomicStatementList[number]>([
-        ...memberDeletes(db, tenantId, groupId, members.remove ?? []),
-        ...memberInserts(db, tenantId, groupId, members.add ?? []),
-        db
-          .update(groups)
-          .set(groupUpdateValues(updates))
-          .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId))),
-      ]);
-      if (statements) await withConflict(() => runAtomic(db, statements));
-      return true;
+      const results = await withConflict(() =>
+        runAtomic(db, [
+          db
+            .update(groups)
+            .set(groupUpdateValues(updates))
+            .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
+            .returning({ id: groups.id }),
+          ...memberDeletes(db, tenantId, groupId, members.remove ?? []),
+          ...guardedMemberInserts(db, tenantId, groupId, members.add ?? []),
+        ]),
+      );
+      const updated = results[0];
+      return Array.isArray(updated) && updated.length > 0;
     },
 
     async get(tenantId: string, groupId: string): Promise<Group | null> {
