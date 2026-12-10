@@ -10,17 +10,19 @@ import { Database } from "../../src/db";
  * `groups` is a reserved word in MySQL 8; Kysely quotes identifiers.
  */
 
-// MySQL has no `CREATE INDEX IF NOT EXISTS`, so tolerate "duplicate key name"
-// (errno 1061) / SQLite's "already exists" instead.
+// MySQL has no `CREATE INDEX IF NOT EXISTS`, so tolerate an index that is
+// already there: MySQL's ER_DUP_KEYNAME (errno 1061, "Duplicate key name") or
+// SQLite's "index ... already exists". Anything else, such as duplicate data
+// blocking a unique index, fails the migration.
 function isDuplicateIndexError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   if ("errno" in error && error.errno === 1061) return true;
+  if ("code" in error && error.code === "ER_DUP_KEYNAME") return true;
   if (!(error instanceof Error)) return false;
   const message = error.message.toLowerCase();
   return (
-    message.includes("1061") ||
     message.includes("duplicate key name") ||
-    message.includes("already exists")
+    /\bindex \S+ already exists\b/.test(message)
   );
 }
 
@@ -44,13 +46,18 @@ async function safeCreateIndex(
   }
 }
 
-// `VERSION()` exists on MySQL and not on SQLite.
+// `VERSION()` exists on MySQL and not on SQLite. Only SQLite's "no such
+// function" answer means SQLite; any other failure of the probe is rethrown,
+// so a transient error cannot pick the SQLite column types on MySQL.
 async function isMysql(db: Kysely<Database>): Promise<boolean> {
   try {
     await sql`SELECT VERSION()`.execute(db);
     return true;
-  } catch {
-    return false;
+  } catch (error: unknown) {
+    if (error instanceof Error && /no such function/i.test(error.message)) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -61,11 +68,13 @@ export async function up(db: Kysely<Database>): Promise<void> {
   // names differing only by case would collide on the unique indexes, and an
   // exact lookup could return the other spelling. Exact names also mean an
   // IdP that pushes "Eng" and "eng" as separate SCIM groups is not rejected.
-  // Search (`q`) lowercases both sides, so it stays case-insensitive.
+  // `search` lowercases both sides, so it stays case-insensitive.
+  // utf8mb4_0900_bin (MySQL 8.0.17+) is NO PAD, so trailing spaces count too;
+  // utf8mb4_bin would treat "Eng" and "Eng " as equal.
   const mysql = await isMysql(db);
   const exactVarchar = (length: number) =>
     mysql
-      ? sql`varchar(${sql.raw(String(length))}) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`
+      ? sql`varchar(${sql.raw(String(length))}) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`
       : sql`varchar(${sql.raw(String(length))})`;
 
   await db.schema
@@ -80,7 +89,7 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("external_id", exactVarchar(256))
     .addColumn("name", exactVarchar(128), (col) => col.notNull())
     .addColumn("description", sql`varchar(255)`)
-    .addColumn("metadata", sql`varchar(4096)`)
+    .addColumn("metadata", sql`text`)
     .addColumn("parent_id", sql`varchar(26)`)
     .addColumn("created_at", sql`varchar(35)`, (col) => col.notNull())
     .addColumn("updated_at", sql`varchar(35)`, (col) => col.notNull())
@@ -105,7 +114,8 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .createTable("user_groups")
     .ifNotExists()
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
-    .addColumn("user_id", sql`varchar(191)`, (col) => col.notNull())
+    // As wide as users.user_id, so every stored user can be a member.
+    .addColumn("user_id", sql`varchar(255)`, (col) => col.notNull())
     .addColumn("group_id", sql`varchar(26)`, (col) => col.notNull())
     .addColumn("created_at", sql`varchar(35)`, (col) => col.notNull())
     .addPrimaryKeyConstraint("user_groups_pk", [
