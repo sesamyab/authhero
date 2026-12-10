@@ -378,7 +378,7 @@ export async function runAtomic(
 }
 
 /** A write statement that returns no rows (no RETURNING). */
-type WriteStatement = SqliteBatchItem & { run: () => unknown };
+export type WriteStatement = SqliteBatchItem & { run: () => unknown };
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return (

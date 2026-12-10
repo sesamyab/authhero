@@ -266,6 +266,36 @@ describe("group writes on a driver without batch()", () => {
     },
   );
 
+  it("keeps a direct write that ran while a group move failed", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    const a = await groups.create("t1", { name: "A" });
+    const b = await groups.create("t1", { name: "B" });
+    await groups.setParent!("t1", b.id, a.id);
+
+    // As above, for a move: its guards and closure writes are one
+    // transaction, which a cycle fails and rolls back.
+    let direct: Promise<string> | undefined;
+    const run = db.run.bind(db);
+    Object.assign(db, {
+      run: (query: Parameters<typeof run>[0]) => {
+        direct ??= Promise.resolve().then(
+          async () => (await data.roles.create("t1", { name: "R" })).id,
+        );
+        return run(query);
+      },
+    });
+
+    await expect(groups.setParent!("t1", a.id, b.id)).rejects.toMatchObject({
+      status: 400,
+    });
+    const roleId = await direct;
+    expect(roleId).toBeDefined();
+    expect(await data.roles.get("t1", roleId!)).not.toBeNull();
+    expect((await groups.get("t1", a.id))?.parent_id).toBeUndefined();
+  });
+
   it("keeps a direct write that ran while a single-statement group write failed", async () => {
     const { data, db } = getTestServer();
     await data.tenants.create({ id: "t1", name: "Tenant 1" });

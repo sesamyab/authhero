@@ -7,7 +7,12 @@ import {
   type SetGroupParentOptions,
 } from "@authhero/adapter-interfaces";
 import { groupClosure, groupRoles, groups, userGroups } from "../schema/sqlite";
-import { runAtomic, type AtomicStatementList } from "./atomic";
+import {
+  runAtomic,
+  runAtomicWrites,
+  type AtomicStatementList,
+  type WriteStatement,
+} from "./atomic";
 import type { DrizzleDb } from "./types";
 
 /**
@@ -15,7 +20,9 @@ import type { DrizzleDb } from "./types";
  *
  * `groups.parent_id` is the source of truth; `group_closure` holds every
  * (ancestor, descendant) pair with its distance, including a depth-0
- * self-row per group. Every change is one `runAtomic` call (a D1 `batch()`),
+ * self-row per group. Every change is one atomic call (a D1 `batch()`; a
+ * move goes through `runAtomicWrites`, so on better-sqlite3 its transaction
+ * never yields and a failed move can't roll back another request's write),
  * and every statement in it reads the current state rather than values read
  * earlier, so the batch is correct however requests interleave.
  *
@@ -183,7 +190,7 @@ export async function setGroupParent(
   const maxDepth = resolveGroupMaxDepth(options.maxDepth);
   const now = new Date().toISOString();
 
-  const statements: AtomicStatementList = [
+  const statements: [WriteStatement, ...WriteStatement[]] = [
     guard(db, sql`NOT ${groupExists(tenantId, groupId)}`),
   ];
   if (options.ifParentId !== undefined) {
@@ -248,7 +255,7 @@ export async function setGroupParent(
   );
 
   try {
-    await runAtomic(db, statements);
+    await runAtomicWrites(db, statements);
   } catch (error) {
     const outcome = await diagnoseMove(
       db,
