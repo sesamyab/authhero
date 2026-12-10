@@ -377,18 +377,13 @@ async function buildEmailContext(
 /**
  * The logo URL an email may show, or "" for none (the template then shows
  * only the tenant name). A mail client has no base URL to resolve a relative
- * path against, so only absolute http(s) URLs are kept. The built-in AuthHero
- * logo is dropped too, even when a branding read fills it in or it was made
- * absolute: it is an SVG, which Gmail and Outlook don't render.
+ * path against, so only absolute http(s) URLs are kept. That also drops the
+ * built-in AuthHero logo when a branding read fills it in: it is a relative
+ * path on the auth server, and an SVG, which Gmail and Outlook don't render.
  */
 export function emailLogoUrl(logoUrl: string | null | undefined): string {
   const url = logoUrl?.trim();
-  if (!url || !/^https?:\/\//i.test(url)) return "";
-  try {
-    if (new URL(url).pathname === DEFAULT_BRANDING.logo_url) return "";
-  } catch {
-    return "";
-  }
+  if (!url || !/^https?:\/\/[^/\s]/i.test(url)) return "";
   return url;
 }
 
@@ -1333,7 +1328,8 @@ export async function sendTestEmail(
       support_url: tenant.support_url || null,
     },
     branding: {
-      logo,
+      // null, not "": an empty string is truthy in Liquid.
+      logo: logo || null,
       primary_color: buttonColor,
       button_text_color: "#ffffff",
       button_border_radius: "4px",

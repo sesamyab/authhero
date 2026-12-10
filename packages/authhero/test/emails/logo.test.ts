@@ -10,6 +10,7 @@ import {
   sendResetPassword,
   sendResetPasswordCode,
   sendSignupValidateEmailAddress,
+  sendTestEmail,
   sendValidateEmailAddress,
 } from "../../src/emails";
 import { DEFAULT_BRANDING } from "../../src/constants/defaultBranding";
@@ -34,9 +35,11 @@ describe("emailLogoUrl", () => {
 
   it("treats the built-in AuthHero logo as no logo", () => {
     expect(emailLogoUrl(DEFAULT_BRANDING.logo_url)).toBe("");
-    expect(
-      emailLogoUrl(`https://auth.example.com${DEFAULT_BRANDING.logo_url}`),
-    ).toBe("");
+  });
+
+  it("keeps a tenant logo whose path matches the built-in one", () => {
+    const url = `https://cdn.example.com${DEFAULT_BRANDING.logo_url}`;
+    expect(emailLogoUrl(url)).toBe(url);
   });
 
   it("treats relative and non-http URLs as no logo", () => {
@@ -82,13 +85,19 @@ describe("email logo", () => {
     "verify email by link": () => sendValidateEmailAddress(ctx, user),
     "verify email by code": () =>
       sendEmailVerificationCode(ctx, user, "123456"),
-    "signup verify email": () => sendSignupValidateEmailAddress(ctx, user),
+    "signup verify email": () =>
+      sendSignupValidateEmailAddress(ctx, user.email, "123456", "state"),
     invitation: () =>
       sendInvitation(ctx, {
         to: "user@example.com",
         invitationUrl: "https://example.com/invite",
         organizationName: "Acme",
         ttlSec: 3600,
+      }),
+    "send test": () =>
+      sendTestEmail(ctx, {
+        to: "user@example.com",
+        templateName: "reset_email_by_code",
       }),
   };
 
@@ -116,6 +125,18 @@ describe("email logo", () => {
     expect(emails).toHaveLength(1);
     return emails[0]!;
   };
+
+  it("escapes the tenant name in the header", async () => {
+    await testServer.env.data.tenants.update("tenantId", {
+      friendly_name: "Acme <Partners>",
+    });
+
+    await sendResetPasswordCode(ctx, "user@example.com", "123456");
+
+    const email = lastEmail();
+    expect(email.html).toContain("Acme &lt;Partners&gt;");
+    expect(email.html).not.toContain("<Partners>");
+  });
 
   for (const [name, send] of Object.entries(senders)) {
     describe(name, () => {

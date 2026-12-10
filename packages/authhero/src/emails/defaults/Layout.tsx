@@ -35,13 +35,13 @@ export function Layout({ preview, children }: LayoutProps) {
               {`{% if branding.logo %}`}
               <Img
                 src={"{{ branding.logo }}"}
-                alt={"{{ tenant.friendly_name }}"}
+                alt={"{{ tenant.friendly_name | escape }}"}
                 width={140}
                 className="mx-auto"
               />
               {`{% else %}`}
               <Text className="m-0 text-zinc-900 text-[20px] font-semibold">
-                {"{{ tenant.friendly_name }}"}
+                {"{{ tenant.friendly_name | escape }}"}
               </Text>
               {`{% endif %}`}
             </Section>
