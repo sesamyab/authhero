@@ -12,6 +12,7 @@ import { getLoginPath, isIdentifierFirstLogin } from "./types";
 import { escapeHtml } from "../sanitization-utils";
 import { createTranslation } from "../../../i18n";
 import { loginWithPassword } from "../../../authentication-flows/password";
+import { isSelfServiceChangePasswordDisabled } from "../../../helpers/database-connection-scope";
 import { AuthError } from "../../../types/AuthError";
 import { userExistsByEmail } from "../../../helpers/users";
 import { validateSignupEmail } from "../../../hooks";
@@ -98,17 +99,25 @@ export async function enterPasswordScreen(
       order: 0,
       messages: passwordMessages,
     },
-    // Forgot password link (between password and submit)
-    {
-      id: "forgot-password-link",
-      type: "RICH_TEXT",
-      category: "BLOCK",
-      visible: true,
-      config: {
-        content: `<div class="forgot-password-link"><a href="${routePrefix}/reset-password/request?state=${encodeURIComponent(state)}">${m.forgotPasswordText()}</a></div>`,
-      },
-      order: 1,
-    } as FormNodeComponent,
+    // Forgot password link (between password and submit), hidden with
+    // Auth0's disable_self_service_change_password
+    ...(isSelfServiceChangePasswordDisabled(
+      context.client,
+      context.ctx.var.loginSession?.authParams.connection,
+    )
+      ? []
+      : [
+          {
+            id: "forgot-password-link",
+            type: "RICH_TEXT",
+            category: "BLOCK",
+            visible: true,
+            config: {
+              content: `<div class="forgot-password-link"><a href="${routePrefix}/reset-password/request?state=${encodeURIComponent(state)}">${m.forgotPasswordText()}</a></div>`,
+            },
+            order: 1,
+          } as FormNodeComponent,
+        ]),
     // Submit button
     {
       id: "submit",

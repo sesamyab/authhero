@@ -1,6 +1,7 @@
 import type { FC } from "hono/jsx";
 import { Theme, Branding } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
+import { isSelfServiceChangePasswordDisabled } from "../helpers/database-connection-scope";
 import i18next from "i18next";
 import cn from "classnames";
 import Card, {
@@ -33,9 +34,11 @@ const LoginForm: FC<LoginFormProps> = ({
   branding,
   state,
   email,
+  client,
   className,
   showCodeOption = true,
 }) => {
+  const showForgotPassword = !isSelfServiceChangePasswordDisabled(client);
   // Extract theme and branding colors (theme overrides branding)
   const primaryColor =
     theme?.colors?.primary_button || branding?.colors?.primary || "#0066cc";
@@ -183,15 +186,17 @@ const LoginForm: FC<LoginFormProps> = ({
               </Button>
 
               {/* Forgot password link */}
-              <div className="text-center">
-                <a
-                  href={`/u/forgot-password?state=${encodeURIComponent(state)}`}
-                  className="text-sm hover:underline focus:outline-none focus:ring-2 focus:ring-offset-2 transition-colors"
-                  style={linkStyle}
-                >
-                  {i18next.t("forgot_password_link", "Forgot password?")}
-                </a>
-              </div>
+              {showForgotPassword && (
+                <div className="text-center">
+                  <a
+                    href={`/u/forgot-password?state=${encodeURIComponent(state)}`}
+                    className="text-sm hover:underline focus:outline-none focus:ring-2 focus:ring-offset-2 transition-colors"
+                    style={linkStyle}
+                  >
+                    {i18next.t("forgot_password_link", "Forgot password?")}
+                  </a>
+                </div>
+              )}
             </div>
           </form>
 

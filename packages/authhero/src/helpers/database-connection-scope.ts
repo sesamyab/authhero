@@ -8,6 +8,42 @@ import {
 import { JSONHTTPException } from "../errors/json-http-exception";
 
 /**
+ * True for a database connection with `options.non_interactive` set. Its users
+ * are created and managed by server-side flows (custom token exchange,
+ * actions, the Management API) and signed in through session transfer; it is
+ * never offered for password login, signup or password reset.
+ */
+export function isNonInteractiveConnection(
+  connection: Pick<Connection, "strategy"> & {
+    options?: { non_interactive?: boolean };
+  },
+): boolean {
+  return (
+    isDatabaseConnectionStrategy(connection.strategy) &&
+    connection.options?.non_interactive === true
+  );
+}
+
+/**
+ * True when `user` was written with the name of one of the tenant's
+ * non-interactive database connections. Interactive password flows (login,
+ * reset, change) skip such users even when an unscoped lookup returns them.
+ */
+export async function isUserInNonInteractiveConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  user: { connection?: string },
+): Promise<boolean> {
+  if (!user.connection) return false;
+  const all = await listAllTenantConnections(connections, tenant_id);
+  return all.some(
+    (connection) =>
+      connection.name === user.connection &&
+      isNonInteractiveConnection(connection),
+  );
+}
+
+/**
  * Scopes a database-user lookup to one database connection (#1702).
  *
  * Every database connection stores its users under the same `auth0` (or
@@ -175,6 +211,26 @@ export function resolveClientDatabaseConnectionName(
     resolveClientDatabaseConnection(client, requested)?.name ??
     Strategy.USERNAME_PASSWORD
   );
+}
+
+/**
+ * Whether the database connection a login for `client` targets has Auth0's
+ * `disable_self_service_change_password` set, in which case no "Forgot
+ * password" link is shown. A requested name the client doesn't enable counts
+ * as disabled: the login itself is rejected for it.
+ */
+export function isSelfServiceChangePasswordDisabled(
+  client: { connections: Connection[] },
+  requested?: string,
+): boolean {
+  try {
+    return (
+      resolveClientDatabaseConnection(client, requested)?.options
+        ?.disable_self_service_change_password === true
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** A request named a connection that isn't a database connection of the client. */

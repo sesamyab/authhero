@@ -13,7 +13,10 @@ import { Bindings } from "../types";
 import { getUniversalLoginUrl } from "../variables";
 import { isCimdClientId, resolveCimdClient } from "./cimd";
 import { SsrfFetchOptions } from "../utils/ssrf-fetch";
-import { orderFallbackDatabaseConnections } from "./database-connection-scope";
+import {
+  isNonInteractiveConnection,
+  orderFallbackDatabaseConnections,
+} from "./database-connection-scope";
 
 /**
  * EnrichedClient combines a Client with its associated Tenant and Connections.
@@ -29,10 +32,15 @@ export const enrichedClientSchema = clientSchema.extend({
 
 // `connections` are the adapter's connections, internal fields included (the
 // login flow reads `self_service` from them), not just the API schema's shape.
+//
+// `connections` is the list the login flows offer: it never holds `external`
+// or non-interactive database connections. `non_interactive_connections` holds
+// the non-interactive database connections enabled on the client; session
+// transfer accepts users from them, nothing else offers them.
 export type EnrichedClient = Omit<
   z.infer<typeof enrichedClientSchema>,
   "connections"
-> & { connections: Connection[] };
+> & { connections: Connection[]; non_interactive_connections?: Connection[] };
 
 type ClientLike = {
   callbacks?: string[];
@@ -105,8 +113,13 @@ function enrichClient(
     tenant,
     // `external` connections only namespace users created by actions
     // (issue #1802). They are never a way to log in, so login screens and
-    // `/authorize?connection=` must not see them even when enabled.
-    connections: connections.filter((c) => c.strategy !== Strategy.EXTERNAL),
+    // `/authorize?connection=` must not see them even when enabled. The same
+    // goes for non-interactive database connections, whose users come from
+    // server-side flows only.
+    connections: connections.filter(
+      (c) => c.strategy !== Strategy.EXTERNAL && !isNonInteractiveConnection(c),
+    ),
+    non_interactive_connections: connections.filter(isNonInteractiveConnection),
   };
 }
 

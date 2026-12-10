@@ -1224,14 +1224,17 @@ describe("session transfer tokens", () => {
       // and only then (Auth0's exact-connection rule).
       const CTE_USER = "auth0|cte-user";
 
-      async function setupWithCteUser(receiverConnections: string[]) {
+      async function setupWithCteUser(
+        receiverConnections: string[],
+        options: Record<string, unknown> = {},
+      ) {
         const server = await setup();
         const { data } = server.env;
         await data.connections.create(TENANT, {
           id: "cte-users",
           name: "cte-users",
           strategy: "auth0",
-          options: {},
+          options,
         });
         await data.users.create(TENANT, {
           user_id: CTE_USER,
@@ -1254,6 +1257,21 @@ describe("session transfer tokens", () => {
           "Username-Password-Authentication",
           "cte-users",
         ]);
+        const { token } = await mint(server, {
+          refreshToken: { user_id: CTE_USER },
+        });
+
+        expectLoggedIn(
+          await authorize(server, { session_transfer_token: token }),
+        );
+        expect(await warnings(server)).toEqual([]);
+      });
+
+      it("is accepted by a receiver that enables a non-interactive connection", async () => {
+        const server = await setupWithCteUser(
+          ["Username-Password-Authentication", "cte-users"],
+          { non_interactive: true },
+        );
         const { token } = await mint(server, {
           refreshToken: { user_id: CTE_USER },
         });

@@ -14,7 +14,10 @@ import { initJSXRoute } from "./common";
 import ResetPasswordPage from "../../components/ResetPasswordPage";
 import MessagePage from "../../components/MessagePage";
 import { getUsernamePasswordUser } from "../../utils/username-password-provider";
-import { resolveClientDatabaseConnectionName } from "../../helpers/database-connection-scope";
+import {
+  isUserInNonInteractiveConnection,
+  resolveClientDatabaseConnectionName,
+} from "../../helpers/database-connection-scope";
 import {
   recordPasswordReset,
   recordPasswordResetCompletion,
@@ -212,6 +215,17 @@ const postRoot = defineRoute({
         loginSession.state || LoginSessionState.PENDING,
         LoginSessionEventType.PASSWORD_RESET_COMPLETED,
         { stateData: readLoginSessionData(loginSession.state_data) },
+      )
+    ) {
+      return renderCodeExpired();
+    }
+
+    // Users of a non-interactive connection never get a password.
+    if (
+      await isUserInNonInteractiveConnection(
+        env.data.connections,
+        client.tenant.id,
+        user,
       )
     ) {
       return renderCodeExpired();

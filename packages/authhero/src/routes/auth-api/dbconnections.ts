@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { AuthParams, LogTypes, Strategy } from "@authhero/adapter-interfaces";
+import { JSONHTTPException } from "../../errors/json-http-exception";
 import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
 import {
@@ -22,6 +23,8 @@ import { setTenantId } from "../../helpers/set-tenant-id";
 import { getEnrichedClient } from "../../helpers/client";
 import { cimdTenantHint } from "../../helpers/cimd";
 import {
+  databaseConnectionNotEnabled,
+  isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../helpers/database-connection-scope";
@@ -83,6 +86,14 @@ const postSignup = defineRoute({
       client,
       connection,
     );
+    // A client whose only database connections are non-interactive has no
+    // connection to sign up into.
+    if (
+      !resolveClientDatabaseConnection(client, connection) &&
+      client.non_interactive_connections?.length
+    ) {
+      throw databaseConnectionNotEnabled(connection);
+    }
 
     // Validate password against connection policy
     const policy = await getPasswordPolicy(
@@ -212,6 +223,14 @@ const postChangePassword = defineRoute({
       client,
       connection,
     );
+    // Auth0's `disable_self_service_change_password`.
+    if (databaseConnection?.options?.disable_self_service_change_password) {
+      throw new JSONHTTPException(400, {
+        error: "invalid_request",
+        error_description:
+          "Self-service password change is disabled for this connection.",
+      });
+    }
     const connectionName =
       databaseConnection?.name ?? Strategy.USERNAME_PASSWORD;
     const existingUser = await getUsernamePasswordUser({
@@ -221,7 +240,14 @@ const postChangePassword = defineRoute({
       connection: connectionName,
     });
 
-    if (!existingUser) {
+    if (
+      !existingUser ||
+      (await isUserInNonInteractiveConnection(
+        ctx.env.data.connections,
+        client.tenant.id,
+        existingUser,
+      ))
+    ) {
       // To prevent account enumeration, respond with a generic message
       return ctx.html(
         "If an account with that email exists, we've sent instructions to reset your password.",

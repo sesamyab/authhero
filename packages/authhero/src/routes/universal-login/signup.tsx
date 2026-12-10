@@ -16,6 +16,7 @@ import {
   resolveUsernamePasswordProvider,
 } from "../../utils/username-password-provider";
 import {
+  databaseConnectionNotEnabled,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../helpers/database-connection-scope";
@@ -153,6 +154,13 @@ const postRoot = defineRoute({
         loginSession.authParams.connection,
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
+      // A client whose only database connections are non-interactive has no
+      // connection to sign up into.
+      if (!passwordConnection && client.non_interactive_connections?.length) {
+        throw databaseConnectionNotEnabled(
+          loginSession.authParams.connection ?? connection,
+        );
+      }
       ctx.set("connection", connection);
 
       if (loginParams.password !== loginParams["re-enter-password"]) {

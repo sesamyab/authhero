@@ -10,7 +10,10 @@ import { LoginSessionState, LogTypes } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import bcryptjs from "bcryptjs";
 import { getUsernamePasswordUser } from "../../../utils/username-password-provider";
-import { resolveClientDatabaseConnectionName } from "../../../helpers/database-connection-scope";
+import {
+  isUserInNonInteractiveConnection,
+  resolveClientDatabaseConnectionName,
+} from "../../../helpers/database-connection-scope";
 import {
   recordPasswordReset,
   recordPasswordResetCompletion,
@@ -114,6 +117,17 @@ export async function executePasswordReset(params: {
     });
   } catch (policyError: unknown) {
     return { error: "password_policy", field: "password", policyError };
+  }
+
+  // Users of a non-interactive connection never get a password.
+  if (
+    await isUserInNonInteractiveConnection(
+      env.data.connections,
+      client.tenant.id,
+      user,
+    )
+  ) {
+    return { error: "code_expired", field: "code" };
   }
 
   // Validate the reset code

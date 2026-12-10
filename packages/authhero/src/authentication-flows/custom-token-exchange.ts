@@ -923,6 +923,11 @@ async function findOrCreateConnectionUser(
 
   if (!params.create) return null;
 
+  // Token exchange is a server-side creation: the connection's public signup
+  // settings (`disable_signup`, `non_interactive`) don't apply, as in Auth0.
+  // The validate-registration and pre-registration hooks still run.
+  const previousServerSideCreation = ctx.var.is_server_side_user_creation;
+  ctx.set("is_server_side_user_creation", true);
   try {
     return await ctx.env.data.users.create(tenantId, {
       user_id: userId,
@@ -944,7 +949,7 @@ async function findOrCreateConnectionUser(
     });
   } catch (error) {
     // A concurrent exchange for the same subject created the user first.
-    if (!isUniqueConstraintError(error)) throw error;
+    if (!isUniqueConstraintError(error)) throw toOAuthError(error);
     const winner = await ctx.env.data.users.get(tenantId, userId);
     if (!winner) {
       // The conflict is on unique_email_provider / unique_username_provider:
@@ -961,5 +966,35 @@ async function findOrCreateConnectionUser(
     }
     assertInConnection(winner);
     return winner;
+  } finally {
+    ctx.set("is_server_side_user_creation", previousServerSideCreation);
   }
+}
+
+/**
+ * A registration hook, action or webhook that refuses the new user answers
+ * with `{ message }`. The token endpoint answers with an OAuth error body
+ * instead, as it does for `api.access.deny`.
+ */
+function toOAuthError(error: unknown): unknown {
+  if (!(error instanceof HTTPException) || error.status >= 500) return error;
+  let body: unknown;
+  try {
+    body = JSON.parse(error.message);
+  } catch {
+    body = undefined;
+  }
+  if (isRecord(body) && typeof body.error === "string") return error;
+  const description =
+    isRecord(body) && typeof body.message === "string"
+      ? body.message
+      : error.message || "User creation was denied";
+  return new JSONHTTPException(400, {
+    error: "access_denied",
+    error_description: description,
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

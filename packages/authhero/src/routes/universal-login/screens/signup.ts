@@ -25,6 +25,7 @@ import {
   resolveUsernamePasswordProvider,
 } from "../../../utils/username-password-provider";
 import {
+  databaseConnectionNotEnabled,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../../helpers/database-connection-scope";
@@ -742,6 +743,13 @@ export const signupScreenDefinition: ScreenDefinition = {
         context.ctx.var.loginSession?.authParams.connection,
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
+      // A client whose only database connections are non-interactive has no
+      // connection to sign up into.
+      if (!passwordConnection && client.non_interactive_connections?.length) {
+        throw databaseConnectionNotEnabled(
+          context.ctx.var.loginSession?.authParams.connection ?? connection,
+        );
+      }
 
       // Validate password against connection policy
       const policy = await getPasswordPolicy(

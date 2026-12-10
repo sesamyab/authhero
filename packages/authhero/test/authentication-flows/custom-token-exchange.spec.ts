@@ -1397,3 +1397,143 @@ describe("standard token exchange routing", () => {
     expect(body.error_description).toContain("organization");
   });
 });
+
+describe("custom token exchange into a connection without public signup", () => {
+  async function setupConnection(
+    options: Record<string, unknown>,
+    clientConnections?: string[],
+    serverOptions: Parameters<typeof getTestServer>[0] = {},
+  ) {
+    const server = await getTestServer(serverOptions);
+    const keypair = await generateKeypair();
+    await seedClient(server.env);
+    await server.env.data.connections.create(TENANT_ID, {
+      id: EXCHANGE_CONNECTION,
+      name: EXCHANGE_CONNECTION,
+      strategy: "auth0",
+      options,
+    });
+    if (clientConnections) {
+      await server.env.data.clientConnections.updateByClient(
+        TENANT_ID,
+        CLIENT_ID,
+        clientConnections,
+      );
+    }
+    await seedJwtProfile(server.env, keypair, {
+      user_mapping: {
+        type: "connection",
+        connection: EXCHANGE_CONNECTION,
+        create_if_not_exists: true,
+      },
+    });
+    return { ...server, keypair };
+  }
+
+  const connectionLists: [string, string[] | undefined][] = [
+    ["has no explicit connection list", undefined],
+    ["enables the connection", [PASSWORD_CONNECTION, EXCHANGE_CONNECTION]],
+    ["doesn't enable the connection", [PASSWORD_CONNECTION]],
+  ];
+
+  describe.each([
+    ["disable_signup", { disable_signup: true }],
+    ["non_interactive", { non_interactive: true }],
+    [
+      "disable_signup and non_interactive",
+      { disable_signup: true, non_interactive: true },
+    ],
+  ])("with %s", (_label, options) => {
+    it.each(connectionLists)(
+      "creates the user when the exchange client %s",
+      async (_list, clientConnections) => {
+        const { oauthApp, env, keypair } = await setupConnection(
+          options,
+          clientConnections,
+        );
+
+        const { status, body } = await exchange(oauthApp, env, {
+          subject_token: await signSubjectToken(keypair, {
+            sub: "acme-90",
+            email: "acme90@acme.test",
+          }),
+        });
+
+        expect(status).toBe(200);
+        expect(parseJWT(body.access_token!)?.payload.sub).toBe("auth0|acme-90");
+        const user = await env.data.users.get(TENANT_ID, "auth0|acme-90");
+        expect(user?.connection).toBe(EXCHANGE_CONNECTION);
+      },
+    );
+  });
+
+  it("creates the user through setUserByConnection in a non-interactive connection", async () => {
+    const server = await getTestServer({
+      codeExecutor: new LocalCodeExecutor(),
+    });
+    const { env, oauthApp } = server;
+    await seedClient(env);
+    await env.data.connections.create(TENANT_ID, {
+      id: EXCHANGE_CONNECTION,
+      name: EXCHANGE_CONNECTION,
+      strategy: "auth0",
+      options: { non_interactive: true, disable_signup: true },
+    });
+    await env.data.clientConnections.updateByClient(TENANT_ID, CLIENT_ID, [
+      EXCHANGE_CONNECTION,
+    ]);
+    const action = await env.data.actions.create(TENANT_ID, {
+      name: "acme-exchange",
+      code: `
+        exports.onExecuteCustomTokenExchange = async (event, api) => {
+          api.authentication.setUserByConnection(
+            ${JSON.stringify(EXCHANGE_CONNECTION)},
+            { user_id: "ext-91", email: "ext91@acme.test" },
+            { creationBehavior: "create_if_not_exists", updateBehavior: "none" },
+          );
+        };
+      `,
+      supported_triggers: [{ id: "custom-token-exchange", version: "v1" }],
+    });
+    await env.data.tokenExchangeProfiles!.create(TENANT_ID, {
+      name: "Acme via action",
+      subject_token_type: SUBJECT_TOKEN_TYPE,
+      type: "custom_authentication",
+      action_id: action.id,
+    });
+
+    const { status, body } = await exchange(oauthApp, env, {
+      subject_token: "anything",
+    });
+    expect(status).toBe(200);
+    expect(parseJWT(body.access_token!)?.payload.sub).toBe("auth0|ext-91");
+  });
+
+  it("answers with an OAuth error body when a registration hook refuses the user", async () => {
+    const { oauthApp, env, keypair } = await setupConnection(
+      { non_interactive: true },
+      undefined,
+      {
+        hooks: {
+          onExecuteValidateRegistrationUsername: async (_event, api) => {
+            api.deny("Domain not allowed");
+          },
+        },
+      },
+    );
+
+    const { status, body } = await exchange(oauthApp, env, {
+      subject_token: await signSubjectToken(keypair, {
+        sub: "acme-92",
+        email: "acme92@acme.test",
+      }),
+    });
+
+    expect(status).toBe(400);
+    expect(body).toEqual({
+      error: "access_denied",
+      error_description: "Domain not allowed",
+    });
+    expect(await env.data.users.get(TENANT_ID, "auth0|acme-92")).toBeNull();
+  });
+});
