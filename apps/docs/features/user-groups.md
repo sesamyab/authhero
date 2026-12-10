@@ -82,7 +82,7 @@ exports.onExecutePostLogin = async (event, api) => {
 
 ## Effective permissions
 
-_AuthHero extension._ Two endpoints answer "what would a token for this user carry, and why":
+_AuthHero extension._ Two endpoints list a user's effective assignments, direct and inherited, and where each one comes from:
 
 ```http
 GET /api/v2/users/auth0%7Calice/effective-permissions?audience=https://api.example.com
@@ -110,7 +110,7 @@ GET /api/v2/users/auth0%7Calice/effective-permissions?audience=https://api.examp
 
 `GET /api/v2/users/{id}/effective-roles` returns `{ "roles": [{ "id", "name", "sources" }] }` the same way, with sources `{ "type": "direct" }` or `{ "type": "group", "group_id", "depth" }`.
 
-- They resolve grants with the same rules as token issuance for the chosen audience and organization, so they agree with the permissions and roles the next token is granted. What the token carries can still differ: the [token size cap](#token-size-cap) replaces `permissions` with `roles` above its limit, and an Action can change claims.
+- They resolve assignments with the same sources and scope rule as token issuance for the chosen audience and organization. They report assignment data, not token claims. A token also keeps only permissions the API defines as scopes, is refused for an organization the user may not access (these endpoints don't check that), can have `roles` instead of `permissions` above the [token size cap](#token-size-cap), and can have claims changed by an Action. See [Effective-access endpoints](../architecture/groups-and-rbac.md#effective-access-endpoints).
 - `sources` lists every assignment that grants the item: `direct`, a `role` (for permissions), or a `group`. `group_id` is the group the role is assigned to and `depth` how far it sits above the user's own group (0 = a group the user is a member of, 1 = its parent).
 - `audience` limits the result to one API, compared exactly. On `effective-roles` it keeps only roles that grant at least one permission on that API.
 - `organization_id` adds that organization's assignments, as in a token issued for it. Without it, only tenant-level assignments apply. Organization membership is not checked, so you can see what a user would get before adding them.
@@ -136,8 +136,8 @@ _AuthHero extension._ An access token can carry a `groups` claim ([RFC 9068 §2.
 _AuthHero extension._ A user with many roles can push an access token past header size limits. `options.max_permissions_in_token` on an API caps the `permissions` claim (it applies with `token_dialect: access_token_authz`):
 
 - At or below the cap, the token is unchanged.
-- Above it, the token has **no** `permissions` claim. It carries a `roles` claim instead, with the names of the user's roles (direct and inherited, same organization rule) that grant permissions on the API. The API then reads the full list from `GET /api/v2/users/{id}/effective-permissions`. Permissions assigned to the user directly have no role, so above the cap they are only visible there.
-- `null` removes the cap. The cap is never applied to the Management API, which authorizes from `permissions` only.
+- Above it, the token has **no** `permissions` claim. It carries a `roles` claim instead, with the names of the user's roles (direct and inherited, same organization rule) that grant permissions on the API. The API then reads the full list from `GET /api/v2/users/{id}/effective-permissions`: call it with the token's `aud` and `org_id`, read every page (follow `next`), accept only permissions the API defines as scopes, and for an organization token check that the user may still access the organization, since the endpoint doesn't check membership. Permissions assigned to the user directly have no role, so above the cap they are only visible there. Because the API reads the endpoint at request time, group and role changes, including newly granted or revoked permissions, apply to an existing capped token as soon as the API reads it again. Uncapped tokens keep the permissions in their claims until they expire or are refreshed.
+- `null` removes the cap. The cap is never applied to the Management API: it accepts a permission from the `permissions` or the `scope` claim, but never from `roles`.
 
 As with `groups`, AuthHero's `roles` value replaces a custom claim of the same name only when the cap is exceeded.
 
@@ -211,7 +211,7 @@ The groups claim and the token cap are on an API's _RBAC_ tab (_Groups claim_, _
 - **Roles in Actions.** `event.authorization.roles` includes roles inherited from groups, and an organization login's organization roles. Auth0 reportedly leaves group roles out. `event.authorization.role_assignments` is an AuthHero extension.
 - **Organization tokens and tenant-level direct permissions.** A token for an organization includes the user's tenant-level direct permissions as well as that organization's.
 - **No totals limits.** Auth0 documents only the per-request limits (1–10 role ids per request), which AuthHero enforces. No per-group or per-tenant totals are enforced.
-- **Only token issuance uses group roles.** Other authorization checks that look at a user's roles (organization access bypass, impersonation, the multi-tenancy tenant-admin check) still use direct assignments only.
+- **Only token issuance, Actions and the effective endpoints use group roles.** Other authorization checks that look at a user's roles (organization access bypass, impersonation, the multi-tenancy tenant-admin check) still use direct assignments only.
 - **Nesting.** Groups can contain groups, and roles flow down the tree. Auth0 groups hold users only.
 - **Effective permissions.** `GET /users/{id}/effective-permissions` and `/effective-roles` have no Auth0 equivalent.
 - **Groups claim and token cap.** `options.include_groups_claim`, `flags.include_groups_claim` and `options.max_permissions_in_token` are AuthHero options with no Auth0 counterpart. Both are off by default.

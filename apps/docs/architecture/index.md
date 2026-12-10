@@ -48,5 +48,7 @@ The core `authhero` package depends only on adapter interfaces — concrete data
 - [The AuthHero Package](/architecture/authhero-package) — The three parts: Auth API, Management API, and Universal Login
 - [Auth0 Compatibility](/architecture/auth0-compatibility) — What's compatible and the key differences
 - [Universal Login](/architecture/universal-login) — The u2 widget-based login and the legacy server-rendered login
-- [Adapters](/architecture/adapters) — How the adapter pattern works, layering adapters for migration and fallback
+- [Adapters](/architecture/adapters) — How the adapter pattern works, atomic writes, layering adapters for migration and fallback
+- [Hooks & Outbox Pipeline](/architecture/hooks-pipeline) — How hooks run around transactions and how the outbox delivers post-hooks
+- [Groups & Effective RBAC](/architecture/groups-and-rbac) — Group storage and nesting, and how effective roles and permissions reach tokens, Actions and the effective-access endpoints
 - [Multi-Tenancy](/architecture/multi-tenancy) — Tenant isolation, organizations, and the multi-tenancy package
