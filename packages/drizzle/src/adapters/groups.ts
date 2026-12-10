@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, like, or, sql, SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, or, sql, SQL } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import {
   generateGroupId,
@@ -6,6 +6,7 @@ import {
   groupScopeError,
   groupMetadataToRow,
   isUniqueViolation,
+  likeContains,
   type Group,
   type GroupInsert,
   type GroupRolesAdapter,
@@ -140,11 +141,12 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
         conditions.push(eq(groups.type, params.type));
       }
       if (params.search) {
-        const pattern = `%${params.search.toLowerCase()}%`;
+        // A literal substring: `%` and `_` in the search are escaped.
+        const pattern = likeContains(params.search);
         conditions.push(
           or(
-            like(sql`lower(${groups.name})`, pattern),
-            like(sql`lower(${groups.external_id})`, pattern),
+            sql`lower(${groups.name}) like ${pattern} escape '!'`,
+            sql`lower(${groups.external_id}) like ${pattern} escape '!'`,
           ),
         );
       }
