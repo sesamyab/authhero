@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sql } from "kysely";
 import { getTestServer } from "./helpers/test-server";
+import createAdapters from "../src";
 
 const TENANT = "tenantId";
 
@@ -78,5 +79,66 @@ describe("kysely groups inside a caller's transaction", () => {
       take: 10,
     });
     expect(added.members.map((m) => m.user_id)).toEqual(["auth0|added"]);
+  });
+
+  it("keeps direct group writes that ran alongside a failed removal", async () => {
+    const { data, db } = await getTestServer();
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const blocked = await data.groups!.create(TENANT, { name: "Blocked" });
+    const other = await data.groups!.create(TENANT, { name: "Other" });
+    await data.userGroups!.assign(TENANT, blocked.id, ["auth0|kept"]);
+
+    await sql`create trigger block_group_delete before delete on groups
+      when old.id = ${sql.lit(blocked.id)}
+      begin select raise(abort, 'group delete blocked'); end`.execute(db);
+
+    // Opens once the removal issues its first delete, i.e. inside its
+    // savepoint, so the direct writes start while it is still open.
+    let insideRemoval: () => void = () => {};
+    const removalStarted = new Promise<void>((resolve) => {
+      insideRemoval = resolve;
+    });
+    const hooked = createAdapters(
+      db.withPlugin({
+        transformQuery(args) {
+          if (args.node.kind === "DeleteQueryNode") insideRemoval();
+          return args.node;
+        },
+        async transformResult(args) {
+          return args.result;
+        },
+      }),
+    );
+
+    let statuses: string[] = [];
+    let createdId = "";
+    await hooked.transaction(async (trx) => {
+      const removal = trx.groups!.remove(TENANT, blocked.id);
+      await removalStarted;
+      const results = await Promise.allSettled([
+        removal,
+        trx.groups!.update(TENANT, other.id, { name: "Renamed" }),
+        trx.groups!.create(TENANT, { name: "Created" }).then((g) => {
+          createdId = g.id;
+        }),
+      ]);
+      statuses = results.map((r) => r.status);
+    });
+    await sql`drop trigger block_group_delete`.execute(db);
+
+    expect(statuses).toEqual(["rejected", "fulfilled", "fulfilled"]);
+    // The update and create the caller saw succeed are committed.
+    expect((await data.groups!.get(TENANT, other.id))?.name).toBe("Renamed");
+    expect(await data.groups!.get(TENANT, createdId)).not.toBeNull();
+    const kept = await data.userGroups!.listMembers(TENANT, blocked.id, {
+      take: 10,
+    });
+    expect(kept.members.map((m) => m.user_id)).toEqual(["auth0|kept"]);
   });
 });

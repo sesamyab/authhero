@@ -87,6 +87,18 @@ async function inTransaction<T>(
   }
 }
 
+/**
+ * Run a single-statement write. Inside a caller's transaction it takes its
+ * turn in the savepoint queue, so a concurrent write that rolls back to its
+ * savepoint cannot undo this one; outside, the statement is atomic already.
+ */
+async function queuedWrite<T>(
+  db: Kysely<Database>,
+  fn: (trx: Kysely<Database>) => Promise<T>,
+): Promise<T> {
+  return db.isTransaction ? inTransaction(db, fn) : fn(db);
+}
+
 function conflict(): HTTPException {
   return new HTTPException(409, {
     message: "A group with this name or external_id already exists",
@@ -234,7 +246,11 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
   return {
     async create(tenant_id: string, params: GroupInsert): Promise<Group> {
       const row = newGroupRow(tenant_id, params);
-      await withConflict(() => db.insertInto("groups").values(row).execute());
+      await withConflict(() =>
+        queuedWrite(db, (trx) =>
+          trx.insertInto("groups").values(row).execute(),
+        ),
+      );
       return groupFromRow(row);
     },
 
@@ -361,12 +377,14 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       updates: GroupUpdate,
     ): Promise<boolean> {
       const result = await withConflict(() =>
-        db
-          .updateTable("groups")
-          .set(groupUpdateValues(updates))
-          .where("tenant_id", "=", tenant_id)
-          .where("id", "=", group_id)
-          .executeTakeFirst(),
+        queuedWrite(db, (trx) =>
+          trx
+            .updateTable("groups")
+            .set(groupUpdateValues(updates))
+            .where("tenant_id", "=", tenant_id)
+            .where("id", "=", group_id)
+            .executeTakeFirst(),
+        ),
       );
       return Number(result.numUpdatedRows) > 0;
     },
