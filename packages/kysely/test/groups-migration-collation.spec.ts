@@ -67,6 +67,13 @@ describe("groups migration", () => {
     );
   });
 
+  it("compares connection ids exactly on MySQL", async () => {
+    const ddl = groupsTable(await capture("mysql"));
+    expect(ddl).toContain(
+      "`connection_id` varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin default '' not null",
+    );
+  });
+
   it("orders and compares group ids by bytes on MySQL", async () => {
     const statements = await capture("mysql");
     const binary = "varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
@@ -100,6 +107,7 @@ describe("groups migration", () => {
     expect(ddl).toContain('"name" varchar(128) not null');
     expect(ddl).toContain('"id" varchar(26) not null');
     expect(ddl).toContain('"parent_id" varchar(26)');
+    expect(ddl).toContain(`"connection_id" varchar(191) default '' not null`);
     expect(ddl).not.toContain("COLLATE");
   });
 });
