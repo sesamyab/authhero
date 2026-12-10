@@ -25,8 +25,10 @@ Before this release an unset tenant flag meant `/u`. It now means `/u2`, so a te
 **Serve the widget bundle first.** `/u2` loads the widget from `/widget/authhero-widget.esm.js`; the classic pages don't. Before upgrading, make sure the bundle is served, either through `widgetHandler` or as static files under `/widget/` or `/u/widget/`. Without it the `/u2` pages render but the login never starts. Check that the bundle is served (this works for any database, D1 included):
 
 ```bash
-curl -sI https://login.example.com/widget/authhero-widget.esm.js
+curl -fsSIL https://login.example.com/widget/authhero-widget.esm.js
 ```
+
+`-L` follows the redirect `/widget/*` returns without a `widgetHandler`, and `-f` fails when the final response is an error.
 
 Then complete one login on `/u2`, for example with an application pinned to `"2"`, before upgrading. On a kysely database, `login-migration check --all --base-url https://login.example.com` also probes the URL, but it only confirms that some JavaScript is served there, not that it is the widget.
 
