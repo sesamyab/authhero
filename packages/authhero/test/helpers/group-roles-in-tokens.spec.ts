@@ -9,7 +9,10 @@ import {
 } from "@authhero/adapter-interfaces";
 import { calculateScopesAndPermissions } from "../../src/helpers/scopes-permissions";
 import { postUserLoginHook } from "../../src/hooks";
-import { resolveUserPermissionNames } from "../../src/helpers/effective-authorization";
+import {
+  resolveUserPermissionNames,
+  resolveUserRoles,
+} from "../../src/helpers/effective-authorization";
 import { Bindings, Variables } from "../../src/types";
 import { getTestServer } from "./test-server";
 
@@ -287,5 +290,68 @@ describe("single-statement permission resolution", () => {
       audience: AUDIENCE,
     });
     expect(names.sort()).toEqual(["read:a", "read:direct"]);
+  });
+});
+
+describe("group adapters only partly configured", () => {
+  it.each([
+    ["single-statement resolution", false],
+    ["per-role fallback", true],
+  ])(
+    "ignores group grants without the groups adapter (%s)",
+    async (_label, fallback) => {
+      const { env } = await getTestServer();
+      await seed(env);
+      const base = fallback ? withoutResolution(env.data) : env.data;
+      const data: DataAdapters = { ...base, groups: undefined };
+
+      const roles = await resolveUserRoles(data, {
+        tenantId: TENANT_ID,
+        userId: MEMBER,
+      });
+      expect(roles.map((role) => role.name)).toEqual(["direct-role"]);
+
+      const names = await resolveUserPermissionNames(data, {
+        tenantId: TENANT_ID,
+        userId: MEMBER,
+        audience: AUDIENCE,
+      });
+      expect(names).toEqual(["read:direct"]);
+    },
+  );
+});
+
+describe("per-role fallback with large roles", () => {
+  it("reads every permission of a role, not only the first 1000", async () => {
+    const { env } = await getTestServer();
+    await seed(env);
+    const { groups, userGroups, groupRoles } = env.data;
+    if (!groups || !userGroups || !groupRoles) {
+      throw new Error("the test adapter must implement groups");
+    }
+    const role = await env.data.roles.create(TENANT_ID, { name: "bulk" });
+    await env.data.rolePermissions.assign(
+      TENANT_ID,
+      role.id,
+      Array.from({ length: 1001 }, (_, i) => ({
+        role_id: role.id,
+        resource_server_identifier: AUDIENCE,
+        permission_name: `bulk:${i.toString().padStart(4, "0")}`,
+      })),
+    );
+    const group = await groups.create(TENANT_ID, { name: "Bulk" });
+    await userGroups.assign(TENANT_ID, group.id, [MEMBER]);
+    await groupRoles.assign(TENANT_ID, group.id, [role.id]);
+
+    const params = { tenantId: TENANT_ID, userId: MEMBER, audience: AUDIENCE };
+    const single = await resolveUserPermissionNames(env.data, params);
+    const fallback = await resolveUserPermissionNames(
+      withoutResolution(env.data),
+      params,
+    );
+    expect(single.filter((name) => name.startsWith("bulk:"))).toHaveLength(
+      1001,
+    );
+    expect(fallback.sort()).toEqual(single.sort());
   });
 });
