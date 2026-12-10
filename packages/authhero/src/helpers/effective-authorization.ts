@@ -1,10 +1,4 @@
-import type {
-  DataAdapters,
-  GroupRolesAdapter,
-  RolePermissionList,
-  UserGroupsAdapter,
-} from "@authhero/adapter-interfaces";
-import type { RoleAssignment } from "../types/Hooks";
+import type { DataAdapters, Group } from "@authhero/adapter-interfaces";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
@@ -30,8 +24,14 @@ export interface EffectiveRoleSummary {
   name: string;
   /** `""` for a tenant-level assignment, `"<id>"` for an organization one. */
   organization_id: string;
-  /** The group the role is inherited from; absent for a direct assignment. */
+  /**
+   * The group the role is assigned to, when it is inherited: one of the
+   * user's groups or a group they are nested in. Absent for a direct
+   * assignment.
+   */
   group_id?: string;
+  /** How far `group_id` is above the user's own group (0 = that group). */
+  depth?: number;
 }
 
 interface ResolveParams {
@@ -66,48 +66,65 @@ async function collectPages<T>(
   return out;
 }
 
-/** The group adapters, or undefined unless all three are configured. */
-function groupAdapters(
-  data: DataAdapters,
-):
-  | { userGroups: UserGroupsAdapter; groupRoles: GroupRolesAdapter }
-  | undefined {
-  const { groups, userGroups, groupRoles } = data;
-  return groups && userGroups && groupRoles
-    ? { userGroups, groupRoles }
-    : undefined;
+// Upper bound on parent hops when walking up the group tree in the fallback
+// path, so corrupt data (a parent_id cycle) can't loop forever. Well above
+// any configured nesting depth.
+const MAX_PARENT_HOPS = 64;
+
+export interface GroupWithDepth {
+  group: Group;
+  /** 0 for a group the user is a member of, 1 for its parent, and so on. */
+  depth: number;
 }
 
-// Page size for reading a role's permissions in the fallback path.
-const ROLE_PERMISSION_PAGE = 1000;
-
-/** Every permission of a role, across as many pages as it takes. */
-async function listAllRolePermissions(
+/**
+ * The groups a user belongs to, each followed by the groups it is nested in
+ * (#1883 phase 2), read through `userGroups.listGroups` and `groups.get`. One
+ * entry per (membership, ancestor) path, so an ancestor shared by two of the
+ * user's groups appears twice.
+ */
+export async function listUserGroupsWithAncestors(
   data: DataAdapters,
   tenantId: string,
-  roleId: string,
-): Promise<RolePermissionList> {
-  const { rolePermissions } = data;
-  if (rolePermissions.listCheckpoint) {
-    const listCheckpoint = rolePermissions.listCheckpoint.bind(rolePermissions);
-    return collectPages(async (from) => {
-      const result = await listCheckpoint(tenantId, roleId, {
-        from,
-        take: ROLE_PERMISSION_PAGE,
-      });
-      return { items: result.permissions, next: result.next };
+  userId: string,
+): Promise<GroupWithDepth[]> {
+  const { userGroups, groups } = data;
+  if (!userGroups) return [];
+  const direct = await collectPages(async (from) => {
+    const result = await userGroups.listGroups(tenantId, userId, {
+      from,
+      take: 100,
     });
-  }
-  const out: RolePermissionList = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const permissions = await rolePermissions.list(tenantId, roleId, {
-      page,
-      per_page: ROLE_PERMISSION_PAGE,
-    });
-    out.push(...permissions);
-    if (permissions.length < ROLE_PERMISSION_PAGE) break;
-  }
-  return out;
+    return { items: result.groups, next: result.next };
+  });
+
+  const byId = new Map<string, Promise<Group | null>>();
+  const load = (id: string) => {
+    let group = byId.get(id);
+    if (!group) {
+      group = groups ? groups.get(tenantId, id) : Promise.resolve(null);
+      byId.set(id, group);
+    }
+    return group;
+  };
+
+  const chains = await Promise.all(
+    direct.map(async (membership) => {
+      const chain: GroupWithDepth[] = [{ group: membership, depth: 0 }];
+      const seen = new Set([membership.id]);
+      let parentId = membership.parent_id;
+      for (let hop = 1; parentId && hop <= MAX_PARENT_HOPS; hop++) {
+        if (seen.has(parentId)) break;
+        seen.add(parentId);
+        const parent = await load(parentId);
+        if (!parent) break;
+        chain.push({ group: parent, depth: hop });
+        parentId = parent.parent_id;
+      }
+      return chain;
+    }),
+  );
+  return chains.flat();
 }
 
 /** Fallback: the group-derived roles of a user, read group by group. */
@@ -119,17 +136,10 @@ async function listGroupRoles(
   if (!adapters) {
     return [];
   }
-  const { userGroups, groupRoles } = adapters;
-  const groups = await collectPages(async (from) => {
-    const result = await userGroups.listGroups(tenantId, userId, {
-      from,
-      take: 100,
-    });
-    return { items: result.groups, next: result.next };
-  });
+  const groups = await listUserGroupsWithAncestors(data, tenantId, userId);
   const scopes = tokenScopes(organizationId);
   const perGroup = await Promise.all(
-    groups.flatMap((group) =>
+    groups.flatMap(({ group, depth }) =>
       scopes.map(async (scope) => {
         const roles = await collectPages(async (from) => {
           const result = await groupRoles.listRoles(
@@ -145,6 +155,7 @@ async function listGroupRoles(
           name: role.name,
           organization_id: scope,
           group_id: group.id,
+          depth,
         }));
       }),
     ),
@@ -174,6 +185,7 @@ export async function resolveUserRoles(
       name: role.name,
       organization_id: role.organization_id,
       ...(role.group_id ? { group_id: role.group_id } : {}),
+      ...(role.depth !== undefined ? { depth: role.depth } : {}),
     }));
   }
 

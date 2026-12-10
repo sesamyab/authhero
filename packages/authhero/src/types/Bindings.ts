@@ -117,6 +117,10 @@ export type Bindings = {
   // Auth0's documented 500 KB. Set via init({ usersImportMaxBytes }).
   usersImportMaxBytes?: number;
 
+  // Most ancestors a user group may have (#1883). Defaults to
+  // DEFAULT_GROUP_MAX_DEPTH (5). Set via init({ groupsMaxDepth }).
+  groupsMaxDepth?: number;
+
   // Maximum bulk user-import jobs a tenant may have in flight. Defaults to
   // Auth0's limit of 2. Set via init({ usersImportMaxConcurrentJobs }).
   usersImportMaxConcurrentJobs?: number;

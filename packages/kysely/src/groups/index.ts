@@ -620,6 +620,7 @@ export function createUserGroupsAdapter(
           "r.name as name",
           "ur.organization_id as organization_id",
           sql<string | null>`NULL`.as("group_id"),
+          sql<number | null>`NULL`.as("depth"),
         ])
         .where("ur.tenant_id", "=", tenant_id)
         .where("ur.user_id", "=", user_id)
@@ -627,10 +628,16 @@ export function createUserGroupsAdapter(
         .unionAll(
           db
             .selectFrom("user_groups as ug")
+            // The user's groups and every group they are nested in (#1883).
+            .innerJoin("group_closure as gc", (join) =>
+              join
+                .onRef("gc.tenant_id", "=", "ug.tenant_id")
+                .onRef("gc.descendant_id", "=", "ug.group_id"),
+            )
             .innerJoin("group_roles as gr", (join) =>
               join
-                .onRef("gr.tenant_id", "=", "ug.tenant_id")
-                .onRef("gr.group_id", "=", "ug.group_id"),
+                .onRef("gr.tenant_id", "=", "gc.tenant_id")
+                .onRef("gr.group_id", "=", "gc.ancestor_id"),
             )
             // Assignments written after their group was removed don't count.
             .innerJoin("groups as g", (join) =>
@@ -648,6 +655,7 @@ export function createUserGroupsAdapter(
               "r.name as name",
               "gr.organization_id as organization_id",
               sql<string | null>`gr.group_id`.as("group_id"),
+              sql<number | null>`gc.depth`.as("depth"),
             ])
             .where("ug.tenant_id", "=", tenant_id)
             .where("ug.user_id", "=", user_id)
@@ -659,6 +667,9 @@ export function createUserGroupsAdapter(
         name: row.name,
         organization_id: row.organization_id ?? "",
         ...(row.group_id ? { group_id: row.group_id } : {}),
+        ...(row.group_id && row.depth !== null
+          ? { depth: Number(row.depth) }
+          : {}),
       }));
     },
 
@@ -687,6 +698,7 @@ export function createUserGroupsAdapter(
           "rp.permission_name as permission_name",
           sql<string | null>`ur.role_id`.as("role_id"),
           sql<string | null>`NULL`.as("group_id"),
+          sql<number | null>`NULL`.as("depth"),
         ])
         .where("ur.tenant_id", "=", tenant_id)
         .where("ur.user_id", "=", user_id)
@@ -695,10 +707,16 @@ export function createUserGroupsAdapter(
         .unionAll(
           db
             .selectFrom("user_groups as ug")
+            // The user's groups and every group they are nested in (#1883).
+            .innerJoin("group_closure as gc", (join) =>
+              join
+                .onRef("gc.tenant_id", "=", "ug.tenant_id")
+                .onRef("gc.descendant_id", "=", "ug.group_id"),
+            )
             .innerJoin("group_roles as gr", (join) =>
               join
-                .onRef("gr.tenant_id", "=", "ug.tenant_id")
-                .onRef("gr.group_id", "=", "ug.group_id"),
+                .onRef("gr.tenant_id", "=", "gc.tenant_id")
+                .onRef("gr.group_id", "=", "gc.ancestor_id"),
             )
             // Assignments written after their group was removed don't count.
             .innerJoin("groups as g", (join) =>
@@ -721,6 +739,7 @@ export function createUserGroupsAdapter(
               "rp.permission_name as permission_name",
               sql<string | null>`gr.role_id`.as("role_id"),
               sql<string | null>`gr.group_id`.as("group_id"),
+              sql<number | null>`gc.depth`.as("depth"),
             ])
             .where("ug.tenant_id", "=", tenant_id)
             .where("ug.user_id", "=", user_id)
@@ -735,6 +754,7 @@ export function createUserGroupsAdapter(
               "up.permission_name as permission_name",
               sql<string | null>`NULL`.as("role_id"),
               sql<string | null>`NULL`.as("group_id"),
+              sql<number | null>`NULL`.as("depth"),
             ])
             .where("up.tenant_id", "=", tenant_id)
             .where("up.user_id", "=", user_id)
@@ -752,6 +772,9 @@ export function createUserGroupsAdapter(
           permission_name: row.permission_name,
           ...(row.role_id ? { role_id: row.role_id } : {}),
           ...(row.group_id ? { group_id: row.group_id } : {}),
+          ...(row.group_id && row.depth !== null
+            ? { depth: Number(row.depth) }
+            : {}),
         }));
     },
   };

@@ -33,6 +33,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import {
+  groupClosure,
   groupRoles,
   groups,
   rolePermissions,
@@ -625,7 +626,8 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
     },
 
     // One statement (#1883): direct user_roles plus the group_roles of the
-    // user's groups, both under the token's scopes. The roles join drops
+    // user's groups and of the groups they are nested in (group_closure),
+    // all under the token's scopes. The roles join drops
     // assignments to deleted roles.
     async listEffectiveRoles(
       tenantId: string,
@@ -639,6 +641,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           name: roles.name,
           organization_id: userRoles.organization_id,
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userRoles)
         .innerJoin(
@@ -661,13 +664,22 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           name: roles.name,
           organization_id: groupRoles.organization_id,
           group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+          depth: sql<number | null>`${groupClosure.depth}`.as("depth"),
         })
         .from(userGroups)
+        // The user's groups and every group they are nested in (#1883).
+        .innerJoin(
+          groupClosure,
+          and(
+            eq(groupClosure.tenant_id, userGroups.tenant_id),
+            eq(groupClosure.descendant_id, userGroups.group_id),
+          ),
+        )
         .innerJoin(
           groupRoles,
           and(
-            eq(groupRoles.tenant_id, userGroups.tenant_id),
-            eq(groupRoles.group_id, userGroups.group_id),
+            eq(groupRoles.tenant_id, groupClosure.tenant_id),
+            eq(groupRoles.group_id, groupClosure.ancestor_id),
           ),
         )
         // Assignments written after their group was removed don't count.
@@ -698,6 +710,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         name: row.name,
         organization_id: row.organization_id,
         ...(row.group_id ? { group_id: row.group_id } : {}),
+        ...(row.group_id && row.depth !== null
+          ? { depth: Number(row.depth) }
+          : {}),
       }));
     },
 
@@ -716,6 +731,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: rolePermissions.permission_name,
           role_id: sql<string | null>`${userRoles.role_id}`.as("role_id"),
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userRoles)
         .innerJoin(
@@ -747,13 +763,22 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: rolePermissions.permission_name,
           role_id: sql<string | null>`${groupRoles.role_id}`.as("role_id"),
           group_id: sql<string | null>`${groupRoles.group_id}`.as("group_id"),
+          depth: sql<number | null>`${groupClosure.depth}`.as("depth"),
         })
         .from(userGroups)
+        // The user's groups and every group they are nested in (#1883).
+        .innerJoin(
+          groupClosure,
+          and(
+            eq(groupClosure.tenant_id, userGroups.tenant_id),
+            eq(groupClosure.descendant_id, userGroups.group_id),
+          ),
+        )
         .innerJoin(
           groupRoles,
           and(
-            eq(groupRoles.tenant_id, userGroups.tenant_id),
-            eq(groupRoles.group_id, userGroups.group_id),
+            eq(groupRoles.tenant_id, groupClosure.tenant_id),
+            eq(groupRoles.group_id, groupClosure.ancestor_id),
           ),
         )
         // Assignments written after their group was removed don't count.
@@ -793,6 +818,7 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           permission_name: userPermissions.permission_name,
           role_id: sql<string | null>`NULL`.as("role_id"),
           group_id: sql<string | null>`NULL`.as("group_id"),
+          depth: sql<number | null>`NULL`.as("depth"),
         })
         .from(userPermissions)
         .where(
@@ -809,6 +835,9 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         permission_name: row.permission_name,
         ...(row.role_id ? { role_id: row.role_id } : {}),
         ...(row.group_id ? { group_id: row.group_id } : {}),
+        ...(row.group_id && row.depth !== null
+          ? { depth: Number(row.depth) }
+          : {}),
       }));
     },
   };

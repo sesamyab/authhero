@@ -460,6 +460,76 @@ export function defineGroupTreeConformance(
       }
     });
 
+    it("resolves roles and permissions through ancestor groups", async () => {
+      const { data, groups, chain, tenantId } = await init();
+      const listEffectiveRoles = data.userGroups?.listEffectiveRoles?.bind(
+        data.userGroups,
+      );
+      const listEffectivePermissions =
+        data.userGroups?.listEffectivePermissions?.bind(data.userGroups);
+      if (!listEffectiveRoles || !listEffectivePermissions) {
+        throw new Error("the single-statement resolution must be set");
+      }
+      const audience = "https://api.example.com/";
+      const [top, middle, leaf] = await chain(3);
+      const roleFor = async (roleName: string, permission: string) => {
+        const role = await data.roles.create(tenantId, { name: roleName });
+        await data.rolePermissions.assign(tenantId, role.id, [
+          {
+            role_id: role.id,
+            resource_server_identifier: audience,
+            permission_name: permission,
+          },
+        ]);
+        return role.id;
+      };
+      const topRole = await roleFor("top", "read:top");
+      const middleOrgRole = await roleFor("middle-org", "write:org");
+      const leafRole = await roleFor("leaf", "read:leaf");
+      await data.groupRoles!.assign(tenantId, top!, [topRole]);
+      await data.groupRoles!.assign(
+        tenantId,
+        middle!,
+        [middleOrgRole],
+        "org_1",
+      );
+      await data.groupRoles!.assign(tenantId, leaf!, [leafRole]);
+      await data.userGroups!.assign(tenantId, leaf!, ["auth0|u1"]);
+
+      const roles = await listEffectiveRoles(tenantId, "auth0|u1", "org_1");
+      expect(
+        roles
+          .map(
+            (r) =>
+              `${r.name}:${r.group_id === top ? "top" : r.group_id === middle ? "middle" : "leaf"}:${r.depth}:${r.organization_id}`,
+          )
+          .sort(),
+      ).toEqual(["leaf:leaf:0:", "middle-org:middle:1:org_1", "top:top:2:"]);
+
+      const tenantOnly = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+      });
+      expect(tenantOnly.map((p) => p.permission_name).sort()).toEqual([
+        "read:leaf",
+        "read:top",
+      ]);
+      expect(tenantOnly.find((p) => p.permission_name === "read:top")).toEqual({
+        resource_server_identifier: audience,
+        permission_name: "read:top",
+        role_id: topRole,
+        group_id: top,
+        depth: 2,
+      });
+
+      // Detaching the leaf drops what its former ancestors granted.
+      await groups.setParent(tenantId, leaf!, null);
+      const after = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+        organizationId: "org_1",
+      });
+      expect(after.map((p) => p.permission_name)).toEqual(["read:leaf"]);
+    });
+
     it("keeps tenants' trees apart", async () => {
       const { data, groups, make, tenantId, otherTenantId, expectConsistent } =
         await init();
