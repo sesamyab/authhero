@@ -427,11 +427,24 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
     },
 
     remove(tenant_id: string, group_id: string, options = {}) {
-      return removeGroup(db, tenant_id, group_id, options.recursive === true);
+      return removeGroup(
+        inTransaction,
+        db,
+        tenant_id,
+        group_id,
+        options.recursive === true,
+      );
     },
 
     setParent(tenant_id, group_id, parent_id, options) {
-      return setGroupParent(db, tenant_id, group_id, parent_id, options);
+      return setGroupParent(
+        inTransaction,
+        db,
+        tenant_id,
+        group_id,
+        parent_id,
+        options,
+      );
     },
 
     async listChildren(tenant_id, group_id, params = {}) {
