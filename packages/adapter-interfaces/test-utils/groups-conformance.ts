@@ -263,6 +263,28 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(roles).toEqual([]);
     });
 
+    it("keeps mixed-case group ids distinct and in byte order", async () => {
+      const { groups, tenantId } = await init();
+      const ids = [
+        "grp_azzzzzzzzzzzzzz",
+        "grp_Zzzzzzzzzzzzzzz",
+        "grp_Azzzzzzzzzzzzzz",
+      ];
+      for (const [i, id] of ids.entries()) {
+        await groups.create(tenantId, { id, name: `mixed-${i}` });
+      }
+      const seen: string[] = [];
+      let from: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const result = await groups.list(tenantId, { take: 1, from });
+        seen.push(...result.groups.map((g) => g.id));
+        if (!result.next) break;
+        from = result.next;
+      }
+      // Byte order: uppercase before lowercase, as a JavaScript sort.
+      expect(seen).toEqual([...ids].sort());
+    });
+
     it("lists with filters, offset and checkpoint pagination", async () => {
       const { groups, tenantId } = await init();
       for (let i = 0; i < 5; i++) {
