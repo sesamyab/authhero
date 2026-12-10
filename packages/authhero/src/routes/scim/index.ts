@@ -8,6 +8,7 @@ import {
   Group,
   GroupInsert,
   GroupUpdate,
+  GroupWriteCondition,
   ScimConfiguration,
   User,
   DataAdapters,
@@ -590,21 +591,6 @@ async function createConnectionGroup(
   }
 }
 
-async function updateConnectionGroup(
-  s: ScimGroupContext,
-  groupId: string,
-  updates: GroupUpdate,
-): Promise<void> {
-  if (Object.keys(updates).length === 0) return;
-  try {
-    const updated = await s.groups.update(s.tenant_id, groupId, updates);
-    if (!updated) throw new ScimError(404, "Group not found");
-  } catch (err) {
-    if (isConflict(err)) throw groupConflict();
-    throw err;
-  }
-}
-
 async function assertMembersInConnection(
   s: ScimGroupContext,
   userIds: string[],
@@ -801,11 +787,59 @@ async function createGroupWithMembers(
   return group;
 }
 
+/** How often a compare-and-set attribute write is tried before a 503. */
+const ATTRIBUTE_WRITE_ATTEMPTS = 3;
+
+function conditionOf(group: Group): GroupWriteCondition {
+  return {
+    name: group.name,
+    ...(group.external_id !== undefined
+      ? { external_id: group.external_id }
+      : {}),
+  };
+}
+
+/**
+ * Write a group's attributes as a compare-and-set on the name and external id
+ * last seen. A held membership job is released once the group has the
+ * attributes its request wrote, so no rename may overwrite those before the
+ * job is released: when the group changed since it was read, it is read
+ * again, held jobs whose attributes it now has are released, and the write is
+ * retried (503 after {@link ATTRIBUTE_WRITE_ATTEMPTS}).
+ */
+async function writeAttributes(
+  s: ScimGroupContext,
+  group: Group,
+  updates: GroupUpdate,
+  write: (condition: GroupWriteCondition | undefined) => Promise<boolean>,
+): Promise<void> {
+  if (Object.keys(updates).length === 0) {
+    if (!(await mapGroupConflict(() => write(undefined)))) {
+      throw new ScimError(404, "Group not found");
+    }
+    return;
+  }
+  let current = group;
+  for (let attempt = 1; ; attempt++) {
+    if (await mapGroupConflict(() => write(conditionOf(current)))) return;
+    // 404 when the group is gone; otherwise it was renamed meanwhile.
+    current = await loadGroupInConnection(s, group.id);
+    if (attempt >= ATTRIBUTE_WRITE_ATTEMPTS) {
+      throw new ScimError(
+        503,
+        "The group changed while it was being written; retry the request",
+      );
+    }
+    await releasePublishedOperations(s.data, s.tenant_id, group.id);
+  }
+}
+
 /**
  * Update a group's attributes with a planned membership change. Inline
  * changes are written in the same atomic write as the attributes (one batch
- * on D1). Staged ones are queued held, the attributes are written,
- * and only then is the job released.
+ * on D1). Staged ones are queued held, the attributes are written, and only
+ * then is the job released. Attribute writes are compare-and-set (see
+ * {@link writeAttributes}).
  */
 async function updateGroupWithMembers(
   ctx: Ctx,
@@ -814,14 +848,22 @@ async function updateGroupWithMembers(
   updates: GroupUpdate,
   write: MemberWrite | null,
 ): Promise<void> {
+  const updateOnly = (condition: GroupWriteCondition | undefined) =>
+    s.groups.update(s.tenant_id, group.id, updates, condition);
   if (write?.mode === "inline") {
-    const updated = await mapGroupConflict(() =>
-      s.groups.updateWithMembers(s.tenant_id, group.id, updates, {
-        add: userIdsFor(write.changes, "add"),
-        remove: userIdsFor(write.changes, "remove"),
-      }),
+    const members = {
+      add: userIdsFor(write.changes, "add"),
+      remove: userIdsFor(write.changes, "remove"),
+    };
+    await writeAttributes(s, group, updates, (condition) =>
+      s.groups.updateWithMembers(
+        s.tenant_id,
+        group.id,
+        updates,
+        members,
+        condition,
+      ),
     );
-    if (!updated) throw new ScimError(404, "Group not found");
     return;
   }
   if (write?.mode === "staged") {
@@ -842,16 +884,15 @@ async function updateGroupWithMembers(
       Object.keys(attributes).length > 0
         ? {
             attributes,
-            write: () => updateConnectionGroup(s, group.id, updates),
+            write: () => writeAttributes(s, group, updates, updateOnly),
           }
         : undefined,
     );
-    if (Object.keys(attributes).length === 0) {
-      await updateConnectionGroup(s, group.id, updates);
-    }
     return;
   }
-  await updateConnectionGroup(s, group.id, updates);
+  if (Object.keys(updates).length > 0) {
+    await writeAttributes(s, group, updates, updateOnly);
+  }
 }
 
 async function stageMemberWrite(

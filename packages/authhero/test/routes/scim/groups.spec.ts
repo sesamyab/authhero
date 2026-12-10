@@ -848,6 +848,61 @@ describe("SCIM /Groups endpoints", () => {
       expect(await operationStatuses(env)).toEqual(["succeeded"]);
     });
 
+    it("keeps the job of a rename that lands while another is in flight", async () => {
+      const { app, env, token, group, url, body } = await setupStaged();
+      const operations = env.data.tenantOperations!;
+      const groups = env.data.groups!;
+      const { update: updateOperation } = operations;
+      const { update: updateGroup } = groups;
+      let failRelease = false;
+      operations.update = async (id, changes) => {
+        if (failRelease && changes.current_step?.startsWith("0/")) {
+          throw new Error("release failed");
+        }
+        return updateOperation(id, changes);
+      };
+      // B has passed its pre-rename release when A (staged, release failing)
+      // runs to completion; B's attribute write comes after.
+      let raced = false;
+      groups.update = async (...args) => {
+        if (!raced) {
+          raced = true;
+          failRelease = true;
+          const a = await app.request(
+            url,
+            { method: "PATCH", headers: headers(token), body: body("A") },
+            env,
+          );
+          expect(a.status).toBe(204);
+          failRelease = false;
+          expect(await operationStatuses(env)).toEqual(["pending"]);
+        }
+        return updateGroup(...args);
+      };
+      try {
+        const b = await app.request(
+          url,
+          {
+            method: "PATCH",
+            headers: headers(token),
+            body: JSON.stringify({
+              schemas: [PATCH_URN],
+              Operations: [{ op: "replace", path: "displayName", value: "B" }],
+            }),
+          },
+          env,
+        );
+        expect(b.status).toBe(204);
+      } finally {
+        operations.update = updateOperation;
+        groups.update = updateGroup;
+      }
+      expect((await groups.get(TENANT, group.id))?.name).toBe("B");
+
+      await resumeScimGroupMemberships(env.data);
+      expect(await operationStatuses(env)).toEqual(["succeeded"]);
+    });
+
     it("does not work off a held job until it is released", async () => {
       const { env, connection, group } = await setupStaged();
       const users = [];
