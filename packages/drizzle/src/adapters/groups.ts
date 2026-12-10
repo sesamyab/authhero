@@ -17,7 +17,6 @@ import {
   groupScopeError,
   groupMetadataToRow,
   isUniqueViolation,
-  likeContains,
   type Group,
   type GroupInsert,
   type GroupMemberChanges,
@@ -350,12 +349,14 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
         conditions.push(eq(groups.type, params.type));
       }
       if (params.search) {
-        // A literal substring: `%` and `_` in the search are escaped.
-        const pattern = likeContains(params.search);
+        // A literal substring match. instr(), not LIKE: D1 rejects LIKE
+        // patterns longer than 50 bytes, and instr() has no wildcards to
+        // escape. Both sides go through SQLite's lower().
+        const search = params.search;
         conditions.push(
           or(
-            sql`lower(${groups.name}) like ${pattern} escape '!'`,
-            sql`lower(${groups.external_id}) like ${pattern} escape '!'`,
+            sql`instr(lower(${groups.name}), lower(${search})) > 0`,
+            sql`instr(lower(${groups.external_id}), lower(${search})) > 0`,
           ),
         );
       }
