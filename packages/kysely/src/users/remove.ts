@@ -1,9 +1,12 @@
 import { Kysely } from "kysely";
 import { WriteOptions } from "@authhero/adapter-interfaces";
-import { Database } from "../db";
+import { Database, databaseOptions } from "../db";
 import { insertOutboxEvent } from "../outbox/create";
 
-export function remove(db: Kysely<Database>) {
+export function remove(
+  db: Kysely<Database>,
+  databaseOptions: databaseOptions = { useTransactions: true },
+) {
   return async (
     tenant_id: string,
     user_id: string,
@@ -77,6 +80,12 @@ export function remove(db: Kysely<Database>) {
     // One transaction for the whole cascade, so a failed delete leaves the
     // user, its linked identities, credentials and group memberships in place.
     // Join the caller's transaction when there is one.
-    return db.isTransaction ? execute(db) : db.transaction().execute(execute);
+    if (db.isTransaction) return execute(db);
+    // Without transactions (D1), a transaction is only opened for companion
+    // outbox events, as before.
+    if (databaseOptions.useTransactions || options?.outboxEvents?.length) {
+      return db.transaction().execute(execute);
+    }
+    return execute(db);
   };
 }

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { sql } from "kysely";
+import {
+  type DatabaseConnection,
+  type Driver,
+  Kysely,
+  SqliteDialect,
+  sql,
+} from "kysely";
+import SQLite from "better-sqlite3";
 import { getTestServer } from "./helpers/test-server";
+import createAdapters, { migrateToLatest } from "../src";
+import { Database } from "../src/db";
 
 const TENANT = "tenantId";
 
@@ -80,5 +89,98 @@ describe("kysely removal cascades", () => {
       "auth0|linked",
       "auth0|primary",
     ]);
+  });
+});
+
+/** SQLite without interactive transactions, as with kysely-d1 on D1. */
+class NoTransactionsDialect extends SqliteDialect {
+  createDriver(): Driver {
+    const driver = super.createDriver();
+    return {
+      init: () => driver.init(),
+      acquireConnection: () => driver.acquireConnection(),
+      releaseConnection: (conn: DatabaseConnection) =>
+        driver.releaseConnection(conn),
+      destroy: () => driver.destroy(),
+      beginTransaction: async () => {
+        throw new Error("Transactions are not supported yet.");
+      },
+      commitTransaction: (conn: DatabaseConnection) =>
+        driver.commitTransaction(conn),
+      rollbackTransaction: (conn: DatabaseConnection) =>
+        driver.rollbackTransaction(conn),
+    };
+  }
+}
+
+describe("kysely removal cascades with useTransactions: false", () => {
+  /**
+   * Seeds through the regular adapters, then returns adapters over the same
+   * database whose driver cannot begin a transaction.
+   */
+  async function seeded(
+    seed: (data: ReturnType<typeof createAdapters>) => Promise<string>,
+  ) {
+    const sqlite = new SQLite(":memory:");
+    const db = new Kysely<Database>({
+      dialect: new SqliteDialect({ database: sqlite }),
+    });
+    await migrateToLatest(db, false);
+    const data = createAdapters(db);
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const groupId = await seed(data);
+    const noTrx = new Kysely<Database>({
+      dialect: new NoTransactionsDialect({ database: sqlite }),
+    });
+    return {
+      data: createAdapters(noTrx, { useTransactions: false }),
+      groupId,
+    };
+  }
+
+  it("removes a tenant and its group rows", async () => {
+    const { data, groupId } = await seeded(async (d) => {
+      const group = await d.groups!.create(TENANT, { name: "Team" });
+      await d.userGroups!.assign(TENANT, group.id, ["auth0|member"]);
+      return group.id;
+    });
+
+    expect(await data.tenants.remove(TENANT)).toBe(true);
+
+    expect(await data.tenants.get(TENANT)).toBeNull();
+    const members = await data.userGroups!.listMembers(TENANT, groupId, {
+      take: 10,
+    });
+    expect(members.members).toEqual([]);
+  });
+
+  it("removes a user and its memberships", async () => {
+    const { data, groupId } = await seeded(async (d) => {
+      await d.users.create(TENANT, {
+        user_id: "auth0|primary",
+        email: "primary@example.com",
+        email_verified: true,
+        provider: "auth0",
+        connection: "Username-Password-Authentication",
+        is_social: false,
+      });
+      const group = await d.groups!.create(TENANT, { name: "Team" });
+      await d.userGroups!.assign(TENANT, group.id, ["auth0|primary"]);
+      return group.id;
+    });
+
+    expect(await data.users.remove(TENANT, "auth0|primary")).toBe(true);
+
+    expect(await data.users.get(TENANT, "auth0|primary")).toBeNull();
+    const members = await data.userGroups!.listMembers(TENANT, groupId, {
+      take: 10,
+    });
+    expect(members.members).toEqual([]);
   });
 });
