@@ -27,6 +27,8 @@ import {
   resolveUsernamePasswordProvider,
 } from "../../../utils/username-password-provider";
 import {
+  hasNoSelfServiceDatabaseConnection,
+  isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../../helpers/database-connection-scope";
@@ -279,6 +281,33 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
 
+      // Users of a non-interactive database connection never get a password,
+      // so an invitation can't create one there or set one on such a user.
+      const nonInteractiveFailure = async () => {
+        await logMessage(ctx, client.tenant.id, {
+          type: LogTypes.FAILED_INVITE_ACCEPT,
+          description: "No database connection accepts a password",
+          connection,
+        });
+        return {
+          error: invitationM.acceptFailed(),
+          screen: await acceptInvitationScreen({
+            ...context,
+            prefill: { email },
+            errors: { email: invitationM.acceptFailed() },
+          }),
+        };
+      };
+      if (
+        await hasNoSelfServiceDatabaseConnection(
+          ctx.env.data.connections,
+          client,
+          passwordConnection,
+        )
+      ) {
+        return nonInteractiveFailure();
+      }
+
       const policy = await getPasswordPolicy(
         ctx.env.data,
         client.tenant.id,
@@ -324,6 +353,17 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
           loginSession.authParams.connection,
         ),
       });
+
+      if (
+        user &&
+        (await isUserInNonInteractiveConnection(
+          ctx.env.data.connections,
+          client.tenant.id,
+          user,
+        ))
+      ) {
+        return nonInteractiveFailure();
+      }
 
       if (!user) {
         const provider = await resolveUsernamePasswordProvider(

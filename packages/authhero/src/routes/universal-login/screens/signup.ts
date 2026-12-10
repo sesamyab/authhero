@@ -26,6 +26,7 @@ import {
 } from "../../../utils/username-password-provider";
 import {
   databaseConnectionNotEnabled,
+  hasNoSelfServiceDatabaseConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../../helpers/database-connection-scope";
@@ -743,9 +744,15 @@ export const signupScreenDefinition: ScreenDefinition = {
         context.ctx.var.loginSession?.authParams.connection,
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
-      // A client whose only database connections are non-interactive has no
-      // connection to sign up into.
-      if (!passwordConnection && client.non_interactive_connections?.length) {
+      // Non-interactive database connections never take public signups, also
+      // not through the generic fallback name.
+      if (
+        await hasNoSelfServiceDatabaseConnection(
+          ctx.env.data.connections,
+          client,
+          passwordConnection,
+        )
+      ) {
         throw databaseConnectionNotEnabled(
           context.ctx.var.loginSession?.authParams.connection ?? connection,
         );

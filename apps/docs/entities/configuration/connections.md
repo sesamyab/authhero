@@ -35,7 +35,8 @@ With `options.non_interactive: true`, a database connection is never offered for
 
 - it is never the application's database connection for password login, signup or password reset, whatever its place in the connection list;
 - a request that names it (`/authorize?connection=`, the `realm` on `/co/authenticate`, the `connection` field of `/dbconnections/signup` and `/dbconnections/change_password`) is refused like a connection the application doesn't enable;
-- its users can't log in with a password, and no reset email is sent to them.
+- its users can't log in with a password, and no reset email is sent to them;
+- an application that enables no database connection still falls back to the generic `Username-Password-Authentication` name for signup, password reset and invitations, unless the tenant's connection with that name is non-interactive. In that case those flows are refused too.
 
 Custom Token Exchange (the `connection` user mapping, and `setUserByConnection` / `setUserById` in action profiles) and the Management API keep creating and updating its users. Enabling the connection on an application means that the application accepts [session transfers](../../features/session-transfer) for its users, not that it shows a login form for them.
 

@@ -52,6 +52,7 @@ import { findConnectionByName } from "../utils/connections";
 import { attemptUpstreamPasswordFallback } from "./auth0-migration";
 import { resolvePrimaryUser } from "../helpers/users";
 import {
+  hasNoSelfServiceDatabaseConnection,
   isNonInteractiveConnection,
   isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
@@ -861,9 +862,15 @@ export async function requestPasswordReset(
     return;
   }
 
-  // A client whose only database connections are non-interactive has no
-  // connection to reset a password in (or to create a user in below).
-  if (!targetConnection && client.non_interactive_connections?.length) {
+  // Non-interactive database connections have no password to reset (and take
+  // no lazily created user below), also not through the generic fallback name.
+  if (
+    await hasNoSelfServiceDatabaseConnection(
+      ctx.env.data.connections,
+      client,
+      targetConnection,
+    )
+  ) {
     return;
   }
 

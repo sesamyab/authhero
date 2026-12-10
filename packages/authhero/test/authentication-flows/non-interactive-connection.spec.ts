@@ -49,6 +49,9 @@ async function setup(
     ["loginFirstClient", [LOGIN_DB, SERVER_DB_ID, "email"]],
     // No other database connection.
     ["serverOnlyClient", [SERVER_DB_ID, "email"]],
+    // No database connection at all: signup and reset fall back to the
+    // generic Username-Password-Authentication name.
+    ["noDatabaseClient", ["email"]],
   ] as const) {
     await env.data.clients.create("tenantId", {
       client_id,
@@ -350,6 +353,127 @@ describe("non-interactive database connections", () => {
     expect(
       (await usersWithEmail("server-user@example.com")).map((u) => u.user_id),
     ).toEqual([userId]);
+  });
+});
+
+describe("a client without a database connection", () => {
+  async function acceptInvitation(
+    { env, u2App }: Awaited<ReturnType<typeof setup>>,
+    client_id: string,
+    email: string,
+  ) {
+    const organization = await env.data.organizations.create("tenantId", {
+      name: `org-${client_id}`,
+      display_name: "Org",
+    });
+    const invite = await env.data.invites.create("tenantId", {
+      organization_id: organization.id,
+      inviter: { name: "Inviter" },
+      invitee: { email },
+      invitation_url: "https://example.com/invite",
+      client_id,
+    });
+    const start = await u2App.request(
+      `/accept-invitation?invitation=${invite.id}&organization=${organization.id}`,
+      { headers: { "tenant-id": "tenantId" } },
+      env,
+    );
+    expect(start.status).toBe(302);
+    const state = new URL(
+      start.headers.get("location") ?? "",
+      "https://example.com",
+    ).searchParams.get("state");
+    if (!state) throw new Error("No state");
+    return u2App.request(
+      `/screen/accept-invitation?state=${encodeURIComponent(state)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          data: { password: PASSWORD, re_password: PASSWORD },
+        }),
+      },
+      env,
+    );
+  }
+
+  it("keeps the generic database connection fallback when that connection is interactive", async () => {
+    const server = await setup();
+    const { signup, usersWithEmail } = server;
+    expect(
+      (await signup("noDatabaseClient", "fallback@example.com", LOGIN_DB))
+        .status,
+    ).toBe(200);
+    expect(
+      (await usersWithEmail("fallback@example.com")).map((u) => u.connection),
+    ).toEqual([LOGIN_DB]);
+
+    expect(
+      (await acceptInvitation(server, "noDatabaseClient", "inv@example.com"))
+        .status,
+    ).toBe(200);
+    expect(
+      (await usersWithEmail("inv@example.com")).map((u) => u.connection),
+    ).toEqual([LOGIN_DB]);
+  });
+
+  it("does not sign up, reset or accept invitations into a non-interactive Username-Password-Authentication", async () => {
+    const server = await setup({ loginDbOptions: { non_interactive: true } });
+    const {
+      env,
+      u2App,
+      signup,
+      startLogin,
+      u2ForgotPassword,
+      usersWithEmail,
+      getSentEmails,
+    } = server;
+
+    expect(
+      (await signup("noDatabaseClient", "a@example.com", LOGIN_DB)).status,
+    ).toBe(400);
+
+    const state = await startLogin("noDatabaseClient", {
+      screen_hint: "signup",
+    });
+    const u2Signup = await u2Screen(u2App, env, "signup").$post({
+      query: { state },
+      form: {
+        email: "b@example.com",
+        password: PASSWORD,
+        re_password: PASSWORD,
+      },
+    });
+    expect(u2Signup.status).not.toBe(302);
+
+    await u2ForgotPassword("noDatabaseClient", "c@example.com");
+
+    await acceptInvitation(server, "noDatabaseClient", "d@example.com");
+
+    for (const email of [
+      "a@example.com",
+      "b@example.com",
+      "c@example.com",
+      "d@example.com",
+    ]) {
+      expect(await usersWithEmail(email)).toEqual([]);
+    }
+    expect(getSentEmails()).toEqual([]);
+  });
+
+  it("does not set a password on a non-interactive user found through the fallback name", async () => {
+    const server = await setup();
+    const { env, createUser, u2ForgotPassword, getSentEmails } = server;
+    // No tenant connection has the generic name, so the fallback lookup is
+    // unscoped and finds the user of the non-interactive connection.
+    await env.data.connections.remove("tenantId", LOGIN_DB);
+    const userId = await createUser(SERVER_DB, "existing@example.com", false);
+
+    await acceptInvitation(server, "noDatabaseClient", "existing@example.com");
+    await u2ForgotPassword("noDatabaseClient", "existing@example.com");
+
+    expect(await env.data.passwords.get("tenantId", userId)).toBeNull();
+    expect(getSentEmails()).toEqual([]);
   });
 });
 

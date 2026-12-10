@@ -24,6 +24,7 @@ import { getEnrichedClient } from "../../helpers/client";
 import { cimdTenantHint } from "../../helpers/cimd";
 import {
   databaseConnectionNotEnabled,
+  hasNoSelfServiceDatabaseConnection,
   isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
@@ -86,11 +87,14 @@ const postSignup = defineRoute({
       client,
       connection,
     );
-    // A client whose only database connections are non-interactive has no
-    // connection to sign up into.
+    // Non-interactive database connections never take public signups, also
+    // not through the generic fallback name.
     if (
-      !resolveClientDatabaseConnection(client, connection) &&
-      client.non_interactive_connections?.length
+      await hasNoSelfServiceDatabaseConnection(
+        ctx.env.data.connections,
+        client,
+        resolveClientDatabaseConnection(client, connection),
+      )
     ) {
       throw databaseConnectionNotEnabled(connection);
     }

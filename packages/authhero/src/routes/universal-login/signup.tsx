@@ -17,6 +17,7 @@ import {
 } from "../../utils/username-password-provider";
 import {
   databaseConnectionNotEnabled,
+  hasNoSelfServiceDatabaseConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../helpers/database-connection-scope";
@@ -154,9 +155,15 @@ const postRoot = defineRoute({
         loginSession.authParams.connection,
       );
       const connection = passwordConnection?.name || Strategy.USERNAME_PASSWORD;
-      // A client whose only database connections are non-interactive has no
-      // connection to sign up into.
-      if (!passwordConnection && client.non_interactive_connections?.length) {
+      // Non-interactive database connections never take public signups, also
+      // not through the generic fallback name.
+      if (
+        await hasNoSelfServiceDatabaseConnection(
+          ctx.env.data.connections,
+          client,
+          passwordConnection,
+        )
+      ) {
         throw databaseConnectionNotEnabled(
           loginSession.authParams.connection ?? connection,
         );

@@ -35,11 +35,51 @@ export async function isUserInNonInteractiveConnection(
   user: { connection?: string },
 ): Promise<boolean> {
   if (!user.connection) return false;
+  return isNonInteractiveConnectionName(
+    connections,
+    tenant_id,
+    user.connection,
+  );
+}
+
+/** True when `name` is one of the tenant's non-interactive database connections. */
+async function isNonInteractiveConnectionName(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  name: string,
+): Promise<boolean> {
   const all = await listAllTenantConnections(connections, tenant_id);
   return all.some(
     (connection) =>
-      connection.name === user.connection &&
-      isNonInteractiveConnection(connection),
+      connection.name === name && isNonInteractiveConnection(connection),
+  );
+}
+
+/**
+ * True when a public signup, password reset or invitation acceptance for
+ * `client` has no database connection to use. `resolved` is what
+ * {@link resolveClientDatabaseConnection} returned for the request.
+ *
+ * Without a resolved connection these flows fall back to the generic
+ * `Username-Password-Authentication` name. That fallback is unavailable when
+ * the client enables only non-interactive database connections, or when the
+ * tenant connection with that exact name is non-interactive. When no tenant
+ * connection has the name, the fallback keeps working as before.
+ */
+export async function hasNoSelfServiceDatabaseConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  client: {
+    tenant: { id: string };
+    non_interactive_connections?: Connection[];
+  },
+  resolved: Pick<Connection, "name"> | undefined,
+): Promise<boolean> {
+  if (resolved) return false;
+  if (client.non_interactive_connections?.length) return true;
+  return isNonInteractiveConnectionName(
+    connections,
+    client.tenant.id,
+    Strategy.USERNAME_PASSWORD,
   );
 }
 
