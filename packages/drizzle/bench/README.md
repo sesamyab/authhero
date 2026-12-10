@@ -2,9 +2,12 @@
 
 `group-resolution.bench.ts` measures how long it takes to resolve one user's
 effective permissions and roles through nested groups. It runs only on
-request:
+request. It loads `@authhero/adapter-interfaces` from its build output, so
+after a fresh checkout build that first:
 
 ```bash
+pnpm install
+pnpm --filter @authhero/adapter-interfaces build
 pnpm --filter @authhero/drizzle bench:groups
 # smaller or larger shapes:
 BENCH_USERS=10000 BENCH_GROUPS=500 BENCH_SAMPLES=200 pnpm --filter @authhero/drizzle bench:groups
