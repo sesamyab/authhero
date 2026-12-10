@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DeleteQueryNode, TableNode, sql } from "kysely";
+import {
+  DeleteQueryNode,
+  type QueryId,
+  SelectQueryNode,
+  TableNode,
+  sql,
+} from "kysely";
 import { getTestServer } from "./helpers/test-server";
 import createAdapters from "../src";
 
@@ -182,5 +188,66 @@ describe("kysely groups inside a caller's transaction", () => {
     // Same order as updateWithMembers (group first), so the two cannot
     // deadlock on MySQL.
     expect(deleted[0]).toBe("groups");
+  });
+});
+
+describe("kysely group assignments under a stale snapshot", () => {
+  it("adds a member and a role that a stale read still shows", async () => {
+    const { db } = await getTestServer();
+    // Under MySQL REPEATABLE READ a plain read sees the transaction's
+    // snapshot, which can still hold a row another transaction has since
+    // deleted. Here every read of the link tables reports such a row.
+    let stale = false;
+    const staleReads = new Set<string>();
+    const data = createAdapters(
+      db.withPlugin({
+        transformQuery(args) {
+          if (stale && SelectQueryNode.is(args.node)) {
+            const from = args.node.from?.froms[0];
+            if (
+              from &&
+              TableNode.is(from) &&
+              ["user_groups", "group_roles"].includes(
+                from.table.identifier.name,
+              )
+            ) {
+              staleReads.add(args.queryId.queryId);
+            }
+          }
+          return args.node;
+        },
+        async transformResult(args: {
+          queryId: QueryId;
+          result: { rows: Record<string, unknown>[] };
+        }) {
+          if (!staleReads.has(args.queryId.queryId)) return args.result;
+          return {
+            ...args.result,
+            rows: [{ user_id: "auth0|readded", role_id: role.id }],
+          };
+        },
+      }),
+    );
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const role = await data.roles.create(TENANT, { name: "Reader" });
+    const group = await data.groups!.create(TENANT, { name: "Team" });
+
+    stale = true;
+    await data.userGroups!.assign(TENANT, group.id, ["auth0|readded"]);
+    await data.groupRoles!.assign(TENANT, group.id, [role.id]);
+    stale = false;
+
+    const members = await data.userGroups!.listMembers(TENANT, group.id, {
+      take: 10,
+    });
+    expect(members.members.map((m) => m.user_id)).toEqual(["auth0|readded"]);
+    const roles = await data.groupRoles!.listRoles(TENANT, group.id);
+    expect(roles.roles.map((r) => r.id)).toEqual([role.id]);
   });
 });
