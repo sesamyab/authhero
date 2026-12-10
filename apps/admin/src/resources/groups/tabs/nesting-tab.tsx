@@ -69,8 +69,9 @@ export function NestingTab() {
   const parentId = record?.parent_id ?? null;
   const canHaveChildren = record?.type === "tenant";
 
-  const load = useCallback(async () => {
-    if (!groupId) return;
+  /** Reload the parent and child groups; false when that failed. */
+  const load = useCallback(async (): Promise<boolean> => {
+    if (!groupId) return false;
     setLoading(true);
     try {
       const [parentRecord, childRecords] = await Promise.all([
@@ -102,8 +103,10 @@ export function NestingTab() {
       setChildren(
         [...childRecords].sort((a, b) => a.name.localeCompare(b.name)),
       );
+      return true;
     } catch {
       notify("Error loading nested groups", { type: "error" });
+      return false;
     } finally {
       setLoading(false);
     }
@@ -139,18 +142,24 @@ export function NestingTab() {
         data: { members: ids },
       });
       notify(`Added ${ids.length} child group(s)`, { type: "success" });
+      await load();
     } catch (error) {
       // The API nests the groups one at a time, so the ones before a failure
-      // may have been added: the reload below shows what was.
+      // may have been added: reload, and only call the list current when
+      // that worked.
       const message = errorMessage(error, "Error adding child groups");
+      const reloaded = await load();
       notify(
         ids.length > 1
-          ? `${message.replace(/\.$/, "")}. Some of the groups may have been added; the list shows the current child groups.`
+          ? `${message.replace(/\.$/, "")}. Some of the groups may have been added; ${
+              reloaded
+                ? "the list shows the current child groups."
+                : "reload the page to see the current child groups."
+            }`
           : message,
         { type: "error" },
       );
     }
-    await load();
   };
 
   const removeChild = async (childId: string) => {

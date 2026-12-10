@@ -289,4 +289,52 @@ describe("group NestingTab", () => {
       ),
     ).toBeTruthy();
   });
+
+  it("does not call the list current when the reload after a failed add fails", async () => {
+    let memberReads = 0;
+    const getList = vi.fn((resource: string) => {
+      if (resource === "groups/g1/members") {
+        memberReads++;
+        if (memberReads > 1) return Promise.reject(new Error("offline"));
+        return Promise.resolve({
+          data:
+            memberReads === 1 ? [] : [{ id: "childA", member_type: "group" }],
+          total: memberReads === 1 ? 0 : 1,
+        });
+      }
+      return Promise.resolve({
+        data: [
+          GROUPS.childA,
+          { id: "childC", name: "Frontend", type: "tenant" },
+        ],
+        total: 2,
+      });
+    });
+    const create = vi.fn(() =>
+      Promise.reject(new Error("childC is already nested in another group.")),
+    );
+    renderTab(
+      { id: "g1", name: "Platform", type: "tenant", parent_id: null },
+      { getList, create },
+    );
+
+    expect(await screen.findByText("No child groups")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add child groups/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search" }));
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledWith("groups/g1/members", {
+      data: { members: ["childA", "childC"] },
+    });
+    await waitFor(() => expect(memberReads).toBe(2));
+    expect(
+      await screen.findByText(
+        "childC is already nested in another group. Some of the groups may have been added; reload the page to see the current child groups.",
+      ),
+    ).toBeTruthy();
+  });
 });
