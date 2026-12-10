@@ -5,14 +5,17 @@ import { list } from "./list";
 import { update } from "./update";
 import { remove } from "./remove";
 import { TenantsDataAdapter } from "@authhero/adapter-interfaces";
-import { Database } from "../db";
+import { Database, databaseOptions } from "../db";
 
-export function createTenantsAdapter(db: Kysely<Database>): TenantsDataAdapter {
+export function createTenantsAdapter(
+  db: Kysely<Database>,
+  options?: databaseOptions,
+): TenantsDataAdapter {
   return {
     create: create(db),
     get: get(db),
     list: list(db),
     update: update(db),
-    remove: remove(db),
+    remove: remove(db, options),
   };
 }

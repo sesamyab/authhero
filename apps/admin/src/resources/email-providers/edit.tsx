@@ -6,23 +6,18 @@ import {
   BooleanInput,
   NumberInput,
 } from "@/components/admin";
+import { useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { SecretInput } from "@/common/SecretInput";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { CustomProviderNotice } from "../hooks/custom-provider-notice";
-
-const PROVIDER_CHOICES = [
-  { id: "mailgun", name: "Mailgun" },
-  { id: "mandrill", name: "Mandrill" },
-  { id: "sendgrid", name: "SendGrid" },
-  { id: "ses", name: "Amazon SES" },
-  { id: "sparkpost", name: "SparkPost" },
-  { id: "smtp", name: "SMTP" },
-  { id: "azure_cs", name: "Azure Communication Services" },
-  { id: "custom", name: "Custom (action)" },
-];
+import {
+  getProviderChoices,
+  isKnownProvider,
+  transformEmailProvider,
+} from "./providers";
 
 function ProviderCredentials() {
   const provider = useWatch({ name: "name" });
@@ -96,6 +91,24 @@ function ProviderCredentials() {
       </>
     );
   }
+  if (provider === "cloudflare") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Sends through the server&apos;s Cloudflare <code>send_email</code>{" "}
+        binding (Cloudflare Email Service). The sender must be on a domain
+        onboarded to Email Sending.
+      </p>
+    );
+  }
+  if (provider && provider !== "custom" && !isKnownProvider(provider)) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        authhero has no built-in sender for <code>{provider}</code>. The server
+        hands it to its configured email service adapter, if one is set. Its
+        stored credentials are kept as they are; see Raw JSON.
+      </p>
+    );
+  }
   return null;
 }
 
@@ -115,9 +128,25 @@ function ProviderFields() {
   );
 }
 
+function ProviderSelect() {
+  const record = useRecordContext<{ name?: string }>();
+  return (
+    <SelectInput
+      source="name"
+      label="Provider"
+      choices={getProviderChoices(record?.name)}
+    />
+  );
+}
+
 export function EmailProvidersEdit() {
   return (
-    <Edit mutationMode="pessimistic" redirect={false} title="Email Provider">
+    <Edit
+      mutationMode="pessimistic"
+      redirect={false}
+      title="Email Provider"
+      transform={transformEmailProvider}
+    >
       <SimpleForm className="max-w-none">
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
@@ -125,11 +154,7 @@ export function EmailProvidersEdit() {
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="details" className="mt-4">
-            <SelectInput
-              source="name"
-              label="Provider"
-              choices={PROVIDER_CHOICES}
-            />
+            <ProviderSelect />
             <ProviderFields />
           </TabsContent>
           <TabsContent value="raw" className="mt-4">

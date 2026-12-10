@@ -431,12 +431,12 @@ function StyleTab() {
           }
           placeholder={
             lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
-              ? "https://authhero.net"
+              ? "https://www.authhero.net"
               : "https://"
           }
           helperText={
             lightPoweredBy === BUILT_IN_ASSETS.powered_by_logo_url
-              ? "Opens in a new tab. Empty: the AuthHero mark links to authhero.net."
+              ? "Opens in a new tab. Empty: the AuthHero mark links to www.authhero.net."
               : "Opens in a new tab. Empty: the logo is not a link."
           }
           parse={keepEmptyString}

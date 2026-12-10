@@ -1505,6 +1505,40 @@ describe("groups", () => {
   });
 });
 
+describe("organizations with meta.allRows", () => {
+  it("follows the checkpoint cursor past the first page", async () => {
+    const pages = 3;
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const organizations = Array.from({ length: 500 }, (_, i) => ({
+        id: `org_${String(index * 500 + i).padStart(4, "0")}`,
+        name: `org-${String(index * 500 + i).padStart(4, "0")}`,
+      }));
+      return index < pages - 1
+        ? { organizations, next: `cursor-${index + 1}` }
+        : { organizations };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("organizations", {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "name", order: "ASC" },
+      filter: {},
+      meta: { allRows: true },
+    });
+
+    expect(calls).toHaveLength(pages);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe("/api/v2/organizations");
+    expect(first.searchParams.get("from")).toBeNull();
+    expect(new URL(calls[2].url).searchParams.get("from")).toBe("cursor-2");
+    expect(result.total).toBe(1500);
+    expect(result.data).toHaveLength(1500);
+    expect(result.data[1499]).toEqual({ id: "org_1499", name: "org-1499" });
+  });
+});
+
 describe("group nesting and effective access", () => {
   it("sends parent_id when it changes and treats null and absent as equal", async () => {
     const { client, calls } = createHttpClient(() => ({

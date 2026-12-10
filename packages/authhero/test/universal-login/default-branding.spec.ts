@@ -69,7 +69,7 @@ describe("resolvePoweredByLogo", () => {
       url: "/assets/brand/authhero-powered-by.svg",
       darkUrl: "/assets/brand/authhero-powered-by-dark.svg",
       alt: "Powered by AuthHero",
-      href: "https://authhero.net",
+      href: "https://www.authhero.net",
       height: 20,
     });
   });

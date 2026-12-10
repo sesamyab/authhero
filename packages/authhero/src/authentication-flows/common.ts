@@ -101,6 +101,7 @@ import {
   getConnectionInfo,
 } from "../helpers/connection";
 import { resolveRefreshTokenExpiry } from "../helpers/refresh-token-lifetime";
+import { resolveRequestedOrganization } from "../helpers/requested-organization";
 
 /**
  * Minimal client properties actually used by createAuthTokens.
@@ -1603,6 +1604,19 @@ export async function createFrontChannelAuthResponse(
   const { authParams, client, ticketAuth } = params;
   let { user } = params;
 
+  // The organization of this login, resolved once: the tokens issued here
+  // (implicit and hybrid responses) and the post-login Actions both use it,
+  // so an Action never sees an organization's roles that the tokens lack.
+  // An organization that doesn't exist is refused here (400), before any
+  // hook runs or token is signed.
+  const organization =
+    params.organization ??
+    (await resolveRequestedOrganization(
+      ctx.env.data,
+      client.tenant.id,
+      authParams.organization,
+    ));
+
   const responseType =
     authParams.response_type || AuthorizationResponseType.CODE;
   const responseMode =
@@ -1646,6 +1660,7 @@ export async function createFrontChannelAuthResponse(
           authParams,
           authStrategy: params.authStrategy,
           authConnection: params.authConnection,
+          organization,
         },
       );
     }
@@ -2134,6 +2149,7 @@ export async function createFrontChannelAuthResponse(
             authParams: { ...authParams, grant_type: GrantType.DeviceCode },
             authStrategy: params.authStrategy,
             authConnection: params.authConnection,
+            organization,
           },
         );
         if (hookResult instanceof Response) return hookResult;
@@ -2198,6 +2214,7 @@ export async function createFrontChannelAuthResponse(
             authParams,
             authStrategy: params.authStrategy,
             authConnection: params.authConnection,
+            organization,
             sessionReused: Boolean(params.existingSessionIdToLink),
           },
         );
@@ -2402,6 +2419,7 @@ export async function createFrontChannelAuthResponse(
           authParams,
           authStrategy: params.authStrategy,
           authConnection: params.authConnection,
+          organization,
           sessionReused: Boolean(params.existingSessionIdToLink),
         },
       );
@@ -2435,7 +2453,7 @@ export async function createFrontChannelAuthResponse(
     loginSessionIsCurrent: true,
     responseType,
     skipHooks,
-    organization: params.organization,
+    organization,
     impersonatingUser: params.impersonatingUser,
     sessionReused: Boolean(params.existingSessionIdToLink),
   });
@@ -2732,6 +2750,7 @@ export async function completeLogin(
         authParams: updatedAuthParams,
         authStrategy: params.authStrategy,
         authConnection: params.authConnection,
+        organization: params.organization,
         sessionReused: params.sessionReused,
       },
     );

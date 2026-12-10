@@ -188,11 +188,10 @@ export function RolesTab() {
 
   useEffect(() => {
     dataProvider
-      .getList<OrganizationRecord>("organizations", {
-        pagination: { page: 1, perPage: 1000 },
-        sort: { field: "name", order: "ASC" },
-        filter: {},
-      })
+      .getList<OrganizationRecord>(
+        "organizations",
+        allRows({ field: "name", order: "ASC" }),
+      )
       .then(({ data }) => setOrganizations(data))
       .catch(() => {
         // Organization roles are optional; the tenant scope still works.

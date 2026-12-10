@@ -1987,10 +1987,15 @@ const getByIdGroups = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const { id: organizationId } = ctx.req.valid("param");
+    const { id: organizationParam } = ctx.req.valid("param");
     const { from, take } = ctx.req.valid("query");
     const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
-    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    // `organizations.get` also matches by name; always use the resolved id.
+    const { id: organizationId } = await requireOrganization(
+      ctx.env.data,
+      tenantId,
+      organizationParam,
+    );
 
     const connections = await ctx.env.data.organizationConnections.list(
       tenantId,
@@ -2064,10 +2069,15 @@ const getByIdGroupsByGroupIdRoles = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { id: organizationParam, group_id } = ctx.req.valid("param");
     const { from, take } = ctx.req.valid("query");
     const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
-    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    // `organizations.get` also matches by name; always use the resolved id.
+    const { id: organizationId } = await requireOrganization(
+      ctx.env.data,
+      tenantId,
+      organizationParam,
+    );
     if (!(await groups.get(tenantId, group_id))) {
       throw notFound.group();
     }
@@ -2099,10 +2109,15 @@ const postByIdGroupsByGroupIdRoles = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { id: organizationParam, group_id } = ctx.req.valid("param");
     const { roles } = ctx.req.valid("json");
     const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
-    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    // `organizations.get` also matches by name; always use the resolved id.
+    const { id: organizationId } = await requireOrganization(
+      ctx.env.data,
+      tenantId,
+      organizationParam,
+    );
     if (!(await groups.get(tenantId, group_id))) {
       throw notFound.group();
     }
@@ -2138,10 +2153,15 @@ const deleteByIdGroupsByGroupIdRoles = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const { id: organizationId, group_id } = ctx.req.valid("param");
+    const { id: organizationParam, group_id } = ctx.req.valid("param");
     const { roles } = ctx.req.valid("json");
     const { groups, groupRoles } = requireGroupAdapters(ctx.env.data);
-    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    // `organizations.get` also matches by name; always use the resolved id.
+    const { id: organizationId } = await requireOrganization(
+      ctx.env.data,
+      tenantId,
+      organizationParam,
+    );
     if (!(await groups.get(tenantId, group_id))) {
       throw notFound.group();
     }
@@ -2199,10 +2219,15 @@ const getByIdRolesByRoleIdGroups = defineRoute({
       ]);
     }
     const tenantId = requireTenantId(ctx);
-    const { id: organizationId, role_id } = ctx.req.valid("param");
+    const { id: organizationParam, role_id } = ctx.req.valid("param");
     const { from, take } = ctx.req.valid("query");
     const { groupRoles } = requireGroupAdapters(ctx.env.data);
-    await requireOrganization(ctx.env.data, tenantId, organizationId);
+    // `organizations.get` also matches by name; always use the resolved id.
+    const { id: organizationId } = await requireOrganization(
+      ctx.env.data,
+      tenantId,
+      organizationParam,
+    );
     if (!(await ctx.env.data.roles.get(tenantId, role_id))) {
       throw notFound.role();
     }

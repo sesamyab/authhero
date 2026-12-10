@@ -120,7 +120,7 @@ export function resolvePoweredByLogo(
       url,
       darkUrl: darkUrl ?? AUTHHERO_POWERED_BY_DARK_PATH,
       alt: "Powered by AuthHero",
-      href: href ?? "https://authhero.net",
+      href: href ?? "https://www.authhero.net",
       height: 20,
     };
   }
