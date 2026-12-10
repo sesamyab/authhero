@@ -170,6 +170,25 @@ export async function queryItems<T>(
   };
 }
 
+/**
+ * Read every item of a partition (or GSI partition), following
+ * LastEvaluatedKey until DynamoDB has returned the whole result set.
+ */
+export async function queryAllItems<T>(
+  ctx: DynamoDBContext,
+  pk: string,
+  options?: { skPrefix?: string; indexName?: string },
+): Promise<T[]> {
+  const items: T[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const result = await queryItems<T>(ctx, pk, { ...options, startKey });
+    items.push(...result.items);
+    startKey = result.lastKey;
+  } while (startKey);
+  return items;
+}
+
 /** True when the caller asked for keyset (checkpoint) pagination. */
 export function isKeysetRequest(params?: ListParams): boolean {
   return params?.from !== undefined || params?.take !== undefined;

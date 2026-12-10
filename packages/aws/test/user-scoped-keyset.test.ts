@@ -53,7 +53,7 @@ describe("user-scoped keyset pagination (aws)", () => {
     return seen;
   }
 
-  it("walks user permissions in the requested organization partition", async () => {
+  it("walks user permissions in the requested scope partition", async () => {
     for (let i = 0; i < 25; i++) {
       await data.userPermissions.create(TENANT, USER, {
         user_id: USER,
@@ -74,10 +74,12 @@ describe("user-scoped keyset pagination (aws)", () => {
 
     const seen = await walk(
       (from) =>
-        data.userPermissions.listCheckpoint!(TENANT, USER, {
-          take: 10,
-          from,
-        }).then((r) => ({ items: r.permissions, next: r.next })),
+        data.userPermissions.listCheckpoint!(
+          TENANT,
+          USER,
+          { take: 10, from },
+          "",
+        ).then((r) => ({ items: r.permissions, next: r.next })),
       (p) => `${p.resource_server_identifier}|${p.permission_name}`,
     );
     expect(new Set(seen).size).toBe(25);
@@ -92,6 +94,35 @@ describe("user-scoped keyset pagination (aws)", () => {
     expect(org.permissions.map((p) => p.permission_name)).toEqual([
       "perm:org-only",
     ]);
+  });
+
+  it("applies page/per_page to an every-scope permission list", async () => {
+    for (let i = 0; i < 3; i++) {
+      await data.userPermissions.create(TENANT, USER, {
+        user_id: USER,
+        resource_server_identifier: "https://api.example.com",
+        permission_name: `perm:${pad(i)}`,
+      });
+    }
+    await data.userPermissions.create(
+      TENANT,
+      USER,
+      {
+        user_id: USER,
+        resource_server_identifier: "https://api.example.com",
+        permission_name: "perm:org",
+      },
+      "org-a",
+    );
+
+    const page = (index: number) =>
+      data.userPermissions
+        .list(TENANT, USER, { page: index, per_page: 2 })
+        .then((rows) => rows.map((p) => p.permission_name));
+    expect(await page(0)).toEqual(["perm:00", "perm:01"]);
+    expect(await page(1)).toEqual(["perm:02", "perm:org"]);
+    expect(await page(2)).toEqual([]);
+    expect(await data.userPermissions.list(TENANT, USER)).toHaveLength(4);
   });
 
   it("walks user roles and skips assignments to deleted roles", async () => {

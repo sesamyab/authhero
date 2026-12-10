@@ -181,11 +181,13 @@ export async function importTenant(
         case "user_roles": {
           const userId = required(getString(row, "user_id"), "user_id");
           const roleId = required(getString(row, "role_id"), "role_id");
+          // Absent in exports made before organization_id was carried:
+          // those rows are tenant-level.
           await data.userRoles.create(
             tenant_id,
             userId,
             roleId,
-            undefined,
+            getString(row, "organization_id") ?? "",
             meta(row),
           );
           break;
@@ -200,7 +202,7 @@ export async function importTenant(
             tenant_id,
             userId,
             permission,
-            undefined,
+            permission.organization_id,
             meta(row),
           );
           break;
