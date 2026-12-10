@@ -512,6 +512,81 @@ describe("groups management API", () => {
     expect(afterRemove.roles).toEqual([]);
   });
 
+  it("stores organization group roles under the organization id when the path uses its name", async () => {
+    const server = await setup();
+    const { token } = server;
+    const { data } = server.env;
+    const organization = await data.organizations.create(TENANT_ID, {
+      name: "acme",
+    });
+    const orgId = organization.id;
+    const id = await createGroup(server, token, "Acme by name");
+    const role = await data.roles.create(TENANT_ID, { name: "by-name" });
+
+    const assigned = await call(
+      server,
+      token,
+      "POST",
+      `/organizations/acme/groups/${id}/roles`,
+      { roles: [role.id] },
+    );
+    expect(assigned.status).toBe(204);
+
+    // Stored under the canonical id, so id-addressed reads see it.
+    const byId = await json(
+      await call(
+        server,
+        token,
+        "GET",
+        `/organizations/${orgId}/groups/${id}/roles`,
+      ),
+    );
+    expect(ids(byId.roles)).toEqual([role.id]);
+    const byName = await json(
+      await call(
+        server,
+        token,
+        "GET",
+        `/organizations/acme/groups/${id}/roles`,
+      ),
+    );
+    expect(ids(byName.roles)).toEqual([role.id]);
+
+    const roleGroups = await json(
+      await call(
+        server,
+        token,
+        "GET",
+        `/organizations/acme/roles/${role.id}/groups`,
+      ),
+    );
+    expect(roleGroups.groups).toEqual([
+      expect.objectContaining({ id, organization_id: orgId }),
+    ]);
+    const orgGroups = await json(
+      await call(server, token, "GET", `/organizations/acme/groups`),
+    );
+    expect(ids(orgGroups.groups)).toEqual([id]);
+
+    const removed = await call(
+      server,
+      token,
+      "DELETE",
+      `/organizations/acme/groups/${id}/roles`,
+      { roles: [role.id] },
+    );
+    expect(removed.status).toBe(204);
+    const after = await json(
+      await call(
+        server,
+        token,
+        "GET",
+        `/organizations/${orgId}/groups/${id}/roles`,
+      ),
+    );
+    expect(after.roles).toEqual([]);
+  });
+
   it("pages a large set of organization groups with bounded source reads", async () => {
     const server = await setup();
     const { token } = server;
