@@ -6,7 +6,13 @@ import type {
   CreateTenantParams,
   ListParams,
 } from "@authhero/adapter-interfaces";
-import { groupRoles, groups, tenants, userGroups } from "../schema/sqlite";
+import {
+  groupClosure,
+  groupRoles,
+  groups,
+  tenants,
+  userGroups,
+} from "../schema/sqlite";
 import {
   removeNullProperties,
   stringifyProperties,
@@ -203,9 +209,10 @@ export function createTenantsAdapter(db: DrizzleDb) {
         db.delete(groupRoles).where(eq(groupRoles.tenant_id, tenant_id)),
         db.delete(userGroups).where(eq(userGroups.tenant_id, tenant_id)),
         db.delete(groups).where(eq(groups.tenant_id, tenant_id)),
+        db.delete(groupClosure).where(eq(groupClosure.tenant_id, tenant_id)),
         db.delete(tenants).where(eq(tenants.id, tenant_id)).returning(),
       ]);
-      const deleted = results[3];
+      const deleted = results[4];
       return Array.isArray(deleted) && deleted.length > 0;
     },
   };

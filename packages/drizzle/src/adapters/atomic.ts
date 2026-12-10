@@ -376,3 +376,90 @@ export async function runAtomic(
     }
   });
 }
+
+/** A write statement that returns no rows (no RETURNING). */
+export type WriteStatement = SqliteBatchItem & { run: () => unknown };
+
+/**
+ * A write statement with RETURNING, wrapped so {@link runAtomicWrites} reads
+ * its rows (`.all()`) instead of running it for its change count.
+ */
+export interface ReturningWrite {
+  rows: SqliteBatchItem & { all: () => unknown };
+}
+
+export type AtomicWrite = WriteStatement | ReturningWrite;
+
+// The wrapper has no `run` of its own; every query builder does.
+function isReturningWrite(write: AtomicWrite): write is ReturningWrite {
+  return !("run" in write);
+}
+
+function unwrap(write: AtomicWrite): SqliteBatchItem {
+  return isReturningWrite(write) ? write.rows : write;
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof value.then === "function"
+  );
+}
+
+/**
+ * Apply write statements atomically, like {@link runAtomic}, without ever
+ * holding a transaction open across an `await` on better-sqlite3. Returns the
+ * per-statement results like runAtomic: the rows of a {@link ReturningWrite},
+ * the driver's run result otherwise.
+ *
+ * Direct writes from other requests are not queued (see above), so one that
+ * ran while runAtomic's `BEGIN … COMMIT` awaited its statements would join
+ * that transaction and be rolled back with it if a statement failed (#1900).
+ * Here, on better-sqlite3, the transaction runs synchronously from `BEGIN` to
+ * `COMMIT` or `ROLLBACK`: no other JavaScript runs on the connection in
+ * between, so nothing else can land inside it.
+ *
+ * D1, a transaction's own adapters and single statements take the
+ * {@link runAtomic} path, which is already safe for them.
+ */
+export async function runAtomicWrites(
+  db: DrizzleDb,
+  statements: readonly [AtomicWrite, ...AtomicWrite[]],
+): Promise<unknown[]> {
+  if (hasBatch(db) || isBoundToTransaction(db) || statements.length === 1) {
+    const [first, ...rest] = statements;
+    return runAtomic(db, [unwrap(first), ...rest.map(unwrap)]);
+  }
+
+  return runExclusive(db, async () => {
+    // better-sqlite3 runs a raw query when it is built; an async driver
+    // returns a lazy query that has not run yet. Without one, this cannot
+    // stay synchronous, so it awaits each step as runAtomic does.
+    const begin: unknown = db.run(sql`BEGIN`);
+    const synchronous = !isThenable(begin);
+    if (!synchronous) await begin;
+    try {
+      const results: unknown[] = [];
+      for (const statement of statements) {
+        const result: unknown = isReturningWrite(statement)
+          ? statement.rows.all()
+          : statement.run();
+        results.push(synchronous ? result : await result);
+      }
+      const commit: unknown = db.run(sql`COMMIT`);
+      if (!synchronous) await commit;
+      return results;
+    } catch (error) {
+      // Best-effort, as in runAtomic: the write error explains the failure.
+      try {
+        const rollback: unknown = db.run(sql`ROLLBACK`);
+        if (!synchronous) await rollback;
+      } catch (rollbackError) {
+        console.error("runAtomicWrites rollback failed", rollbackError);
+      }
+      throw error;
+    }
+  });
+}

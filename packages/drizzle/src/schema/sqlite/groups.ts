@@ -1,6 +1,7 @@
 import {
   sqliteTable,
   text,
+  integer,
   primaryKey,
   index,
   uniqueIndex,
@@ -25,7 +26,8 @@ export const groups = sqliteTable(
     name: text("name", { length: 128 }).notNull(),
     description: text("description", { length: 255 }),
     metadata: text("metadata"),
-    // Nesting (phase 2). Always NULL for now.
+    // Nesting (phase 2): the group this one is nested in, NULL at the top
+    // level. Source of truth for group_closure.
     parent_id: text("parent_id", { length: 26 }),
     created_at: text("created_at", { length: 35 }).notNull(),
     updated_at: text("updated_at", { length: 35 }).notNull(),
@@ -41,6 +43,35 @@ export const groups = sqliteTable(
       table.tenant_id,
       table.connection_id,
       table.external_id,
+    ),
+    // Ends with id so a page of child groups is read in id order straight
+    // from the index.
+    index("groups_parent_idx").on(table.tenant_id, table.parent_id, table.id),
+  ],
+);
+
+/**
+ * Transitive closure of `groups.parent_id` (#1883 phase 2), derived from it
+ * and maintained by the groups adapter. One row per (ancestor, descendant)
+ * pair, including a self-row (depth 0) for every group. Users never appear
+ * here, so moving a group only rewrites rows for the groups below it.
+ */
+export const groupClosure = sqliteTable(
+  "group_closure",
+  {
+    tenant_id: text("tenant_id", { length: 191 }).notNull(),
+    ancestor_id: text("ancestor_id", { length: 26 }).notNull(),
+    descendant_id: text("descendant_id", { length: 26 }).notNull(),
+    depth: integer("depth").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.tenant_id, table.ancestor_id, table.descendant_id],
+      name: "group_closure_pk",
+    }),
+    index("group_closure_descendant_idx").on(
+      table.tenant_id,
+      table.descendant_id,
     ),
   ],
 );

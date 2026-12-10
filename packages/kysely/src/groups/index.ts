@@ -23,6 +23,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
+import { insertSelfRow, removeGroup, setGroupParent } from "./tree";
 
 // Rows per multi-row insert / ids per delete. Kept well under MySQL's
 // placeholder limit and SQLite's default of 999 variables.
@@ -279,10 +280,12 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
   return {
     async create(tenant_id: string, params: GroupInsert): Promise<Group> {
       const row = newGroupRow(tenant_id, params);
+      // The group and its closure self-row (#1883 phase 2) in one write.
       await withConflict(() =>
-        queuedWrite(db, (trx) =>
-          trx.insertInto("groups").values(row).execute(),
-        ),
+        inTransaction(db, async (trx) => {
+          await trx.insertInto("groups").values(row).execute();
+          await insertSelfRow(trx, tenant_id, row.id);
+        }),
       );
       return groupFromRow(row);
     },
@@ -298,6 +301,7 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       await withConflict(() =>
         inTransaction(db, async (trx) => {
           await trx.insertInto("groups").values(row).execute();
+          await insertSelfRow(trx, tenant_id, row.id);
           await insertMembers(trx, tenant_id, row.id, userIds);
         }),
       );
@@ -434,27 +438,38 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       );
     },
 
-    async remove(tenant_id: string, group_id: string): Promise<boolean> {
-      // The group row goes first: like updateWithMembers, this locks the
-      // group (MySQL) before its memberships, so the two cannot deadlock.
-      return inTransaction(db, async (trx) => {
-        const result = await trx
-          .deleteFrom("groups")
+    remove(tenant_id: string, group_id: string, options = {}) {
+      return removeGroup(
+        inTransaction,
+        db,
+        tenant_id,
+        group_id,
+        options.recursive === true,
+      );
+    },
+
+    setParent(tenant_id, group_id, parent_id, options) {
+      return setGroupParent(
+        inTransaction,
+        db,
+        tenant_id,
+        group_id,
+        parent_id,
+        options,
+      );
+    },
+
+    async listChildren(tenant_id, group_id, params = {}) {
+      const { rows, next } = await keysetPaginate(
+        db
+          .selectFrom("groups")
+          .selectAll()
           .where("tenant_id", "=", tenant_id)
-          .where("id", "=", group_id)
-          .executeTakeFirst();
-        await trx
-          .deleteFrom("user_groups")
-          .where("tenant_id", "=", tenant_id)
-          .where("group_id", "=", group_id)
-          .execute();
-        await trx
-          .deleteFrom("group_roles")
-          .where("tenant_id", "=", tenant_id)
-          .where("group_id", "=", group_id)
-          .execute();
-        return Number(result.numDeletedRows) > 0;
-      });
+          .where("parent_id", "=", group_id),
+        { ...params, take: params.take ?? 50 },
+        { sortColumn: "id", idColumn: "id", sortOrder: "asc" },
+      );
+      return { groups: rows.map(groupFromRow), next };
     },
   };
 }

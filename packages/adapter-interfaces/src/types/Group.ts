@@ -17,6 +17,12 @@ export const groupTypeSchema = z
   .openapi({ description: "How the group is managed" });
 export type GroupType = z.infer<typeof groupTypeSchema>;
 
+/**
+ * Default limit on nesting (#1883 phase 2): a group may have at most this many
+ * ancestors, so a tree has at most `DEFAULT_GROUP_MAX_DEPTH + 1` levels.
+ */
+export const DEFAULT_GROUP_MAX_DEPTH = 5;
+
 /** Auth0 group ids are `grp_` followed by 14–22 base58 characters. */
 export const GROUP_ID_PREFIX = "grp_";
 export const GROUP_ID_PATTERN = /^grp_[1-9a-km-zA-HJ-NP-Z]{14,22}$/;
@@ -55,6 +61,10 @@ export type GroupInsert = z.infer<typeof groupInsertSchema>;
 export const groupSchema = groupInsertSchema.extend({
   id: z.string().openapi({ description: "Unique identifier of the group" }),
   type: groupTypeSchema,
+  parent_id: z.string().optional().openapi({
+    description:
+      "AuthHero extension: the group this group is nested in. Absent for a top-level group. Members of a nested group inherit the roles of every ancestor group.",
+  }),
   created_at: z.string(),
   updated_at: z.string(),
 });

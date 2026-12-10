@@ -65,9 +65,14 @@ export async function keysetPaginate<DB, TB extends keyof DB, O>(
   const idColumn = options.idColumn ?? "id";
   const take = clampSize(params?.take, 50);
 
-  let ordered = query
-    .orderBy(sql.ref(sortColumn), sortOrder)
-    .orderBy(sql.ref(idColumn), sortOrder);
+  // Id-only keysets sort once: a repeated term can keep SQLite from reading
+  // the rows in order from an index that ends with the id.
+  let ordered =
+    sortColumn === idColumn
+      ? query.orderBy(sql.ref(idColumn), sortOrder)
+      : query
+          .orderBy(sql.ref(sortColumn), sortOrder)
+          .orderBy(sql.ref(idColumn), sortOrder);
 
   const cursor = params?.from ? decodeCursor(params.from) : null;
   if (cursor && cursor.k !== options.sortKey) {

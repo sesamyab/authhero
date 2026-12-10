@@ -102,3 +102,68 @@ describe("createPassthroughAdapter updateIfStateDataUnchanged", () => {
     expect(secondaryStore.current()).toBe("3");
   });
 });
+
+describe("createPassthroughAdapter setParent", () => {
+  /** Parent ids by group id, with setParent's conditions. */
+  function tree() {
+    const parents = new Map<string, string | null>();
+    return {
+      parents,
+      setParent: async (
+        _tenant: string,
+        groupId: string,
+        parentId: string | null,
+        options: {
+          ifParentId?: string;
+          requireNoParent?: boolean;
+          maxDepth?: number;
+        } = {},
+      ) => {
+        if (
+          options.ifParentId !== undefined &&
+          parents.get(groupId) !== options.ifParentId
+        ) {
+          return false;
+        }
+        parents.set(groupId, parentId);
+        return true;
+      },
+    };
+  }
+
+  it("mirrors an applied move without its conditions", async () => {
+    const primary = tree();
+    const secondary = { setParent: vi.fn(async () => true) };
+    const adapter = createPassthroughAdapter({
+      primary,
+      secondaries: [{ adapter: secondary, blocking: true }],
+    });
+
+    expect(
+      await adapter.setParent("t", "child", "parent", {
+        requireNoParent: true,
+        maxDepth: 3,
+      }),
+    ).toBe(true);
+    expect(secondary.setParent).toHaveBeenCalledWith("t", "child", "parent", {
+      maxDepth: 3,
+    });
+
+    expect(await adapter.setParent("t", "child", null)).toBe(true);
+    expect(secondary.setParent).toHaveBeenLastCalledWith("t", "child", null);
+  });
+
+  it("does not mirror a move the primary skipped", async () => {
+    const primary = tree();
+    const secondary = { setParent: vi.fn(async () => true) };
+    const adapter = createPassthroughAdapter({
+      primary,
+      secondaries: [{ adapter: secondary, blocking: true }],
+    });
+
+    expect(
+      await adapter.setParent("t", "child", null, { ifParentId: "other" }),
+    ).toBe(false);
+    expect(secondary.setParent).not.toHaveBeenCalled();
+  });
+});

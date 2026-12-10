@@ -45,6 +45,9 @@ export interface KeysetColumns {
 /** ORDER BY sortColumn, idColumn (tiebreaker), in the requested direction. */
 export function keysetOrderBy(cols: KeysetColumns): SQL[] {
   const dir = cols.sortOrder === "asc" ? asc : desc;
+  // Id-only keysets sort once: a repeated term can keep SQLite from reading
+  // the rows in order from an index that ends with the id.
+  if (cols.sortColumn === cols.idColumn) return [dir(cols.idColumn)];
   return [dir(cols.sortColumn), dir(cols.idColumn)];
 }
 
