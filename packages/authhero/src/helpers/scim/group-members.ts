@@ -169,18 +169,49 @@ interface MembersInput {
   after?: string;
   /** Number of rows staged for the operation. */
   total?: number;
+  /**
+   * Attributes the staging request writes to the group. A held operation is
+   * released once the group has them, even when the request could not.
+   */
+  publish?: GroupAttributes;
+}
+
+/** Group attributes a staged SCIM update writes before releasing its job. */
+export interface GroupAttributes {
+  name?: string;
+  external_id?: string;
+}
+
+function parseAttributes(value: unknown): GroupAttributes | null {
+  if (typeof value !== "object" || value === null) return null;
+  const name: unknown = Reflect.get(value, "name");
+  const externalId: unknown = Reflect.get(value, "external_id");
+  if (
+    (name !== undefined && typeof name !== "string") ||
+    (externalId !== undefined && typeof externalId !== "string")
+  ) {
+    return null;
+  }
+  return {
+    ...(typeof name === "string" ? { name } : {}),
+    ...(typeof externalId === "string" ? { external_id: externalId } : {}),
+  };
 }
 
 function parseInput(operation: TenantOperation): MembersInput | null {
   const input = operation.input;
   if (!input) return null;
-  const { group_id, connection_id, connection_name, after, total } = input;
+  const { group_id, connection_id, connection_name, after, total, publish } =
+    input;
+  const attributes =
+    publish === undefined ? undefined : parseAttributes(publish);
   if (
     typeof group_id !== "string" ||
     typeof connection_id !== "string" ||
     typeof connection_name !== "string" ||
     (after !== undefined && typeof after !== "string") ||
-    (total !== undefined && typeof total !== "number")
+    (total !== undefined && typeof total !== "number") ||
+    attributes === null
   ) {
     return null;
   }
@@ -190,6 +221,7 @@ function parseInput(operation: TenantOperation): MembersInput | null {
     connection_name,
     ...(after ? { after } : {}),
     ...(total !== undefined ? { total } : {}),
+    ...(attributes ? { publish: attributes } : {}),
   };
 }
 
@@ -332,11 +364,12 @@ export async function stageMembershipChanges(
     connectionName: string;
     changes: MembershipChange[];
     /**
-     * Leave the operation held: it is not worked off until
-     * {@link releaseMembershipChanges}, and a driver fails it once
-     * STAGING_TIMEOUT_MS passes without that.
+     * Leave the operation held until the group has these attributes: it is
+     * released by {@link releaseMembershipChanges}, or by a later pass that
+     * finds them on the group, and failed once STAGING_TIMEOUT_MS passes
+     * without either.
      */
-    hold?: boolean;
+    hold?: GroupAttributes;
   },
 ): Promise<TenantOperation> {
   const operations = data.tenantOperations;
@@ -359,6 +392,7 @@ export async function stageMembershipChanges(
     connection_name: params.connectionName,
     ...(last ? { after: last.id } : {}),
     total: params.changes.length,
+    ...(params.hold ? { publish: params.hold } : {}),
   };
   const operation = await operations.create({
     tenant_id: params.tenantId,
@@ -412,6 +446,8 @@ export async function releaseMembershipChanges(
       `Staging scim_group_members ${operationId} did not complete in time`,
     );
   }
+  // Already released, by a pass that found the attributes on the group.
+  if (staged.current_step) return;
   await operations.update(operationId, {
     current_step: `0/${total} changes`,
     result: buildSummary({
@@ -553,6 +589,22 @@ async function processChunk(
  * of time, or it has to wait for an older operation of the same group. Any
  * driver — the accepting request, a cron sweep — calls this same function.
  */
+async function hasAttributes(
+  data: DataAdapters,
+  tenantId: string | null | undefined,
+  groupId: string,
+  attributes: GroupAttributes,
+): Promise<boolean> {
+  if (!tenantId) return false;
+  const group = await data.groups?.get(tenantId, groupId);
+  return (
+    !!group &&
+    (attributes.name === undefined || group.name === attributes.name) &&
+    (attributes.external_id === undefined ||
+      group.external_id === attributes.external_id)
+  );
+}
+
 export async function advanceScimGroupMembers(
   data: DataAdapters,
   operationId: string,
@@ -609,10 +661,23 @@ export async function advanceScimGroupMembers(
   // The operation is visible before its rows are written. Until every row
   // exists, a pass would see too few pending rows and could mark it finished.
   // Staging ends by recording progress; an operation without it is still
-  // being staged, or held until its request has written the group.
+  // being staged, or held until its request has written the group. A held
+  // operation whose attributes are on the group is released here: its
+  // request wrote them but could not release it.
   if (input?.total !== undefined) {
     const staged = await rowsAdapter.countByStatus(operationId);
-    if (staged.total < input.total || !operation.current_step) {
+    const rowsComplete = staged.total >= input.total;
+    let released = rowsComplete && !!operation.current_step;
+    if (
+      rowsComplete &&
+      !released &&
+      input.publish &&
+      (await hasAttributes(data, tenantId, input.group_id, input.publish))
+    ) {
+      await releaseMembershipChanges(data, operationId, input.total);
+      released = true;
+    }
+    if (!released) {
       if (Date.now() - Date.parse(operation.created_at) < STAGING_TIMEOUT_MS) {
         return {
           done: false,

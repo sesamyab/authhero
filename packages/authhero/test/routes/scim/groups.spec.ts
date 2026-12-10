@@ -763,6 +763,44 @@ describe("SCIM /Groups endpoints", () => {
       expect((await groups.get(TENANT, group.id))?.name).toBe("Original");
     });
 
+    it("completes the job when the rename commits but releasing it fails", async () => {
+      const { app, env, token, group, url, body } = await setupStaged();
+      const operations = env.data.tenantOperations!;
+      const { update } = operations;
+      operations.update = async (id, changes) => {
+        if (changes.current_step?.startsWith("0/")) {
+          throw new Error("release failed");
+        }
+        return update(id, changes);
+      };
+      try {
+        const res = await app.request(
+          url,
+          { method: "PATCH", headers: headers(token), body: body("Renamed") },
+          env,
+        );
+        // The rename is committed, so the request succeeds.
+        expect(res.status).toBe(204);
+        expect(await operationStatuses(env)).not.toContain("failed");
+      } finally {
+        operations.update = update;
+      }
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Renamed",
+      );
+
+      // A later pass finds the attributes on the group and releases the job.
+      await resumeScimGroupMemberships(env.data);
+      const { operations: done } = await operations.list({
+        tenant_id: TENANT,
+        kind: SCIM_GROUP_MEMBERS_KIND,
+      });
+      expect(done.map((op) => op.status)).toEqual(["succeeded"]);
+      expect(done[0]?.result).toMatchObject({
+        total: INLINE_MEMBER_CHANGES + 1,
+      });
+    });
+
     it("does not work off a held job until it is released", async () => {
       const { env, connection, group } = await setupStaged();
       const users = [];
@@ -779,8 +817,9 @@ describe("SCIM /Groups endpoints", () => {
         connectionId: connection.id,
         connectionName: connection.name,
         changes,
-        hold: true,
+        hold: { name: "Held" },
       });
+      // Not released, and the group does not have the attributes yet.
       expect(
         await advanceScimGroupMembers(env.data, operation.id),
       ).toMatchObject({ done: false, staging: true });

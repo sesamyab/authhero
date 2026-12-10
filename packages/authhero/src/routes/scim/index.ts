@@ -81,6 +81,7 @@ import {
   stageMembershipChanges,
   releaseMembershipChanges,
   abandonMembershipChanges,
+  type GroupAttributes,
   supportsStaging,
   unfinishedGroupOperations,
   usersOutsideConnection,
@@ -823,12 +824,30 @@ async function updateGroupWithMembers(
     return;
   }
   if (write?.mode === "staged") {
+    const attributes = {
+      ...(updates.name !== undefined ? { name: updates.name } : {}),
+      ...(updates.external_id !== undefined
+        ? { external_id: updates.external_id }
+        : {}),
+    };
     // The attributes are written while the staged job is held, so a failed
     // staging leaves them unchanged and a failed attribute write leaves no
     // job behind.
-    await stageMemberWrite(ctx, s, group, write.changes, () =>
-      updateConnectionGroup(s, group.id, updates),
+    await stageMemberWrite(
+      ctx,
+      s,
+      group,
+      write.changes,
+      Object.keys(attributes).length > 0
+        ? {
+            attributes,
+            write: () => updateConnectionGroup(s, group.id, updates),
+          }
+        : undefined,
     );
+    if (Object.keys(attributes).length === 0) {
+      await updateConnectionGroup(s, group.id, updates);
+    }
     return;
   }
   await updateConnectionGroup(s, group.id, updates);
@@ -839,7 +858,7 @@ async function stageMemberWrite(
   s: ScimGroupContext,
   group: Group,
   changes: MembershipChange[],
-  writeGroup?: () => Promise<void>,
+  held?: { attributes: GroupAttributes; write: () => Promise<void> },
 ): Promise<void> {
   const operation = await stageMembershipChanges(s.data, {
     tenantId: s.tenant_id,
@@ -847,12 +866,11 @@ async function stageMemberWrite(
     connectionId: s.connection_id,
     connectionName: s.connection.name,
     changes,
-    hold: writeGroup !== undefined,
+    ...(held ? { hold: held.attributes } : {}),
   });
-  if (writeGroup) {
+  if (held) {
     try {
-      await writeGroup();
-      await releaseMembershipChanges(s.data, operation.id, changes.length);
+      await held.write();
     } catch (err) {
       // Unreleased, it would only fail once STAGING_TIMEOUT_MS passes.
       await abandonMembershipChanges(s.data, operation.id).catch((error) => {
@@ -863,6 +881,16 @@ async function stageMemberWrite(
       });
       throw err;
     }
+    // The attributes are committed, so the request succeeds either way: a
+    // pass that finds them on the group releases the job if this cannot.
+    await releaseMembershipChanges(s.data, operation.id, changes.length).catch(
+      (error) => {
+        console.warn(
+          `Releasing scim_group_members ${operation.id} failed; the next pass releases it:`,
+          error instanceof Error ? error.message : error,
+        );
+      },
+    );
   }
   logMessage(ctx, s.tenant_id, {
     type: LogTypes.SUCCESSFUL_SCIM_OPERATION,
