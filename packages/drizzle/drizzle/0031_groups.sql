@@ -17,7 +17,7 @@ CREATE TABLE `groups` (
 	`external_id` text(256),
 	`name` text(128) NOT NULL,
 	`description` text(255),
-	`metadata` text(4096),
+	`metadata` text,
 	`parent_id` text(26),
 	`created_at` text(35) NOT NULL,
 	`updated_at` text(35) NOT NULL,
@@ -28,7 +28,7 @@ CREATE UNIQUE INDEX `groups_connection_name_uq` ON `groups` (`tenant_id`,`connec
 CREATE UNIQUE INDEX `groups_external_id_uq` ON `groups` (`tenant_id`,`connection_id`,`external_id`);--> statement-breakpoint
 CREATE TABLE `user_groups` (
 	`tenant_id` text(191) NOT NULL,
-	`user_id` text(191) NOT NULL,
+	`user_id` text(255) NOT NULL,
 	`group_id` text(26) NOT NULL,
 	`created_at` text(35) NOT NULL,
 	PRIMARY KEY(`tenant_id`, `user_id`, `group_id`)
