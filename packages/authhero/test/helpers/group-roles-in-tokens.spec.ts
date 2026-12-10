@@ -252,8 +252,9 @@ describe("group roles in event.authorization.roles", () => {
       Array.isArray(authorization.roles)
         ? [...authorization.roles].sort()
         : undefined;
-    // Organization roles (editor-a, editor-b) are not listed, as for direct
-    // organization roles.
+    // A login without an organization: organization roles (editor-a,
+    // editor-b) are not listed. Organization logins are covered in
+    // test/hooks/post-login-effective-roles.spec.ts.
     expect(roles).toEqual(["direct-role", "viewer"]);
   });
 });

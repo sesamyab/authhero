@@ -29,7 +29,7 @@ The scope rule is the same for direct and group assignments:
 
 - A **tenant-level** assignment applies to every token of the user.
 - An **organization** assignment applies only to tokens issued for that organization, and never to tokens for another organization or without one.
-- A user must be a **member of the organization** to get a token for it. Being in a group that has a role in an organization does not make the user a member of it.
+- A user must be a **member of the organization** to get a token for it, unless they may access every organization (see [Access to every organization](../entities/identity/organizations.md#access-to-every-organization)). Being in a group that has a role in an organization does not make the user a member of it, and such a user gets the group's roles in that organization without joining it, so an organization role is not proof of membership.
 
 See [Permission Resolution](../security/rbac.md#permission-resolution) for the full rule.
 
@@ -37,7 +37,9 @@ Changes to groups and their roles apply to the next token issued; existing token
 
 ## Group roles in Actions
 
-In a post-login Action, `event.authorization.roles` lists the names of the user's **tenant-level** roles, whether assigned directly or through a group. Organization roles are not included, also when the login is for an organization; this is unchanged from before groups existed.
+In a post-login Action, `event.authorization.roles` lists the names of the user's roles in the login's scope, whether assigned directly or through a group: the **tenant-level** roles and, for an organization login, that **organization's** roles. These are the roles the login's tokens draw permissions from. The list doesn't depend on the audience: a role whose permissions are all for another API is listed but adds nothing to the token.
+
+`event.authorization.role_assignments` (an AuthHero extension) lists each assignment with its `source` (`direct` or `group`) and `group_id`, so an Action can tell which roles come from a group. See [`event.authorization`](./actions.md#event-authorization-in-post-login-actions).
 
 ```js
 exports.onExecutePostLogin = async (event, api) => {
@@ -106,7 +108,7 @@ Content-Type: application/json
 ## Differences from Auth0
 
 - **Tenant groups.** `POST /groups`, `PATCH /groups/{id}` and `POST`/`DELETE /groups/{id}/members` are AuthHero extensions. Auth0 creates and fills groups only through SCIM.
-- **Roles in Actions.** `event.authorization.roles` includes roles inherited from groups. Auth0 reportedly leaves them out.
+- **Roles in Actions.** `event.authorization.roles` includes roles inherited from groups, and an organization login's organization roles. Auth0 reportedly leaves group roles out. `event.authorization.role_assignments` is an AuthHero extension.
 - **Organization tokens and tenant-level direct permissions.** A token for an organization includes the user's tenant-level direct permissions as well as that organization's.
 - **No totals limits.** Auth0 documents only the per-request limits (1–10 role ids per request), which AuthHero enforces. No per-group or per-tenant totals are enforced.
 - **Only token issuance uses group roles.** Other authorization checks that look at a user's roles (organization access bypass, impersonation, the multi-tenancy tenant-admin check) still use direct assignments only.
