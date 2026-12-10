@@ -434,6 +434,10 @@ export async function silentAuth({
       authParams: tokenAuthParams,
       authStrategy: loginSession.auth_strategy,
       authConnection: auth_connection,
+      // The organization the tokens below are issued for.
+      organization: organizationEntity
+        ? { id: organizationEntity.id, name: organizationEntity.name }
+        : undefined,
     },
   );
   if (actions.status !== "ok") {

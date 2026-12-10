@@ -13,6 +13,8 @@ import {
 import { calculateScopesAndPermissions } from "../../src/helpers/scopes-permissions";
 import { toLoginAuthorization } from "../../src/helpers/effective-authorization";
 import { postUserLoginHook } from "../../src/hooks";
+import { createFrontChannelAuthResponse } from "../../src/authentication-flows/common";
+import { getEnrichedClient } from "../../src/helpers/client";
 import { Bindings, Variables } from "../../src/types";
 import { getTestServer } from "../helpers/test-server";
 
@@ -400,6 +402,96 @@ describe.each([
       expect(authorization.roles.map(permissionOf).sort()).toEqual(permissions);
     },
   );
+});
+
+describe("front-channel completion of an organization login", () => {
+  // Universal-login handlers (password, OTP, TOTP, ...) hand the login
+  // session's authParams to createFrontChannelAuthResponse without a resolved
+  // organization. The tokens of an implicit response and the Actions must
+  // still use the same organization.
+  async function complete(userId: string) {
+    const seen: unknown[] = [];
+    const server = await getTestServer();
+    const { env } = server;
+    const { orgA } = await seed(env);
+    env.hooks = {
+      onExecutePostLogin: async (event) => {
+        seen.push(event.authorization);
+      },
+    };
+    const client = await getEnrichedClient(env, "clientId");
+    const user = await env.data.users.get(TENANT_ID, userId);
+    if (!user) throw new Error("seeded user missing");
+    const authParams = {
+      client_id: "clientId",
+      response_type: AuthorizationResponseType.TOKEN_ID_TOKEN,
+      scope: "openid",
+      audience: AUDIENCE,
+      redirect_uri: "http://example.com/callback",
+      nonce: "nonce",
+      organization: orgA.id,
+    };
+    const loginSession = await env.data.loginSessions.create(TENANT_ID, {
+      expires_at: new Date(Date.now() + 300_000).toISOString(),
+      csrf_token: "csrf",
+      authParams,
+    });
+
+    const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+    app.get("/complete", async (ctx) => {
+      ctx.set("tenant_id", TENANT_ID);
+      return createFrontChannelAuthResponse(ctx, {
+        authParams,
+        client,
+        user,
+        loginSession,
+      });
+    });
+    const response = await app.request("/complete", {}, env);
+    return { response, seen, orgA };
+  }
+
+  function jwtPayload(token: string): Record<string, unknown> {
+    const payload: unknown = JSON.parse(
+      Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+    );
+    if (typeof payload !== "object" || payload === null) {
+      throw new Error("token payload is not an object");
+    }
+    return { ...payload };
+  }
+
+  it("issues tokens for the organization whose roles the Actions saw", async () => {
+    const { response, seen, orgA } = await complete(MEMBER);
+    expect(response.status).toBe(302);
+    const location = response.headers.get("location") ?? "";
+    const fragment = new URLSearchParams(new URL(location).hash.substring(1));
+    const accessToken = fragment.get("access_token");
+    if (!accessToken) throw new Error(`no access token in ${location}`);
+    const payload = jwtPayload(accessToken);
+    const claim = payload.permissions;
+    const permissions = Array.isArray(claim)
+      ? claim.filter((p): p is string => typeof p === "string").sort()
+      : [];
+
+    expect(payload.org_id).toBe(orgA.id);
+    expect(seen).toHaveLength(1);
+    const authorization = readAuthorization(seen[0]);
+    expect(authorization.roles).toEqual([
+      "org-a-direct",
+      "org-a-group",
+      "shared",
+      "tenant-direct",
+      "tenant-group",
+    ]);
+    expect(authorization.roles.map(permissionOf).sort()).toEqual(permissions);
+  });
+
+  it("refuses a user who is not a member before the Actions run", async () => {
+    const { response, seen } = await complete(OUTSIDER);
+    expect(response.status).toBe(403);
+    expect(seen).toEqual([]);
+  });
 });
 
 describe("toLoginAuthorization", () => {

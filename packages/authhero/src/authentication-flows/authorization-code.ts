@@ -17,6 +17,7 @@ import { getEnrichedClient, EnrichedClient } from "../helpers/client";
 import { ssrfFetchOptionsFromEnv } from "../utils/ssrf-fetch";
 import { resolvePrimaryUser } from "../helpers/users";
 import { resolveTransferredRefreshTokenPolicy } from "../helpers/session-transfer";
+import { resolveRequestedOrganization } from "../helpers/requested-organization";
 
 // OAuth 2.1 / RFC 7636: client_secret and code_verifier are independent and may co-exist.
 // Proof-of-possession (one of client_secret, code_verifier, or RFC 7523 client_assertion)
@@ -390,27 +391,13 @@ export async function authorizationCodeGrantUser(
     refreshTokenWire = created.wireToken;
   }
 
-  // Fetch organization data if organization ID is provided in the login session
-  let organization: { id: string; name: string } | undefined;
-  if (loginSession.authParams.organization) {
-    const orgData = await ctx.env.data.organizations.get(
-      client.tenant.id,
-      loginSession.authParams.organization,
-    );
-    if (orgData) {
-      organization = {
-        id: orgData.id,
-        name: orgData.name,
-      };
-    } else {
-      // Organization doesn't exist, but we still pass the requested ID
-      // so that membership validation can fail appropriately
-      organization = {
-        id: loginSession.authParams.organization,
-        name: "Unknown", // This will fail membership check anyway
-      };
-    }
-  }
+  // The organization the login asked for. One that doesn't exist keeps its
+  // requested id, so the membership check refuses it.
+  const organization = await resolveRequestedOrganization(
+    ctx.env.data,
+    client.tenant.id,
+    loginSession.authParams.organization,
+  );
 
   // OIDC Core §2: auth_time is REQUIRED when max_age is used and OPTIONAL
   // otherwise. We always compute it when a session is available so RPs can

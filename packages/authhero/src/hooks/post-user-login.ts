@@ -41,6 +41,7 @@ import {
   resolveLoginAuthorization,
 } from "../helpers/effective-authorization";
 import { userCanAccessOrganization } from "../helpers/scopes-permissions";
+import { RequestedOrganization } from "../helpers/requested-organization";
 import {
   createActionUsersApi,
   createExternalConnectionLookup,
@@ -90,6 +91,8 @@ async function buildEnhancedEventObject(
     authStrategy?: { strategy: string; strategy_type: string };
     /** The resolved connection name actually used to authenticate. */
     connection?: string;
+    /** The organization the login's tokens are issued for. */
+    organization?: RequestedOrganization;
   },
 ) {
   // The connection actually used to authenticate is resolved once in
@@ -116,10 +119,12 @@ async function buildEnhancedEventObject(
       }
     | undefined = undefined;
   try {
-    if (loginSession.authParams?.organization) {
+    const requestedOrganization =
+      params.organization?.id ?? loginSession.authParams?.organization;
+    if (requestedOrganization) {
       const org = await data.organizations.get(
         tenant_id,
-        loginSession.authParams.organization,
+        requestedOrganization,
       );
       if (org) {
         organizationInfo = {
@@ -144,15 +149,18 @@ async function buildEnhancedEventObject(
   // every organization). Some hook call sites run before that gate.
   let authorization: LoginAuthorization = { roles: [], role_assignments: [] };
   try {
+    // The organization of the login's tokens when the caller resolved it,
+    // otherwise the one the login session asked for.
+    const tokenOrganizationId = params.organization?.id ?? organizationInfo?.id;
     const organizationId =
-      organizationInfo &&
+      tokenOrganizationId &&
       (await userCanAccessOrganization(
         ctx,
         tenant_id,
         user.user_id,
-        organizationInfo.id,
+        tokenOrganizationId,
       ))
-        ? organizationInfo.id
+        ? tokenOrganizationId
         : undefined;
     authorization = await resolveLoginAuthorization(data, {
       tenantId: tenant_id,
@@ -477,6 +485,13 @@ interface PostUserLoginParams {
   /** The connection name actually used to authenticate. */
   authConnection?: string;
   /**
+   * The organization the login's tokens are issued for, as resolved by the
+   * caller. Actions see this organization's roles, so pass the value used for
+   * token issuance. Without it the organization is read from the login
+   * session's authParams.
+   */
+  organization?: RequestedOrganization;
+  /**
    * True when the login completed by reusing an existing SSO session
    * rather than fresh credentials. Page hooks (e.g. impersonate) only
    * interrupt fresh logins.
@@ -740,6 +755,7 @@ async function runPostUserLoginHooks(
               authParams: params.authParams,
               authStrategy: params.authStrategy,
               connection,
+              organization: params.organization,
             },
           )
         : null;
