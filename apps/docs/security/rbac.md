@@ -126,7 +126,9 @@ claim instead of `permissions`; see
 [Token size cap](../features/user-groups.md#token-size-cap).
 
 See [User Groups](../features/user-groups.md) for managing groups and how
-their roles reach tokens and Actions.
+their roles reach tokens and Actions, and
+[Groups & Effective RBAC](../architecture/groups-and-rbac.md) for how the
+resolution works.
 
 ### Tenant-level and organization-level grants
 

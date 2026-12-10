@@ -123,7 +123,7 @@ flowchart TD
 
 With `listEffectiveRoles` / `listEffectivePermissions`, the adapter resolves everything in **one SQL statement**. The user's groups come from a `UNION ALL` of the user's own groups (`user_groups`, depth 0) and their ancestors (`user_groups` joined to `group_closure` where `depth > 0`). Reading depth 0 from `user_groups` rather than the closure keeps a group that is missing its self-row (for example one written before the closure migration) working. That set is joined to `group_roles`, `groups` and `roles` (and `role_permissions` for permissions) under the scope filter, then `UNION ALL`ed with the direct assignments.
 
-Adapters without those methods take the **fallback**: list direct roles per scope, walk each of the user's groups up through `groups.get` (a repeated id stops the walk, so a corrupt `parent_id` cycle can't loop), list each group's roles per scope, then read each **distinct** role's permissions once. Both paths return the same result; the drizzle benchmark (`pnpm --filter @authhero/drizzle bench:groups`) compares them and reports the statement count, which is what matters on D1, where each statement is a network round trip.
+Adapters without those methods take the **fallback**: list direct roles per scope, walk each of the user's groups up through `groups.get` (a repeated id stops the walk, so a corrupt `parent_id` cycle can't loop), list each group's roles per scope, then read each **distinct** role's permissions once. Both paths return the same result; the drizzle benchmark (`pnpm --filter @authhero/drizzle bench:groups`, results under [User Groups — Performance](../features/user-groups.md#performance)) compares them and reports the statement count, which is what matters on D1, where each statement is a network round trip.
 
 ### Three resolvers for three callers
 
@@ -198,7 +198,7 @@ Large membership changes are staged as a durable tenant operation and applied in
 
 ## Admin UI
 
-**Identity → Groups** in the admin UI lists groups, and a group's page has tabs for its details, members (editable for tenant groups) and roles per scope (_Tenant_ or an organization). Users and roles have a _Groups_ tab. Nesting, the effective-access views and the `include_groups_claim` / `max_permissions_in_token` settings are not in the admin UI yet; use the Management API for them.
+**Identity → Groups** in the admin UI lists groups. A group's page has tabs for its details, members (editable for tenant groups), roles per scope (_Tenant_ or an organization) and _Nesting_ (its parent, and for tenant groups its child groups). The user page has a _Groups_ tab and an _Effective access_ tab, which reads the effective-access endpoints per API and organization. The role page has a _Groups_ tab. The groups claim and the permission cap are on an API's _RBAC_ tab, and the tenant default for the groups claim is under **Settings → Feature flags**. The admin UI only calls the Management API, so everything here also works without it. See [User Groups — Admin UI](../features/user-groups.md#admin-ui).
 
 ## Where AuthHero goes beyond Auth0
 
