@@ -373,6 +373,26 @@ export async function passwordGrant(
     }
   }
 
+  // Without an interactive database connection for this client (it enables
+  // only non-interactive ones, or the generic fallback name belongs to a
+  // non-interactive connection) no password login is possible, also not for
+  // legacy rows whose connection names no connection. Answer exactly as for an
+  // unknown user.
+  if (
+    await hasNoSelfServiceDatabaseConnection(
+      data.connections,
+      client,
+      databaseConnection,
+    )
+  ) {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_LOGIN_INVALID_EMAIL_USERNAME,
+      description: "Invalid user",
+    });
+    await runDummyPasswordCompare(authParams.password);
+    throw invalidCredentialsError();
+  }
+
   let user = await getUsernamePasswordUser({
     env: ctx.env,
     tenant_id: client.tenant.id,

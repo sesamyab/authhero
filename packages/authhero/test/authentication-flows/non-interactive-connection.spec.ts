@@ -461,6 +461,25 @@ describe("a client without a database connection", () => {
     expect(getSentEmails()).toEqual([]);
   });
 
+  it("signs in a legacy user through the generic fallback only while it is interactive", async () => {
+    for (const non_interactive of [false, true]) {
+      const { coAuthenticate, changePassword, createUser, getSentEmails } =
+        await setup({ loginDbOptions: { non_interactive } });
+      // A row from before named connections: its connection names none.
+      await createUser("auth0", "legacy@example.com");
+
+      const login = await coAuthenticate(
+        "noDatabaseClient",
+        "legacy@example.com",
+        LOGIN_DB,
+      );
+      expect(login.status).toBe(non_interactive ? 403 : 200);
+
+      await changePassword("noDatabaseClient", "legacy@example.com", LOGIN_DB);
+      expect(getSentEmails().length).toBe(non_interactive ? 0 : 1);
+    }
+  });
+
   it("does not set a password on a non-interactive user found through the fallback name", async () => {
     const server = await setup();
     const { env, createUser, u2ForgotPassword, getSentEmails } = server;

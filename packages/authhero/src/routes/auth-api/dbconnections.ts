@@ -237,12 +237,20 @@ const postChangePassword = defineRoute({
     }
     const connectionName =
       databaseConnection?.name ?? Strategy.USERNAME_PASSWORD;
-    const existingUser = await getUsernamePasswordUser({
-      env: ctx.env,
-      tenant_id: client.tenant.id,
-      username: email,
-      connection: connectionName,
-    });
+    // Without an interactive database connection there is no password to
+    // reset, also not for legacy rows found through the generic fallback name.
+    const existingUser = (await hasNoSelfServiceDatabaseConnection(
+      ctx.env.data.connections,
+      client,
+      databaseConnection,
+    ))
+      ? undefined
+      : await getUsernamePasswordUser({
+          env: ctx.env,
+          tenant_id: client.tenant.id,
+          username: email,
+          connection: connectionName,
+        });
 
     if (
       !existingUser ||
