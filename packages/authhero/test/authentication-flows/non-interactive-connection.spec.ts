@@ -480,6 +480,26 @@ describe("a client without a database connection", () => {
     }
   });
 
+  it("follows disable_self_service_change_password on the generic fallback connection", async () => {
+    const { changePassword, u2ForgotPassword, createUser, getSentEmails } =
+      await setup({
+        loginDbOptions: { disable_self_service_change_password: true },
+      });
+    await createUser(LOGIN_DB, "fallback-user@example.com");
+
+    expect(
+      (
+        await changePassword(
+          "noDatabaseClient",
+          "fallback-user@example.com",
+          LOGIN_DB,
+        )
+      ).status,
+    ).toBe(400);
+    await u2ForgotPassword("noDatabaseClient", "fallback-user@example.com");
+    expect(getSentEmails()).toEqual([]);
+  });
+
   it("does not set a password on a non-interactive user found through the fallback name", async () => {
     const server = await setup();
     const { env, createUser, u2ForgotPassword, getSentEmails } = server;

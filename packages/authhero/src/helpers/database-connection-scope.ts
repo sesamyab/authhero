@@ -64,6 +64,27 @@ async function isNonInteractiveConnectionName(
 }
 
 /**
+ * The database connection a flow for the client actually uses: `resolved`
+ * (what {@link resolveClientDatabaseConnection} returned), else the tenant's
+ * database connection with the generic `Username-Password-Authentication`
+ * name that flows fall back to. `undefined` when there is neither, the legacy
+ * fallback with no connection record and so no options.
+ */
+export async function resolveEffectiveDatabaseConnection(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  resolved: Connection | undefined,
+): Promise<Connection | undefined> {
+  if (resolved) return resolved;
+  const all = await listAllTenantConnections(connections, tenant_id);
+  return all.find(
+    (connection) =>
+      connection.name === Strategy.USERNAME_PASSWORD &&
+      isDatabaseConnectionStrategy(connection.strategy),
+  );
+}
+
+/**
  * True when a public signup, password reset or invitation acceptance for
  * `client` has no database connection to use. `resolved` is what
  * {@link resolveClientDatabaseConnection} returned for the request.

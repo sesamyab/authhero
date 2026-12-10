@@ -28,6 +28,7 @@ import {
   isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
+  resolveEffectiveDatabaseConnection,
 } from "../../helpers/database-connection-scope";
 import { defineRoute } from "../../utils/define-route";
 import { normalizeEmail } from "../../utils/email";
@@ -227,8 +228,14 @@ const postChangePassword = defineRoute({
       client,
       connection,
     );
-    // Auth0's `disable_self_service_change_password`.
-    if (databaseConnection?.options?.disable_self_service_change_password) {
+    // Auth0's `disable_self_service_change_password`, also on the generic
+    // fallback connection of a client that enables no database connection.
+    const effectiveConnection = await resolveEffectiveDatabaseConnection(
+      ctx.env.data.connections,
+      client.tenant.id,
+      databaseConnection,
+    );
+    if (effectiveConnection?.options?.disable_self_service_change_password) {
       throw new JSONHTTPException(400, {
         error: "invalid_request",
         error_description:

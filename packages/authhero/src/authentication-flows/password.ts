@@ -56,6 +56,7 @@ import {
   isNonInteractiveConnection,
   isUserInNonInteractiveConnection,
   resolveClientDatabaseConnection,
+  resolveEffectiveDatabaseConnection,
 } from "../helpers/database-connection-scope";
 import {
   LoginEmailVerification,
@@ -878,8 +879,14 @@ export async function requestPasswordReset(
   // user is written with the same connection, so the emailed reset and later
   // logins through this client find the same row.
   // Auth0's `disable_self_service_change_password`: no reset credential is
-  // issued for this connection. Stop silently so the page reads the same.
-  if (targetConnection?.options?.disable_self_service_change_password) {
+  // issued for this connection, also when it is the generic fallback. Stop
+  // silently so the page reads the same.
+  const effectiveConnection = await resolveEffectiveDatabaseConnection(
+    ctx.env.data.connections,
+    client.tenant.id,
+    targetConnection,
+  );
+  if (effectiveConnection?.options?.disable_self_service_change_password) {
     return;
   }
 
