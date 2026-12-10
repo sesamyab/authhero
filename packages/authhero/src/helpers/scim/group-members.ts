@@ -331,6 +331,12 @@ export async function stageMembershipChanges(
     connectionId: string;
     connectionName: string;
     changes: MembershipChange[];
+    /**
+     * Leave the operation held: it is not worked off until
+     * {@link releaseMembershipChanges}, and a driver fails it once
+     * STAGING_TIMEOUT_MS passes without that.
+     */
+    hold?: boolean;
   },
 ): Promise<TenantOperation> {
   const operations = data.tenantOperations;
@@ -381,26 +387,54 @@ export async function stageMembershipChanges(
       .catch(() => undefined);
     throw error;
   }
+  if (!params.hold) {
+    await releaseMembershipChanges(data, operation.id, params.changes.length);
+  }
+  return operation;
+}
+
+/**
+ * Let a staged operation be worked off. Until this writes its progress, a
+ * pass treats the operation as still being staged.
+ */
+export async function releaseMembershipChanges(
+  data: DataAdapters,
+  operationId: string,
+  total: number,
+): Promise<void> {
+  const operations = data.tenantOperations;
+  if (!operations) return;
   // Staging that outlived STAGING_TIMEOUT_MS has been failed by a driver;
   // the rows just written will never be applied.
-  const staged = await operations.get(operation.id);
+  const staged = await operations.get(operationId);
   if (!staged || staged.status === "failed") {
     throw new Error(
-      `Staging scim_group_members ${operation.id} did not complete in time`,
+      `Staging scim_group_members ${operationId} did not complete in time`,
     );
   }
-  await operations.update(operation.id, {
-    current_step: `0/${params.changes.length} changes`,
+  await operations.update(operationId, {
+    current_step: `0/${total} changes`,
     result: buildSummary({
-      total: params.changes.length,
-      pending: params.changes.length,
+      total,
+      pending: total,
       inserted: 0,
       updated: 0,
       failed: 0,
       skipped: 0,
     }),
   });
-  return operation;
+}
+
+/** Fail a held operation whose request did not complete, so it never runs. */
+export async function abandonMembershipChanges(
+  data: DataAdapters,
+  operationId: string,
+): Promise<void> {
+  await data.tenantOperations?.update(operationId, {
+    status: "failed",
+    error: "The request that staged the membership changes failed",
+    finished_at: new Date().toISOString(),
+  });
 }
 
 /** Summary stored on the operation: rows applied as adds and removes. */
@@ -574,9 +608,11 @@ export async function advanceScimGroupMembers(
 
   // The operation is visible before its rows are written. Until every row
   // exists, a pass would see too few pending rows and could mark it finished.
+  // Staging ends by recording progress; an operation without it is still
+  // being staged, or held until its request has written the group.
   if (input?.total !== undefined) {
     const staged = await rowsAdapter.countByStatus(operationId);
-    if (staged.total < input.total) {
+    if (staged.total < input.total || !operation.current_step) {
       if (Date.now() - Date.parse(operation.created_at) < STAGING_TIMEOUT_MS) {
         return {
           done: false,

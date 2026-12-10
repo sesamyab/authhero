@@ -79,6 +79,8 @@ import {
   drainGroupOperations,
   listAllMemberIds,
   stageMembershipChanges,
+  releaseMembershipChanges,
+  abandonMembershipChanges,
   supportsStaging,
   unfinishedGroupOperations,
   usersOutsideConnection,
@@ -800,8 +802,8 @@ async function createGroupWithMembers(
 /**
  * Update a group's attributes with a planned membership change. Inline
  * changes are written in the same atomic write as the attributes (one batch
- * on D1). Staged ones are queued after the attributes are written; the
- * request is idempotent, so a retry after a failed queueing completes it.
+ * on D1). Staged ones are queued held, the attributes are written,
+ * and only then is the job released.
  */
 async function updateGroupWithMembers(
   ctx: Ctx,
@@ -820,10 +822,16 @@ async function updateGroupWithMembers(
     if (!updated) throw new ScimError(404, "Group not found");
     return;
   }
-  await updateConnectionGroup(s, group.id, updates);
   if (write?.mode === "staged") {
-    await stageMemberWrite(ctx, s, group, write.changes);
+    // The attributes are written while the staged job is held, so a failed
+    // staging leaves them unchanged and a failed attribute write leaves no
+    // job behind.
+    await stageMemberWrite(ctx, s, group, write.changes, () =>
+      updateConnectionGroup(s, group.id, updates),
+    );
+    return;
   }
+  await updateConnectionGroup(s, group.id, updates);
 }
 
 async function stageMemberWrite(
@@ -831,6 +839,7 @@ async function stageMemberWrite(
   s: ScimGroupContext,
   group: Group,
   changes: MembershipChange[],
+  writeGroup?: () => Promise<void>,
 ): Promise<void> {
   const operation = await stageMembershipChanges(s.data, {
     tenantId: s.tenant_id,
@@ -838,7 +847,23 @@ async function stageMemberWrite(
     connectionId: s.connection_id,
     connectionName: s.connection.name,
     changes,
+    hold: writeGroup !== undefined,
   });
+  if (writeGroup) {
+    try {
+      await writeGroup();
+      await releaseMembershipChanges(s.data, operation.id, changes.length);
+    } catch (err) {
+      // Unreleased, it would only fail once STAGING_TIMEOUT_MS passes.
+      await abandonMembershipChanges(s.data, operation.id).catch((error) => {
+        console.warn(
+          `Abandoning scim_group_members ${operation.id} failed:`,
+          error instanceof Error ? error.message : error,
+        );
+      });
+      throw err;
+    }
+  }
   logMessage(ctx, s.tenant_id, {
     type: LogTypes.SUCCESSFUL_SCIM_OPERATION,
     description: `SCIM group ${group.id}: ${changes.length} membership changes queued as ${operation.id}`,
