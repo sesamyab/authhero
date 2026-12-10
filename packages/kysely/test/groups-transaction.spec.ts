@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DeleteQueryNode,
+  DummyDriver,
+  InsertQueryNode,
+  Kysely,
+  MysqlAdapter,
+  MysqlIntrospector,
+  MysqlQueryCompiler,
   type QueryId,
   SelectQueryNode,
   TableNode,
@@ -8,6 +14,7 @@ import {
 } from "kysely";
 import { getTestServer } from "./helpers/test-server";
 import createAdapters from "../src";
+import { Database } from "../src/db";
 
 const TENANT = "tenantId";
 
@@ -249,5 +256,99 @@ describe("kysely group assignments under a stale snapshot", () => {
     expect(members.members.map((m) => m.user_id)).toEqual(["auth0|readded"]);
     const roles = await data.groupRoles!.listRoles(TENANT, group.id);
     expect(roles.roles.map((r) => r.id)).toEqual([role.id]);
+  });
+});
+
+describe("kysely group assignment retries", () => {
+  it("re-assigns existing members and roles in one insert per chunk", async () => {
+    const { db } = await getTestServer();
+    const inserts: string[] = [];
+    const data = createAdapters(
+      db.withPlugin({
+        transformQuery(args) {
+          if (InsertQueryNode.is(args.node)) {
+            inserts.push(args.node.into?.table.identifier.name ?? "");
+          }
+          return args.node;
+        },
+        async transformResult(args) {
+          return args.result;
+        },
+      }),
+    );
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const group = await data.groups!.create(TENANT, { name: "Team" });
+    const roleIds: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      roleIds.push((await data.roles.create(TENANT, { name: `R${i}` })).id);
+    }
+    const userIds = Array.from({ length: 250 }, (_, i) => `auth0|u${i}`);
+    await data.userGroups!.assign(TENANT, group.id, userIds.slice(0, 200));
+    await data.groupRoles!.assign(TENANT, group.id, roleIds.slice(0, 2));
+    const before = await db
+      .selectFrom("user_groups")
+      .select(["user_id", "created_at"])
+      .where("group_id", "=", group.id)
+      .orderBy("user_id")
+      .execute();
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inserts.length = 0;
+    // A retry that repeats existing rows alongside new ones.
+    await data.userGroups!.assign(TENANT, group.id, userIds);
+    await data.groupRoles!.assign(TENANT, group.id, roleIds);
+
+    // 250 members in chunks of 100, and one chunk of roles: no row-by-row
+    // fallback for the rows that already exist.
+    expect(inserts.filter((t) => t === "user_groups")).toHaveLength(3);
+    expect(inserts.filter((t) => t === "group_roles")).toHaveLength(1);
+    const after = await db
+      .selectFrom("user_groups")
+      .select(["user_id", "created_at"])
+      .where("group_id", "=", group.id)
+      .execute();
+    expect(after).toHaveLength(250);
+    const created = new Map(after.map((row) => [row.user_id, row.created_at]));
+    for (const row of before) {
+      expect(created.get(row.user_id)).toBe(row.created_at);
+    }
+    const roles = await data.groupRoles!.listRoles(TENANT, group.id);
+    expect(roles.roles.map((r) => r.id).sort()).toEqual([...roleIds].sort());
+  });
+
+  it("skips only duplicate keys on MySQL and keeps their created_at", async () => {
+    const statements: string[] = [];
+    const db = new Kysely<Database>({
+      dialect: {
+        createAdapter: () => new MysqlAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (k) => new MysqlIntrospector(k),
+        createQueryCompiler: () => new MysqlQueryCompiler(),
+      },
+      log: (event) => {
+        statements.push(event.query.sql);
+      },
+    });
+    const data = createAdapters(db);
+    await data.userGroups!.assign(TENANT, "grp_1", ["auth0|a", "auth0|b"]);
+    await data.groupRoles!.assign(TENANT, "grp_1", ["rol_1"]);
+
+    const inserts = statements.filter((s) => s.startsWith("insert"));
+    expect(inserts).toHaveLength(2);
+    expect(inserts[0]).toContain("insert into `user_groups`");
+    expect(inserts[0]).toContain(
+      "on duplicate key update `created_at` = `user_groups`.`created_at`",
+    );
+    expect(inserts[1]).toContain("insert into `group_roles`");
+    expect(inserts[1]).toContain(
+      "on duplicate key update `created_at` = `group_roles`.`created_at`",
+    );
+    expect(inserts.join("\n")).not.toContain("insert ignore");
   });
 });
