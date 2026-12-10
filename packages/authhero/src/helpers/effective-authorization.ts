@@ -475,13 +475,15 @@ function ordinalSort(values: Iterable<string>): string[] {
 /**
  * The `groups` claim (RFC 9068 §2.2.3.1): names of the user's groups and of
  * every group they are nested in, deduplicated, in ordinal order. Groups are
- * tenant-wide, so the claim is the same for every organization.
+ * tenant-wide, so the claim is the same for every organization. Empty unless
+ * all three group adapters are configured, as for group roles.
  */
 export async function resolveGroupsClaim(
   data: DataAdapters,
   tenantId: string,
   userId: string,
 ): Promise<string[]> {
+  if (!groupAdapters(data)) return [];
   const groups = await listUserGroupsWithAncestors(data, tenantId, userId);
   return ordinalSort(groups.map(({ group }) => group.name));
 }
