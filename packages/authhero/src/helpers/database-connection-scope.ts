@@ -33,8 +33,16 @@ export async function isUserInNonInteractiveConnection(
   connections: Pick<ConnectionsAdapter, "list">,
   tenant_id: string,
   user: { connection?: string },
+  // The database connection the flow already resolved for the client. A user
+  // written with the name of an interactive one is settled without listing
+  // the tenant's connections; other rows (legacy names, other connections)
+  // still get the tenant-wide check.
+  resolved?: Connection,
 ): Promise<boolean> {
   if (!user.connection) return false;
+  if (resolved && user.connection === resolved.name) {
+    return isNonInteractiveConnection(resolved);
+  }
   return isNonInteractiveConnectionName(
     connections,
     tenant_id,

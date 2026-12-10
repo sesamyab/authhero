@@ -9,6 +9,7 @@ import { connectionSchema } from "@authhero/adapter-interfaces";
 import {
   DatabaseConnectionScope,
   isUserInConnectionScope,
+  isUserInNonInteractiveConnection,
   orderFallbackDatabaseConnections,
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
@@ -274,5 +275,65 @@ describe("resolveDatabaseConnectionScope paging", () => {
       "c",
       "d",
     ]);
+  });
+});
+
+describe("isUserInNonInteractiveConnection", () => {
+  const make = (name: string, non_interactive = false): Connection => ({
+    id: name,
+    name,
+    strategy: "auth0",
+    options: non_interactive ? { non_interactive } : {},
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  });
+  const login = make("login-db");
+  const server = make("server-db", true);
+
+  function countingAdapter() {
+    let calls = 0;
+    const connections: Pick<ConnectionsAdapter, "list"> = {
+      list: async () => {
+        calls++;
+        return {
+          connections: [login, server],
+          start: 0,
+          limit: 50,
+          length: 2,
+        };
+      },
+    };
+    return { connections, calls: () => calls };
+  }
+
+  it("settles a user of the resolved connection without listing connections", async () => {
+    const { connections, calls } = countingAdapter();
+    expect(
+      await isUserInNonInteractiveConnection(
+        connections,
+        "tenantId",
+        { connection: "login-db" },
+        login,
+      ),
+    ).toBe(false);
+    expect(calls()).toBe(0);
+  });
+
+  it("checks the tenant's connections for a user of another connection", async () => {
+    const { connections, calls } = countingAdapter();
+    expect(
+      await isUserInNonInteractiveConnection(
+        connections,
+        "tenantId",
+        { connection: "server-db" },
+        login,
+      ),
+    ).toBe(true);
+    expect(
+      await isUserInNonInteractiveConnection(connections, "tenantId", {
+        connection: "server-db",
+      }),
+    ).toBe(true);
+    expect(calls()).toBe(2);
   });
 });

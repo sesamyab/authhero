@@ -360,6 +360,7 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
           ctx.env.data.connections,
           client.tenant.id,
           user,
+          passwordConnection,
         ))
       ) {
         return nonInteractiveFailure();

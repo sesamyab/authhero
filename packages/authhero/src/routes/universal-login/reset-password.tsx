@@ -7,7 +7,11 @@ import { canCompletePasswordReset } from "../../state-machines/password-reset";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import bcryptjs from "bcryptjs";
-import { LoginSessionState, LogTypes } from "@authhero/adapter-interfaces";
+import {
+  LoginSessionState,
+  LogTypes,
+  Strategy,
+} from "@authhero/adapter-interfaces";
 import i18next from "i18next";
 import { Bindings, Variables } from "../../types";
 import { initJSXRoute } from "./common";
@@ -16,7 +20,7 @@ import MessagePage from "../../components/MessagePage";
 import { getUsernamePasswordUser } from "../../utils/username-password-provider";
 import {
   isUserInNonInteractiveConnection,
-  resolveClientDatabaseConnectionName,
+  resolveClientDatabaseConnection,
 } from "../../helpers/database-connection-scope";
 import {
   recordPasswordReset,
@@ -136,14 +140,15 @@ const postRoot = defineRoute({
 
     // Note! we don't use the primary user here. Something to be careful of
     // this means the primary user could have a totally different email address
+    const resetConnection = resolveClientDatabaseConnection(
+      client,
+      loginSession.authParams.connection,
+    );
     const user = await getUsernamePasswordUser({
       env,
       tenant_id: client.tenant.id,
       username: loginSession.authParams.username,
-      connection: resolveClientDatabaseConnectionName(
-        client,
-        loginSession.authParams.connection,
-      ),
+      connection: resetConnection?.name ?? Strategy.USERNAME_PASSWORD,
     });
 
     if (!user) {
@@ -226,6 +231,7 @@ const postRoot = defineRoute({
         env.data.connections,
         client.tenant.id,
         user,
+        resetConnection,
       )
     ) {
       return renderCodeExpired();

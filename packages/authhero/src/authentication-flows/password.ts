@@ -388,6 +388,7 @@ export async function passwordGrant(
       data.connections,
       client.tenant.id,
       user,
+      databaseConnection,
     ))
   ) {
     logMessage(ctx, client.tenant.id, {
@@ -888,6 +889,7 @@ export async function requestPasswordReset(
       ctx.env.data.connections,
       client.tenant.id,
       existingUser,
+      targetConnection,
     ))
   ) {
     return;

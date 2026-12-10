@@ -250,6 +250,7 @@ const postChangePassword = defineRoute({
         ctx.env.data.connections,
         client.tenant.id,
         existingUser,
+        databaseConnection,
       ))
     ) {
       // To prevent account enumeration, respond with a generic message

@@ -6,13 +6,17 @@ import { RedirectException } from "../../../errors/redirect-exception";
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
-import { LoginSessionState, LogTypes } from "@authhero/adapter-interfaces";
+import {
+  LoginSessionState,
+  LogTypes,
+  Strategy,
+} from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import bcryptjs from "bcryptjs";
 import { getUsernamePasswordUser } from "../../../utils/username-password-provider";
 import {
   isUserInNonInteractiveConnection,
-  resolveClientDatabaseConnectionName,
+  resolveClientDatabaseConnection,
 } from "../../../helpers/database-connection-scope";
 import {
   recordPasswordReset,
@@ -78,14 +82,15 @@ export async function executePasswordReset(params: {
   const username = reset.username;
 
   // Get the user
+  const resetConnection = resolveClientDatabaseConnection(
+    client,
+    loginSession.authParams.connection,
+  );
   const user = await getUsernamePasswordUser({
     env,
     tenant_id: client.tenant.id,
     username,
-    connection: resolveClientDatabaseConnectionName(
-      client,
-      loginSession.authParams.connection,
-    ),
+    connection: resetConnection?.name ?? Strategy.USERNAME_PASSWORD,
   });
 
   if (!user) {
@@ -125,6 +130,7 @@ export async function executePasswordReset(params: {
       env.data.connections,
       client.tenant.id,
       user,
+      resetConnection,
     )
   ) {
     return { error: "code_expired", field: "code" };
