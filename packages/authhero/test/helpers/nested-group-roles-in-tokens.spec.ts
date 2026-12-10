@@ -272,8 +272,63 @@ describe.each([
   });
 });
 
-describe("nested group roles in event.authorization.roles", () => {
-  it("lists the tenant-level roles of every ancestor group", async () => {
+interface CapturedAssignment {
+  name: string;
+  organization_id: string;
+  source: string;
+  group_id?: string;
+  depth?: number;
+}
+
+function readAuthorization(value: unknown): {
+  roles: string[];
+  role_assignments: CapturedAssignment[];
+} {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("roles" in value) ||
+    !Array.isArray(value.roles) ||
+    !("role_assignments" in value) ||
+    !Array.isArray(value.role_assignments)
+  ) {
+    throw new Error("event.authorization missing");
+  }
+  const role_assignments: CapturedAssignment[] = [];
+  for (const entry of value.role_assignments) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const name = "name" in entry ? entry.name : undefined;
+    const organization_id =
+      "organization_id" in entry ? entry.organization_id : undefined;
+    const source = "source" in entry ? entry.source : undefined;
+    const group_id = "group_id" in entry ? entry.group_id : undefined;
+    const depth = "depth" in entry ? entry.depth : undefined;
+    if (
+      typeof name !== "string" ||
+      typeof organization_id !== "string" ||
+      typeof source !== "string"
+    ) {
+      continue;
+    }
+    role_assignments.push({
+      name,
+      organization_id,
+      source,
+      ...(typeof group_id === "string" ? { group_id } : {}),
+      ...(typeof depth === "number" ? { depth } : {}),
+    });
+  }
+  return {
+    roles: value.roles.filter((r): r is string => typeof r === "string"),
+    role_assignments,
+  };
+}
+
+describe.each([
+  ["single-statement resolution", false],
+  ["per-group fallback", true],
+])("nested group roles in event.authorization (%s)", (_label, fallback) => {
+  async function setup() {
     const seen: unknown[] = [];
     const codeExecutor: CodeExecutor = {
       async execute(params) {
@@ -281,19 +336,30 @@ describe("nested group roles in event.authorization.roles", () => {
         return { success: true, durationMs: 1, apiCalls: [], logs: [] };
       },
     };
-    const { env } = await getTestServer({ codeExecutor });
-    await seed(env);
-
-    const action = await env.data.actions.create(TENANT_ID, {
+    const server = await getTestServer({ codeExecutor });
+    const seeded = await seed(server.env);
+    const action = await server.env.data.actions.create(TENANT_ID, {
       name: "capture",
       code: "exports.onExecutePostLogin = async () => {};",
     });
-    await env.data.hooks.create(TENANT_ID, {
+    await server.env.data.hooks.create(TENANT_ID, {
       trigger_id: "post-user-login",
       enabled: true,
       code_id: action.id,
       synchronous: true,
     });
+    const env = fallback
+      ? { ...server.env, data: withoutResolution(server.env.data) }
+      : server.env;
+    return { env, seen, ...seeded };
+  }
+
+  /** Runs the post-login hooks and returns what a code action saw. */
+  async function loginAuthorization(
+    env: Env,
+    seen: unknown[],
+    organization?: string,
+  ) {
     const user = await env.data.users.get(TENANT_ID, MEMBER);
     if (!user) throw new Error("seeded user missing");
     const loginSession = await env.data.loginSessions.create(TENANT_ID, {
@@ -303,6 +369,8 @@ describe("nested group roles in event.authorization.roles", () => {
         response_type: "code",
         redirect_uri: "http://localhost/cb",
         scope: "openid",
+        audience: AUDIENCE,
+        ...(organization ? { organization } : {}),
       },
       expires_at: new Date(Date.now() + 600_000).toISOString(),
     });
@@ -320,22 +388,110 @@ describe("nested group roles in event.authorization.roles", () => {
       });
       return ctx.text("ok");
     });
+    const before = seen.length;
     const response = await app.request("/callback", {}, env);
     expect(response.status).toBe(200);
+    expect(seen).toHaveLength(before + 1);
+    return readAuthorization(seen[before]);
+  }
 
-    expect(seen).toHaveLength(1);
-    const authorization = seen[0];
-    const roles =
-      typeof authorization === "object" &&
-      authorization !== null &&
-      "roles" in authorization &&
-      Array.isArray(authorization.roles)
-        ? [...authorization.roles].sort()
-        : undefined;
-    // Organization roles (eng-org-a) are left out, as in phase 1: whether
-    // they belong in event.authorization.roles on organization logins is
-    // still open (#1883).
-    expect(roles).toEqual(["backend-dev", "company-viewer"]);
+  it("lists the tenant-level roles of every ancestor group, with depth", async () => {
+    const { env, seen, company, backend } = await setup();
+    const authorization = await loginAuthorization(env, seen);
+
+    expect(authorization.roles).toEqual(["backend-dev", "company-viewer"]);
+    expect(authorization.role_assignments).toEqual([
+      {
+        name: "backend-dev",
+        organization_id: "",
+        source: "group",
+        group_id: backend,
+        depth: 0,
+      },
+      {
+        name: "company-viewer",
+        organization_id: "",
+        source: "group",
+        group_id: company,
+        depth: 2,
+      },
+    ]);
+    // The token for the same login draws on exactly these roles.
+    expect((await tokenPermissions(env, MEMBER)).permissions).toEqual([
+      "read:company",
+      "write:backend",
+    ]);
+  });
+
+  it("adds an ancestor's organization role in an organization login", async () => {
+    const { env, seen, orgA, company, engineering, backend } = await setup();
+    const authorization = await loginAuthorization(env, seen, orgA.id);
+
+    expect(authorization.roles).toEqual([
+      "backend-dev",
+      "company-viewer",
+      "eng-org-a",
+    ]);
+    expect(authorization.role_assignments).toEqual([
+      {
+        name: "backend-dev",
+        organization_id: "",
+        source: "group",
+        group_id: backend,
+        depth: 0,
+      },
+      {
+        name: "company-viewer",
+        organization_id: "",
+        source: "group",
+        group_id: company,
+        depth: 2,
+      },
+      {
+        name: "eng-org-a",
+        organization_id: orgA.id,
+        source: "group",
+        group_id: engineering,
+        depth: 1,
+      },
+    ]);
+    expect((await tokenPermissions(env, MEMBER, orgA.id)).permissions).toEqual([
+      "read:company",
+      "write:backend",
+      "write:org-a",
+    ]);
+  });
+
+  it("leaves out an ancestor's role for another organization", async () => {
+    const { env, seen, orgB } = await setup();
+    const authorization = await loginAuthorization(env, seen, orgB.id);
+    expect(authorization.roles).toEqual(["backend-dev", "company-viewer"]);
+  });
+
+  it("lists a group reached through two memberships once, at the nearest depth", async () => {
+    const { env, seen, company, engineering, backend } = await setup();
+    // The user is also a member of Engineering, Backend's parent.
+    await groupAdapters(env.data).userGroups.assign(TENANT_ID, engineering, [
+      MEMBER,
+    ]);
+    const authorization = await loginAuthorization(env, seen);
+
+    expect(authorization.role_assignments).toEqual([
+      {
+        name: "backend-dev",
+        organization_id: "",
+        source: "group",
+        group_id: backend,
+        depth: 0,
+      },
+      {
+        name: "company-viewer",
+        organization_id: "",
+        source: "group",
+        group_id: company,
+        depth: 1,
+      },
+    ]);
   });
 });
 

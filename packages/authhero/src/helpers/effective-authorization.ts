@@ -1,10 +1,18 @@
-import type { DataAdapters, Group } from "@authhero/adapter-interfaces";
+import type {
+  DataAdapters,
+  Group,
+  GroupRolesAdapter,
+  RolePermissionList,
+  UserGroupsAdapter,
+} from "@authhero/adapter-interfaces";
+import type { RoleAssignment } from "../types/Hooks";
 
 /**
  * Effective roles and permissions of a user at token issuance (#1883).
  *
  * A user holds a role directly (`user_roles`) or through one of their groups
- * (`group_roles`). Every assignment carries an organization scope: `""` for
+ * or a group those are nested in (`group_roles`, #1883 phase 2). Every
+ * assignment carries an organization scope: `""` for
  * tenant-level, `"<id>"` for one organization. A token reads the tenant-level
  * scope always, plus its own organization when it has one, so an
  * organization assignment never reaches a token for another organization or
@@ -178,6 +186,7 @@ async function listGroupRoles(
   if (!adapters) {
     return [];
   }
+  const { groupRoles } = adapters;
   const groups = await listUserGroupsWithAncestors(data, tenantId, userId);
   const scopes = tokenScopes(organizationId);
   const perGroup = await Promise.all(
@@ -255,8 +264,10 @@ export interface LoginAuthorization {
   roles: string[];
   /**
    * AuthHero extension: one entry per assignment behind `roles`, so a role
-   * reached two ways appears twice. Sorted by organization, name, role id,
-   * source (direct first) and group id.
+   * reached two ways appears twice. A role inherited from a group the user is
+   * nested under names the group that holds it and its `depth` above the
+   * user's own group. Sorted by organization, name, role id, source (direct
+   * first) and group id.
    */
   role_assignments: RoleAssignment[];
 }
@@ -288,9 +299,25 @@ export function toLoginAuthorization(
       organization_id: role.organization_id,
     };
     const assignment: RoleAssignment = role.group_id
-      ? { ...base, source: "group", group_id: role.group_id }
+      ? {
+          ...base,
+          source: "group",
+          group_id: role.group_id,
+          ...(role.depth !== undefined ? { depth: role.depth } : {}),
+        }
       : { ...base, source: "direct" };
-    byKey.set(assignmentKey(assignment), assignment);
+    const key = assignmentKey(assignment);
+    // The same group's role reached through two memberships (the user is in
+    // a group and in one nested below it) is one assignment: keep the
+    // nearest depth.
+    const seen = byKey.get(key);
+    if (
+      seen?.depth !== undefined &&
+      (assignment.depth === undefined || seen.depth <= assignment.depth)
+    ) {
+      continue;
+    }
+    byKey.set(key, assignment);
   }
   const role_assignments = [...byKey.values()].sort(
     (a, b) =>

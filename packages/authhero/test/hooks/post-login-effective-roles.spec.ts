@@ -339,6 +339,7 @@ describe.each([
         organization_id: "",
         source: "group",
         group_id: groupId,
+        depth: 0,
       },
       {
         id: roleId("tenant-direct"),
@@ -352,6 +353,7 @@ describe.each([
         organization_id: "",
         source: "group",
         group_id: groupId,
+        depth: 0,
       },
       {
         id: roleId("org-a-direct"),
@@ -365,6 +367,7 @@ describe.each([
         organization_id: orgA.id,
         source: "group",
         group_id: groupId,
+        depth: 0,
       },
     ]);
   });
@@ -563,6 +566,42 @@ describe("front-channel completion of an organization login", () => {
 });
 
 describe("toLoginAuthorization", () => {
+  it("keeps the nearest depth of a group reached through two memberships", () => {
+    const result = toLoginAuthorization([
+      {
+        id: "r1",
+        name: "viewer",
+        organization_id: "",
+        group_id: "g",
+        depth: 2,
+      },
+      {
+        id: "r1",
+        name: "viewer",
+        organization_id: "",
+        group_id: "g",
+        depth: 1,
+      },
+      {
+        id: "r1",
+        name: "viewer",
+        organization_id: "",
+        group_id: "g",
+        depth: 3,
+      },
+    ]);
+    expect(result.role_assignments).toEqual([
+      {
+        id: "r1",
+        name: "viewer",
+        organization_id: "",
+        source: "group",
+        group_id: "g",
+        depth: 1,
+      },
+    ]);
+  });
+
   it("drops repeated rows and orders names and assignments", () => {
     const result = toLoginAuthorization([
       { id: "r2", name: "beta", organization_id: "org_1", group_id: "g1" },
