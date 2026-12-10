@@ -66,10 +66,49 @@ async function collectPages<T>(
   return out;
 }
 
-// Upper bound on parent hops when walking up the group tree in the fallback
-// path, so corrupt data (a parent_id cycle) can't loop forever. Well above
-// any configured nesting depth.
-const MAX_PARENT_HOPS = 64;
+/** The group adapters, or undefined unless all three are configured. */
+function groupAdapters(
+  data: DataAdapters,
+):
+  | { userGroups: UserGroupsAdapter; groupRoles: GroupRolesAdapter }
+  | undefined {
+  const { groups, userGroups, groupRoles } = data;
+  return groups && userGroups && groupRoles
+    ? { userGroups, groupRoles }
+    : undefined;
+}
+
+// Page size for reading a role's permissions in the fallback path.
+const ROLE_PERMISSION_PAGE = 1000;
+
+/** Every permission of a role, across as many pages as it takes. */
+async function listAllRolePermissions(
+  data: DataAdapters,
+  tenantId: string,
+  roleId: string,
+): Promise<RolePermissionList> {
+  const { rolePermissions } = data;
+  if (rolePermissions.listCheckpoint) {
+    const listCheckpoint = rolePermissions.listCheckpoint.bind(rolePermissions);
+    return collectPages(async (from) => {
+      const result = await listCheckpoint(tenantId, roleId, {
+        from,
+        take: ROLE_PERMISSION_PAGE,
+      });
+      return { items: result.permissions, next: result.next };
+    });
+  }
+  const out: RolePermissionList = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const permissions = await rolePermissions.list(tenantId, roleId, {
+      page,
+      per_page: ROLE_PERMISSION_PAGE,
+    });
+    out.push(...permissions);
+    if (permissions.length < ROLE_PERMISSION_PAGE) break;
+  }
+  return out;
+}
 
 export interface GroupWithDepth {
   group: Group;
@@ -111,9 +150,12 @@ export async function listUserGroupsWithAncestors(
   const chains = await Promise.all(
     direct.map(async (membership) => {
       const chain: GroupWithDepth[] = [{ group: membership, depth: 0 }];
+      // No hop limit, so any depth the nesting API allows (`groupsMaxDepth`)
+      // resolves in full; a repeated id ends the walk, so corrupt data (a
+      // parent_id cycle) can't loop forever.
       const seen = new Set([membership.id]);
       let parentId = membership.parent_id;
-      for (let hop = 1; parentId && hop <= MAX_PARENT_HOPS; hop++) {
+      for (let hop = 1; parentId; hop++) {
         if (seen.has(parentId)) break;
         seen.add(parentId);
         const parent = await load(parentId);

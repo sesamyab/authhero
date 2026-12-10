@@ -338,3 +338,42 @@ describe("nested group roles in event.authorization.roles", () => {
     expect(roles).toEqual(["backend-dev", "company-viewer"]);
   });
 });
+
+describe("deep nesting", () => {
+  it.each([
+    ["single-statement resolution", false],
+    ["per-group fallback", true],
+  ])(
+    "resolves every ancestor the configured depth allows (%s)",
+    async (_label, fallback) => {
+      const { env } = await getTestServer();
+      const { data } = env;
+      await data.users.create(TENANT_ID, newUser(MEMBER));
+      const role = await data.roles.create(TENANT_ID, { name: "root-role" });
+      const { groups, setParent, userGroups, groupRoles } = groupAdapters(data);
+
+      // 66 groups: the member's group is 65 levels below the root.
+      const chain: string[] = [];
+      for (let i = 0; i < 66; i++) {
+        chain.push((await groups.create(TENANT_ID, { name: `g${i}` })).id);
+      }
+      for (let i = 1; i < chain.length; i++) {
+        await setParent(TENANT_ID, chain[i]!, chain[i - 1]!, { maxDepth: 70 });
+      }
+      await groupRoles.assign(TENANT_ID, chain[0]!, [role.id]);
+      await userGroups.assign(TENANT_ID, chain[65]!, [MEMBER]);
+
+      const roles = await resolveUserRoles(
+        fallback ? withoutResolution(data) : data,
+        { tenantId: TENANT_ID, userId: MEMBER },
+      );
+      expect(roles).toEqual([
+        expect.objectContaining({
+          id: role.id,
+          group_id: chain[0],
+          depth: 65,
+        }),
+      ]);
+    },
+  );
+});
