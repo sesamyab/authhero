@@ -4,7 +4,10 @@ import { GrantType, TokenResponse } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../types";
 import { GrantFlowResult } from "../types/GrantFlowResult";
 import { JSONHTTPException } from "../errors/json-http-exception";
-import { calculateScopesAndPermissions } from "../helpers/scopes-permissions";
+import {
+  calculateScopesAndPermissions,
+  TokenAuthorizationClaims,
+} from "../helpers/scopes-permissions";
 import { createAuthTokens } from "./common";
 
 /**
@@ -23,6 +26,7 @@ export async function issueTokensForGrant(
   // Calculate scopes and permissions before creating tokens
   // This will throw a 403 error if user is not a member of the required organization
   let calculatedPermissions: string[] = [];
+  let calculatedClaims: TokenAuthorizationClaims = {};
   let tokenLifetime: number | undefined;
 
   if (grantResult.authParams.audience) {
@@ -61,6 +65,14 @@ export async function issueTokensForGrant(
       // Update the authParams with calculated scopes and store permissions
       grantResult.authParams.scope = scopesAndPermissions.scopes.join(" ");
       calculatedPermissions = scopesAndPermissions.permissions;
+      calculatedClaims = {
+        ...(scopesAndPermissions.groups
+          ? { groups: scopesAndPermissions.groups }
+          : {}),
+        ...(scopesAndPermissions.roles
+          ? { roles: scopesAndPermissions.roles }
+          : {}),
+      };
 
       // Use token_lifetime_for_web for SPA clients, token_lifetime for all others
       tokenLifetime =
@@ -83,6 +95,7 @@ export async function issueTokensForGrant(
     grantType,
     permissions:
       calculatedPermissions.length > 0 ? calculatedPermissions : undefined,
+    ...calculatedClaims,
     token_lifetime: tokenLifetime,
   });
 }

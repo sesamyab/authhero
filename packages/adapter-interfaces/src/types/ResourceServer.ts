@@ -20,6 +20,15 @@ export const resourceServerOptionsSchema = z.object({
       bound_access_tokens: z.boolean().optional(),
     })
     .optional(),
+  // AuthHero extensions (#1883), not part of Auth0.
+  include_groups_claim: z.boolean().optional().openapi({
+    description:
+      "AuthHero extension. Add a `groups` claim (RFC 9068 §2.2.3.1) to user access tokens for this API: the names of the user's groups and of every group they are nested in. Unset falls back to the tenant's `flags.include_groups_claim`; off by default.",
+  }),
+  max_permissions_in_token: z.number().int().min(0).optional().openapi({
+    description:
+      "AuthHero extension. With `token_dialect: access_token_authz`, the most permissions an access token for this API carries. Above it the token has no `permissions` claim and carries a `roles` claim (RFC 9068 §2.2.3.1) with the names of the user's roles that grant permissions on this API instead; the API reads the full list from `GET /api/v2/users/{id}/effective-permissions`. Unset means no cap. Ignored for the Management API.",
+  }),
 });
 export type ResourceServerOptions = z.infer<typeof resourceServerOptionsSchema>;
 

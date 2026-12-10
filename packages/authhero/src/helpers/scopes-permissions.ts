@@ -8,7 +8,11 @@ import { Bindings, Variables } from "../types";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { MANAGEMENT_API_AUDIENCE } from "../middlewares/authentication";
 import { isManagementApiAudience } from "./management-audience";
-import { resolveUserPermissionNames } from "./effective-authorization";
+import {
+  resolveEffectivePermissions,
+  resolveGroupsClaim,
+  resolveRolesClaim,
+} from "./effective-authorization";
 
 // Base interface with common properties
 interface BaseScopesAndPermissionsParams {
@@ -44,11 +48,29 @@ export type CalculateScopesAndPermissionsParams =
   | ClientCredentialsScopesAndPermissionsParams
   | UserBasedScopesAndPermissionsParams;
 
+/** The optional authorization claims a token calculation can add (#1883). */
+export type TokenAuthorizationClaims = Pick<
+  ScopesAndPermissionsResult,
+  "groups" | "roles"
+>;
+
 export interface ScopesAndPermissionsResult {
   scopes: string[];
   permissions: string[];
   token_lifetime: number;
   token_lifetime_for_web: number;
+  /**
+   * The `groups` claim (#1883, AuthHero extension): set when the resource
+   * server (or the tenant default) asks for it.
+   */
+  groups?: string[];
+  /**
+   * The `roles` claim (#1883, AuthHero extension): set instead of
+   * `permissions` when they exceed the resource server's
+   * `max_permissions_in_token`. `permissions` is then empty and must not be
+   * emitted.
+   */
+  roles?: string[];
 }
 
 // Standard OIDC scopes that are available without a registered resource server.
@@ -644,9 +666,19 @@ export async function calculateScopesAndPermissions(
     resourceServer.options?.enforce_policies === true || managementAudience;
   const tokenDialect = resourceServer.options?.token_dialect || "access_token";
 
+  // The groups claim is independent of RBAC: it describes the user, not what
+  // the token authorizes. The resource server's setting wins over the
+  // tenant default; off unless one of them turns it on.
+  const includeGroupsClaim =
+    resourceServer.options?.include_groups_claim ??
+    currentTenant?.flags?.include_groups_claim ??
+    false;
   const tokenLifetimeFields = {
     token_lifetime: resourceServer.token_lifetime,
     token_lifetime_for_web: resourceServer.token_lifetime_for_web,
+    ...(includeGroupsClaim
+      ? { groups: await resolveGroupsClaim(ctx.env.data, tenantId, userId) }
+      : {}),
   };
 
   // If RBAC is not enabled, Auth0's documented default is to echo every
@@ -674,13 +706,14 @@ export async function calculateScopesAndPermissions(
   // RBAC is enabled - resolve the user's permissions for this audience:
   // direct permissions plus the permissions of direct and group roles, under
   // the token's scopes ("" always, plus its organization). See #1883.
+  const effectivePermissions = await resolveEffectivePermissions(ctx.env.data, {
+    tenantId,
+    userId,
+    audience,
+    organizationId,
+  });
   const allUserPermissions = new Set(
-    await resolveUserPermissionNames(ctx.env.data, {
-      tenantId,
-      userId,
-      audience,
-      organizationId,
-    }),
+    effectivePermissions.map((p) => p.permission_name),
   );
 
   // Check if we should inherit tenant-level permissions in organization context
@@ -730,6 +763,31 @@ export async function calculateScopesAndPermissions(
   // If token_dialect is access_token_authz, return permissions directly plus default OIDC scopes and undefined scopes
   if (tokenDialect === "access_token_authz") {
     const allScopes = [...new Set([...defaultOidcScopes, ...undefinedScopes])];
+
+    // Above the resource server's cap the token carries the roles behind the
+    // permissions instead (#1883); the API reads the full list from
+    // GET /users/{id}/effective-permissions. Not for the Management API,
+    // which authorizes from `permissions` only.
+    const maxPermissions = managementAudience
+      ? undefined
+      : resourceServer.options?.max_permissions_in_token;
+    if (
+      maxPermissions !== undefined &&
+      allowedPermissions.length > maxPermissions
+    ) {
+      const allowed = new Set(allowedPermissions);
+      return {
+        scopes: allScopes,
+        permissions: [],
+        roles: await resolveRolesClaim(
+          ctx.env.data,
+          { tenantId, userId, organizationId },
+          effectivePermissions.filter((p) => allowed.has(p.permission_name)),
+        ),
+        ...tokenLifetimeFields,
+      };
+    }
+
     return {
       scopes: allScopes,
       permissions: allowedPermissions,

@@ -467,3 +467,41 @@ export async function resolveUserPermissionNames(
   }
   return [...names];
 }
+
+function ordinalSort(values: Iterable<string>): string[] {
+  return [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * The `groups` claim (RFC 9068 §2.2.3.1): names of the user's groups and of
+ * every group they are nested in, deduplicated, in ordinal order. Groups are
+ * tenant-wide, so the claim is the same for every organization.
+ */
+export async function resolveGroupsClaim(
+  data: DataAdapters,
+  tenantId: string,
+  userId: string,
+): Promise<string[]> {
+  const groups = await listUserGroupsWithAncestors(data, tenantId, userId);
+  return ordinalSort(groups.map(({ group }) => group.name));
+}
+
+/**
+ * The `roles` claim that replaces `permissions` above a resource server's
+ * cap: names of the roles behind the given permission rows (as returned by
+ * `resolveEffectivePermissions`), deduplicated, in ordinal order.
+ */
+export async function resolveRolesClaim(
+  data: DataAdapters,
+  params: ResolveParams,
+  permissions: EffectivePermission[],
+): Promise<string[]> {
+  const roleIds = new Set(
+    permissions.flatMap((p) => (p.role_id ? [p.role_id] : [])),
+  );
+  if (roleIds.size === 0) return [];
+  const roles = await resolveUserRoles(data, params);
+  return ordinalSort(
+    roles.filter((role) => roleIds.has(role.id)).map((role) => role.name),
+  );
+}

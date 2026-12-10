@@ -19,6 +19,7 @@ import { resolveConnectionName } from "../helpers/connection";
 import { nanoid } from "nanoid";
 import {
   calculateScopesAndPermissions,
+  TokenAuthorizationClaims,
   userCanAccessOrganization,
 } from "../helpers/scopes-permissions";
 import { getMissingConsentScopes } from "../helpers/consent";
@@ -283,6 +284,7 @@ export async function silentAuth({
   const effectiveAudience = audience;
   let calculatedScopes = scope || "";
   let calculatedPermissions: string[] = [];
+  let calculatedClaims: TokenAuthorizationClaims = {};
   let calculatedTokenLifetime: number | undefined;
 
   if (effectiveAudience) {
@@ -298,6 +300,14 @@ export async function silentAuth({
       });
       calculatedScopes = scopesAndPermissions.scopes.join(" ");
       calculatedPermissions = scopesAndPermissions.permissions;
+      calculatedClaims = {
+        ...(scopesAndPermissions.groups
+          ? { groups: scopesAndPermissions.groups }
+          : {}),
+        ...(scopesAndPermissions.roles
+          ? { roles: scopesAndPermissions.roles }
+          : {}),
+      };
 
       // Use token_lifetime_for_web for SPA clients, token_lifetime for all others
       calculatedTokenLifetime =
@@ -459,6 +469,7 @@ export async function silentAuth({
     session_id: session.id,
     auth_time,
     permissions: calculatedPermissions,
+    ...calculatedClaims,
     organization: organizationEntity,
     token_lifetime: calculatedTokenLifetime,
   };
