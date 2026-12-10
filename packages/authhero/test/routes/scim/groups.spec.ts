@@ -5,8 +5,10 @@ import {
   INLINE_MEMBER_CHANGES,
   SCIM_GROUP_MEMBERS_KIND,
   advanceScimGroupMembers,
+  cancelGroupOperations,
   resumeScimGroupMemberships,
   stageMembershipChanges,
+  unfinishedGroupOperations,
 } from "../../../src/helpers/scim/group-members";
 import { cleanupScimGroupMemberOperations } from "../../../src/helpers/users-import-cleanup";
 
@@ -695,6 +697,159 @@ describe("SCIM /Groups endpoints", () => {
       // The driver's adds landed before the replacement read the members,
       // so the replacement removed them.
       expect(await memberIds(env, group.id)).toEqual([users[0]!.user_id]);
+    });
+
+    it("makes a retry wait for a job an earlier replacement gave up on", async () => {
+      const { app, env, connection, token, users, group, params } =
+        await setupQueued();
+      const operation = await stageMembershipChanges(env.data, params);
+
+      const userGroups = env.data.userGroups!;
+      const assign = userGroups.assign.bind(userGroups);
+      const paused = gate();
+      const reached = gate();
+      const driverData = {
+        ...env.data,
+        userGroups: {
+          ...userGroups,
+          assign: async (
+            tenantId: string,
+            groupId: string,
+            userIds: string[],
+          ) => {
+            reached.open();
+            await paused.opened;
+            return assign(tenantId, groupId, userIds);
+          },
+        },
+      };
+      const driver = advanceScimGroupMembers(driverData, operation.id, {
+        chunkSize: 100,
+      });
+      await reached.opened;
+
+      // The first replacement times out on the mid-write chunk (the route
+      // answers 503 when this resolves false).
+      const queued = await unfinishedGroupOperations(
+        env.data,
+        TENANT,
+        group.id,
+      );
+      expect(
+        await cancelGroupOperations(env.data, queued, { waitMs: 50 }),
+      ).toBe(false);
+      // Still unfinished, so the retry finds it.
+      expect(
+        (await unfinishedGroupOperations(env.data, TENANT, group.id)).map(
+          (op) => op.id,
+        ),
+      ).toEqual([operation.id]);
+
+      // The retry waits for the same chunk instead of racing it.
+      setTimeout(() => paused.open(), 100);
+      const put = await app.request(
+        `/scim/v2/connections/${connection.id}/Groups/${group.id}`,
+        {
+          method: "PUT",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [GROUP_URN],
+            displayName: "Concurrent",
+            members: [{ value: users[0]!.user_id }],
+          }),
+        },
+        env,
+      );
+      expect(put.status).toBe(200);
+      await driver;
+
+      expect((await env.data.tenantOperations!.get(operation.id))?.status).toBe(
+        "cancelled",
+      );
+      expect(await memberIds(env, group.id)).toEqual([users[0]!.user_id]);
+    });
+
+    it("keeps a replacement staged when the cancelled job shrinks it", async () => {
+      const server = await getTestServer();
+      const { app, env } = server;
+      const { connection, token } = await setupScim(env);
+      const group = await env.data.groups!.create(TENANT, {
+        type: "connection",
+        name: "Shrinking",
+        connection_id: connection.id,
+      });
+      const users = [];
+      for (let i = 0; i < INLINE_MEMBER_CHANGES; i++) {
+        users.push(await createUser(env, connection.name, `m${i}`));
+      }
+      await env.data.userGroups!.assign(
+        TENANT,
+        group.id,
+        users.map((u) => u.user_id),
+      );
+      // A queued job removing one member, paused mid-write.
+      const queuedOp = await stageMembershipChanges(env.data, {
+        tenantId: TENANT,
+        groupId: group.id,
+        connectionId: connection.id,
+        connectionName: connection.name,
+        changes: [{ op: "remove", user_id: users[0]!.user_id }],
+      });
+      const userGroups = env.data.userGroups!;
+      const remove = userGroups.remove.bind(userGroups);
+      const paused = gate();
+      const reached = gate();
+      const driverData = {
+        ...env.data,
+        userGroups: {
+          ...userGroups,
+          remove: async (
+            tenantId: string,
+            groupId: string,
+            userIds: string[],
+          ) => {
+            reached.open();
+            await paused.opened;
+            return remove(tenantId, groupId, userIds);
+          },
+        },
+      };
+      const driver = advanceScimGroupMembers(driverData, queuedOp.id);
+      await reached.opened;
+
+      // 100 removals plus one unknown user: above the inline limit, so the
+      // replacement is staged. Once the job removes a member the plan is
+      // 100 changes, which must not turn it into a rejected inline write
+      // after the job was cancelled.
+      setTimeout(() => paused.open(), 100);
+      const put = await app.request(
+        `/scim/v2/connections/${connection.id}/Groups/${group.id}`,
+        {
+          method: "PUT",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [GROUP_URN],
+            displayName: "Shrinking",
+            members: [{ value: "oidc|not-a-user" }],
+          }),
+        },
+        env,
+      );
+      expect(put.status).toBe(200);
+      await driver;
+      expect((await env.data.tenantOperations!.get(queuedOp.id))?.status).toBe(
+        "cancelled",
+      );
+
+      await resumeScimGroupMemberships(env.data);
+      expect(await memberIds(env, group.id)).toEqual([]);
+      const { operations } = await env.data.tenantOperations!.list({
+        tenant_id: TENANT,
+        kind: SCIM_GROUP_MEMBERS_KIND,
+      });
+      const replacement = operations.find((op) => op.id !== queuedOp.id);
+      expect(replacement?.status).toBe("succeeded");
+      expect(replacement?.result).toMatchObject({ failed: 1 });
     });
 
     it("does not finish a job whose rows are still being staged", async () => {

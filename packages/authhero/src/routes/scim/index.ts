@@ -690,20 +690,27 @@ async function applyMemberSteps(
     : [];
 
   let current: string[] | undefined;
+  let validated = options.membersValidated ?? false;
+  let mustStage = false;
   if (steps.some((st) => st.kind === "replace" || st.kind === "removeAll")) {
     current = await listAllMemberIds(s.data, s.tenant_id, group.id);
     // A full replacement defines the whole member set, so it supersedes any
     // changes still queued for the group.
     if (queued.length > 0) {
-      // A replacement that will be rejected must not cancel accepted work:
-      // validate the inline case before cancelling anything.
+      // A replacement that will be rejected must not cancel accepted work,
+      // so the request is decided on this preview, before cancelling: an
+      // inline-sized change set is validated now, a larger one is staged
+      // (unknown users become failed rows) even if the cancelled work
+      // shrinks it to inline size.
       const preview = planChanges(steps, current);
-      if (
-        !options.membersValidated &&
-        preview.length <= INLINE_MEMBER_CHANGES
-      ) {
+      if (preview.length > INLINE_MEMBER_CHANGES) {
+        mustStage = true;
+      } else if (!validated) {
         await assertMembersInConnection(s, addedUserIds(preview));
       }
+      // Adds that appear only after the re-read below were members when
+      // the preview was taken, so they need no second check.
+      validated = true;
       await cancelQueuedChanges(s, queued);
       queued = [];
       // Read again: the cancelled operations may have committed a chunk
@@ -717,9 +724,11 @@ async function applyMemberSteps(
 
   if (
     !staging ||
-    (queued.length === 0 && changes.length <= INLINE_MEMBER_CHANGES)
+    (!mustStage &&
+      queued.length === 0 &&
+      changes.length <= INLINE_MEMBER_CHANGES)
   ) {
-    if (!options.membersValidated) {
+    if (!validated) {
       await assertMembersInConnection(s, addedUserIds(changes));
     }
     await applyChangesInline(s.data, s.tenant_id, group.id, changes);

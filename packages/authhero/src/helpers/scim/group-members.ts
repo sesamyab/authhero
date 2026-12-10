@@ -32,9 +32,13 @@ import {
  * until all of them exist; one whose staging never completes is failed after
  * {@link STAGING_TIMEOUT_MS}.
  *
- * Cancelling (a full replacement, or deleting the group) also waits for the
- * lease of each cancelled operation, so a driver that was mid-chunk has
- * committed and stopped before the caller reads the member set.
+ * Cancelling (a full replacement, or deleting the group) is a request first:
+ * the operation keeps its unfinished status, with {@link SUPERSEDED} as its
+ * error, until no driver can still be writing it. Only then is it marked
+ * `cancelled`, either by the canceller once it holds the operation's lease or
+ * by a driver that sees the request at a chunk boundary. A canceller that
+ * gives up waiting therefore leaves the operation visible to the next
+ * replacement or delete, which waits for the same lease again.
  */
 
 export const SCIM_GROUP_MEMBERS_KIND = "scim_group_members";
@@ -217,6 +221,14 @@ function isUnfinished(operation: TenantOperation): boolean {
   return operation.status === "pending" || operation.status === "running";
 }
 
+/** The error recorded on an operation a later change superseded. */
+const SUPERSEDED = "Superseded by a later change to the group";
+
+/** Cancellation was requested but no fence or driver has finalized it yet. */
+function isCancelRequested(operation: TenantOperation): boolean {
+  return isUnfinished(operation) && operation.error === SUPERSEDED;
+}
+
 /**
  * Order a group's operations along their `after` links: an operation comes
  * after the one it was queued behind. Operations whose predecessor is not in
@@ -277,12 +289,14 @@ function sleep(ms: number): Promise<void> {
  * the group's deletion) supersedes every change accepted before it.
  *
  * A driver checks for cancellation before each chunk while holding the
- * operation's lease, so once the lease can be taken after the cancellation no
- * chunk of it is still in flight and none will start. Resolves true when that
- * holds for every operation, false when a lease was still held after
- * `waitMs` (a slow driver, or one that died; its lease expires after
- * {@link DEFAULT_LEASE_MS}). On false the caller must not rely on the member
- * set and should ask the client to retry.
+ * operation's lease, so once the lease can be taken after the request no
+ * chunk of it is still in flight and none will start; the operation is then
+ * marked `cancelled`. Resolves true when that holds for every operation,
+ * false when a lease was still held after `waitMs` (a slow driver, or one
+ * that died; its lease expires after {@link DEFAULT_LEASE_MS}). On false the
+ * caller must not rely on the member set and should ask the client to retry:
+ * the operations that were not fenced stay unfinished, so the retry finds
+ * them and waits for them again.
  */
 export async function cancelGroupOperations(
   data: DataAdapters,
@@ -291,13 +305,10 @@ export async function cancelGroupOperations(
 ): Promise<boolean> {
   const operations = data.tenantOperations;
   if (!operations || pending.length === 0) return true;
-  const now = new Date().toISOString();
   for (const op of pending) {
-    await operations.update(op.id, {
-      status: "cancelled",
-      error: "Superseded by a later change to the group",
-      finished_at: now,
-    });
+    if (!isCancelRequested(op)) {
+      await operations.update(op.id, { error: SUPERSEDED });
+    }
   }
 
   const deadline = Date.now() + (options.waitMs ?? CANCEL_WAIT_MS);
@@ -306,8 +317,16 @@ export async function cancelGroupOperations(
     let delay = 25;
     for (;;) {
       if (await operations.claim(op.id, fenceId, DEFAULT_LEASE_MS)) {
-        // Any driver claiming it later sees the cancellation before its
-        // first chunk, so the lease does not need to be kept.
+        // No driver is writing it now. Finalize unless a driver already did
+        // (or it finished first); a driver claiming it later sees the
+        // cancellation before its first chunk, so the lease is not kept.
+        const latest = await operations.get(op.id);
+        if (latest && isUnfinished(latest)) {
+          await operations.update(op.id, {
+            status: "cancelled",
+            finished_at: new Date().toISOString(),
+          });
+        }
         await operations.release(op.id, fenceId);
         break;
       }
@@ -646,7 +665,17 @@ export async function advanceScimGroupMembers(
       // A full replacement or a delete of the group cancels the operation;
       // stop at the chunk boundary rather than re-adding superseded members.
       const current = await operationsAdapter.get(operationId);
-      if (!current || current.status === "cancelled") {
+      if (
+        !current ||
+        current.status === "cancelled" ||
+        isCancelRequested(current)
+      ) {
+        if (current && isCancelRequested(current)) {
+          await operationsAdapter.update(operationId, {
+            status: "cancelled",
+            finished_at: new Date().toISOString(),
+          });
+        }
         const counts = await rowsAdapter.countByStatus(operationId);
         return {
           done: true,
