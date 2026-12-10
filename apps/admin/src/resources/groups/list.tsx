@@ -18,15 +18,16 @@ function GroupTypeField() {
 export function GroupList() {
   return (
     <List filters={filters} sort={{ field: "name", order: "ASC" }}>
+      {/* GET /groups always returns name order, so the columns offer no sort. */}
       <DataTable rowClick="edit">
-        <DataTable.Col source="name" />
+        <DataTable.Col source="name" disableSort />
         <DataTable.Col label="Type">
           <GroupTypeField />
         </DataTable.Col>
-        <DataTable.Col source="connection_id" label="Connection" />
-        <DataTable.Col source="description" />
-        <DataTable.Col source="id" />
-        <DataTable.Col source="created_at" />
+        <DataTable.Col source="connection_id" label="Connection" disableSort />
+        <DataTable.Col source="description" disableSort />
+        <DataTable.Col source="id" disableSort />
+        <DataTable.Col source="created_at" disableSort />
       </DataTable>
     </List>
   );
