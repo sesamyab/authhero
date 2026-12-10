@@ -554,6 +554,37 @@ export function defineGroupTreeConformance(
         depth: 2,
       });
 
+      // Without an audience, every resource server's permissions come back.
+      const otherAudience = "https://other.example.com/";
+      await data.rolePermissions.assign(tenantId, leafRole, [
+        {
+          role_id: leafRole,
+          resource_server_identifier: otherAudience,
+          permission_name: "read:other",
+        },
+      ]);
+      const everyAudience = await listEffectivePermissions(
+        tenantId,
+        "auth0|u1",
+        {},
+      );
+      expect(
+        everyAudience
+          .map((p) => `${p.resource_server_identifier}${p.permission_name}`)
+          .sort(),
+      ).toEqual([
+        `${audience}read:leaf`,
+        `${audience}read:top`,
+        `${otherAudience}read:other`,
+      ]);
+      const oneAudience = await listEffectivePermissions(tenantId, "auth0|u1", {
+        audience,
+      });
+      expect(oneAudience.map((p) => p.permission_name).sort()).toEqual([
+        "read:leaf",
+        "read:top",
+      ]);
+
       // Detaching the leaf drops what its former ancestors granted.
       await groups.setParent(tenantId, leaf!, null);
       const after = await listEffectivePermissions(tenantId, "auth0|u1", {

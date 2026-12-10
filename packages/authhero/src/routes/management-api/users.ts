@@ -66,6 +66,10 @@ import {
   requireGroupAdapters,
   toGroupResponse,
 } from "./groups";
+import {
+  getByUser_idEffectivePermissions,
+  getByUser_idEffectiveRoles,
+} from "./user-effective-authorization";
 const IDENTITY_PICK_KEYS = [
   "email",
   "email_verified",
@@ -2430,4 +2434,6 @@ export const userRoutes = new OpenAPIHono<{
   getByUser_idOrganizations,
   deleteByUser_idOrganizationsByOrganization_id,
   getByUser_idGroups,
+  getByUser_idEffectivePermissions,
+  getByUser_idEffectiveRoles,
 ] as const);
