@@ -500,6 +500,81 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(seen).toEqual(sorted(roleIds));
     });
 
+    it("creates a group with its members in one atomic write", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const created = await groups.createWithMembers(
+        tenantId,
+        { name: "Seeded" },
+        ["auth0|a", "auth0|b", "auth0|a"],
+      );
+      const members = await userGroups.listMembers(tenantId, created.id, {
+        take: 10,
+      });
+      expect(sorted(members.members.map((m) => m.user_id))).toEqual([
+        "auth0|a",
+        "auth0|b",
+      ]);
+
+      // A name conflict stores neither the group nor its members.
+      const id = "grp_conflictingseedgrp";
+      await expectStatus(
+        groups.createWithMembers(tenantId, { id, name: "Seeded" }, ["auth0|c"]),
+        409,
+      );
+      expect(await groups.get(tenantId, id)).toBeNull();
+      const stray = await userGroups.listMembers(tenantId, id, { take: 10 });
+      expect(stray.members).toEqual([]);
+    });
+
+    it("updates a group and its members in one atomic write", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const group = await groups.create(tenantId, { name: "Before" });
+      await groups.create(tenantId, { name: "Taken" });
+      await userGroups.assign(tenantId, group.id, ["auth0|old", "auth0|kept"]);
+      const memberIds = async (id: string) =>
+        sorted(
+          (
+            await userGroups.listMembers(tenantId, id, { take: 10 })
+          ).members.map((m) => m.user_id),
+        );
+
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          { name: "After" },
+          { remove: ["auth0|old"], add: ["auth0|new", "auth0|kept"] },
+        ),
+      ).toBe(true);
+      expect((await groups.get(tenantId, group.id))?.name).toBe("After");
+      expect(await memberIds(group.id)).toEqual(["auth0|kept", "auth0|new"]);
+
+      // A rename conflict undoes the member changes written with it.
+      await expectStatus(
+        groups.updateWithMembers(
+          tenantId,
+          group.id,
+          { name: "Taken" },
+          { remove: ["auth0|kept"], add: ["auth0|other"] },
+        ),
+        409,
+      );
+      expect((await groups.get(tenantId, group.id))?.name).toBe("After");
+      expect(await memberIds(group.id)).toEqual(["auth0|kept", "auth0|new"]);
+
+      // A missing group writes nothing.
+      const missing = "grp_missinggroupxxxxxx";
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          missing,
+          {},
+          { add: ["auth0|x"] },
+        ),
+      ).toBe(false);
+      expect(await memberIds(missing)).toEqual([]);
+    });
+
     it("removes a group with its members and role assignments", async () => {
       const { data, groups, userGroups, groupRoles, tenantId } = await init();
       const group = await groups.create(tenantId, { name: "Temp" });
