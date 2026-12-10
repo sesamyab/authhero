@@ -28,21 +28,25 @@ Apple Silicon laptop, Node 22, 2026-12-10:
 
 | resolution | p50 ms | p95 ms | statements p50 / p95 |
 | --- | ---: | ---: | ---: |
-| permissions, single query (`listEffectivePermissions`) | 0.900 | 1.231 | 1 / 1 |
-| permissions, per-role fan-out (authhero fallback) | 4.235 | 5.124 | 60 / 72 |
-| roles, single query (`listEffectiveRoles`) | 0.314 | 0.455 | 1 / 1 |
-| groups claim (walk `parent_id` with `groups.get`) | 0.699 | 0.902 | 13 / 16 |
+| permissions, single query (`listEffectivePermissions`) | 0.762 | 1.012 | 1 / 1 |
+| permissions, per-role fan-out (authhero fallback) | 4.110 | 5.309 | 60 / 72 |
+| roles, single query (`listEffectiveRoles`) | 0.318 | 0.404 | 1 / 1 |
+| groups claim (walk `parent_id` with `groups.get`) | 0.684 | 0.934 | 13 / 16 |
 
-- **Single query vs fan-out:** about 4.7× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
-- **Scale:** the single query stays around 1 ms at 100k users and 300k memberships (0.88 ms at 10k users). Every table in its plan is an index search, with no scans, so cost grows with the user's own groups and roles, not with tenant size. The bench prints the plan:
+- **Single query vs fan-out:** about 5.4× faster in process. On D1 the difference is 1 round trip vs 60–72 statements in about 8 dependent stages (direct reads and memberships, up to 5 ancestor hops, group roles, role permissions; reads within a stage run in parallel).
+- **Scale:** the single query stays around 1 ms at 100k users and 300k memberships. Every table in its plan is an index search; the one scan is over `member_groups`, the user's own groups (read from `user_groups`, so a group missing its closure self-row keeps its roles) and their ancestors (closure rows with depth > 0). Cost grows with the user's own groups and roles, not with tenant size. The bench prints the plan:
 
   ```
   SEARCH user_roles USING COVERING INDEX sqlite_autoindex_user_roles_1 (tenant_id=? AND user_id=?)
   SEARCH roles USING COVERING INDEX sqlite_autoindex_roles_1 (tenant_id=? AND id=?)
   SEARCH role_permissions USING COVERING INDEX sqlite_autoindex_role_permissions_1 (tenant_id=? AND role_id=? AND resource_server_identifier=?)
   UNION ALL
-  SEARCH user_groups USING COVERING INDEX sqlite_autoindex_user_groups_1 (tenant_id=? AND user_id=?)
-  SEARCH group_closure USING INDEX group_closure_descendant_idx (tenant_id=? AND descendant_id=?)
+  CO-ROUTINE member_groups
+    SEARCH user_groups USING COVERING INDEX sqlite_autoindex_user_groups_1 (tenant_id=? AND user_id=?)
+    UNION ALL
+    SEARCH user_groups USING COVERING INDEX sqlite_autoindex_user_groups_1 (tenant_id=? AND user_id=?)
+    SEARCH group_closure USING INDEX group_closure_descendant_idx (tenant_id=? AND descendant_id=?)
+  SCAN member_groups
   SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (tenant_id=? AND id=?)
   SEARCH group_roles USING COVERING INDEX sqlite_autoindex_group_roles_1 (tenant_id=? AND group_id=?)
   SEARCH roles USING COVERING INDEX sqlite_autoindex_roles_1 (tenant_id=? AND id=?)
