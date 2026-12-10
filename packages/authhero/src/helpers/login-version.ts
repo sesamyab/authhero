@@ -24,17 +24,22 @@ export function resolveLoginRoutePrefix(client: ClientLike): LoginRoutePrefix {
   return client.tenant?.flags?.universal_login_version === "1" ? "/u" : "/u2";
 }
 
+/**
+ * RFC 9745 `Deprecation` header value: the date the classic login was
+ * deprecated (2026-12-10T00:00:00Z) as a Structured Header Date.
+ */
+export const CLASSIC_LOGIN_DEPRECATION_HEADER = "@1796860800";
+
 const warnedTenants = new Set<string>();
 
 /**
  * Logs, once per tenant per isolate, that a request was served by the
  * deprecated classic login at /u.
  */
-export function warnClassicLoginUsed(tenantId: string | undefined) {
-  const key = tenantId ?? "";
-  if (warnedTenants.has(key)) return;
-  warnedTenants.add(key);
+export function warnClassicLoginUsed(tenantId: string) {
+  if (warnedTenants.has(tenantId)) return;
+  warnedTenants.add(tenantId);
   console.warn(
-    `[authhero] Tenant ${tenantId ?? "(unknown)"} is using the deprecated classic login at /u, which is removed in 1.0. Clear flags.universal_login_version and client_metadata.universal_login_version (or set them to "2") to move to /u2. See https://docs.authhero.net/customization/login-version`,
+    `[authhero] Tenant ${tenantId} is using the deprecated classic login at /u, which is removed in 1.0. Clear flags.universal_login_version and client_metadata.universal_login_version (or set them to "2") to move to /u2. See https://docs.authhero.net/customization/login-version`,
   );
 }

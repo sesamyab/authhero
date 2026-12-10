@@ -41,7 +41,10 @@ import { errorRoutes } from "./error";
 import { createUniversalLoginErrorHandler } from "./error-handler";
 import { frameAncestorsMiddleware } from "./embed";
 import { preScreenMiddleware } from "./pre-screen-gates";
-import { warnClassicLoginUsed } from "../../helpers/login-version";
+import {
+  CLASSIC_LOGIN_DEPRECATION_HEADER,
+  warnClassicLoginUsed,
+} from "../../helpers/login-version";
 
 export default function create(config: AuthHeroConfig) {
   // Built once here rather than per request: the archive destinations validate
@@ -168,9 +171,11 @@ export default function create(config: AuthHeroConfig) {
     .use(tenantMiddleware)
     .use(async (ctx, next) => {
       // The classic login is deprecated and removed in 1.0 (#1742).
-      warnClassicLoginUsed(ctx.var.tenant_id);
-      ctx.header("Deprecation", "true");
-      return next();
+      ctx.header("Deprecation", CLASSIC_LOGIN_DEPRECATION_HEADER);
+      await next();
+      // After the handler: on the issuer apex the tenant is only known once
+      // the route has loaded the login session.
+      if (ctx.var.tenant_id) warnClassicLoginUsed(ctx.var.tenant_id);
     });
 
   // The `pre-screen` trigger on the classic pages that have a u2 screen. The

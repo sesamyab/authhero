@@ -14,7 +14,7 @@ Device-flow and `/connect` logins always use `/u2`.
 Since the deprecation release the classic login only runs for a tenant or application explicitly pinned to `"1"`. When it does:
 
 - AuthHero logs a warning once per tenant per worker: `[authhero] Tenant <id> is using the deprecated classic login at /u, which is removed in 1.0.`
-- Every `/u` response carries a `Deprecation: true` header.
+- Every `/u` response carries an [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html) `Deprecation` header with the deprecation date (`@1796860800`, 10 December 2026).
 
 Search your logs for that warning to find the tenants that still need to move.
 
@@ -22,13 +22,20 @@ Search your logs for that warning to find the tenants that still need to move.
 
 Before this release an unset tenant flag meant `/u`. It now means `/u2`, so a tenant with no flag and no application overrides moves to `/u2` when you upgrade. Tenants created by `seed` or the multi-tenancy `POST /tenants`, and tenants moved with `login-migration flip`, already have `"2"` and are unaffected.
 
-To keep a tenant on `/u` for one more release, pin it **before** upgrading:
+**Serve the widget bundle first.** `/u2` loads the widget from `/widget/authhero-widget.esm.js`; the classic pages don't. Before upgrading, make sure the bundle is served, either through `widgetHandler` or as static files under `/widget/` or `/u/widget/`. Without it the `/u2` pages render but the login never starts. Check it with:
 
 ```bash
-DATABASE_URL=... pnpm authhero login-migration rollback --tenant <id>
+DATABASE_URL=... pnpm authhero login-migration check --all --base-url https://login.example.com
 ```
 
-or `PATCH /api/v2/tenants/settings` with `{"flags":{"universal_login_version":"1"}}`. Run `login-migration count` to list the tenants that still resolve to `/u`.
+**Pin tenants that should stay on `/u`** before upgrading, with the management API:
+
+```http
+PATCH /api/v2/tenants/settings
+{ "flags": { "universal_login_version": "1" } }
+```
+
+Don't use `login-migration rollback` for this before upgrading: in earlier versions it removes the flag, which now means `/u2`. After the upgrade, `rollback` sets `"1"`. Run `login-migration count` to list the tenants that still resolve to `/u`.
 
 ### Removal in 1.0
 
