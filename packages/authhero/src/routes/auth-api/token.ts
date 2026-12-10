@@ -521,10 +521,17 @@ const postRoot = defineRoute({
     // Set tenant_id in context (or validate it matches if already set)
     setTenantId(ctx, grantResult.client.tenant.id);
 
+    const tokens = await issueTokensForGrant(
+      ctx,
+      grantResult,
+      body.grant_type as GrantType,
+    );
+
     const passwordlessHeaders = new Headers();
 
     // Not for a session_transfer_token: that request hands the session to
     // another browser context, and must not start one in the caller's.
+    // Decided after issuance, which is where that token is minted.
     if (grantResult.session_id && !grantResult.session_transfer) {
       const passwordlessAuthCookies = serializeAuthCookie(
         grantResult.client.tenant.id,
@@ -536,12 +543,6 @@ const postRoot = defineRoute({
         passwordlessHeaders.append("Set-Cookie", cookie);
       });
     }
-
-    const tokens = await issueTokensForGrant(
-      ctx,
-      grantResult,
-      body.grant_type as GrantType,
-    );
 
     const successLogType = isCustomTokenExchange
       ? LogTypes.SUCCESS_EXCHANGE_CUSTOM_TOKEN

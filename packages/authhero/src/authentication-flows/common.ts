@@ -2738,6 +2738,14 @@ export async function completeLogin(
       if (error instanceof HTTPException) {
         throw error;
       }
+      // Anything else means the scopes and permissions could not be
+      // resolved. Issue no tokens or codes rather than ones carrying the
+      // requested scopes unfiltered.
+      console.error("Error calculating scopes and permissions:", error);
+      throw new JSONHTTPException(500, {
+        error: "server_error",
+        error_description: "Failed to resolve scopes and permissions",
+      });
     }
   }
 

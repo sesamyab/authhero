@@ -520,6 +520,50 @@ describe("session transfer tokens", () => {
       );
     });
 
+    it("persists no carrier when scopes and permissions cannot be resolved", async () => {
+      const server = await setup();
+      const audience = "https://transfer-rbac.example.com";
+      await server.env.data.resourceServers.create(TENANT, {
+        name: "Transfer RBAC API",
+        identifier: audience,
+        scopes: [{ value: "read:data", description: "Read data" }],
+        options: { enforce_policies: true },
+      });
+      const parent = await seedRefreshToken(server, {
+        rotating: true,
+        resource_servers: [{ audience, scopes: "openid read:data" }],
+      });
+      const userGroups = server.env.data.userGroups;
+      if (!userGroups?.listEffectivePermissions) {
+        throw new Error("test adapter has no listEffectivePermissions");
+      }
+      const failingRead = vi
+        .spyOn(userGroups, "listEffectivePermissions")
+        .mockRejectedValue(new Error("read failed"));
+      const loginSessionCreate = vi.spyOn(
+        server.env.data.loginSessions,
+        "create",
+      );
+      const codeCreate = vi.spyOn(server.env.data.codes, "create");
+
+      const response = await requestTransferToken(server, parent.wireToken);
+
+      expect(failingRead).toHaveBeenCalled();
+      expect(response.status).toBe(500);
+      const body = tokenBodySchema.parse(await response.json());
+      expect(body.error).toBe("server_error");
+      expect(body.access_token).toBeUndefined();
+      expect(loginSessionCreate).not.toHaveBeenCalled();
+      expect(codeCreate).not.toHaveBeenCalled();
+      // Nor was the parent rotated.
+      const stored = await server.env.data.refreshTokens.get(TENANT, parent.id);
+      expect(stored?.rotated_at).toBeUndefined();
+
+      failingRead.mockRestore();
+      loginSessionCreate.mockRestore();
+      codeCreate.mockRestore();
+    });
+
     it("refuses a client that may not create session transfer tokens", async () => {
       const server = await setup({
         sender: { can_create_session_transfer_token: false },
