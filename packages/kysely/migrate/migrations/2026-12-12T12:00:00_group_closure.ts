@@ -6,10 +6,12 @@ import { Database } from "../../src/db";
  * `groups.parent_id`, and an index on `groups (tenant_id, parent_id)` for
  * listing child groups.
  *
- * `ancestor_id` and `descendant_id` use the default collation, the same as
- * `groups.id`, `user_groups.group_id` and `group_roles.group_id` they are
- * joined to. A binary collation here would make MySQL compare those joins in
- * binary and skip the default-collation indexes on the other side.
+ * Group ids are mixed-case base58, so on MySQL `ancestor_id`,
+ * `descendant_id` and `groups.parent_id` use the binary `utf8mb4_0900_bin`
+ * collation, like `groups.id`, `user_groups.group_id` and
+ * `group_roles.group_id` they are compared with: `grp_a…` and `grp_A…` stay
+ * different groups, and joined columns share one collation (MySQL rejects a
+ * comparison between two different explicit collations).
  *
  * Every group gets a self-row (depth 0). Groups created before this
  * migration are all top-level, so their self-row is their whole closure.
@@ -67,13 +69,42 @@ async function safeDropIndex(
   }
 }
 
+// `VERSION()` exists on MySQL and not on SQLite. Only SQLite's "no such
+// function" answer means SQLite; any other failure of the probe is rethrown,
+// so a transient error cannot pick the SQLite column types on MySQL.
+async function isMysql(db: Kysely<Database>): Promise<boolean> {
+  try {
+    await sql`SELECT VERSION()`.execute(db);
+    return true;
+  } catch (error: unknown) {
+    if (error instanceof Error && /no such function/i.test(error.message)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export async function up(db: Kysely<Database>): Promise<void> {
+  const mysql = await isMysql(db);
+  const groupId = mysql
+    ? sql`varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`
+    : sql`varchar(26)`;
+
+  if (mysql) {
+    // The groups migration creates `parent_id` with the table's default
+    // collation. Every value is still NULL here (nesting starts with this
+    // migration), so the change is metadata-only. Idempotent.
+    await sql`ALTER TABLE \`groups\` MODIFY \`parent_id\` varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL`.execute(
+      db,
+    );
+  }
+
   await db.schema
     .createTable("group_closure")
     .ifNotExists()
     .addColumn("tenant_id", sql`varchar(191)`, (col) => col.notNull())
-    .addColumn("ancestor_id", sql`varchar(26)`, (col) => col.notNull())
-    .addColumn("descendant_id", sql`varchar(26)`, (col) => col.notNull())
+    .addColumn("ancestor_id", groupId, (col) => col.notNull())
+    .addColumn("descendant_id", groupId, (col) => col.notNull())
     .addColumn("depth", "integer", (col) => col.notNull())
     .addPrimaryKeyConstraint("group_closure_pk", [
       "tenant_id",
