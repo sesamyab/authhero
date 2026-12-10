@@ -398,6 +398,119 @@ describe("SCIM /Groups endpoints", () => {
     expect((await list.json()).totalResults).toBe(0);
   });
 
+  describe("rejected writes leave the group untouched", () => {
+    async function setupGroup() {
+      const server = await getTestServer();
+      const { env } = server;
+      const { connection, token } = await setupScim(env);
+      const alice = await createUser(env, connection.name, "alice");
+      const group = await env.data.groups!.create(TENANT, {
+        type: "connection",
+        name: "Original",
+        connection_id: connection.id,
+      });
+      const url = `/scim/v2/connections/${connection.id}/Groups/${group.id}`;
+      return { ...server, connection, token, alice, group, url };
+    }
+
+    it("does not rename on a PATCH whose new member is unknown", async () => {
+      const { app, env, token, group, url } = await setupGroup();
+      const res = await app.request(
+        url,
+        {
+          method: "PATCH",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [
+              { op: "replace", path: "displayName", value: "Renamed" },
+              { op: "add", path: "members", value: [{ value: "oidc|nope" }] },
+            ],
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(400);
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Original",
+      );
+      expect(await memberIds(env, group.id)).toEqual([]);
+    });
+
+    it("does not rename on a PUT whose members are rejected", async () => {
+      const { app, env, token, alice, group, url } = await setupGroup();
+      for (const members of [
+        [{ value: alice.user_id }, { value: "oidc|nope" }],
+        [{ value: alice.user_id }, { value: "grp_other", type: "Group" }],
+      ]) {
+        const res = await app.request(
+          url,
+          {
+            method: "PUT",
+            headers: headers(token),
+            body: JSON.stringify({
+              schemas: [GROUP_URN],
+              displayName: "Renamed",
+              members,
+            }),
+          },
+          env,
+        );
+        expect(res.status).toBe(400);
+      }
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Original",
+      );
+      expect(await memberIds(env, group.id)).toEqual([]);
+    });
+
+    it("commits a rename and its inline members together", async () => {
+      const { app, env, token, alice, group, url } = await setupGroup();
+      // The membership write fails inside the transaction.
+      const transaction = env.data.transaction.bind(env.data);
+      env.data.transaction = (fn) =>
+        transaction((trx) =>
+          fn({
+            ...trx,
+            userGroups: {
+              ...trx.userGroups!,
+              assign: async () => {
+                throw new Error("membership write failed");
+              },
+            },
+          }),
+        );
+      try {
+        const res = await app.request(
+          url,
+          {
+            method: "PATCH",
+            headers: headers(token),
+            body: JSON.stringify({
+              schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+              Operations: [
+                { op: "replace", path: "displayName", value: "Renamed" },
+                {
+                  op: "add",
+                  path: "members",
+                  value: [{ value: alice.user_id }],
+                },
+              ],
+            }),
+          },
+          env,
+        );
+        expect(res.status).toBe(500);
+      } finally {
+        env.data.transaction = transaction;
+      }
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Original",
+      );
+      expect(await memberIds(env, group.id)).toEqual([]);
+    });
+  });
+
   it("enforces group scopes on scoped tokens", async () => {
     const { app, env } = await getTestServer();
     const { connection } = await setupScim(env, {

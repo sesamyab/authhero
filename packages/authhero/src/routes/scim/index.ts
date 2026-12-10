@@ -668,29 +668,37 @@ async function cancelQueuedChanges(
   }
 }
 
+/** How a planned membership change is written. */
+type MemberWrite =
+  | { mode: "inline"; changes: MembershipChange[] }
+  | { mode: "staged"; changes: MembershipChange[] };
+
 /**
- * Apply membership steps to a group. Steps are collapsed into one change per
- * user, so the write is idempotent. Small change sets are applied in the
- * request (unknown users are a 400); large ones, or any change while the
- * group still has queued changes, are staged as a durable tenant operation
- * and worked off in the background, where an unknown user is recorded as a
- * failed row instead.
+ * Decide how membership steps are written, before anything is written. Steps
+ * are collapsed into one change per user, so the write is idempotent. Small
+ * change sets are applied in the request and are validated here (an unknown
+ * user is a 400); large ones, or any change while the group still has queued
+ * changes, are staged as a durable tenant operation and worked off in the
+ * background, where an unknown user is recorded as a failed row instead.
+ *
+ * A full replacement cancels the group's queued changes here too (a 503 when
+ * they cannot be fenced), so every way the request can be rejected happens
+ * before the caller writes the group's attributes. Resolves null when the
+ * membership does not change.
  */
-async function applyMemberSteps(
-  ctx: Ctx,
+async function planMemberSteps(
   s: ScimGroupContext,
   group: Group,
   steps: MemberStep[],
-  options: { membersValidated?: boolean } = {},
-): Promise<void> {
-  if (steps.length === 0) return;
+): Promise<MemberWrite | null> {
+  if (steps.length === 0) return null;
   const staging = supportsStaging(s.data);
   let queued = staging
     ? await unfinishedGroupOperations(s.data, s.tenant_id, group.id)
     : [];
 
   let current: string[] | undefined;
-  let validated = options.membersValidated ?? false;
+  let validated = false;
   let mustStage = false;
   if (steps.some((st) => st.kind === "replace" || st.kind === "removeAll")) {
     current = await listAllMemberIds(s.data, s.tenant_id, group.id);
@@ -705,7 +713,7 @@ async function applyMemberSteps(
       const preview = planChanges(steps, current);
       if (preview.length > INLINE_MEMBER_CHANGES) {
         mustStage = true;
-      } else if (!validated) {
+      } else {
         await assertMembersInConnection(s, addedUserIds(preview));
       }
       // Adds that appear only after the re-read below were members when
@@ -720,7 +728,7 @@ async function applyMemberSteps(
   }
 
   const changes = planChanges(steps, current);
-  if (changes.length === 0) return;
+  if (changes.length === 0) return null;
 
   if (
     !staging ||
@@ -731,10 +739,47 @@ async function applyMemberSteps(
     if (!validated) {
       await assertMembersInConnection(s, addedUserIds(changes));
     }
-    await applyChangesInline(s.data, s.tenant_id, group.id, changes);
-    return;
+    return { mode: "inline", changes };
   }
+  return { mode: "staged", changes };
+}
 
+/**
+ * Write a group (its attributes, through `writeGroup`) and a planned
+ * membership change. An inline change commits in one transaction with the
+ * attributes; a staged one is queued once the attributes are written.
+ * `writeGroup` writes through `gs.groups`, which is the transaction's.
+ */
+async function commitGroupWrite(
+  ctx: Ctx,
+  s: ScimGroupContext,
+  writeGroup: (gs: ScimGroupContext) => Promise<Group>,
+  write: MemberWrite | null,
+): Promise<Group> {
+  if (write?.mode === "inline") {
+    return s.data.transaction(async (trx) => {
+      const { groups, userGroups } = trx;
+      if (!groups || !userGroups) {
+        throw new ScimError(501, "Groups are not supported by this deployment");
+      }
+      const group = await writeGroup({ ...s, groups, userGroups });
+      await applyChangesInline(trx, s.tenant_id, group.id, write.changes);
+      return group;
+    });
+  }
+  const group = await writeGroup(s);
+  if (write?.mode === "staged") {
+    await stageMemberWrite(ctx, s, group, write.changes);
+  }
+  return group;
+}
+
+async function stageMemberWrite(
+  ctx: Ctx,
+  s: ScimGroupContext,
+  group: Group,
+  changes: MembershipChange[],
+): Promise<void> {
   const operation = await stageMembershipChanges(s.data, {
     tenantId: s.tenant_id,
     groupId: group.id,
@@ -759,6 +804,32 @@ async function applyMemberSteps(
       );
     }),
   );
+}
+
+/**
+ * Reject a rename or external id change that would collide with another group
+ * of the connection, before membership planning can cancel queued work. The
+ * write itself still enforces uniqueness (a concurrent writer is a 409 too).
+ */
+async function assertGroupAttributesFree(
+  s: ScimGroupContext,
+  groupId: string,
+  updates: GroupUpdate,
+): Promise<void> {
+  const taken = async (filter: { name?: string; external_id?: string }) => {
+    const { groups } = await s.groups.list(s.tenant_id, {
+      connection_id: s.connection_id,
+      ...filter,
+      per_page: 2,
+    });
+    return groups.some((g) => g.id !== groupId);
+  };
+  if (
+    (updates.name !== undefined && (await taken({ name: updates.name }))) ||
+    (updates.external_id && (await taken({ external_id: updates.external_id })))
+  ) {
+    throw groupConflict();
+  }
 }
 
 async function listConnectionGroups(
@@ -1303,20 +1374,30 @@ export function createScimApi(config: AuthHeroConfig) {
     const memberIds = parseMemberIds(scimAttr(resource, "members"));
 
     // Reject unknown members before the group exists, so a bad request does
-    // not leave an empty group behind. Large lists are checked row by row in
-    // the background instead.
-    const validateUpFront = memberIds.length <= INLINE_MEMBER_CHANGES;
-    if (validateUpFront) await assertMembersInConnection(s, memberIds);
+    // not leave a group behind; an inline member list is created with the
+    // group in one transaction. Large lists are checked row by row in the
+    // background instead.
+    const adds = planChanges([{ kind: "add", ids: memberIds }], undefined);
+    let write: MemberWrite | null = null;
+    if (adds.length > 0) {
+      const inline =
+        !supportsStaging(s.data) || adds.length <= INLINE_MEMBER_CHANGES;
+      if (inline) await assertMembersInConnection(s, addedUserIds(adds));
+      write = { mode: inline ? "inline" : "staged", changes: adds };
+    }
 
-    const group = await createConnectionGroup(s, {
-      type: "connection",
-      name,
-      connection_id: s.connection_id,
-      ...(externalId ? { external_id: externalId } : {}),
-    });
-    await applyMemberSteps(ctx, s, group, [{ kind: "add", ids: memberIds }], {
-      membersValidated: validateUpFront,
-    });
+    const group = await commitGroupWrite(
+      ctx,
+      s,
+      (gs) =>
+        createConnectionGroup(gs, {
+          type: "connection",
+          name,
+          connection_id: s.connection_id,
+          ...(externalId ? { external_id: externalId } : {}),
+        }),
+      write,
+    );
     logScimGroup(ctx, s, "SCIM group provisioned", group.id);
 
     return scimJson(
@@ -1340,20 +1421,31 @@ export function createScimApi(config: AuthHeroConfig) {
     const name = parseDisplayName(scimAttr(resource, "displayName"));
     const externalId = parseExternalId(scimAttr(resource, "externalId"));
     const membersValue = scimAttr(resource, "members");
-
-    await updateConnectionGroup(s, group.id, {
+    // A PUT without `members` leaves the members alone rather than clearing
+    // them, so a client renaming a group cannot drop its members by accident.
+    const steps: MemberStep[] =
+      membersValue === undefined
+        ? []
+        : [{ kind: "replace", ids: parseMemberIds(membersValue) }];
+    const updates: GroupUpdate = {
       ...(name !== group.name ? { name } : {}),
       ...(externalId && externalId !== group.external_id
         ? { external_id: externalId }
         : {}),
-    });
-    // A PUT without `members` leaves the members alone rather than clearing
-    // them, so a client renaming a group cannot drop its members by accident.
-    if (membersValue !== undefined) {
-      await applyMemberSteps(ctx, s, group, [
-        { kind: "replace", ids: parseMemberIds(membersValue) },
-      ]);
-    }
+    };
+
+    // Everything that can reject the request runs before anything is written.
+    await assertGroupAttributesFree(s, group.id, updates);
+    const write = await planMemberSteps(s, group, steps);
+    await commitGroupWrite(
+      ctx,
+      s,
+      async (gs) => {
+        await updateConnectionGroup(gs, group.id, updates);
+        return group;
+      },
+      write,
+    );
     logScimGroup(ctx, s, "SCIM group replaced", group.id);
 
     const updated = await loadGroupInConnection(s, group.id);
@@ -1372,7 +1464,7 @@ export function createScimApi(config: AuthHeroConfig) {
         : undefined;
     const patch = parseGroupPatch(operations);
 
-    await updateConnectionGroup(s, group.id, {
+    const updates: GroupUpdate = {
       ...(patch.displayName !== undefined && patch.displayName !== group.name
         ? { name: patch.displayName }
         : {}),
@@ -1380,8 +1472,20 @@ export function createScimApi(config: AuthHeroConfig) {
       patch.externalId !== group.external_id
         ? { external_id: patch.externalId }
         : {}),
-    });
-    await applyMemberSteps(ctx, s, group, patch.memberSteps);
+    };
+
+    // Everything that can reject the request runs before anything is written.
+    await assertGroupAttributesFree(s, group.id, updates);
+    const write = await planMemberSteps(s, group, patch.memberSteps);
+    await commitGroupWrite(
+      ctx,
+      s,
+      async (gs) => {
+        await updateConnectionGroup(gs, group.id, updates);
+        return group;
+      },
+      write,
+    );
     logScimGroup(ctx, s, "SCIM group patched", group.id);
 
     return ctx.body(null, 204);
