@@ -32,6 +32,9 @@ export interface GroupsAdapter {
    * external id, is already used by another group of the same connection
    * (tenant groups count as connection `""`). Names and external ids
    * compare exactly: values differing only by case are different groups.
+   * Throws an HTTPException 400 when `type` and `connection_id` disagree: a
+   * connection group needs a `connection_id`, any other group must not have
+   * one.
    */
   create(tenantId: string, group: GroupInsert): Promise<Group>;
   get(tenantId: string, groupId: string): Promise<Group | null>;
