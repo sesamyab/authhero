@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   inArray,
+  isNull,
   or,
   sql,
   SQL,
@@ -20,6 +21,7 @@ import {
   type Group,
   type GroupInsert,
   type GroupMemberChanges,
+  type GroupWriteCondition,
   type GroupRolesAdapter,
   type GroupsAdapter,
   type GroupUpdate,
@@ -44,8 +46,9 @@ import type { DrizzleDb } from "./types";
 // on at most 90 ids per delete. All chunks go into one atomic batch.
 const INSERT_CHUNK = 20;
 const DELETE_CHUNK = 90;
-// One bound parameter per member plus four (D1 allows 100 per statement).
-const GUARDED_INSERT_CHUNK = 90;
+// Guarded statements bind up to seven values besides the member ids (D1
+// allows 100 bound parameters per statement).
+const GUARDED_CHUNK = 80;
 
 function chunk<T>(values: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -176,47 +179,78 @@ function memberInserts(
   );
 }
 
+/** The group row, and only while it matches `condition` when given. */
+function groupFilter(
+  tenantId: string,
+  groupId: string,
+  condition?: GroupWriteCondition,
+): SQL | undefined {
+  return and(
+    eq(groups.tenant_id, tenantId),
+    eq(groups.id, groupId),
+    ...(condition
+      ? [
+          eq(groups.name, condition.name),
+          condition.external_id === undefined
+            ? isNull(groups.external_id)
+            : eq(groups.external_id, condition.external_id),
+        ]
+      : []),
+  );
+}
+
 /**
- * Member inserts that add nothing once the group is gone: each row is selected
- * from the member list only while the group exists, so a group deleted just
- * before the batch gets no stray memberships.
+ * Member writes for one batch that do nothing unless the group row matches
+ * `filter`: a group deleted (or, with a condition, renamed) just before the
+ * batch gets no stray membership changes.
  */
-function guardedMemberInserts(
+function guardedMemberWrites(
   db: DrizzleDb,
   tenantId: string,
   groupId: string,
-  userIds: string[],
+  filter: SQL | undefined,
+  members: GroupMemberChanges,
 ) {
+  const groupMatches = exists(
+    db.select({ id: groups.id }).from(groups).where(filter),
+  );
   const now = new Date().toISOString();
-  return chunk([...new Set(userIds)], GUARDED_INSERT_CHUNK).map((ids) => {
-    const memberList = sql.join(
-      ids.map((id) => sql`(${id})`),
-      sql`, `,
-    );
-    return db
-      .insert(userGroups)
-      .select(
-        db
-          .select({
-            tenant_id: sql<string>`${tenantId}`.as("tenant_id"),
-            user_id: sql<string>`member.column1`.as("user_id"),
-            group_id: sql<string>`${groupId}`.as("group_id"),
-            created_at: sql<string>`${now}`.as("created_at"),
-          })
-          .from(sql`(values ${memberList}) as member`)
-          .where(
-            exists(
-              db
-                .select({ id: groups.id })
-                .from(groups)
-                .where(
-                  and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)),
-                ),
-            ),
+  const deletes = chunk([...new Set(members.remove ?? [])], GUARDED_CHUNK).map(
+    (ids) =>
+      db
+        .delete(userGroups)
+        .where(
+          and(
+            eq(userGroups.tenant_id, tenantId),
+            eq(userGroups.group_id, groupId),
+            inArray(userGroups.user_id, ids),
+            groupMatches,
           ),
-      )
-      .onConflictDoNothing();
-  });
+        ),
+  );
+  const inserts = chunk([...new Set(members.add ?? [])], GUARDED_CHUNK).map(
+    (ids) => {
+      const memberList = sql.join(
+        ids.map((id) => sql`(${id})`),
+        sql`, `,
+      );
+      return db
+        .insert(userGroups)
+        .select(
+          db
+            .select({
+              tenant_id: sql<string>`${tenantId}`.as("tenant_id"),
+              user_id: sql<string>`member.column1`.as("user_id"),
+              group_id: sql<string>`${groupId}`.as("group_id"),
+              created_at: sql<string>`${now}`.as("created_at"),
+            })
+            .from(sql`(values ${memberList}) as member`)
+            .where(groupMatches),
+        )
+        .onConflictDoNothing();
+    },
+  );
+  return [...deletes, ...inserts];
 }
 
 function memberDeletes(
@@ -262,27 +296,30 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       return groupFromRow(row);
     },
 
-    // One atomic batch: the group update, member removals, then additions.
-    // D1 cannot branch inside a batch, so the additions are guarded by the
-    // group's existence and the update's result tells whether it was there.
+    // One atomic batch: member removals and additions guarded by the group
+    // row (and `condition`), then the update with the same filter. D1 cannot
+    // branch inside a batch; the guards and the update see the same row, so
+    // all of it applies or none, and the update's result is the answer.
     async updateWithMembers(
       tenantId: string,
       groupId: string,
       updates: GroupUpdate,
       members: GroupMemberChanges,
+      condition?: GroupWriteCondition,
     ): Promise<boolean> {
-      const results = await withConflict(() =>
-        runAtomic(db, [
-          db
-            .update(groups)
-            .set(groupUpdateValues(updates))
-            .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
-            .returning({ id: groups.id }),
-          ...memberDeletes(db, tenantId, groupId, members.remove ?? []),
-          ...guardedMemberInserts(db, tenantId, groupId, members.add ?? []),
-        ]),
-      );
-      const updated = results[0];
+      const filter = groupFilter(tenantId, groupId, condition);
+      const statements = toStatementList<AtomicStatementList[number]>([
+        ...guardedMemberWrites(db, tenantId, groupId, filter, members),
+        db
+          .update(groups)
+          .set(groupUpdateValues(updates))
+          .where(filter)
+          .returning({ id: groups.id }),
+      ]);
+      // Never null: the update is always in the list.
+      if (!statements) return false;
+      const results = await withConflict(() => runAtomic(db, statements));
+      const updated = results[results.length - 1];
       return Array.isArray(updated) && updated.length > 0;
     },
 
@@ -368,12 +405,13 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       tenantId: string,
       groupId: string,
       updates: GroupUpdate,
+      condition?: GroupWriteCondition,
     ): Promise<boolean> {
       const result = await withConflict(() =>
         db
           .update(groups)
           .set(groupUpdateValues(updates))
-          .where(and(eq(groups.tenant_id, tenantId), eq(groups.id, groupId)))
+          .where(groupFilter(tenantId, groupId, condition))
           .returning({ id: groups.id }),
       );
       return result.length > 0;
