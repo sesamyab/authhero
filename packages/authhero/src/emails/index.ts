@@ -383,7 +383,16 @@ async function buildEmailContext(
  */
 export function emailLogoUrl(logoUrl: string | null | undefined): string {
   const url = logoUrl?.trim();
-  if (!url || !/^https?:\/\/[^/\s]/i.test(url)) return "";
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    if (!parsed.hostname) return "";
+  } catch {
+    return "";
+  }
   return url;
 }
 

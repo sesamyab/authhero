@@ -48,6 +48,13 @@ describe("emailLogoUrl", () => {
     expect(emailLogoUrl("//cdn.example.com/logo.png")).toBe("");
     expect(emailLogoUrl("data:image/png;base64,AAAA")).toBe("");
   });
+
+  it("treats malformed absolute URLs as no logo", () => {
+    expect(emailLogoUrl("https://?logo")).toBe("");
+    expect(emailLogoUrl("https://#x")).toBe("");
+    expect(emailLogoUrl("http://:80/x")).toBe("");
+    expect(emailLogoUrl("https://")).toBe("");
+  });
 });
 
 describe("email logo", () => {
