@@ -252,6 +252,12 @@ async function deleteMembers(
   }
 }
 
+/**
+ * Lock order: every multi-table write of one group touches the `groups` row
+ * before its `user_groups` and `group_roles` rows (create, updateWithMembers
+ * and remove), so on MySQL two writes of the same group queue on the group
+ * row instead of deadlocking on each other's membership rows.
+ */
 export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
   return {
     async create(tenant_id: string, params: GroupInsert): Promise<Group> {
@@ -264,8 +270,8 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       return groupFromRow(row);
     },
 
-    // Members are written before the group row, so a conflict on the group
-    // also undoes them.
+    // The group row goes first (see the lock order on createGroupsAdapter);
+    // a conflict on it fails the transaction before any member is written.
     async createWithMembers(
       tenant_id: string,
       params: GroupInsert,
@@ -274,8 +280,8 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       const row = newGroupRow(tenant_id, params);
       await withConflict(() =>
         inTransaction(db, async (trx) => {
-          await insertMembers(trx, tenant_id, row.id, userIds);
           await trx.insertInto("groups").values(row).execute();
+          await insertMembers(trx, tenant_id, row.id, userIds);
         }),
       );
       return groupFromRow(row);
