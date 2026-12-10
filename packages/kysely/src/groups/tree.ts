@@ -46,15 +46,32 @@ function isMysql(db: Kysely<Database>): boolean {
   return db.getExecutor().adapter instanceof MysqlAdapter;
 }
 
+let savepointCounter = 0;
+
 /**
- * Run `fn` in a transaction, joining the caller's when `db` already is one
- * (adapters built inside `data.transaction`); Kysely cannot nest them.
+ * Run `fn` atomically, as the groups adapter's writes do. Outside a
+ * transaction it opens one. Inside the caller's (adapters built in
+ * `data.transaction`; Kysely cannot nest transactions) it runs behind a
+ * savepoint, so a failed move or delete rolls back every earlier statement
+ * of `fn` even when the caller catches the error and commits the rest of its
+ * transaction.
  */
-function inTransaction<T>(
+async function inTransaction<T>(
   db: Kysely<Database>,
   fn: (trx: Kysely<Database>) => Promise<T>,
 ): Promise<T> {
-  return db.isTransaction ? fn(db) : db.transaction().execute(fn);
+  if (!db.isTransaction) return db.transaction().execute(fn);
+  const name = sql.raw(`group_tree_sp_${++savepointCounter}`);
+  await sql`savepoint ${name}`.execute(db);
+  try {
+    const result = await fn(db);
+    await sql`release savepoint ${name}`.execute(db);
+    return result;
+  } catch (error) {
+    await sql`rollback to savepoint ${name}`.execute(db);
+    await sql`release savepoint ${name}`.execute(db);
+    throw error;
+  }
 }
 
 async function lockTenantTree(

@@ -57,14 +57,11 @@ function table(statements: string[], name: string): string {
 const BINARY_ID = "varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
 
 describe("group_closure migration", () => {
-  it("compares closure ids and parent ids by bytes on MySQL", async () => {
+  it("compares closure ids by bytes on MySQL", async () => {
     const statements = await capture("mysql");
     const closure = table(statements, "group_closure");
     expect(closure).toContain(`\`ancestor_id\` ${BINARY_ID} not null`);
     expect(closure).toContain(`\`descendant_id\` ${BINARY_ID} not null`);
-    expect(statements).toContain(
-      `ALTER TABLE \`groups\` MODIFY \`parent_id\` ${BINARY_ID} NULL`,
-    );
   });
 
   it("leaves SQLite columns plain", async () => {

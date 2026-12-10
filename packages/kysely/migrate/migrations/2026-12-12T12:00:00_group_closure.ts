@@ -6,9 +6,9 @@ import { Database } from "../../src/db";
  * `groups.parent_id`, and an index on `groups (tenant_id, parent_id)` for
  * listing child groups.
  *
- * Group ids are mixed-case base58, so on MySQL `ancestor_id`,
- * `descendant_id` and `groups.parent_id` use the binary `utf8mb4_0900_bin`
- * collation, like `groups.id`, `user_groups.group_id` and
+ * Group ids are mixed-case base58, so on MySQL `ancestor_id` and
+ * `descendant_id` use the binary `utf8mb4_0900_bin` collation, like
+ * `groups.id`, `groups.parent_id`, `user_groups.group_id` and
  * `group_roles.group_id` they are compared with: `grp_a…` and `grp_A…` stay
  * different groups, and joined columns share one collation (MySQL rejects a
  * comparison between two different explicit collations).
@@ -89,15 +89,6 @@ export async function up(db: Kysely<Database>): Promise<void> {
   const groupId = mysql
     ? sql`varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`
     : sql`varchar(26)`;
-
-  if (mysql) {
-    // The groups migration creates `parent_id` with the table's default
-    // collation. Every value is still NULL here (nesting starts with this
-    // migration), so the change is metadata-only. Idempotent.
-    await sql`ALTER TABLE \`groups\` MODIFY \`parent_id\` varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL`.execute(
-      db,
-    );
-  }
 
   await db.schema
     .createTable("group_closure")
