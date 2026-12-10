@@ -123,7 +123,12 @@ export function EffectiveAccessTab() {
     // unfiltered tenant-level view.
     Promise.allSettled([
       dataProvider.getList<ResourceServer>("resource-servers", LIST_PARAMS),
-      dataProvider.getList<Organization>("organizations", LIST_PARAMS),
+      // Every organization, not just the first page: the data provider
+      // follows the checkpoint cursor for `meta.allRows`.
+      dataProvider.getList<Organization>("organizations", {
+        ...LIST_PARAMS,
+        meta: { allRows: true },
+      }),
     ]).then(([servers, orgs]) => {
       if (cancelled) return;
       if (servers.status === "fulfilled")
