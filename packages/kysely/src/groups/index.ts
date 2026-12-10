@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   generateGroupId,
   groupFromRow,
+  groupScopeError,
   groupMetadataToRow,
   isUniqueViolation,
   Group,
@@ -30,6 +31,17 @@ function chunk<T>(values: T[], size: number): T[][] {
     out.push(values.slice(i, i + size));
   }
   return out;
+}
+
+/**
+ * Run `fn` in a transaction, joining the caller's when `db` already is one
+ * (adapters built inside `data.transaction`); Kysely cannot nest them.
+ */
+function inTransaction<T>(
+  db: Kysely<Database>,
+  fn: (trx: Kysely<Database>) => Promise<T>,
+): Promise<T> {
+  return db.isTransaction ? fn(db) : db.transaction().execute(fn);
 }
 
 function conflict(): HTTPException {
@@ -94,6 +106,8 @@ async function insertIgnoringDuplicates<Row>(
 export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
   return {
     async create(tenant_id: string, params: GroupInsert): Promise<Group> {
+      const scopeError = groupScopeError(params);
+      if (scopeError) throw new HTTPException(400, { message: scopeError });
       const now = new Date().toISOString();
       const row = {
         tenant_id,
@@ -221,7 +235,7 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
     },
 
     async remove(tenant_id: string, group_id: string): Promise<boolean> {
-      return db.transaction().execute(async (trx) => {
+      return inTransaction(db, async (trx) => {
         await trx
           .deleteFrom("user_groups")
           .where("tenant_id", "=", tenant_id)
@@ -249,7 +263,7 @@ export function createUserGroupsAdapter(
   return {
     async assign(tenant_id: string, group_id: string, userIds: string[]) {
       const now = new Date().toISOString();
-      await db.transaction().execute(async (trx) => {
+      await inTransaction(db, async (trx) => {
         for (const ids of chunk([...new Set(userIds)], CHUNK)) {
           const existing = await trx
             .selectFrom("user_groups")
@@ -276,7 +290,7 @@ export function createUserGroupsAdapter(
     },
 
     async remove(tenant_id: string, group_id: string, userIds: string[]) {
-      await db.transaction().execute(async (trx) => {
+      await inTransaction(db, async (trx) => {
         for (const ids of chunk([...new Set(userIds)], CHUNK)) {
           await trx
             .deleteFrom("user_groups")
@@ -429,6 +443,12 @@ export function createUserGroupsAdapter(
                 .onRef("gr.tenant_id", "=", "ug.tenant_id")
                 .onRef("gr.group_id", "=", "ug.group_id"),
             )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
+            )
             .innerJoin("roles as r", (join) =>
               join
                 .onRef("r.tenant_id", "=", "gr.tenant_id")
@@ -490,6 +510,12 @@ export function createUserGroupsAdapter(
               join
                 .onRef("gr.tenant_id", "=", "ug.tenant_id")
                 .onRef("gr.group_id", "=", "ug.group_id"),
+            )
+            // Assignments written after their group was removed don't count.
+            .innerJoin("groups as g", (join) =>
+              join
+                .onRef("g.tenant_id", "=", "gr.tenant_id")
+                .onRef("g.id", "=", "gr.group_id"),
             )
             .innerJoin("roles as r", (join) =>
               join
@@ -595,7 +621,7 @@ export function createGroupRolesAdapter(
     async assign(tenant_id, group_id, roleIds, organizationId) {
       const organization_id = organizationId || "";
       const now = new Date().toISOString();
-      await db.transaction().execute(async (trx) => {
+      await inTransaction(db, async (trx) => {
         for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
           const existing = await trx
             .selectFrom("group_roles")
@@ -624,7 +650,7 @@ export function createGroupRolesAdapter(
     },
 
     async remove(tenant_id, group_id, roleIds, organizationId) {
-      await db.transaction().execute(async (trx) => {
+      await inTransaction(db, async (trx) => {
         for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
           await trx
             .deleteFrom("group_roles")
@@ -645,6 +671,13 @@ export function createGroupRolesAdapter(
           join
             .onRef("r.tenant_id", "=", "gr.tenant_id")
             .onRef("r.id", "=", "gr.role_id"),
+        )
+        // Assignments outlive a deleted group only if written after its
+        // removal; the join keeps them out.
+        .innerJoin("groups as g", (join) =>
+          join
+            .onRef("g.tenant_id", "=", "gr.tenant_id")
+            .onRef("g.id", "=", "gr.group_id"),
         )
         .where("gr.tenant_id", "=", tenant_id)
         .where("gr.group_id", "=", group_id);

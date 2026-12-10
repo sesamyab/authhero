@@ -162,6 +162,107 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       );
     });
 
+    it("requires a connection_id exactly for connection groups", async () => {
+      const { groups, tenantId } = await init();
+      // A tenant group (the default type) cannot name a connection.
+      await expectStatus(
+        groups.create(tenantId, { name: "Ops", connection_id: "con_okta" }),
+        400,
+      );
+      await expectStatus(
+        groups.create(tenantId, { name: "Ops", type: "connection" }),
+        400,
+      );
+      const ops = await groups.create(tenantId, { name: "Ops" });
+      expect(ops.type).toBe("tenant");
+    });
+
+    it("treats trailing spaces as part of names and external ids", async () => {
+      const { groups, tenantId } = await init();
+      const plain = await groups.create(tenantId, {
+        name: "Eng",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "ext",
+      });
+      const spaced = await groups.create(tenantId, {
+        name: "Eng ",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "ext ",
+      });
+      expect(spaced.id).not.toBe(plain.id);
+      const byName = await groups.list(tenantId, {
+        connection_id: "con_okta",
+        name: "Eng ",
+      });
+      expect(byName.groups.map((g) => g.id)).toEqual([spaced.id]);
+      const byExternalId = await groups.list(tenantId, {
+        connection_id: "con_okta",
+        external_id: "ext",
+      });
+      expect(byExternalId.groups.map((g) => g.id)).toEqual([plain.id]);
+    });
+
+    it("stores long member ids and large metadata intact", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const metadata = { note: "x".repeat(5000) };
+      const group = await groups.create(tenantId, { name: "Big", metadata });
+      expect((await groups.get(tenantId, group.id))?.metadata).toEqual(
+        metadata,
+      );
+
+      const longId = `auth0|${"a".repeat(240)}`;
+      await userGroups.assign(tenantId, group.id, [longId]);
+      const { members } = await userGroups.listMembers(tenantId, group.id, {
+        take: 10,
+      });
+      expect(members.map((m) => m.user_id)).toEqual([longId]);
+    });
+
+    it("writes groups, members and roles inside a transaction", async () => {
+      const { data, tenantId } = await init();
+      const role = await data.roles.create(tenantId, { name: "trx-role" });
+      const groupId = await data.transaction(async (trx) => {
+        const adapters = groupAdapters(trx);
+        const group = await adapters.groups.create(tenantId, {
+          name: "In trx",
+        });
+        await adapters.userGroups.assign(tenantId, group.id, ["auth0|a"]);
+        await adapters.userGroups.remove(tenantId, group.id, ["auth0|b"]);
+        await adapters.groupRoles.assign(tenantId, group.id, [role.id]);
+        await adapters.groupRoles.remove(tenantId, group.id, ["rol_none"]);
+        return group.id;
+      });
+      const { groups, userGroups, groupRoles } = groupAdapters(data);
+      const { members } = await userGroups.listMembers(tenantId, groupId, {
+        take: 10,
+      });
+      expect(members.map((m) => m.user_id)).toEqual(["auth0|a"]);
+      const { roles } = await groupRoles.listRoles(tenantId, groupId, {
+        take: 10,
+      });
+      expect(roles.map((r) => r.id)).toEqual([role.id]);
+
+      await data.transaction(async (trx) => {
+        await groupAdapters(trx).groups.remove(tenantId, groupId);
+      });
+      expect(await groups.get(tenantId, groupId)).toBeNull();
+    });
+
+    it("ignores role assignments written after the group was removed", async () => {
+      const { data, groups, groupRoles, tenantId } = await init();
+      const role = await data.roles.create(tenantId, { name: "late" });
+      const group = await groups.create(tenantId, { name: "Gone" });
+      await groups.remove(tenantId, group.id);
+      await groupRoles.assign(tenantId, group.id, [role.id]);
+
+      const { roles } = await groupRoles.listRoles(tenantId, group.id, {
+        take: 10,
+      });
+      expect(roles).toEqual([]);
+    });
+
     it("lists with filters, offset and checkpoint pagination", async () => {
       const { groups, tenantId } = await init();
       for (let i = 0; i < 5; i++) {

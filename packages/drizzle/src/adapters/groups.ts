@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   generateGroupId,
   groupFromRow,
+  groupScopeError,
   groupMetadataToRow,
   isUniqueViolation,
   type Group,
@@ -109,6 +110,8 @@ const groupKeyset = {
 export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
   return {
     async create(tenantId: string, params: GroupInsert): Promise<Group> {
+      const scopeError = groupScopeError(params);
+      if (scopeError) throw new HTTPException(400, { message: scopeError });
       const now = new Date().toISOString();
       const row = {
         tenant_id: tenantId,
@@ -477,6 +480,14 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
             eq(groupRoles.group_id, userGroups.group_id),
           ),
         )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
+          ),
+        )
         .innerJoin(
           roles,
           and(
@@ -553,6 +564,14 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
           and(
             eq(groupRoles.tenant_id, userGroups.tenant_id),
             eq(groupRoles.group_id, userGroups.group_id),
+          ),
+        )
+        // Assignments written after their group was removed don't count.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
           ),
         )
         .innerJoin(
@@ -698,6 +717,15 @@ export function createGroupRolesAdapter(db: DrizzleDb): GroupRolesAdapter {
           and(
             eq(roles.tenant_id, groupRoles.tenant_id),
             eq(roles.id, groupRoles.role_id),
+          ),
+        )
+        // Assignments outlive a deleted group only if written after its
+        // removal; the join keeps them out.
+        .innerJoin(
+          groups,
+          and(
+            eq(groups.tenant_id, groupRoles.tenant_id),
+            eq(groups.id, groupRoles.group_id),
           ),
         )
         .where(

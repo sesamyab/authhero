@@ -24,7 +24,7 @@ export const groups = sqliteTable(
     external_id: text("external_id", { length: 256 }),
     name: text("name", { length: 128 }).notNull(),
     description: text("description", { length: 255 }),
-    metadata: text("metadata", { length: 4096 }),
+    metadata: text("metadata"),
     // Nesting (phase 2). Always NULL for now.
     parent_id: text("parent_id", { length: 26 }),
     created_at: text("created_at", { length: 35 }).notNull(),
@@ -49,7 +49,7 @@ export const userGroups = sqliteTable(
   "user_groups",
   {
     tenant_id: text("tenant_id", { length: 191 }).notNull(),
-    user_id: text("user_id", { length: 191 }).notNull(),
+    user_id: text("user_id", { length: 255 }).notNull(),
     group_id: text("group_id", { length: 26 }).notNull(),
     created_at: text("created_at", { length: 35 }).notNull(),
   },

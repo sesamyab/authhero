@@ -17,7 +17,10 @@ import { up } from "../migrate/migrations/2026-12-11T12:00:00_groups";
  * DDL. With the dummy driver every statement succeeds, so `SELECT VERSION()`
  * reports MySQL; the SQLite case makes the probe fail instead.
  */
-async function capture(dialect: "mysql" | "sqlite"): Promise<string[]> {
+async function capture(
+  dialect: "mysql" | "sqlite",
+  probeError = "no such function: VERSION",
+): Promise<string[]> {
   const statements: string[] = [];
   const db = new Kysely<Database>({
     dialect: {
@@ -35,7 +38,7 @@ async function capture(dialect: "mysql" | "sqlite"): Promise<string[]> {
     },
     log: (event) => {
       if (dialect === "sqlite" && event.query.sql === "SELECT VERSION()") {
-        throw new Error("no such function: VERSION");
+        throw new Error(probeError);
       }
       statements.push(event.query.sql);
     },
@@ -44,23 +47,38 @@ async function capture(dialect: "mysql" | "sqlite"): Promise<string[]> {
   return statements;
 }
 
-function groupsTable(statements: string[]): string {
-  const ddl = statements.find((s) =>
-    /create table .*`?"?groups`?"?\s*\(/i.test(s),
-  );
-  if (!ddl) throw new Error("groups table DDL not found");
+function table(statements: string[], name: string): string {
+  const pattern = new RegExp(`create table .*[\`"]${name}[\`"]\\s*\\(`, "i");
+  const ddl = statements.find((s) => pattern.test(s));
+  if (!ddl) throw new Error(`${name} table DDL not found`);
   return ddl;
 }
+
+const groupsTable = (statements: string[]) => table(statements, "groups");
 
 describe("groups migration", () => {
   it("compares external ids and names exactly on MySQL", async () => {
     const ddl = groupsTable(await capture("mysql"));
     expect(ddl).toContain(
-      "`external_id` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "`external_id` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
     );
     expect(ddl).toContain(
-      "`name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin not null",
+      "`name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin not null",
     );
+  });
+
+  it("sizes metadata and member ids for any stored value", async () => {
+    const statements = await capture("mysql");
+    expect(groupsTable(statements)).toContain("`metadata` text");
+    expect(table(statements, "user_groups")).toContain(
+      "`user_id` varchar(255) not null",
+    );
+  });
+
+  it("fails instead of guessing when the dialect probe errors", async () => {
+    await expect(
+      capture("sqlite", "Connection lost: The server closed the connection."),
+    ).rejects.toThrow("Connection lost");
   });
 
   it("keeps a plain column on SQLite, which already compares exactly", async () => {
