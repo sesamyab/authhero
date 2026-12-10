@@ -48,7 +48,7 @@ import {
   keysetTake,
   sliceWithNext,
 } from "../helpers/paginate";
-import { runAtomic, type AtomicStatementList } from "./atomic";
+import { runAtomic, runAtomicWrites, type AtomicStatementList } from "./atomic";
 import { insertSelfRow, removeGroup, setGroupParent } from "./group-tree";
 import type { DrizzleDb } from "./types";
 
@@ -295,15 +295,14 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
   return {
     async create(tenantId: string, params: GroupInsert): Promise<Group> {
       const row = newGroupRow(tenantId, params);
-      // The group and its closure self-row (#1883 phase 2) in one write.
-      // Through runAtomic, so on a driver without batch() it waits for (or,
+      // The group and its closure self-row (#1883 phase 2) in one atomic
+      // write: one batch on D1. On a driver without batch() it waits for (or,
       // bound to a transaction, joins) the transaction open on the shared
-      // connection instead of landing in one that may still roll back. Being
-      // two statements, it opens its own transaction there, like
-      // createWithMembers: an unqueued direct write that lands inside it rolls
-      // back with it (#1900).
+      // connection, and its own transaction runs synchronously, so no direct
+      // write from another request can land inside it and be rolled back
+      // when the name is taken.
       await withConflict(() =>
-        runAtomic(db, [
+        runAtomicWrites(db, [
           db.insert(groups).values(row),
           insertSelfRow(db, tenantId, row.id),
         ]),

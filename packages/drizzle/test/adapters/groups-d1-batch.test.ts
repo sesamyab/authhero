@@ -197,11 +197,39 @@ describe("group writes on a driver without batch()", () => {
     expect(created.groups).toHaveLength(1);
   });
 
-  // groups.create is not a single statement: it writes the group and its
-  // group_closure self-row (#1883 phase 2) in one atomic write, so on a driver
-  // without batch() it opens a transaction like createWithMembers. A direct
-  // write that lands inside it shares its fate; that better-sqlite3 limitation
-  // is tracked in #1900. groups.update is still one statement.
+  it("keeps a direct write that ran while a group creation failed", async () => {
+    const { data, db } = getTestServer();
+    await data.tenants.create({ id: "t1", name: "Tenant 1" });
+    const groups = data.groups!;
+    await groups.create("t1", { name: "Taken" });
+
+    // Another request writes a role directly (not queued) as soon as the
+    // creation touches the connection. Its code runs whenever the creation
+    // yields to the event loop.
+    let direct: Promise<string> | undefined;
+    const run = db.run.bind(db);
+    Object.assign(db, {
+      run: (query: Parameters<typeof run>[0]) => {
+        direct ??= Promise.resolve().then(
+          async () => (await data.roles.create("t1", { name: "R" })).id,
+        );
+        return run(query);
+      },
+    });
+
+    // The group and its closure self-row are two statements; the name is
+    // taken, so the creation fails with a 409 and rolls back.
+    await expect(groups.create("t1", { name: "Taken" })).rejects.toMatchObject({
+      status: 409,
+    });
+    const roleId = await direct;
+    expect(roleId).toBeDefined();
+    // The creation's transaction ran without yielding, so the role was not
+    // written inside it and survived its rollback.
+    expect(await data.roles.get("t1", roleId!)).not.toBeNull();
+    expect((await groups.list("t1", { name: "Taken" })).groups).toHaveLength(1);
+  });
+
   it("keeps a direct write that ran while a single-statement group write failed", async () => {
     const { data, db } = getTestServer();
     await data.tenants.create({ id: "t1", name: "Tenant 1" });

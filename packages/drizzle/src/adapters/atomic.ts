@@ -376,3 +376,66 @@ export async function runAtomic(
     }
   });
 }
+
+/** A write statement that returns no rows (no RETURNING). */
+type WriteStatement = SqliteBatchItem & { run: () => unknown };
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof value.then === "function"
+  );
+}
+
+/**
+ * Apply write statements that return no rows atomically, like
+ * {@link runAtomic}, without ever holding a transaction open across an
+ * `await` on better-sqlite3.
+ *
+ * Direct writes from other requests are not queued (see above), so one that
+ * ran while runAtomic's `BEGIN … COMMIT` awaited its statements would join
+ * that transaction and be rolled back with it if a statement failed (#1900).
+ * Here, on better-sqlite3, the transaction runs synchronously from `BEGIN` to
+ * `COMMIT` or `ROLLBACK`: no other JavaScript runs on the connection in
+ * between, so nothing else can land inside it.
+ *
+ * D1, a transaction's own adapters and single statements take the
+ * {@link runAtomic} path, which is already safe for them.
+ */
+export async function runAtomicWrites(
+  db: DrizzleDb,
+  statements: readonly [WriteStatement, ...WriteStatement[]],
+): Promise<void> {
+  if (hasBatch(db) || isBoundToTransaction(db) || statements.length === 1) {
+    await runAtomic(db, statements);
+    return;
+  }
+
+  await runExclusive(db, async () => {
+    // better-sqlite3 runs a raw query when it is built; an async driver
+    // returns a lazy query that has not run yet. Without one, this cannot
+    // stay synchronous, so it awaits each step as runAtomic does.
+    const begin: unknown = db.run(sql`BEGIN`);
+    const synchronous = !isThenable(begin);
+    if (!synchronous) await begin;
+    try {
+      for (const statement of statements) {
+        const result = statement.run();
+        if (!synchronous) await result;
+      }
+      const commit: unknown = db.run(sql`COMMIT`);
+      if (!synchronous) await commit;
+    } catch (error) {
+      // Best-effort, as in runAtomic: the write error explains the failure.
+      try {
+        const rollback: unknown = db.run(sql`ROLLBACK`);
+        if (!synchronous) await rollback;
+      } catch (rollbackError) {
+        console.error("runAtomicWrites rollback failed", rollbackError);
+      }
+      throw error;
+    }
+  });
+}
