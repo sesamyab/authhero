@@ -26,6 +26,12 @@ import { Database } from "../db";
  * read. SQLite has one writer at a time and Kysely's SQLite driver runs a
  * transaction on its single connection, so it needs neither.
  *
+ * Lock order, after the tenant row: the `groups` rows a change touches, then
+ * `group_closure`, then (removals) `user_groups` and `group_roles`. That is
+ * phase 1's group-row-first order (see `createGroupsAdapter`), and phase 1
+ * writes never lock the tenant row or the closure, so a tree change cannot
+ * deadlock against them on MySQL.
+ *
  * Deletes never select from the table they delete from (MySQL rejects that):
  * the ids are read first, under the lock, then deleted by value.
  */
@@ -169,16 +175,19 @@ export async function setGroupParent(
       throw new HTTPException(409, { message: groupTreeMessages.hasParent });
     }
 
+    // Both group rows are locked before any closure row (see the lock order
+    // above).
+    if (parent_id !== null && !(await readParent(trx, tenant_id, parent_id))) {
+      throw new HTTPException(404, {
+        message: groupTreeMessages.parentNotFound,
+      });
+    }
+
     await ensureSelfRow(trx, tenant_id, group_id);
     const below = await closureRows(trx, tenant_id, "ancestor_id", group_id);
 
     let parentAncestors: { ancestor_id: string; depth: number }[] = [];
     if (parent_id !== null) {
-      if (!(await readParent(trx, tenant_id, parent_id))) {
-        throw new HTTPException(404, {
-          message: groupTreeMessages.parentNotFound,
-        });
-      }
       if (
         parent_id === group_id ||
         below.some((row) => row.descendant_id === parent_id)
@@ -248,6 +257,41 @@ export async function setGroupParent(
 }
 
 /** See `GroupsAdapter.remove`. */
+/**
+ * The group and every group below it, found level by level through
+ * `parent_id` with locking reads, so the subtree's group rows are locked
+ * before any closure row. The depth limit keeps this to a few queries.
+ */
+async function lockSubtree(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  group_id: string,
+): Promise<string[]> {
+  const ids = new Set([group_id]);
+  let frontier = [group_id];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const part of chunk(frontier, CHUNK)) {
+      const rows = await trx
+        .selectFrom("groups")
+        .select("id")
+        .where("tenant_id", "=", tenant_id)
+        .where("parent_id", "in", part)
+        .$if(isMysql(trx), (qb) => qb.forUpdate())
+        .execute();
+      for (const { id } of rows) {
+        // parent_id never forms a cycle; the check only guards the loop.
+        if (!ids.has(id)) {
+          ids.add(id);
+          next.push(id);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return [...ids];
+}
+
 export async function removeGroup(
   atomic: Atomic,
   db: Kysely<Database>,
@@ -273,14 +317,7 @@ export async function removeGroup(
     }
 
     const ids = recursive
-      ? [
-          ...new Set([
-            group_id,
-            ...(await closureRows(trx, tenant_id, "ancestor_id", group_id)).map(
-              (row) => row.descendant_id,
-            ),
-          ]),
-        ]
+      ? await lockSubtree(trx, tenant_id, group_id)
       : [group_id];
 
     // Group rows first, then what hangs off them: the same order as
