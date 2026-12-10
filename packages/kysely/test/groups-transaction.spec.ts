@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sql } from "kysely";
+import { DeleteQueryNode, TableNode, sql } from "kysely";
 import { getTestServer } from "./helpers/test-server";
 import createAdapters from "../src";
 
@@ -20,9 +20,9 @@ describe("kysely groups inside a caller's transaction", () => {
     await data.userGroups!.assign(TENANT, group.id, ["auth0|member"]);
     await data.groupRoles!.assign(TENANT, group.id, [role.id]);
 
-    // The group delete fails after the membership and role deletes ran; like
+    // The role delete fails after the group and membership deletes ran; like
     // a MySQL lock wait timeout, only the failing statement is undone.
-    await sql`create trigger block_group_delete before delete on groups
+    await sql`create trigger block_group_delete before delete on group_roles
       begin select raise(abort, 'group delete blocked'); end`.execute(db);
 
     await data.transaction(async (trx) => {
@@ -55,8 +55,11 @@ describe("kysely groups inside a caller's transaction", () => {
     const other = await data.groups!.create(TENANT, { name: "Other" });
     await data.userGroups!.assign(TENANT, blocked.id, ["auth0|kept"]);
 
-    await sql`create trigger block_group_delete before delete on groups
-      when old.id = ${sql.lit(blocked.id)}
+    const role = await data.roles.create(TENANT, { name: "Reader" });
+    await data.groupRoles!.assign(TENANT, blocked.id, [role.id]);
+    // The removal fails on its last statement, after the group delete.
+    await sql`create trigger block_group_delete before delete on group_roles
+      when old.group_id = ${sql.lit(blocked.id)}
       begin select raise(abort, 'group delete blocked'); end`.execute(db);
 
     let results: PromiseSettledResult<boolean>[] = [];
@@ -75,6 +78,7 @@ describe("kysely groups inside a caller's transaction", () => {
       take: 10,
     });
     expect(kept.members.map((m) => m.user_id)).toEqual(["auth0|kept"]);
+    expect(await data.groups!.get(TENANT, blocked.id)).not.toBeNull();
     const added = await data.userGroups!.listMembers(TENANT, other.id, {
       take: 10,
     });
@@ -94,8 +98,11 @@ describe("kysely groups inside a caller's transaction", () => {
     const other = await data.groups!.create(TENANT, { name: "Other" });
     await data.userGroups!.assign(TENANT, blocked.id, ["auth0|kept"]);
 
-    await sql`create trigger block_group_delete before delete on groups
-      when old.id = ${sql.lit(blocked.id)}
+    const role = await data.roles.create(TENANT, { name: "Reader" });
+    await data.groupRoles!.assign(TENANT, blocked.id, [role.id]);
+    // The removal fails on its last statement, after the group delete.
+    await sql`create trigger block_group_delete before delete on group_roles
+      when old.group_id = ${sql.lit(blocked.id)}
       begin select raise(abort, 'group delete blocked'); end`.execute(db);
 
     // Opens once the removal issues its first delete, i.e. inside its
@@ -140,5 +147,40 @@ describe("kysely groups inside a caller's transaction", () => {
       take: 10,
     });
     expect(kept.members.map((m) => m.user_id)).toEqual(["auth0|kept"]);
+    expect(await data.groups!.get(TENANT, blocked.id)).not.toBeNull();
+  });
+
+  it("locks the group row before its memberships when removing it", async () => {
+    const { db } = await getTestServer();
+    const deleted: string[] = [];
+    const data = createAdapters(
+      db.withPlugin({
+        transformQuery(args) {
+          if (DeleteQueryNode.is(args.node)) {
+            const from = args.node.from.froms[0];
+            if (from && TableNode.is(from)) {
+              deleted.push(from.table.identifier.name);
+            }
+          }
+          return args.node;
+        },
+        async transformResult(args) {
+          return args.result;
+        },
+      }),
+    );
+    await data.tenants.create({
+      id: TENANT,
+      friendly_name: "Test Tenant",
+      audience: "https://example.com",
+      sender_email: "login@example.com",
+      sender_name: "SenderName",
+    });
+    const group = await data.groups!.create(TENANT, { name: "Team" });
+    deleted.length = 0;
+    await data.groups!.remove(TENANT, group.id);
+    // Same order as updateWithMembers (group first), so the two cannot
+    // deadlock on MySQL.
+    expect(deleted[0]).toBe("groups");
   });
 });

@@ -397,7 +397,14 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
     },
 
     async remove(tenant_id: string, group_id: string): Promise<boolean> {
+      // The group row goes first: like updateWithMembers, this locks the
+      // group (MySQL) before its memberships, so the two cannot deadlock.
       return inTransaction(db, async (trx) => {
+        const result = await trx
+          .deleteFrom("groups")
+          .where("tenant_id", "=", tenant_id)
+          .where("id", "=", group_id)
+          .executeTakeFirst();
         await trx
           .deleteFrom("user_groups")
           .where("tenant_id", "=", tenant_id)
@@ -408,11 +415,6 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
           .where("tenant_id", "=", tenant_id)
           .where("group_id", "=", group_id)
           .execute();
-        const result = await trx
-          .deleteFrom("groups")
-          .where("tenant_id", "=", tenant_id)
-          .where("id", "=", group_id)
-          .executeTakeFirst();
         return Number(result.numDeletedRows) > 0;
       });
     },
