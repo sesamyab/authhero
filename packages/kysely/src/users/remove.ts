@@ -29,6 +29,26 @@ export function remove(db: Kysely<Database>) {
         )
         .execute();
 
+      // Group memberships of the user and its linked identities, so a
+      // deleted user is not listed as a member and a user later created with
+      // the same id does not inherit them.
+      await trx
+        .deleteFrom("user_groups")
+        .where("user_groups.tenant_id", "=", tenant_id)
+        .where("user_groups.user_id", "in", (qb) =>
+          qb
+            .selectFrom("users")
+            .select("users.user_id")
+            .where("users.tenant_id", "=", tenant_id)
+            .where((eb) =>
+              eb.or([
+                eb("users.user_id", "=", user_id),
+                eb("users.linked_to", "=", user_id),
+              ]),
+            ),
+        )
+        .execute();
+
       await trx
         .deleteFrom("users")
         .where("users.tenant_id", "=", tenant_id)
