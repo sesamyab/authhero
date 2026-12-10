@@ -285,6 +285,22 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(seen).toEqual([...ids].sort());
     });
 
+    it("searches for wildcard characters literally", async () => {
+      const { groups, tenantId } = await init();
+      for (const name of ["Engineering", "100% Ops", "a_b", "axb", "Hi!"]) {
+        await groups.create(tenantId, { name });
+      }
+      const names = async (search: string) =>
+        (await groups.list(tenantId, { search })).groups
+          .map((g) => g.name)
+          .sort();
+      expect(await names("%")).toEqual(["100% Ops"]);
+      expect(await names("_")).toEqual(["a_b"]);
+      expect(await names("a_b")).toEqual(["a_b"]);
+      expect(await names("!")).toEqual(["Hi!"]);
+      expect(await names("OPS")).toEqual(["100% Ops"]);
+    });
+
     it("lists with filters, offset and checkpoint pagination", async () => {
       const { groups, tenantId } = await init();
       for (let i = 0; i < 5; i++) {

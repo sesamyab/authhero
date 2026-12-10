@@ -6,6 +6,7 @@ import {
   groupScopeError,
   groupMetadataToRow,
   isUniqueViolation,
+  likeContains,
   Group,
   GroupInsert,
   GroupRolesAdapter,
@@ -33,15 +34,31 @@ function chunk<T>(values: T[], size: number): T[][] {
   return out;
 }
 
+let savepointCounter = 0;
+
 /**
- * Run `fn` in a transaction, joining the caller's when `db` already is one
- * (adapters built inside `data.transaction`); Kysely cannot nest them.
+ * Run `fn` atomically. Outside a transaction it opens one. Inside the
+ * caller's (adapters built in `data.transaction`; Kysely cannot nest
+ * transactions) it runs behind a savepoint, so a failed write rolls back
+ * every earlier statement of `fn` even when the caller catches the error and
+ * commits the rest of its transaction.
  */
-function inTransaction<T>(
+async function inTransaction<T>(
   db: Kysely<Database>,
   fn: (trx: Kysely<Database>) => Promise<T>,
 ): Promise<T> {
-  return db.isTransaction ? fn(db) : db.transaction().execute(fn);
+  if (!db.isTransaction) return db.transaction().execute(fn);
+  const name = sql.raw(`groups_sp_${++savepointCounter}`);
+  await sql`savepoint ${name}`.execute(db);
+  try {
+    const result = await fn(db);
+    await sql`release savepoint ${name}`.execute(db);
+    return result;
+  } catch (error) {
+    await sql`rollback to savepoint ${name}`.execute(db);
+    await sql`release savepoint ${name}`.execute(db);
+    throw error;
+  }
 }
 
 function conflict(): HTTPException {
@@ -156,11 +173,12 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
         query = query.where("type", "=", params.type);
       }
       if (params.search) {
-        const pattern = `%${params.search.toLowerCase()}%`;
+        // A literal substring: `%` and `_` in the search are escaped.
+        const pattern = likeContains(params.search);
         query = query.where((eb) =>
           eb.or([
-            eb(eb.fn("lower", ["name"]), "like", pattern),
-            eb(eb.fn("lower", ["external_id"]), "like", pattern),
+            sql<boolean>`lower(name) like ${pattern} escape '!'`,
+            sql<boolean>`lower(external_id) like ${pattern} escape '!'`,
           ]),
         );
       }

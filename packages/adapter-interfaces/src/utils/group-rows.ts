@@ -87,3 +87,18 @@ export function groupFromRow(row: GroupRow): Group {
 export function groupMetadataToRow(value: unknown): string | null {
   return value === undefined || value === null ? null : JSON.stringify(value);
 }
+
+/** Escape character for {@link likeContains}; plain on MySQL and SQLite. */
+export const LIKE_ESCAPE = "!";
+
+/**
+ * A lowercase `LIKE` pattern matching `search` as a literal substring. `%`,
+ * `_` and {@link LIKE_ESCAPE} are escaped, so the query must add
+ * `ESCAPE '!'`.
+ */
+export function likeContains(search: string): string {
+  const escaped = search
+    .toLowerCase()
+    .replace(/[!%_]/g, (char) => `${LIKE_ESCAPE}${char}`);
+  return `%${escaped}%`;
+}
