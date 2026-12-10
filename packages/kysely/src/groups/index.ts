@@ -138,27 +138,12 @@ function roleFromRow(row: RoleRow): Role {
 }
 
 /**
- * Insert rows, skipping the ones that already exist. Rows are inserted in one
- * multi-row statement; when that hits a duplicate (a concurrent writer got
- * there first) it falls back to row-by-row inserts that ignore duplicates.
+ * Whether the dialect speaks MySQL: its compiler quotes identifiers with
+ * backticks, while SQLite and Postgres use double quotes. Compiling needs no
+ * round trip, so this cannot misread a connection error as a dialect.
  */
-async function insertIgnoringDuplicates<Row>(
-  rows: Row[],
-  insert: (rows: Row[]) => Promise<unknown>,
-): Promise<void> {
-  if (rows.length === 0) return;
-  try {
-    await insert(rows);
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    for (const row of rows) {
-      try {
-        await insert([row]);
-      } catch (rowError) {
-        if (!isUniqueViolation(rowError)) throw rowError;
-      }
-    }
-  }
+function compilesForMysql(db: Kysely<Database>): boolean {
+  return db.selectFrom("groups").select("id").compile().sql.includes("`");
 }
 
 /** The row of a new group; throws a 400 when type and connection disagree. */
@@ -243,14 +228,30 @@ async function insertMembers(
   userIds: string[],
 ): Promise<void> {
   const now = new Date().toISOString();
+  const mysql = compilesForMysql(trx);
   // No pre-read of existing rows: under MySQL REPEATABLE READ a plain read
   // sees the snapshot, which can still show a member another transaction has
-  // since removed. The insert checks the current rows instead.
+  // since removed. Each chunk is one insert that skips rows whose key already
+  // exists (checked on the current rows) and keeps their created_at; any
+  // other error still fails it.
   for (const ids of chunk([...new Set(userIds)], CHUNK)) {
-    await insertIgnoringDuplicates(
-      ids.map((user_id) => ({ tenant_id, user_id, group_id, created_at: now })),
-      (rows) => trx.insertInto("user_groups").values(rows).execute(),
-    );
+    const insert = trx
+      .insertInto("user_groups")
+      .values(
+        ids.map((user_id) => ({
+          tenant_id,
+          user_id,
+          group_id,
+          created_at: now,
+        })),
+      );
+    await (
+      mysql
+        ? insert.onDuplicateKeyUpdate((eb) => ({
+            created_at: eb.ref("user_groups.created_at"),
+          }))
+        : insert.onConflict((oc) => oc.doNothing())
+    ).execute();
   }
 }
 
@@ -783,9 +784,10 @@ export function createGroupRolesAdapter(
       const organization_id = organizationId || "";
       const now = new Date().toISOString();
       await inTransaction(db, async (trx) => {
-        // No pre-read of existing rows; see insertMembers.
+        // One insert per chunk that skips existing rows; see insertMembers.
+        const mysql = compilesForMysql(trx);
         for (const ids of chunk([...new Set(roleIds)], CHUNK)) {
-          await insertIgnoringDuplicates(
+          const insert = trx.insertInto("group_roles").values(
             ids.map((role_id) => ({
               tenant_id,
               group_id,
@@ -793,8 +795,14 @@ export function createGroupRolesAdapter(
               organization_id,
               created_at: now,
             })),
-            (rows) => trx.insertInto("group_roles").values(rows).execute(),
           );
+          await (
+            mysql
+              ? insert.onDuplicateKeyUpdate((eb) => ({
+                  created_at: eb.ref("group_roles.created_at"),
+                }))
+              : insert.onConflict((oc) => oc.doNothing())
+          ).execute();
         }
       });
       return true;
