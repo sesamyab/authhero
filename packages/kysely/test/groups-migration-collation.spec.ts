@@ -71,6 +71,7 @@ describe("groups migration", () => {
     const statements = await capture("mysql");
     const binary = "varchar(26) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
     expect(groupsTable(statements)).toContain(`\`id\` ${binary} not null`);
+    expect(groupsTable(statements)).toContain(`\`parent_id\` ${binary}`);
     expect(table(statements, "user_groups")).toContain(
       `\`group_id\` ${binary} not null`,
     );
@@ -98,6 +99,7 @@ describe("groups migration", () => {
     expect(ddl).toContain('"external_id" varchar(256)');
     expect(ddl).toContain('"name" varchar(128) not null');
     expect(ddl).toContain('"id" varchar(26) not null');
+    expect(ddl).toContain('"parent_id" varchar(26)');
     expect(ddl).not.toContain("COLLATE");
   });
 });
