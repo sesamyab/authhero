@@ -204,9 +204,9 @@ The core executor was decoupled from the request `ctx`: `codehooks.ts::executeCo
 
 ## Roles in the post-login event
 
-`post-user-login.ts` builds `event.authorization` before any post-login hook or Action runs. It resolves the login's organization, keeps it only when `userCanAccessOrganization` allows the user tokens for it, and calls `resolveLoginAuthorization` from `helpers/effective-authorization.ts`. That is the same resolver and scope rule the login's tokens use, so an Action never sees roles the tokens don't draw from:
+`post-user-login.ts` builds `event.authorization` before any post-login hook or Action runs. It resolves the login's organization, keeps it only when `userCanAccessOrganization` allows the user tokens for it, and calls `resolveLoginAuthorization` from `helpers/effective-authorization.ts`. It uses the same resolver and scope rule as the login's tokens, but it is not filtered by audience. The roles can therefore include roles that add nothing to the token for the requested API, for example a role whose permissions are all for another API:
 
-- `roles`: Auth0's shape, the names of the user's **effective** roles in the login's scope (tenant-level, plus the login organization's), direct or inherited through groups at any nesting depth. It is not filtered by audience.
+- `roles`: Auth0's shape, the names of the user's **effective** roles in the login's scope (tenant-level, plus the login organization's), direct or inherited through groups at any nesting depth. It doesn't depend on the requested audience.
 - `role_assignments`: an AuthHero extension with one entry per assignment, its `source` (`direct` or `group`), and for group roles the `group_id` that holds the role and its `depth` above the user's own group.
 
 The resolution is a plain read and runs outside any transaction. If it fails, the error is logged and both lists are empty; the login continues. See [Groups & Effective RBAC](./groups-and-rbac.md#roles-in-post-login-actions).

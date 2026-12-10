@@ -65,11 +65,11 @@ The AWS (DynamoDB) adapter doesn't implement groups yet.
 
 ## Atomic writes
 
-Group writes span several rows (a group and its closure self-row, a group and its first members, a move that rewrites part of the closure), so each adapter guarantees that one adapter call is all-or-nothing. The two adapters get there differently because their databases do.
+Group writes span several rows (a group and its closure self-row, a group and its first members, a move that rewrites part of the closure), so each group adapter call is all-or-nothing. The two adapters get there differently because their databases do.
 
 ### Drizzle: `runAtomic` and `runAtomicWrites`
 
-`packages/drizzle/src/adapters/atomic.ts` has two helpers that every multi-statement write goes through:
+`packages/drizzle/src/adapters/atomic.ts` has two helpers, and every multi-statement group write goes through one of them. That is a property of the writes that call them, not of the adapter as a whole: `passwords.create`, for example, runs its update and insert as separate statements.
 
 - **`runAtomic(db, statements)`**. On **D1** it calls `db.batch()`, which D1 runs as one atomic unit; interactive `BEGIN`/`COMMIT` is not atomic on D1. On **better-sqlite3** (Node, Docker, tests) it falls back to `BEGIN … COMMIT` on the single shared connection, queued behind any open transaction. Inside a `transaction()` callback it joins that transaction behind a `SAVEPOINT`, so a failed write rolls back on its own even if the caller catches the error and commits the rest.
 - **`runAtomicWrites(db, statements)`**. The same guarantee, but on better-sqlite3 the transaction runs **synchronously** from `BEGIN` to `COMMIT`. `runAtomic` awaits each statement, and since direct single-statement writes from other requests are not queued, one of them could run inside the open `BEGIN` and be rolled back with it. `runAtomicWrites` never yields, so nothing else can land in its transaction. Group creation and tree changes use it; D1, single statements and transaction-bound adapters take the `runAtomic` path, which is already safe for them.
@@ -129,11 +129,11 @@ Adapters without those methods take the **fallback**: list direct roles per scop
 
 The rows come back **one per assignment path**: a role held directly and through a group, or through two groups, appears more than once. What each caller does with that differs:
 
-| Resolver                      | Used by                               | Returns                                                                                         |
-| ----------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `resolveUserPermissionNames`  | Token issuance (hot path)             | **Distinct** permission names for one audience. Never expands a row per group × role permission |
-| `resolveUserRoles`            | Post-login Actions, `effective-roles` | One row per assignment, with `group_id` and `depth` for inherited ones                          |
-| `resolveEffectivePermissions` | `effective-permissions`, roles claim  | One row per source (direct, or `role_id` + `group_id` + `depth`), optionally for one audience   |
+| Resolver                      | Used by                               | Returns                                                                                                                                                                                                                                                       |
+| ----------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolveUserPermissionNames`  | Token issuance (hot path)             | **Distinct** permission names for one audience. With `listEffectivePermissions` the adapter returns one row per source and the names are deduplicated in code; the fallback reads each distinct role's permissions once and never expands them per assignment |
+| `resolveUserRoles`            | Post-login Actions, `effective-roles` | One row per assignment, with `group_id` and `depth` for inherited ones                                                                                                                                                                                        |
+| `resolveEffectivePermissions` | `effective-permissions`, roles claim  | One row per source (direct, or `role_id` + `group_id` + `depth`), optionally for one audience                                                                                                                                                                 |
 
 Audiences compare **exactly**. An adapter on a case-insensitive collation may return rows stored under another spelling of the identifier, so the resolver filters them out again, keeping both paths identical.
 
@@ -177,11 +177,11 @@ They share the token path's resolution of assignments: the same sources, scope r
 
 An API that uses `effective-permissions` as the fallback for a capped token (one with a `roles` claim and no `permissions`) must therefore:
 
-1. Call it with the token's own context: `audience` = the token's `aud`, and `organization_id` = the token's `org_id` (or no `organization_id` for a token without one).
+1. Call it with the token's own context: `audience` = the token's `aud`, and `organization_id` = the token's `org_id` (or no `organization_id` for a token without one). Read every page: the endpoint returns 50 entries by default (`take` up to 100) and a `next` cursor while more remain, so follow `next` (as `from`), keeping the same `audience` and `organization_id`, until it is absent. Filter only the complete list.
 2. Accept only permissions the resource server defines as scopes, the same filter token issuance applies. The token's `roles` claim is built from the filtered list, so it never names a role for an undefined permission.
 3. For an organization token, check that the user may still access that organization. The endpoint doesn't enforce this. A user who has left the organization can still hold an organization-scoped assignment, for example through a group, and the endpoint keeps returning it. Token issuance would refuse a fresh token at `userCanAccessOrganization`. Membership can be checked with `GET /api/v2/users/{id}/organizations`; a user with the global `access:all_organizations` permission (or `admin:organizations` with the tenant flag `inherit_global_permissions_in_organizations`) may access every organization without membership. See [Access to every organization](/entities/identity/organizations#access-to-every-organization).
 
-Read this way, the result matches what an uncapped token would carry in `permissions` if it were issued now, **provided** the user is still eligible for the token's organization. Without step 3 that equivalence doesn't hold for organization tokens. Assignments may also have changed since the token was issued, in either direction.
+Read this way, the result matches what an uncapped token would carry in `permissions` if it were issued now, **provided** the user is still eligible for the token's organization. Without step 3 that equivalence doesn't hold for organization tokens. Because the endpoint is read at request time, group and role changes made after the token was issued, including newly granted or revoked permissions, apply to an existing capped token as soon as the API reads the endpoint again. An uncapped token keeps the permissions in its claims until it expires or is refreshed.
 
 ## Roles in post-login Actions
 
@@ -220,15 +220,19 @@ Auth0's Groups API creates groups only through inbound SCIM, has no nesting and 
 ```text
 packages/adapter-interfaces/src/
 ├── adapters/Groups.ts, UserGroups.ts, GroupRoles.ts   # contract
-├── types/Group.ts                                      # Group, DEFAULT_GROUP_MAX_DEPTH
-└── test-utils/group-tree-conformance.ts               # shared nesting tests
+└── types/Group.ts                                      # Group, DEFAULT_GROUP_MAX_DEPTH
+
+packages/adapter-interfaces/test-utils/
+└── group-tree-conformance.ts                           # shared nesting tests
 
 packages/drizzle/src/
 ├── schema/sqlite/groups.ts                             # four tables
 ├── adapters/groups.ts                                  # CRUD + effective reads
 ├── adapters/group-tree.ts                              # setParent/remove with guards
-├── adapters/atomic.ts                                  # runAtomic / runAtomicWrites
-└── bench/group-resolution.bench.ts                     # one statement vs fallback
+└── adapters/atomic.ts                                  # runAtomic / runAtomicWrites
+
+packages/drizzle/bench/
+└── group-resolution.bench.ts                           # one statement vs fallback
 
 packages/kysely/src/groups/
 ├── index.ts                                            # CRUD, inTransaction, effective reads
