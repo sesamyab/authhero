@@ -283,6 +283,15 @@ export async function removeGroup(
         ]
       : [group_id];
 
+    // Group rows first, then what hangs off them: the same order as
+    // updateWithMembers, so the two cannot deadlock on MySQL.
+    for (const part of chunk(ids, CHUNK)) {
+      await trx
+        .deleteFrom("groups")
+        .where("tenant_id", "=", tenant_id)
+        .where("id", "in", part)
+        .execute();
+    }
     for (const part of chunk(ids, CHUNK)) {
       await trx
         .deleteFrom("user_groups")
@@ -298,11 +307,6 @@ export async function removeGroup(
         .deleteFrom("group_closure")
         .where("tenant_id", "=", tenant_id)
         .where("descendant_id", "in", part)
-        .execute();
-      await trx
-        .deleteFrom("groups")
-        .where("tenant_id", "=", tenant_id)
-        .where("id", "in", part)
         .execute();
     }
     return true;
