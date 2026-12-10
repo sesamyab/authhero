@@ -44,7 +44,10 @@ function failPermissionResolution(env: TestEnv) {
     .mockRejectedValue(new Error("read failed"));
 }
 
-async function seedRefreshToken(env: TestEnv, opts: { rotating: boolean }) {
+async function seedRefreshToken(
+  env: TestEnv,
+  opts: { rotating: boolean; idle_expires_at?: string },
+) {
   const { lookup, secret } = generateRefreshTokenParts();
   const id = ulid();
   const inOneHour = new Date(Date.now() + 3600 * 1000).toISOString();
@@ -69,7 +72,7 @@ async function seedRefreshToken(env: TestEnv, opts: { rotating: boolean }) {
     token_hash: await hashRefreshTokenSecret(secret),
     family_id: id,
     expires_at: inOneHour,
-    idle_expires_at: inOneHour,
+    idle_expires_at: opts.idle_expires_at ?? inOneHour,
   });
   return { id, wire: formatRefreshToken(lookup, secret) };
 }
@@ -219,6 +222,42 @@ describe("token issuance when scope and permission resolution fails", () => {
 
     const afterRetry = await env.data.refreshTokens.get(TENANT, seeded.id);
     expect(afterRetry?.rotated_at).toBeDefined();
+  });
+
+  it("refresh_token leaves a non-rotating token's idle window and session untouched", async () => {
+    const { oauthApp, env } = await getTestServer();
+    await createRbacResourceServer(env);
+    await env.data.clients.update(TENANT, "clientId", {
+      refresh_token: {
+        rotation_type: "non-rotating",
+        idle_token_lifetime: 30 * 60,
+      },
+    });
+    const idleExpiresAt = new Date(Date.now() + 60 * 1000).toISOString();
+    const seeded = await seedRefreshToken(env, {
+      rotating: false,
+      idle_expires_at: idleExpiresAt,
+    });
+    const spy = failPermissionResolution(env);
+
+    await expectServerError(
+      await exchangeRefreshToken(oauthApp, env, seeded.wire),
+    );
+    expect(spy).toHaveBeenCalled();
+
+    const afterFailure = await env.data.refreshTokens.get(TENANT, seeded.id);
+    expect(afterFailure?.idle_expires_at).toBe(idleExpiresAt);
+    expect(afterFailure?.last_exchanged_at).toBeUndefined();
+
+    spy.mockRestore();
+    const retry = await exchangeRefreshToken(oauthApp, env, seeded.wire);
+    expect(retry.status).toBe(200);
+
+    const afterRetry = await env.data.refreshTokens.get(TENANT, seeded.id);
+    expect(afterRetry?.last_exchanged_at).toBeDefined();
+    expect(
+      new Date(afterRetry?.idle_expires_at ?? 0).getTime(),
+    ).toBeGreaterThan(new Date(idleExpiresAt).getTime());
   });
 
   it("completeLogin (implicit) rejects with server_error and issues no tokens", async () => {
