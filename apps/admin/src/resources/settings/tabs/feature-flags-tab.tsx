@@ -58,6 +58,11 @@ export function FeatureFlagsTab() {
         helperText="Enables Client ID Metadata Documents (CIMD): clients pass an https URL as `client_id`; the authorization server fetches it at request time to discover their metadata, with no pre-registration. Advertised as `client_id_metadata_document_supported` in the OAuth AS metadata. Off by default."
       />
       <BooleanInput
+        source="flags.include_groups_claim"
+        label="Groups claim in access tokens"
+        helperText="AuthHero extension. Adds a groups claim to user access tokens with the names of the user's groups and every group they are nested in. An API can override this under APIs → RBAC → Groups claim. Off by default."
+      />
+      <BooleanInput
         source="flags.enable_idtoken_api2"
         label="Enable ID Token API v2"
       />

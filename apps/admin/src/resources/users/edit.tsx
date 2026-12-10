@@ -14,6 +14,7 @@ import { RolesTab } from "./tabs/roles-tab";
 import { OrganizationsTab } from "./tabs/organizations-tab";
 import { MfaTab } from "./tabs/mfa-tab";
 import { GroupsTab } from "./tabs/groups-tab";
+import { EffectiveAccessTab } from "./tabs/effective-access-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
 
 interface UserHeaderRecord {
@@ -76,6 +77,7 @@ export function UserEdit() {
             <TabsTrigger value="permissions">Permissions</TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
             <TabsTrigger value="groups">Groups</TabsTrigger>
+            <TabsTrigger value="effective-access">Effective access</TabsTrigger>
             <TabsTrigger value="organizations">Organizations</TabsTrigger>
             <TabsTrigger value="mfa">MFA</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
@@ -103,6 +105,9 @@ export function UserEdit() {
           </TabsContent>
           <TabsContent value="groups" className="mt-4">
             <GroupsTab />
+          </TabsContent>
+          <TabsContent value="effective-access" className="mt-4">
+            <EffectiveAccessTab />
           </TabsContent>
           <TabsContent value="organizations" className="mt-4">
             <OrganizationsTab />

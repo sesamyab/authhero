@@ -1538,3 +1538,141 @@ describe("organizations with meta.allRows", () => {
     expect(result.data[1499]).toEqual({ id: "org_1499", name: "org-1499" });
   });
 });
+
+describe("resource servers with meta.allRows", () => {
+  it("follows the checkpoint cursor past the first page", async () => {
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? 1 : 0;
+      const resource_servers = Array.from({ length: 100 }, (_, i) => ({
+        id: `api_${index * 100 + i}`,
+        name: `API ${index * 100 + i}`,
+        identifier: `https://api-${index * 100 + i}`,
+      }));
+      return index === 0
+        ? { resource_servers, next: "cursor-1" }
+        : { resource_servers };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("resource-servers", {
+      pagination: { page: 1, perPage: 25 },
+      sort: { field: "name", order: "ASC" },
+      filter: {},
+      meta: { allRows: true },
+    });
+
+    expect(calls).toHaveLength(2);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe("/api/v2/resource-servers");
+    expect(first.searchParams.get("take")).toBe("100");
+    expect(new URL(calls[1].url).searchParams.get("from")).toBe("cursor-1");
+    expect(result.total).toBe(200);
+    expect(result.data).toHaveLength(200);
+  });
+});
+
+describe("group nesting and effective access", () => {
+  it("sends parent_id when it changes and treats null and absent as equal", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      id: "grp_1",
+      name: "Eng",
+      parent_id: "grp_parent",
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.update("groups", {
+      id: "grp_1",
+      data: { id: "grp_1", name: "Eng", parent_id: "grp_parent" },
+      previousData: { id: "grp_1", name: "Eng" },
+    });
+    expect(bodyOf(calls[0])).toEqual({ parent_id: "grp_parent" });
+
+    await provider.update("groups", {
+      id: "grp_1",
+      data: { id: "grp_1", name: "Eng", parent_id: null },
+      previousData: { id: "grp_1", name: "Eng", parent_id: "grp_parent" },
+    });
+    expect(bodyOf(calls[1])).toEqual({ parent_id: null });
+
+    // A group read without parent_id saved as null: nothing changed.
+    await provider.update("groups", {
+      id: "grp_1",
+      data: { id: "grp_1", name: "Eng", parent_id: null },
+      previousData: { id: "grp_1", name: "Eng" },
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("reads every page of effective permissions with the scope filters", async () => {
+    const { client, calls } = createHttpClient(({ url }) =>
+      new URL(url).searchParams.get("from")
+        ? {
+            permissions: [
+              {
+                resource_server_identifier: "https://api",
+                permission_name: "write:things",
+                sources: [{ type: "direct" }],
+              },
+            ],
+          }
+        : {
+            permissions: [
+              {
+                resource_server_identifier: "https://api",
+                permission_name: "read:things",
+                sources: [{ type: "direct" }],
+              },
+            ],
+            next: "cursor-1",
+          },
+    );
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList(
+      "users/auth0%7Cu1/effective-permissions",
+      {
+        pagination: { page: 1, perPage: 25 },
+        sort: NO_SORT,
+        filter: { audience: "https://api", organization_id: "org_1" },
+      },
+    );
+
+    expect(calls).toHaveLength(2);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe(
+      "/api/v2/users/auth0%7Cu1/effective-permissions",
+    );
+    expect(first.searchParams.get("audience")).toBe("https://api");
+    expect(first.searchParams.get("organization_id")).toBe("org_1");
+    expect(first.searchParams.get("from")).toBeNull();
+    expect(new URL(calls[1].url).searchParams.get("from")).toBe("cursor-1");
+    expect(result.total).toBe(2);
+    // Server order is kept; each row gets a stable id for react-admin.
+    expect(result.data.map((row) => row.id)).toEqual([
+      "https://api read:things",
+      "https://api write:things",
+    ]);
+  });
+
+  it("reads effective roles without inventing ids", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      roles: [{ id: "rol_1", name: "Admin", sources: [{ type: "direct" }] }],
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("users/auth0%7Cu1/effective-roles", {
+      pagination: { page: 1, perPage: 25 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0].url);
+    expect(url.searchParams.get("audience")).toBeNull();
+    expect(url.searchParams.get("organization_id")).toBeNull();
+    expect(result.data).toEqual([
+      { id: "rol_1", name: "Admin", sources: [{ type: "direct" }] },
+    ]);
+  });
+});

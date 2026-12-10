@@ -65,4 +65,40 @@ describe("group MembersTab", () => {
       screen.getAllByRole("button", { name: "Remove member" }),
     ).toHaveLength(25);
   });
+  it("lists only user members; child groups live on the Nesting tab", async () => {
+    const dataProvider = testDataProvider({
+      // @ts-expect-error partial provider for the calls this tab makes
+      getList: (resource: string) =>
+        resource === MEMBERS_PATH
+          ? Promise.resolve({
+              data: [
+                { id: "auth0|u1", member_type: "user" },
+                { id: "grp_child", member_type: "group" },
+              ],
+              total: 2,
+            })
+          : Promise.resolve({ data: [], total: 0 }),
+      // @ts-expect-error the mock returns one concrete record
+      getOne: (_resource: string, { id }: { id: string }) =>
+        Promise.resolve({ data: { id, email: `${id}@example.com` } }),
+    });
+
+    render(
+      <TestMemoryRouter initialEntries={["/groups/g1"]}>
+        <CoreAdminContext dataProvider={dataProvider}>
+          <RecordContextProvider
+            value={{ id: "g1", name: "Group", type: "tenant" }}
+          >
+            <MembersTab />
+          </RecordContextProvider>
+        </CoreAdminContext>
+      </TestMemoryRouter>,
+    );
+
+    expect(await screen.findByText("auth0|u1")).toBeTruthy();
+    expect(screen.queryByText("grp_child")).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: "Remove member" }),
+    ).toHaveLength(1);
+  });
 });

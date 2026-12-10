@@ -208,7 +208,24 @@ const TOKEN_EXCHANGE_PROFILES_RES = "token-exchange-profiles";
 // returned ends the walk instead of looping.
 const GROUPS_RES = "groups";
 const GROUP_PAGE_SIZE = 100;
-const ORGANIZATIONS_PAGE_SIZE = 500;
+// Top-level lists a picker can read in full with `meta.allRows`, following
+// their checkpoint cursor: the group role scope and the effective-access
+// filters must reach every organization and API, not just the first page.
+const ALL_ROWS_LISTS: Record<
+  string,
+  { key: string; pageSize: number; searchFields: string[] }
+> = {
+  organizations: {
+    key: "organizations",
+    pageSize: 500,
+    searchFields: ["name", "display_name"],
+  },
+  "resource-servers": {
+    key: "resource_servers",
+    pageSize: 100,
+    searchFields: ["name", "identifier"],
+  },
+};
 const GROUP_CHECKPOINT_LIST =
   /^(groups\/[^/]+\/(members|roles)|users\/[^/]+\/groups|roles\/[^/]+\/groups|organizations\/[^/]+\/groups(\/[^/]+\/roles)?|organizations\/[^/]+\/roles\/[^/]+\/groups)$/;
 const GROUP_MEMBERS_PATH = /^groups\/[^/]+\/members$/;
@@ -219,6 +236,10 @@ const GROUP_UPDATABLE_FIELDS = [
   "description",
   "external_id",
   "metadata",
+  // AuthHero extension (#1883 phase 2): `null` moves the group to the top
+  // level. A top-level group has no `parent_id` in the API response, so
+  // null and absent count as the same value.
+  "parent_id",
 ];
 
 // The group PATCH refuses `name`/`external_id` on connection groups even when
@@ -230,12 +251,20 @@ function pickChangedGroupFields(
   const out: ApiRecord = {};
   for (const key of GROUP_UPDATABLE_FIELDS) {
     if (data[key] === undefined) continue;
-    if (JSON.stringify(data[key]) !== JSON.stringify(previous?.[key])) {
+    const before =
+      key === "parent_id" ? (previous?.[key] ?? null) : previous?.[key];
+    if (JSON.stringify(data[key]) !== JSON.stringify(before)) {
       out[key] = data[key];
     }
   }
   return out;
 }
+
+// GET /users/{id}/effective-permissions and /effective-roles (#1883 phase 2,
+// AuthHero extensions): checkpoint pages, filtered by `audience` and
+// `organization_id`. Permissions have no id of their own, so one is made
+// from the API and permission name.
+const EFFECTIVE_LIST = /^users\/[^/]+\/effective-(permissions|roles)$/;
 const TOKEN_EXCHANGE_PROFILES_PAGE_SIZE = 100;
 const TOKEN_EXCHANGE_PROFILES_MAX_PAGES = 50;
 
@@ -1012,6 +1041,46 @@ export default (
         return { data: rows, total: res.json?.total ?? rows.length };
       }
 
+      const effectiveMatch = resourcePath.match(EFFECTIVE_LIST);
+      if (effectiveMatch) {
+        const key = effectiveMatch[1] === "roles" ? "roles" : "permissions";
+        const { audience, organization_id } = params.filter || {};
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = {
+            take: GROUP_PAGE_SIZE,
+            ...(audience ? { audience } : {}),
+            ...(organization_id ? { organization_id } : {}),
+            ...(from ? { from } : {}),
+          };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/${resourcePath}?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.[key];
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(
+            ...pageRows.map((row) =>
+              key === "permissions"
+                ? {
+                    ...row,
+                    id: `${row.resource_server_identifier} ${row.permission_name}`,
+                  }
+                : row,
+            ),
+          );
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        // Already in the server's order; every row is returned.
+        return { data: rows, total: rows.length };
+      }
+
       if (GROUP_CHECKPOINT_LIST.test(resourcePath)) {
         const rows: ApiRecord[] = [];
         const seenCursors = new Set<string>();
@@ -1042,6 +1111,52 @@ export default (
           sortOrder: order,
           searchQuery: params.filter?.q,
           searchFields: ["name", "id", "description"],
+        });
+      }
+
+      // Every row of an ALL_ROWS_LISTS list: follow the checkpoint cursor to
+      // the end.
+      const allRowsList = Object.prototype.hasOwnProperty.call(
+        ALL_ROWS_LISTS,
+        resource,
+      )
+        ? ALL_ROWS_LISTS[resource]
+        : undefined;
+      if (
+        allRowsList &&
+        !resourcePath.includes("/") &&
+        params.meta?.allRows === true
+      ) {
+        const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
+        let from: string | undefined;
+        for (;;) {
+          const query = {
+            take: allRowsList.pageSize,
+            ...(from ? { from } : {}),
+          };
+          const res = await httpClient(
+            `${apiUrl}/api/v2/${resource}?${stringify(query)}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = res.json?.[allRowsList.key];
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(...pageRows);
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
+        }
+        return clientSideListHandler({
+          data: rows,
+          page: 1,
+          perPage: Math.max(rows.length, 1),
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter?.q,
+          searchFields: allRowsList.searchFields,
+          idKey: "id",
         });
       }
 
@@ -1412,46 +1527,6 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["name", "client_id"],
           idKey: "client_id",
-        });
-      }
-
-      // Every organization, for pickers that must reach all of them (the
-      // group role scope): follow the checkpoint cursor to the end.
-      if (
-        resource === "organizations" &&
-        !resourcePath.includes("/") &&
-        params.meta?.allRows === true
-      ) {
-        const rows: ApiRecord[] = [];
-        const seenCursors = new Set<string>();
-        let from: string | undefined;
-        for (;;) {
-          const query = {
-            take: ORGANIZATIONS_PAGE_SIZE,
-            ...(from ? { from } : {}),
-          };
-          const res = await httpClient(
-            `${apiUrl}/api/v2/organizations?${stringify(query)}`,
-            { headers: createHeaders(tenantId) },
-          );
-          const items = res.json?.organizations;
-          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
-          rows.push(...pageRows);
-          const next =
-            typeof res.json?.next === "string" ? res.json.next : undefined;
-          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
-          seenCursors.add(next);
-          from = next;
-        }
-        return clientSideListHandler({
-          data: rows,
-          page: 1,
-          perPage: Math.max(rows.length, 1),
-          sortField: field,
-          sortOrder: order,
-          searchQuery: params.filter?.q,
-          searchFields: ["name", "display_name"],
-          idKey: "id",
         });
       }
 

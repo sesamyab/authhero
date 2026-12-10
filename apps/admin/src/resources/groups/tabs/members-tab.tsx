@@ -233,7 +233,9 @@ export function MembersTab() {
         `groups/${groupId}/members`,
         allRows({ field: "id", order: "ASC" }),
       );
-      setMembers(data);
+      // Child groups come back in the same list (#1883 phase 2); they are
+      // managed on the Nesting tab.
+      setMembers(data.filter((member) => member.member_type !== "group"));
     } catch {
       notify("Error loading members", { type: "error" });
     } finally {

@@ -113,9 +113,17 @@ POST /api/v2/organizations/{orgId}/groups/{groupId}/roles
 When generating an access token, permissions are resolved from:
 
 1. **Direct user permissions**
-2. **Role permissions**: roles assigned to the user directly, and roles assigned to groups the user is a member of
+2. **Role permissions**: roles assigned to the user directly, roles assigned to groups the user is a member of, and roles assigned to every group those groups are nested in
 
-The final token contains the union of all sources.
+The final token contains the union of all sources. To see the result for a
+user, and which assignment grants each permission, call
+`GET /api/v2/users/{id}/effective-permissions` (an AuthHero extension; see
+[Effective permissions](../features/user-groups.md#effective-permissions)).
+
+An API can cap the number of permissions in a token with
+`options.max_permissions_in_token`. Above the cap the token carries a `roles`
+claim instead of `permissions`; see
+[Token size cap](../features/user-groups.md#token-size-cap).
 
 See [User Groups](../features/user-groups.md) for managing groups and how
 their roles reach tokens and Actions.
