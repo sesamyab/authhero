@@ -123,6 +123,45 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       );
     });
 
+    it("compares names and external ids exactly", async () => {
+      const { groups, tenantId } = await init();
+      const upper = await groups.create(tenantId, {
+        name: "Engineering",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "GRP-ABC",
+      });
+      // Differing only by case is a different group, not a conflict.
+      const lower = await groups.create(tenantId, {
+        name: "engineering",
+        type: "connection",
+        connection_id: "con_okta",
+        external_id: "grp-abc",
+      });
+      expect(lower.id).not.toBe(upper.id);
+
+      const byUpperId = await groups.list(tenantId, {
+        connection_id: "con_okta",
+        external_id: "GRP-ABC",
+      });
+      expect(byUpperId.groups.map((g) => g.id)).toEqual([upper.id]);
+      const byLowerName = await groups.list(tenantId, {
+        connection_id: "con_okta",
+        name: "engineering",
+      });
+      expect(byLowerName.groups.map((g) => g.id)).toEqual([lower.id]);
+
+      await expectStatus(
+        groups.create(tenantId, {
+          name: "Engineering 2",
+          type: "connection",
+          connection_id: "con_okta",
+          external_id: "GRP-ABC",
+        }),
+        409,
+      );
+    });
+
     it("lists with filters, offset and checkpoint pagination", async () => {
       const { groups, tenantId } = await init();
       for (let i = 0; i < 5; i++) {

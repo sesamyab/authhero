@@ -53,16 +53,20 @@ function groupsTable(statements: string[]): string {
 }
 
 describe("groups migration", () => {
-  it("compares external ids exactly on MySQL", async () => {
+  it("compares external ids and names exactly on MySQL", async () => {
     const ddl = groupsTable(await capture("mysql"));
     expect(ddl).toContain(
       "`external_id` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+    );
+    expect(ddl).toContain(
+      "`name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin not null",
     );
   });
 
   it("keeps a plain column on SQLite, which already compares exactly", async () => {
     const ddl = groupsTable(await capture("sqlite"));
     expect(ddl).toContain('"external_id" varchar(256)');
+    expect(ddl).toContain('"name" varchar(128) not null');
     expect(ddl).not.toContain("COLLATE");
   });
 });

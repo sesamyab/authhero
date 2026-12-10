@@ -55,13 +55,18 @@ async function isMysql(db: Kysely<Database>): Promise<boolean> {
 }
 
 export async function up(db: Kysely<Database>): Promise<void> {
-  // External ids come from the IdP and are compared exactly, as SQLite does.
-  // MySQL would otherwise inherit the table's case- and accent-insensitive
-  // collation, so two ids differing only by case would collide on the unique
-  // index and an exact lookup could return the other spelling.
-  const externalIdType = (await isMysql(db))
-    ? sql`varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`
-    : sql`varchar(256)`;
+  // Group names and external ids are compared exactly (case- and
+  // accent-sensitive), as SQLite does. MySQL would otherwise inherit the
+  // table's case- and accent-insensitive collation: two external ids or two
+  // names differing only by case would collide on the unique indexes, and an
+  // exact lookup could return the other spelling. Exact names also mean an
+  // IdP that pushes "Eng" and "eng" as separate SCIM groups is not rejected.
+  // Search (`q`) lowercases both sides, so it stays case-insensitive.
+  const mysql = await isMysql(db);
+  const exactVarchar = (length: number) =>
+    mysql
+      ? sql`varchar(${sql.raw(String(length))}) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`
+      : sql`varchar(${sql.raw(String(length))})`;
 
   await db.schema
     .createTable("groups")
@@ -72,8 +77,8 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("connection_id", sql`varchar(191)`, (col) =>
       col.notNull().defaultTo(""),
     )
-    .addColumn("external_id", externalIdType)
-    .addColumn("name", sql`varchar(128)`, (col) => col.notNull())
+    .addColumn("external_id", exactVarchar(256))
+    .addColumn("name", exactVarchar(128), (col) => col.notNull())
     .addColumn("description", sql`varchar(255)`)
     .addColumn("metadata", sql`varchar(4096)`)
     .addColumn("parent_id", sql`varchar(26)`)
