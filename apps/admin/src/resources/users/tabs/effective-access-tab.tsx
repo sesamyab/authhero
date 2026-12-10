@@ -22,10 +22,12 @@ import {
 
 /**
  * Effective access (#1883 phase 2, an AuthHero extension): every role and
- * permission a token for this user would carry, and where each comes from.
- * Reads GET /users/{id}/effective-roles and /effective-permissions, which
- * apply the same rule as token issuance: direct assignments plus roles
- * inherited through the user's groups and the groups those sit in.
+ * permission granted to this user, and where each comes from. Reads
+ * GET /users/{id}/effective-roles and /effective-permissions, which resolve
+ * grants by the same rule as token issuance: direct assignments plus roles
+ * inherited through the user's groups and the groups those sit in. These are
+ * grants, not a token's claims: the token size cap, Actions and organization
+ * membership decide what a token carries.
  */
 
 export type PermissionSource =
@@ -253,10 +255,16 @@ export function EffectiveAccessTab() {
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        The roles and permissions a token for this user would carry: direct
-        assignments plus roles inherited through the user&apos;s groups and the
-        groups those are nested in. Pick an organization to see an organization
-        login; without one, only tenant-level assignments apply.
+        The roles and permissions granted to this user: direct assignments plus
+        roles inherited through the user&apos;s groups and the groups those are
+        nested in. Pick an organization to add its assignments; without one,
+        only tenant-level assignments apply.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        These are grants, not the contents of a token. Above an API&apos;s token
+        size cap the token carries roles instead of permissions, an Action can
+        change claims, and organization membership is not checked here, so a
+        user who cannot sign in to an organization still shows its grants.
       </p>
 
       <div className="flex flex-wrap gap-4">

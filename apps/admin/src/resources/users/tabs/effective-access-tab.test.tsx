@@ -104,6 +104,16 @@ describe("user EffectiveAccessTab", () => {
     }
   });
 
+  it("describes grants, not the contents of a token", async () => {
+    renderTab();
+    expect(
+      await screen.findByText(
+        /^These are grants, not the contents of a token\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/a token for this user would carry/)).toBeNull();
+  });
+
   it("labels group depth", () => {
     expect(depthLabel(undefined)).toBe("member");
     expect(depthLabel(0)).toBe("member");
