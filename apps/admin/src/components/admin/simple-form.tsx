@@ -94,7 +94,7 @@ export const FormToolbar = ({
 };
 
 /** Whether any (nested) field in react-hook-form's `dirtyFields` is dirty. */
-const hasDirtyField = (dirty: unknown): boolean =>
+export const hasDirtyField = (dirty: unknown): boolean =>
   dirty === true ||
   (typeof dirty === "object" &&
     dirty !== null &&

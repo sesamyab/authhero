@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { hasDirtyField } from "@/components/admin/simple-form";
 import {
   Table,
   TableBody,
@@ -28,12 +29,17 @@ interface MemberRecord {
 }
 
 /**
- * Whether the group's edit form holds unsaved changes. False outside a form
- * (the context is then null).
+ * Whether the group's edit form holds unsaved changes, by the same check as
+ * the form's save toolbar: a field in `dirtyFields`, not `isDirty` alone,
+ * which stays true for a field the record lacks after an edit was undone.
+ * False outside a form (the context is then null).
  */
 function useHasUnsavedEdits(): boolean {
   const form: UseFormReturn | null = useFormContext();
-  return form?.formState.isDirty ?? false;
+  if (!form) return false;
+  // Both are read: react-hook-form only tracks what is read.
+  const { isDirty, dirtyFields } = form.formState;
+  return isDirty && hasDirtyField(dirtyFields);
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -133,12 +139,18 @@ export function NestingTab() {
         data: { members: ids },
       });
       notify(`Added ${ids.length} child group(s)`, { type: "success" });
-      await load();
     } catch (error) {
-      notify(errorMessage(error, "Error adding child groups"), {
-        type: "error",
-      });
+      // The API nests the groups one at a time, so the ones before a failure
+      // may have been added: the reload below shows what was.
+      const message = errorMessage(error, "Error adding child groups");
+      notify(
+        ids.length > 1
+          ? `${message.replace(/\.$/, "")}. Some of the groups may have been added; the list shows the current child groups.`
+          : message,
+        { type: "error" },
+      );
     }
+    await load();
   };
 
   const removeChild = async (childId: string) => {
