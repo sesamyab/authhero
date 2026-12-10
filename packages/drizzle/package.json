@@ -40,6 +40,7 @@
   "scripts": {
     "build": "tsc && vite build && tsc -p tsconfig.types.json && rollup -c rollup.dts.config.mjs",
     "test": "vitest run",
+    "bench:groups": "vitest run --config bench/vitest.config.ts --reporter=verbose --silent=false",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push"
   },
