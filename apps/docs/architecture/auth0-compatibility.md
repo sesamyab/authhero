@@ -58,7 +58,7 @@ AuthHero follows Auth0's Groups Management API and adds to it. A role assigned t
 - **Nested groups.** A group can be nested in a tenant group, and its members inherit the roles of every group above it. Auth0 has no nesting.
 - **Roles in Actions.** `event.authorization.roles` lists the user's effective roles for the login, including group roles at any depth and the login organization's roles. `event.authorization.role_assignments` is an extension that says where each role comes from (`source`, `group_id`, `depth`).
 - **Tenant-level grants in organization tokens.** An organization token carries the user's tenant-level permissions and roles as well as that organization's, without a tenant flag.
-- **Effective access.** `GET /users/{id}/effective-permissions` and `/effective-roles` show what a token would carry and why.
+- **Effective access.** `GET /users/{id}/effective-permissions` and `/effective-roles` list a user's direct and inherited assignments and where each comes from.
 - **Token options.** An optional `groups` claim, and a per-API cap on the `permissions` claim that switches to a `roles` claim above it (never for the Management API).
 
 `GET /users/{id}/roles` and `GET /roles/{id}/users` keep Auth0's meaning and list direct assignments only.

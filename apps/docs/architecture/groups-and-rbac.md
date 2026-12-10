@@ -149,7 +149,7 @@ Group roles reach tokens, Actions and the effective-access endpoints. Other auth
 
 1. **Permissions.** With RBAC on (`enforce_policies`, or any Management API audience), it calls `resolveUserPermissionNames` for the token's audience and organization, then keeps the names the resource server defines. With `token_dialect: access_token` the requested scopes the user holds go into `scope`; with `access_token_authz` every held permission goes into `permissions`.
 2. **`groups` claim** (optional). When `resource_server.options.include_groups_claim` is on, or unset/`null` and the tenant's `flags.include_groups_claim` is on, the token gets a `groups` claim ([RFC 9068 §2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)): the names of the user's groups **and** of every group they are nested in, deduplicated and in ordinal order. It describes the user, so it is independent of RBAC, and since groups are tenant-wide it is the same for every organization. Off by default.
-3. **Permission cap** (optional). `resource_server.options.max_permissions_in_token` caps the `permissions` claim for `access_token_authz`. Above the cap the token carries **no** `permissions` claim and a `roles` claim instead: the names of the user's effective roles that grant at least one of the allowed permissions on that audience (`resolveRolesClaim`). The API then reads the full list from `GET /users/{id}/effective-permissions`. `null` or unset means no cap.
+3. **Permission cap** (optional). `resource_server.options.max_permissions_in_token` caps the `permissions` claim for `access_token_authz`. Above the cap the token carries **no** `permissions` claim and a `roles` claim instead: the names of the user's effective roles that grant at least one of the allowed permissions on that audience (`resolveRolesClaim`). The API then reads the full list from `GET /users/{id}/effective-permissions`, called with the token's audience and organization and filtered to the resource server's scopes (see [Effective-access endpoints](#effective-access-endpoints)). `null` or unset means no cap.
 
 The **Management API is exempt** from the cap. Its authentication middleware accepts a required permission from either the `permissions` or the `scope` claim, but never from a `roles` claim, so a capped token would lose its grants. For Management API audiences `max_permissions_in_token` is ignored. The resource server's `token_dialect` still decides which claim carries the grants. With `access_token_authz`, every held permission goes into `permissions`. With the default `access_token`, the requested scopes the user holds go into `scope` and there is no `permissions` claim.
 
@@ -157,14 +157,28 @@ The **Management API is exempt** from the cap. Its authentication middleware acc
 
 ## Effective-access endpoints
 
-Two read-only **AuthHero extensions** answer "what would a token for this user carry, and why" (`routes/management-api/user-effective-authorization.ts`):
+Two read-only **AuthHero extensions** list a user's effective **assignments** and where each one comes from (`routes/management-api/user-effective-authorization.ts`). They report assignment data, not a reconstruction of a token's claims:
 
 | Endpoint                                       | Returns                                                                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v2/users/{id}/effective-permissions` | Each permission once, with every `source`: `{type: "direct"}` or `{type: "role", role_id, group_id?, depth?}` |
 | `GET /api/v2/users/{id}/effective-roles`       | Each role once, with every `source`: `{type: "direct"}` or `{type: "group", group_id, depth}`                 |
 
-Both take `audience` (exact match; on `effective-roles` it keeps only roles that grant at least one permission on that API), `organization_id` (adds that organization's assignments, as in a token issued for it; membership is **not** checked), and checkpoint pagination (`from`/`take`). They need `read:users`, like the other user reads, and use the same resolver as token issuance, so they can't drift from what tokens contain.
+Both take `audience` (exact match; on `effective-roles` it keeps only roles that grant at least one permission on that API), `organization_id` (adds that organization's assignments, as in a token issued for it; membership is **not** checked), and checkpoint pagination (`from`/`take`). They need `read:users`, like the other user reads.
+
+They share the token path's resolution of assignments: the same sources, scope rule and exact audience match. Token issuance then applies filters these endpoints don't, so a permission listed here can be missing from a token:
+
+- **Resource-server scopes.** A token's `permissions` (and `scope`) only carry names the resource server defines in its `scopes`. A stored permission whose name isn't defined there is listed by `effective-permissions`, but dropped from the token.
+- **RBAC and dialect.** With RBAC off the token carries no permissions. With the default `access_token` dialect only the requested scopes the user holds go into `scope`.
+- **Organization access.** Token issuance refuses an organization the user may not access (`userCanAccessOrganization`). These endpoints don't check membership, so `organization_id` lists that organization's assignments either way.
+- **No audience.** Without `audience`, the endpoints return permissions for every API.
+
+An API that uses `effective-permissions` as the fallback for a capped token (one with a `roles` claim and no `permissions`) must therefore:
+
+1. Call it with the token's own context: `audience` = the token's `aud`, and `organization_id` = the token's `org_id` (or no `organization_id` for a token without one).
+2. Accept only permissions the resource server defines as scopes, the same filter token issuance applies. The token's `roles` claim is built from the filtered list, so it never names a role for an undefined permission.
+
+Read this way, the result matches what an uncapped token would carry in `permissions` if it were issued now. Assignments may have changed since the token was issued, in either direction.
 
 ## Roles in post-login Actions
 
