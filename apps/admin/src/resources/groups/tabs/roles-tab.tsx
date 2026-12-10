@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataProvider, useNotify, useRecordContext } from "ra-core";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,13 @@ interface OrganizationRecord {
 const TENANT_SCOPE = "__tenant__";
 // POST/DELETE group roles take 1–10 role ids per request, as in Auth0.
 const ROLES_PER_REQUEST = 10;
+
+/** Roles loaded for one group and scope. */
+interface LoadedRoles {
+  groupId: string;
+  scope: string;
+  roles: RoleRecord[];
+}
 
 function rolesPath(groupId: string, scope: string): string {
   return scope === TENANT_SCOPE
@@ -173,8 +180,10 @@ export function RolesTab() {
   const notify = useNotify();
   const [scope, setScope] = useState(TENANT_SCOPE);
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
-  const [roles, setRoles] = useState<RoleRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState<LoadedRoles | null>(null);
+  // Only the latest request may set `loaded`: a slower response for a scope
+  // that is no longer selected must not replace the table.
+  const latestRequest = useRef(0);
   const groupId = record?.id;
 
   useEffect(() => {
@@ -192,33 +201,44 @@ export function RolesTab() {
 
   const load = useCallback(async () => {
     if (!groupId) return;
-    setLoading(true);
+    const request = ++latestRequest.current;
+    const requestScope = scope;
+    let roles: RoleRecord[];
     try {
       const { data } = await dataProvider.getList<RoleRecord>(
-        rolesPath(groupId, scope),
+        rolesPath(groupId, requestScope),
         {
           pagination: ALL_ROWS,
           sort: { field: "name", order: "ASC" },
           filter: {},
         },
       );
-      setRoles(data);
+      roles = data;
     } catch {
+      if (request !== latestRequest.current) return;
       notify("Error loading roles", { type: "error" });
-      setRoles([]);
-    } finally {
-      setLoading(false);
+      roles = [];
     }
+    if (request !== latestRequest.current) return;
+    setLoaded({ groupId, scope: requestScope, roles });
   }, [dataProvider, notify, groupId, scope]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // What is shown, and what removals target, is only ever the data loaded
+  // for the selected group and scope.
+  const current =
+    loaded && loaded.groupId === groupId && loaded.scope === scope
+      ? loaded
+      : null;
+  const roles = current?.roles ?? [];
+
   const handleRemove = async (role: RoleRecord) => {
-    if (!groupId) return;
+    if (!current) return;
     try {
-      await dataProvider.delete(rolesPath(groupId, scope), {
+      await dataProvider.delete(rolesPath(current.groupId, current.scope), {
         id: role.id,
         previousData: role,
       });
@@ -247,20 +267,27 @@ export function RolesTab() {
             ))}
           </SelectContent>
         </Select>
-        <AddRolesDialog
-          key={scope}
-          groupId={groupId}
-          scope={scope}
-          assigned={new Set(roles.map((r) => r.id))}
-          onAdded={load}
-        />
+        {current ? (
+          <AddRolesDialog
+            key={current.scope}
+            groupId={current.groupId}
+            scope={current.scope}
+            assigned={new Set(roles.map((r) => r.id))}
+            onAdded={load}
+          />
+        ) : (
+          <Button type="button" disabled>
+            <Plus className="h-4 w-4 mr-1" />
+            Add roles
+          </Button>
+        )}
       </div>
       <p className="text-sm text-muted-foreground">
         {scope === TENANT_SCOPE
           ? "Tenant roles are added to every token of the group's members."
           : "Organization roles are added only to tokens issued for this organization, and only for members of the group who belong to it."}
       </p>
-      {loading ? (
+      {!current ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : roles.length === 0 ? (
         <p className="text-sm text-muted-foreground py-4">No roles assigned</p>

@@ -203,10 +203,11 @@ const TOKEN_EXCHANGE_PROFILES_RES = "token-exchange-profiles";
 
 // User groups (#1883). The group sub-lists only page with checkpoints
 // (`from`/`take`, at most 100 per page), so they are read in full and paged
-// client-side, like the other small nested lists.
+// client-side, like the other small nested lists. Every advancing cursor is
+// followed, so large groups are read completely; a cursor the server already
+// returned ends the walk instead of looping.
 const GROUPS_RES = "groups";
 const GROUP_PAGE_SIZE = 100;
-const GROUP_MAX_PAGES = 50;
 const GROUP_CHECKPOINT_LIST =
   /^(groups\/[^/]+\/(members|roles)|users\/[^/]+\/groups|roles\/[^/]+\/groups|organizations\/[^/]+\/groups(\/[^/]+\/roles)?|organizations\/[^/]+\/roles\/[^/]+\/groups)$/;
 const GROUP_MEMBERS_PATH = /^groups\/[^/]+\/members$/;
@@ -1012,17 +1013,22 @@ export default (
 
       if (GROUP_CHECKPOINT_LIST.test(resourcePath)) {
         const rows: ApiRecord[] = [];
+        const seenCursors = new Set<string>();
         let from: string | undefined;
-        for (let i = 0; i < GROUP_MAX_PAGES; i++) {
+        for (;;) {
           const query = { take: GROUP_PAGE_SIZE, ...(from ? { from } : {}) };
           const res = await httpClient(
             `${apiUrl}/api/v2/${resourcePath}?${stringify(query)}`,
             { headers: createHeaders(tenantId) },
           );
           const items = res.json?.[resource];
-          if (Array.isArray(items)) rows.push(...items);
-          from = typeof res.json?.next === "string" ? res.json.next : undefined;
-          if (!from) break;
+          const pageRows: ApiRecord[] = Array.isArray(items) ? items : [];
+          rows.push(...pageRows);
+          const next =
+            typeof res.json?.next === "string" ? res.json.next : undefined;
+          if (!next || pageRows.length === 0 || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          from = next;
         }
         return clientSideListHandler({
           data: rows,

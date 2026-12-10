@@ -1366,6 +1366,49 @@ describe("groups", () => {
     expect(result).toEqual({ data: [{ id: "u1" }, { id: "u2" }], total: 3 });
   });
 
+  it("follows every advancing cursor past 5,000 group members", async () => {
+    const pages = 60;
+    const { client, calls } = createHttpClient(({ url }) => {
+      const from = new URL(url).searchParams.get("from");
+      const index = from ? Number(from.replace("cursor-", "")) : 0;
+      const members = Array.from({ length: 100 }, (_, i) => ({
+        id: `u${index * 100 + i}`,
+      }));
+      return index < pages - 1
+        ? { members, next: `cursor-${index + 1}` }
+        : { members };
+    });
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 60, perPage: 100 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    expect(calls).toHaveLength(pages);
+    expect(result.total).toBe(6000);
+    expect(result.data[99]).toEqual({ id: "u5999" });
+  });
+
+  it("stops when the server repeats a cursor", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      members: [{ id: "u1" }],
+      next: "stuck",
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("groups/grp_1/members", {
+      pagination: { page: 1, perPage: 25 },
+      sort: NO_SORT,
+      filter: {},
+    });
+
+    // The first page, then the page at "stuck", which hands back "stuck".
+    expect(calls).toHaveLength(2);
+    expect(result.total).toBe(2);
+  });
+
   it("sends only the changed fields when updating a group", async () => {
     const { client, calls } = createHttpClient(() => ({
       id: "grp_1",
