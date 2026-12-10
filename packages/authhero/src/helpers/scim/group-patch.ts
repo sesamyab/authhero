@@ -70,6 +70,15 @@ function applyAttribute(
       return;
     }
     case "members":
+      // A replace without a value would clear the group; only an explicit
+      // `[]` may do that.
+      if (op === "replace" && value === undefined) {
+        throw new ScimError(
+          400,
+          'A replace of "members" requires a value',
+          "invalidValue",
+        );
+      }
       patch.memberSteps.push(
         op === "add"
           ? { kind: "add", ids: parseMemberIds(value) }

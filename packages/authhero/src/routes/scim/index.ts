@@ -1016,6 +1016,18 @@ async function listConnectionGroups(
   return { groups: collected, truncated: total > collected.length };
 }
 
+/** The requested window of `matches`; the total counts all of them. */
+function windowOf(
+  matches: Group[],
+  startIndex: number,
+  count: number,
+): { groups: Group[]; total: number } {
+  return {
+    groups: matches.slice(startIndex - 1, startIndex - 1 + count),
+    total: matches.length,
+  };
+}
+
 async function queryGroups(
   s: ScimGroupContext,
   filter: string | undefined,
@@ -1051,7 +1063,7 @@ async function queryGroups(
           page: 0,
           per_page: 1,
         });
-        return { groups: result.groups, total: result.groups.length };
+        return windowOf(result.groups, startIndex, count);
       }
       if (attr === "id") {
         const group = await s.groups.get(s.tenant_id, single.value);
@@ -1061,7 +1073,7 @@ async function queryGroups(
           group.connection_id === s.connection_id
             ? [group]
             : [];
-        return { groups: found, total: found.length };
+        return windowOf(found, startIndex, count);
       }
     }
 

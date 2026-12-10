@@ -4,6 +4,33 @@ import { hashScimToken } from "../helpers/scim/mint-token";
 import { ScimError } from "../helpers/scim/responses";
 import { waitUntil } from "../helpers/wait-until";
 
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * The SCIM resource segment of the request: the one right after
+ * `connections/<connection_id>`. Read by position, so a connection whose id
+ * is itself `Groups` or `Users` does not change the resource.
+ */
+function scimResource(ctx: Context): string | undefined {
+  const connectionId = ctx.req.param("connection_id");
+  const segments = ctx.req.path.split("/");
+  for (let i = 1; i < segments.length - 1; i++) {
+    if (
+      segments[i - 1] === "connections" &&
+      decodeSegment(segments[i] ?? "") === connectionId
+    ) {
+      return segments[i + 1];
+    }
+  }
+  return undefined;
+}
+
 /**
  * The scope a request needs, by verb and resource — the Auth0 SCIM token
  * scope vocabulary (`get:users`, `patch:groups`, …). `POST …/.search` is a
@@ -12,7 +39,7 @@ import { waitUntil } from "../helpers/wait-until";
  */
 function requiredScope(ctx: Context): string {
   const method = ctx.req.method.toUpperCase();
-  const resource = /\/Groups(\/|$)/.test(ctx.req.path) ? "groups" : "users";
+  const resource = scimResource(ctx) === "Groups" ? "groups" : "users";
   if (method === "POST" && ctx.req.path.endsWith("/.search")) {
     return `get:${resource}`;
   }

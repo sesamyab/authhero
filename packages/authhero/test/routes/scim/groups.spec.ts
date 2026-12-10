@@ -1014,6 +1014,132 @@ describe("SCIM /Groups endpoints", () => {
     expect(write.status).toBe(403);
   });
 
+  it("derives the scope from the resource, not from a connection named Groups", async () => {
+    const { app, env } = await getTestServer();
+    const connection = await env.data.connections.create(TENANT, {
+      id: "Groups",
+      name: "groups-conn",
+      strategy: "oidc",
+      options: {},
+    });
+    await env.data.scimConfigurations!.create(TENANT, {
+      connection_id: connection.id,
+      user_id_attribute: "externalId",
+      mapping: [],
+    });
+    const base = `/scim/v2/connections/${connection.id}`;
+    const usersOnly = await mintToken(env, connection.id, ["get:users"]);
+    const groupsOnly = await mintToken(env, connection.id, ["get:groups"]);
+
+    const users = await app.request(
+      `${base}/Users`,
+      { headers: headers(usersOnly) },
+      env,
+    );
+    expect(users.status).toBe(200);
+    const usersWithGroupScope = await app.request(
+      `${base}/Users`,
+      { headers: headers(groupsOnly) },
+      env,
+    );
+    expect(usersWithGroupScope.status).toBe(403);
+
+    const groups = await app.request(
+      `${base}/Groups`,
+      { headers: headers(groupsOnly) },
+      env,
+    );
+    expect(groups.status).toBe(200);
+    const search = await app.request(
+      `${base}/Groups/.search`,
+      { method: "POST", headers: headers(usersOnly), body: "{}" },
+      env,
+    );
+    expect(search.status).toBe(403);
+  });
+
+  it("rejects a members replace without a value", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const alice = await createUser(env, connection.name, "alice");
+    const create = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Keep",
+          members: [{ value: alice.user_id }],
+        }),
+      },
+      env,
+    );
+    const { id } = await create.json();
+    const patch = (Operations: unknown[]) =>
+      app.request(
+        `${base}/Groups/${id}`,
+        {
+          method: "PATCH",
+          headers: h,
+          body: JSON.stringify({ schemas: [PATCH_URN], Operations }),
+        },
+        env,
+      );
+
+    const missing = await patch([{ op: "replace", path: "members" }]);
+    expect(missing.status).toBe(400);
+    expect(await memberIds(env, id)).toEqual([alice.user_id]);
+
+    const cleared = await patch([
+      { op: "replace", path: "members", value: [] },
+    ]);
+    expect(cleared.status).toBe(204);
+    expect(await memberIds(env, id)).toEqual([]);
+  });
+
+  it("applies startIndex to targeted filters", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const create = await app.request(
+      `${base}/Groups`,
+      {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          schemas: [GROUP_URN],
+          displayName: "Sales",
+          externalId: "ext-sales",
+        }),
+      },
+      env,
+    );
+    const { id } = await create.json();
+
+    for (const filter of [
+      'displayName eq "Sales"',
+      'externalId eq "ext-sales"',
+      `id eq "${id}"`,
+    ]) {
+      const query = (startIndex: number) =>
+        app.request(
+          `${base}/Groups?filter=${encodeURIComponent(filter)}&startIndex=${startIndex}`,
+          { headers: h },
+          env,
+        );
+      const first = await (await query(1)).json();
+      expect(first.totalResults).toBe(1);
+      expect(first.Resources.map((r: { id: string }) => r.id)).toEqual([id]);
+      const second = await (await query(2)).json();
+      expect(second.totalResults).toBe(1);
+      expect(second.Resources).toEqual([]);
+    }
+  });
+
   it("advertises the Group resource type", async () => {
     const { app, env } = await getTestServer();
     const { connection, token } = await setupScim(env);
