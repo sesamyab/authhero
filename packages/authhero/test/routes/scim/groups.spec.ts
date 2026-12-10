@@ -464,22 +464,30 @@ describe("SCIM /Groups endpoints", () => {
       expect(await memberIds(env, group.id)).toEqual([]);
     });
 
-    it("commits a rename and its inline members together", async () => {
-      const { app, env, token, alice, group, url } = await setupGroup();
-      // The membership write fails inside the transaction.
-      const transaction = env.data.transaction.bind(env.data);
-      env.data.transaction = (fn) =>
-        transaction((trx) =>
-          fn({
-            ...trx,
-            userGroups: {
-              ...trx.userGroups!,
-              assign: async () => {
-                throw new Error("membership write failed");
-              },
-            },
-          }),
-        );
+    // The rollback itself is covered per adapter (including the D1 batch in
+    // packages/drizzle); here the routes must use that single atomic write
+    // and never the separate membership calls.
+    function forbidSeparateMemberWrites(env: Env) {
+      const userGroups = env.data.userGroups!;
+      const { assign, remove } = userGroups;
+      userGroups.assign = async () => {
+        throw new Error("membership written outside the group write");
+      };
+      userGroups.remove = async () => {
+        throw new Error("membership written outside the group write");
+      };
+      return () => {
+        userGroups.assign = assign;
+        userGroups.remove = remove;
+      };
+    }
+
+    it("commits a rename and its inline members in one write", async () => {
+      const { app, env, connection, token, alice, group, url } =
+        await setupGroup();
+      const bob = await createUser(env, connection.name, "bob");
+      await env.data.userGroups!.assign(TENANT, group.id, [bob.user_id]);
+      const restore = forbidSeparateMemberWrites(env);
       try {
         const res = await app.request(
           url,
@@ -487,9 +495,88 @@ describe("SCIM /Groups endpoints", () => {
             method: "PATCH",
             headers: headers(token),
             body: JSON.stringify({
-              schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+              schemas: [PATCH_URN],
               Operations: [
                 { op: "replace", path: "displayName", value: "Renamed" },
+                {
+                  op: "add",
+                  path: "members",
+                  value: [{ value: alice.user_id }],
+                },
+                {
+                  op: "remove",
+                  path: `members[value eq "${bob.user_id}"]`,
+                },
+              ],
+            }),
+          },
+          env,
+        );
+        expect(res.status).toBe(204);
+      } finally {
+        restore();
+      }
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Renamed",
+      );
+      expect(await memberIds(env, group.id)).toEqual([alice.user_id]);
+    });
+
+    it("creates a group and its inline members in one write", async () => {
+      const { app, env, connection, token, alice } = await setupGroup();
+      const restore = forbidSeparateMemberWrites(env);
+      let id: string;
+      try {
+        const res = await app.request(
+          `/scim/v2/connections/${connection.id}/Groups`,
+          {
+            method: "POST",
+            headers: headers(token),
+            body: JSON.stringify({
+              schemas: [GROUP_URN],
+              displayName: "Created",
+              members: [{ value: alice.user_id }],
+            }),
+          },
+          env,
+        );
+        expect(res.status).toBe(201);
+        ({ id } = await res.json());
+      } finally {
+        restore();
+      }
+      expect(await memberIds(env, id)).toEqual([alice.user_id]);
+    });
+
+    it("leaves members alone when the rename conflicts at write time", async () => {
+      const { app, env, connection, token, alice, group, url } =
+        await setupGroup();
+      // Another writer takes the name between the pre-check and the write.
+      const groups = env.data.groups!;
+      const { list } = groups;
+      groups.list = async (tenantId, params) => {
+        const result = await list(tenantId, params);
+        if (params?.name === "Taken") {
+          await groups.create(TENANT, {
+            type: "connection",
+            name: "Taken",
+            connection_id: connection.id,
+          });
+          groups.list = list;
+          return { ...result, groups: [] };
+        }
+        return result;
+      };
+      try {
+        const res = await app.request(
+          url,
+          {
+            method: "PATCH",
+            headers: headers(token),
+            body: JSON.stringify({
+              schemas: [PATCH_URN],
+              Operations: [
+                { op: "replace", path: "displayName", value: "Taken" },
                 {
                   op: "add",
                   path: "members",
@@ -500,15 +587,75 @@ describe("SCIM /Groups endpoints", () => {
           },
           env,
         );
-        expect(res.status).toBe(500);
+        expect(res.status).toBe(409);
       } finally {
-        env.data.transaction = transaction;
+        groups.list = list;
       }
-      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
-        "Original",
-      );
+      expect((await groups.get(TENANT, group.id))?.name).toBe("Original");
       expect(await memberIds(env, group.id)).toEqual([]);
     });
+  });
+
+  it("lets a large POST be retried after staging its members failed", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const url = `/scim/v2/connections/${connection.id}/Groups`;
+    // Unknown users are allowed here: staged rows record them as failed.
+    const members = Array.from(
+      { length: INLINE_MEMBER_CHANGES + 1 },
+      (_, i) => ({
+        value: `oidc|staged${i}`,
+      }),
+    );
+    const body = JSON.stringify({
+      schemas: [GROUP_URN],
+      displayName: "Large",
+      externalId: "okta-large",
+      members,
+    });
+
+    const rows = env.data.tenantOperationRows!;
+    const { createMany } = rows;
+    rows.createMany = async () => {
+      throw new Error("staging failed");
+    };
+    try {
+      const failed = await app.request(
+        url,
+        { method: "POST", headers: headers(token), body },
+        env,
+      );
+      expect(failed.status).toBe(500);
+    } finally {
+      rows.createMany = createMany;
+    }
+    // Neither the group nor a live operation is left behind.
+    const { groups } = await env.data.groups!.list(TENANT, {
+      connection_id: connection.id,
+    });
+    expect(groups).toEqual([]);
+    const { operations } = await env.data.tenantOperations!.list({
+      tenant_id: TENANT,
+      kind: SCIM_GROUP_MEMBERS_KIND,
+    });
+    expect(operations.map((op) => op.status)).toEqual(["failed"]);
+
+    const retry = await app.request(
+      url,
+      { method: "POST", headers: headers(token), body },
+      env,
+    );
+    expect(retry.status).toBe(201);
+    const { id } = await retry.json();
+    expect(
+      (await unfinishedGroupOperations(env.data, TENANT, id)).length +
+        (
+          await env.data.tenantOperations!.list({
+            tenant_id: TENANT,
+            kind: SCIM_GROUP_MEMBERS_KIND,
+          })
+        ).operations.filter((op) => op.status === "succeeded").length,
+    ).toBe(1);
   });
 
   it("enforces group scopes on scoped tokens", async () => {

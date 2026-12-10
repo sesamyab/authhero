@@ -75,7 +75,6 @@ import {
   INLINE_MEMBER_CHANGES,
   MembershipChange,
   MembershipPlan,
-  applyChangesInline,
   cancelGroupOperations,
   drainGroupOperations,
   listAllMemberIds,
@@ -744,34 +743,87 @@ async function planMemberSteps(
   return { mode: "staged", changes };
 }
 
+function userIdsFor(
+  changes: MembershipChange[],
+  op: MembershipChange["op"],
+): string[] {
+  return changes.filter((c) => c.op === op).map((c) => c.user_id);
+}
+
+async function mapGroupConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (err) {
+    if (isConflict(err)) throw groupConflict();
+    throw err;
+  }
+}
+
 /**
- * Write a group (its attributes, through `writeGroup`) and a planned
- * membership change. An inline change commits in one transaction with the
- * attributes; a staged one is queued once the attributes are written.
- * `writeGroup` writes through `gs.groups`, which is the transaction's.
+ * Create a group with a planned membership change. Inline members are written
+ * in the same atomic write as the group (one batch on D1). Staged members are
+ * queued once the group exists; when queueing fails the new group is removed
+ * again, so a retry of the same request creates it rather than hitting a 409.
  */
-async function commitGroupWrite(
+async function createGroupWithMembers(
   ctx: Ctx,
   s: ScimGroupContext,
-  writeGroup: (gs: ScimGroupContext) => Promise<Group>,
+  insert: GroupInsert,
   write: MemberWrite | null,
 ): Promise<Group> {
   if (write?.mode === "inline") {
-    return s.data.transaction(async (trx) => {
-      const { groups, userGroups } = trx;
-      if (!groups || !userGroups) {
-        throw new ScimError(501, "Groups are not supported by this deployment");
-      }
-      const group = await writeGroup({ ...s, groups, userGroups });
-      await applyChangesInline(trx, s.tenant_id, group.id, write.changes);
-      return group;
-    });
+    return mapGroupConflict(() =>
+      s.groups.createWithMembers(
+        s.tenant_id,
+        insert,
+        userIdsFor(write.changes, "add"),
+      ),
+    );
   }
-  const group = await writeGroup(s);
+  const group = await createConnectionGroup(s, insert);
+  if (write?.mode === "staged") {
+    try {
+      await stageMemberWrite(ctx, s, group, write.changes);
+    } catch (err) {
+      await s.groups.remove(s.tenant_id, group.id).catch((error) => {
+        console.warn(
+          `Removing SCIM group ${group.id} after failed staging failed:`,
+          error instanceof Error ? error.message : error,
+        );
+      });
+      throw err;
+    }
+  }
+  return group;
+}
+
+/**
+ * Update a group's attributes with a planned membership change. Inline
+ * changes are written in the same atomic write as the attributes (one batch
+ * on D1). Staged ones are queued after the attributes are written; the
+ * request is idempotent, so a retry after a failed queueing completes it.
+ */
+async function updateGroupWithMembers(
+  ctx: Ctx,
+  s: ScimGroupContext,
+  group: Group,
+  updates: GroupUpdate,
+  write: MemberWrite | null,
+): Promise<void> {
+  if (write?.mode === "inline") {
+    const updated = await mapGroupConflict(() =>
+      s.groups.updateWithMembers(s.tenant_id, group.id, updates, {
+        add: userIdsFor(write.changes, "add"),
+        remove: userIdsFor(write.changes, "remove"),
+      }),
+    );
+    if (!updated) throw new ScimError(404, "Group not found");
+    return;
+  }
+  await updateConnectionGroup(s, group.id, updates);
   if (write?.mode === "staged") {
     await stageMemberWrite(ctx, s, group, write.changes);
   }
-  return group;
 }
 
 async function stageMemberWrite(
@@ -1386,16 +1438,15 @@ export function createScimApi(config: AuthHeroConfig) {
       write = { mode: inline ? "inline" : "staged", changes: adds };
     }
 
-    const group = await commitGroupWrite(
+    const group = await createGroupWithMembers(
       ctx,
       s,
-      (gs) =>
-        createConnectionGroup(gs, {
-          type: "connection",
-          name,
-          connection_id: s.connection_id,
-          ...(externalId ? { external_id: externalId } : {}),
-        }),
+      {
+        type: "connection",
+        name,
+        connection_id: s.connection_id,
+        ...(externalId ? { external_id: externalId } : {}),
+      },
       write,
     );
     logScimGroup(ctx, s, "SCIM group provisioned", group.id);
@@ -1437,15 +1488,7 @@ export function createScimApi(config: AuthHeroConfig) {
     // Everything that can reject the request runs before anything is written.
     await assertGroupAttributesFree(s, group.id, updates);
     const write = await planMemberSteps(s, group, steps);
-    await commitGroupWrite(
-      ctx,
-      s,
-      async (gs) => {
-        await updateConnectionGroup(gs, group.id, updates);
-        return group;
-      },
-      write,
-    );
+    await updateGroupWithMembers(ctx, s, group, updates, write);
     logScimGroup(ctx, s, "SCIM group replaced", group.id);
 
     const updated = await loadGroupInConnection(s, group.id);
@@ -1477,15 +1520,7 @@ export function createScimApi(config: AuthHeroConfig) {
     // Everything that can reject the request runs before anything is written.
     await assertGroupAttributesFree(s, group.id, updates);
     const write = await planMemberSteps(s, group, patch.memberSteps);
-    await commitGroupWrite(
-      ctx,
-      s,
-      async (gs) => {
-        await updateConnectionGroup(gs, group.id, updates);
-        return group;
-      },
-      write,
-    );
+    await updateGroupWithMembers(ctx, s, group, updates, write);
     logScimGroup(ctx, s, "SCIM group patched", group.id);
 
     return ctx.body(null, 204);

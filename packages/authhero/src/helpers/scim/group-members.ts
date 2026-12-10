@@ -157,22 +157,6 @@ export async function usersOutsideConnection(
   return outside;
 }
 
-export async function applyChangesInline(
-  data: DataAdapters,
-  tenantId: string,
-  groupId: string,
-  changes: MembershipChange[],
-): Promise<void> {
-  const userGroups = data.userGroups;
-  if (!userGroups) return;
-  const adds = changes.filter((c) => c.op === "add").map((c) => c.user_id);
-  const removes = changes
-    .filter((c) => c.op === "remove")
-    .map((c) => c.user_id);
-  if (removes.length > 0) await userGroups.remove(tenantId, groupId, removes);
-  if (adds.length > 0) await userGroups.assign(tenantId, groupId, adds);
-}
-
 export function supportsStaging(data: DataAdapters): boolean {
   return !!data.tenantOperations && !!data.tenantOperationRows;
 }
@@ -377,13 +361,26 @@ export async function stageMembershipChanges(
     initiated_by: `scim:${params.connectionId}`,
     input: { ...input },
   });
-  await rows.createMany(
-    params.changes.map((change, seq) => ({
-      operation_id: operation.id,
-      seq,
-      payload: { op: change.op, user_id: change.user_id },
-    })),
-  );
+  try {
+    await rows.createMany(
+      params.changes.map((change, seq) => ({
+        operation_id: operation.id,
+        seq,
+        payload: { op: change.op, user_id: change.user_id },
+      })),
+    );
+  } catch (error) {
+    // Fail it now rather than after STAGING_TIMEOUT_MS, so a retry of the
+    // request is not queued behind an operation that will never run.
+    await operations
+      .update(operation.id, {
+        status: "failed",
+        error: "Staging the membership changes did not complete",
+        finished_at: new Date().toISOString(),
+      })
+      .catch(() => undefined);
+    throw error;
+  }
   // Staging that outlived STAGING_TIMEOUT_MS has been failed by a driver;
   // the rows just written will never be applied.
   const staged = await operations.get(operation.id);
