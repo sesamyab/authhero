@@ -344,6 +344,47 @@ export async function resolveLoginAuthorization(
 }
 
 /**
+ * What the fallback path (adapters without `listEffectivePermissions`) reads:
+ * the direct permissions under the token's scopes, the roles that apply, and
+ * each distinct role's permissions, read once however many groups hold it.
+ */
+interface PermissionSources {
+  direct: EffectivePermission[];
+  roles: EffectiveRoleSummary[];
+  permissionsByRole: Map<string, RolePermissionList>;
+}
+
+async function readPermissionSources(
+  data: DataAdapters,
+  params: ResolveParams,
+): Promise<PermissionSources> {
+  const { tenantId, userId, organizationId } = params;
+  const [directPermissions, roles] = await Promise.all([
+    Promise.all(
+      tokenScopes(organizationId).map((scope) =>
+        data.userPermissions.list(tenantId, userId, undefined, scope),
+      ),
+    ),
+    resolveUserRoles(data, params),
+  ]);
+  // One parallel batch over the distinct roles, not a round-trip per role.
+  const roleIds = [...new Set(roles.map((role) => role.id))];
+  const rolePermissionLists = await Promise.all(
+    roleIds.map((roleId) => listAllRolePermissions(data, tenantId, roleId)),
+  );
+  return {
+    direct: directPermissions.flat().map((permission) => ({
+      resource_server_identifier: permission.resource_server_identifier,
+      permission_name: permission.permission_name,
+    })),
+    roles,
+    permissionsByRole: new Map(
+      roleIds.map((roleId, i) => [roleId, rolePermissionLists[i] ?? []]),
+    ),
+  };
+}
+
+/**
  * The permissions that apply to a user, one row per source: a direct
  * `user_permissions` row (no `role_id`), or a permission of a direct or
  * group role. All under the token's scopes (`""` plus the organization).
@@ -370,32 +411,13 @@ export async function resolveEffectivePermissions(
     return permissions.filter((p) => matches(p.resource_server_identifier));
   }
 
-  const [directPermissions, roles] = await Promise.all([
-    Promise.all(
-      tokenScopes(organizationId).map((scope) =>
-        data.userPermissions.list(tenantId, userId, undefined, scope),
-      ),
-    ),
-    resolveUserRoles(data, params),
-  ]);
-  const out: EffectivePermission[] = [];
-  for (const permission of directPermissions.flat()) {
-    if (matches(permission.resource_server_identifier)) {
-      out.push({
-        resource_server_identifier: permission.resource_server_identifier,
-        permission_name: permission.permission_name,
-      });
-    }
-  }
-
-  // One parallel batch over the distinct roles, not a round-trip per role.
-  const roleIds = [...new Set(roles.map((role) => role.id))];
-  const rolePermissionLists = await Promise.all(
-    roleIds.map((roleId) => listAllRolePermissions(data, tenantId, roleId)),
+  const { direct, roles, permissionsByRole } = await readPermissionSources(
+    data,
+    params,
   );
-  const permissionsByRole = new Map(
-    roleIds.map((roleId, i) => [roleId, rolePermissionLists[i] ?? []]),
-  );
+  const out = direct.filter((p) => matches(p.resource_server_identifier));
+  // One row per (role assignment x permission): the provenance the effective
+  // permissions endpoints show.
   for (const role of roles) {
     for (const permission of permissionsByRole.get(role.id) ?? []) {
       if (!matches(permission.resource_server_identifier)) continue;
@@ -414,12 +436,29 @@ export async function resolveEffectivePermissions(
 /**
  * The permission names a user holds for `audience` in a token: direct
  * `user_permissions` plus the permissions of direct and group roles, all
- * under the token's scopes. Deduplicated.
+ * under the token's scopes. Deduplicated. The fallback path reads each
+ * distinct role's permissions once and never expands them per group that
+ * holds the role.
  */
 export async function resolveUserPermissionNames(
   data: DataAdapters,
   params: ResolveParams & { audience: string },
 ): Promise<string[]> {
-  const permissions = await resolveEffectivePermissions(data, params);
-  return [...new Set(permissions.map((p) => p.permission_name))];
+  const { audience } = params;
+  if (groupAdapters(data)?.userGroups?.listEffectivePermissions) {
+    const permissions = await resolveEffectivePermissions(data, params);
+    return [...new Set(permissions.map((p) => p.permission_name))];
+  }
+
+  const { direct, permissionsByRole } = await readPermissionSources(
+    data,
+    params,
+  );
+  const names = new Set<string>();
+  for (const permission of [direct, ...permissionsByRole.values()].flat()) {
+    if (permission.resource_server_identifier === audience) {
+      names.add(permission.permission_name);
+    }
+  }
+  return [...names];
 }

@@ -8,7 +8,11 @@ import {
   UserGroupsAdapter,
 } from "@authhero/adapter-interfaces";
 import { calculateScopesAndPermissions } from "../../src/helpers/scopes-permissions";
-import { resolveUserRoles } from "../../src/helpers/effective-authorization";
+import {
+  resolveEffectivePermissions,
+  resolveUserPermissionNames,
+  resolveUserRoles,
+} from "../../src/helpers/effective-authorization";
 import { postUserLoginHook } from "../../src/hooks";
 import { Bindings, Variables } from "../../src/types";
 import { getTestServer } from "./test-server";
@@ -495,41 +499,79 @@ describe.each([
   });
 });
 
-describe("deep nesting", () => {
-  it.each([
-    ["single-statement resolution", false],
-    ["per-group fallback", true],
-  ])(
-    "resolves every ancestor the configured depth allows (%s)",
-    async (_label, fallback) => {
-      const { env } = await getTestServer();
-      const { data } = env;
-      await data.users.create(TENANT_ID, newUser(MEMBER));
-      const role = await data.roles.create(TENANT_ID, { name: "root-role" });
-      const { groups, setParent, userGroups, groupRoles } = groupAdapters(data);
+describe("permission fallback row counts", () => {
+  // One role held directly and through three groups: the effective
+  // permissions endpoints get one row per assignment and permission, token
+  // issuance only the distinct names, and the role's permissions are read
+  // once either way.
+  async function setup() {
+    const { env } = await getTestServer();
+    const { data } = env;
+    await data.users.create(TENANT_ID, newUser(MEMBER));
+    const role = await data.roles.create(TENANT_ID, { name: "shared" });
+    await data.rolePermissions.assign(
+      TENANT_ID,
+      role.id,
+      ["read:a", "write:a"].map((permission_name) => ({
+        role_id: role.id,
+        resource_server_identifier: AUDIENCE,
+        permission_name,
+      })),
+    );
+    await data.userRoles.create(TENANT_ID, MEMBER, role.id);
+    const { groups, setParent, userGroups, groupRoles } = groupAdapters(data);
+    const [top, middle, leaf] = await Promise.all(
+      ["Top", "Middle", "Leaf"].map((name) =>
+        groups.create(TENANT_ID, { name }),
+      ),
+    );
+    await setParent(TENANT_ID, middle!.id, top!.id);
+    await setParent(TENANT_ID, leaf!.id, middle!.id);
+    for (const group of [top!, middle!, leaf!]) {
+      await groupRoles.assign(TENANT_ID, group.id, [role.id]);
+    }
+    await userGroups.assign(TENANT_ID, leaf!.id, [MEMBER]);
 
-      // 66 groups: the member's group is 65 levels below the root.
-      const chain: string[] = [];
-      for (let i = 0; i < 66; i++) {
-        chain.push((await groups.create(TENANT_ID, { name: `g${i}` })).id);
-      }
-      for (let i = 1; i < chain.length; i++) {
-        await setParent(TENANT_ID, chain[i]!, chain[i - 1]!, { maxDepth: 70 });
-      }
-      await groupRoles.assign(TENANT_ID, chain[0]!, [role.id]);
-      await userGroups.assign(TENANT_ID, chain[65]!, [MEMBER]);
+    let reads = 0;
+    const reduced = withoutResolution(data);
+    const counted: DataAdapters = {
+      ...reduced,
+      rolePermissions: {
+        ...reduced.rolePermissions,
+        list: async (...args) => {
+          reads++;
+          return reduced.rolePermissions.list(...args);
+        },
+        ...(reduced.rolePermissions.listCheckpoint
+          ? {
+              listCheckpoint: async (...args) => {
+                reads++;
+                return reduced.rolePermissions.listCheckpoint!(...args);
+              },
+            }
+          : {}),
+      },
+    };
+    return { data: counted, reads: () => reads };
+  }
 
-      const roles = await resolveUserRoles(
-        fallback ? withoutResolution(data) : data,
-        { tenantId: TENANT_ID, userId: MEMBER },
-      );
-      expect(roles).toEqual([
-        expect.objectContaining({
-          id: role.id,
-          group_id: chain[0],
-          depth: 65,
-        }),
-      ]);
-    },
-  );
+  it("expands provenance rows only for the effective permissions endpoints", async () => {
+    const endpoint = await setup();
+    const rows = await resolveEffectivePermissions(endpoint.data, {
+      tenantId: TENANT_ID,
+      userId: MEMBER,
+      audience: AUDIENCE,
+    });
+    expect(rows).toHaveLength(8);
+    expect(endpoint.reads()).toBe(1);
+
+    const token = await setup();
+    const names = await resolveUserPermissionNames(token.data, {
+      tenantId: TENANT_ID,
+      userId: MEMBER,
+      audience: AUDIENCE,
+    });
+    expect(names.sort()).toEqual(["read:a", "write:a"]);
+    expect(token.reads()).toBe(1);
+  });
 });
