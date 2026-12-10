@@ -5,6 +5,7 @@ import {
   INLINE_MEMBER_CHANGES,
   SCIM_GROUP_MEMBERS_KIND,
   advanceScimGroupMembers,
+  releaseMembershipChanges,
   cancelGroupOperations,
   resumeScimGroupMemberships,
   stageMembershipChanges,
@@ -656,6 +657,178 @@ describe("SCIM /Groups endpoints", () => {
           })
         ).operations.filter((op) => op.status === "succeeded").length,
     ).toBe(1);
+  });
+
+  describe("staged updates", () => {
+    async function setupStaged() {
+      const server = await getTestServer();
+      const { env } = server;
+      const { connection, token } = await setupScim(env);
+      const group = await env.data.groups!.create(TENANT, {
+        type: "connection",
+        name: "Original",
+        connection_id: connection.id,
+      });
+      const url = `/scim/v2/connections/${connection.id}/Groups/${group.id}`;
+      // Unknown users are allowed: staged rows record them as failed.
+      const value = Array.from(
+        { length: INLINE_MEMBER_CHANGES + 1 },
+        (_, i) => ({ value: `oidc|staged${i}` }),
+      );
+      const body = (name: string) =>
+        JSON.stringify({
+          schemas: [PATCH_URN],
+          Operations: [
+            { op: "replace", path: "displayName", value: name },
+            { op: "add", path: "members", value },
+          ],
+        });
+      return { ...server, connection, token, group, url, body };
+    }
+
+    async function operationStatuses(env: Env) {
+      const { operations } = await env.data.tenantOperations!.list({
+        tenant_id: TENANT,
+        kind: SCIM_GROUP_MEMBERS_KIND,
+      });
+      return operations.map((op) => op.status);
+    }
+
+    it("keeps the old name when staging the members fails", async () => {
+      const { app, env, token, group, url, body } = await setupStaged();
+      const rows = env.data.tenantOperationRows!;
+      const { createMany } = rows;
+      rows.createMany = async () => {
+        throw new Error("staging failed");
+      };
+      try {
+        const res = await app.request(
+          url,
+          { method: "PATCH", headers: headers(token), body: body("Renamed") },
+          env,
+        );
+        expect(res.status).toBe(500);
+      } finally {
+        rows.createMany = createMany;
+      }
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Original",
+      );
+      expect(await operationStatuses(env)).toEqual(["failed"]);
+
+      // The same request succeeds on retry.
+      const retry = await app.request(
+        url,
+        { method: "PATCH", headers: headers(token), body: body("Renamed") },
+        env,
+      );
+      expect(retry.status).toBe(204);
+      expect((await env.data.groups!.get(TENANT, group.id))?.name).toBe(
+        "Renamed",
+      );
+    });
+
+    it("abandons the staged job when the rename fails", async () => {
+      const { app, env, connection, token, group, url, body } =
+        await setupStaged();
+      // Another writer takes the name between the pre-check and the write.
+      const groups = env.data.groups!;
+      const { list } = groups;
+      groups.list = async (tenantId, params) => {
+        const result = await list(tenantId, params);
+        if (params?.name === "Taken") {
+          await groups.create(TENANT, {
+            type: "connection",
+            name: "Taken",
+            connection_id: connection.id,
+          });
+          groups.list = list;
+          return { ...result, groups: [] };
+        }
+        return result;
+      };
+      try {
+        const res = await app.request(
+          url,
+          { method: "PATCH", headers: headers(token), body: body("Taken") },
+          env,
+        );
+        expect(res.status).toBe(409);
+      } finally {
+        groups.list = list;
+      }
+      expect(await operationStatuses(env)).toEqual(["failed"]);
+      await resumeScimGroupMemberships(env.data);
+      expect(await memberIds(env, group.id)).toEqual([]);
+      expect((await groups.get(TENANT, group.id))?.name).toBe("Original");
+    });
+
+    it("does not work off a held job until it is released", async () => {
+      const { env, connection, group } = await setupStaged();
+      const users = [];
+      for (let i = 0; i < 3; i++) {
+        users.push(await createUser(env, connection.name, `held${i}`));
+      }
+      const changes = users.map((u) => ({
+        op: "add" as const,
+        user_id: u.user_id,
+      }));
+      const operation = await stageMembershipChanges(env.data, {
+        tenantId: TENANT,
+        groupId: group.id,
+        connectionId: connection.id,
+        connectionName: connection.name,
+        changes,
+        hold: true,
+      });
+      expect(
+        await advanceScimGroupMembers(env.data, operation.id),
+      ).toMatchObject({ done: false, staging: true });
+      expect(await memberIds(env, group.id)).toEqual([]);
+
+      await releaseMembershipChanges(env.data, operation.id, changes.length);
+      expect(
+        await advanceScimGroupMembers(env.data, operation.id),
+      ).toMatchObject({ done: true, remaining: 0 });
+      expect(await memberIds(env, group.id)).toHaveLength(3);
+    });
+  });
+
+  it("answers 404 when the group is deleted during an inline update", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const alice = await createUser(env, connection.name, "alice");
+    const group = await env.data.groups!.create(TENANT, {
+      type: "connection",
+      name: "Team",
+      connection_id: connection.id,
+    });
+    const groups = env.data.groups!;
+    const { updateWithMembers } = groups;
+    groups.updateWithMembers = async (...args) => {
+      await groups.remove(TENANT, group.id);
+      return updateWithMembers(...args);
+    };
+    try {
+      const res = await app.request(
+        `/scim/v2/connections/${connection.id}/Groups/${group.id}`,
+        {
+          method: "PATCH",
+          headers: headers(token),
+          body: JSON.stringify({
+            schemas: [PATCH_URN],
+            Operations: [
+              { op: "add", path: "members", value: [{ value: alice.user_id }] },
+            ],
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(404);
+    } finally {
+      groups.updateWithMembers = updateWithMembers;
+    }
+    expect(await memberIds(env, group.id)).toEqual([]);
   });
 
   it("enforces group scopes on scoped tokens", async () => {
