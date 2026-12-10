@@ -30,7 +30,7 @@ import { Context } from "hono";
 import { stringifyAuth0Client } from "../../utils/client-info";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { getEnrichedClient } from "../../helpers/client";
-import { resolveLoginRoutePrefix } from "../../helpers/login-version";
+import { resolveLoginEntryPath } from "../../helpers/login-version";
 import { isValidRedirectUrl } from "../../utils/is-valid-redirect-url";
 import { JSONHTTPException } from "../../errors/json-http-exception";
 import { resolveSigningKeys } from "../../helpers/signing-keys";
@@ -321,9 +321,8 @@ async function handleAuthnRequest(
     },
   });
 
-  return ctx.redirect(
-    `${resolveLoginRoutePrefix(client)}/login/identifier?state=${loginSession.id}`,
-  );
+  const loginPath = await resolveLoginEntryPath(ctx.env.data, client);
+  return ctx.redirect(`${loginPath}?state=${loginSession.id}`);
 }
 
 const authnRequestResponses = {

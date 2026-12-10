@@ -1,3 +1,9 @@
+import {
+  isDatabaseConnectionStrategy,
+  promptSettingSchema,
+} from "@authhero/adapter-interfaces";
+import type { DataAdapters } from "@authhero/adapter-interfaces";
+
 export type LoginRoutePrefix = "/u" | "/u2";
 
 type ClientLike = {
@@ -22,6 +28,38 @@ export function resolveLoginRoutePrefix(client: ClientLike): LoginRoutePrefix {
   if (override === "2") return "/u2";
   if (override === "1") return "/u";
   return client.tenant?.flags?.universal_login_version === "1" ? "/u" : "/u2";
+}
+
+/**
+ * The first login screen for a client: `/login/identifier`, or on /u2 the
+ * combined `/login` screen when the tenant turned `identifier_first` off and
+ * the client has a password connection. Falls back to the identifier screen
+ * if the prompt settings can't be read.
+ */
+export async function resolveLoginEntryPath(
+  data: Pick<DataAdapters, "promptSettings">,
+  client: {
+    tenant: { id: string };
+    connections: Array<{ strategy: string }>;
+  } & ClientLike,
+): Promise<string> {
+  const prefix = resolveLoginRoutePrefix(client);
+  if (prefix === "/u2") {
+    try {
+      const settings = promptSettingSchema.parse(
+        (await data.promptSettings.get(client.tenant.id)) || {},
+      );
+      const hasPasswordConnection = client.connections.some((c) =>
+        isDatabaseConnectionStrategy(c.strategy),
+      );
+      if (settings.identifier_first === false && hasPasswordConnection) {
+        return `${prefix}/login`;
+      }
+    } catch {
+      // fall back to the identifier screen
+    }
+  }
+  return `${prefix}/login/identifier`;
 }
 
 /**

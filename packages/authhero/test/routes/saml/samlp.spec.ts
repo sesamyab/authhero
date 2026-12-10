@@ -103,6 +103,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
   it("redirects to the /u2 login for a tenant without a login version flag", async () => {
     const { samlApp, env } = await getTestServer();
     await env.data.tenants.update("tenantId", { flags: {} });
+    await env.data.promptSettings.set("tenantId", { identifier_first: true });
     const client = testClient(samlApp, env);
 
     const response = await client[":client_id"].$get({
@@ -119,6 +120,26 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
     expect(response.headers.get("location")).toMatch(
       /^\/u2\/login\/identifier\?state=/,
     );
+  });
+
+  it("redirects to the combined /u2 login when identifier_first is off", async () => {
+    const { samlApp, env } = await getTestServer();
+    await env.data.tenants.update("tenantId", { flags: {} });
+    await env.data.promptSettings.set("tenantId", { identifier_first: false });
+    const client = testClient(samlApp, env);
+
+    const response = await client[":client_id"].$get({
+      param: { client_id: "clientId" },
+      query: {
+        SAMLRequest: buildSamlRequest({
+          issuer: "https://sp.example/sp",
+          assertionConsumerServiceURL: "https://example.com/callback",
+        }),
+      },
+    });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toMatch(/^\/u2\/login\?state=/);
   });
 
   it("logs the AuthnRequest entry with the login session id", async () => {
