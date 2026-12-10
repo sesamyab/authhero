@@ -96,7 +96,9 @@ export async function up(db: Kysely<Database>): Promise<void> {
     .addColumn("name", exactVarchar(128), (col) => col.notNull())
     .addColumn("description", sql`varchar(255)`)
     .addColumn("metadata", sql`text`)
-    .addColumn("parent_id", sql`varchar(26)`)
+    // A group id, so it compares by bytes like `id`: a parent never matches
+    // a group whose id differs only by case.
+    .addColumn("parent_id", exactVarchar(26))
     .addColumn("created_at", sql`varchar(35)`, (col) => col.notNull())
     .addColumn("updated_at", sql`varchar(35)`, (col) => col.notNull())
     .addPrimaryKeyConstraint("groups_pk", ["tenant_id", "id"])
