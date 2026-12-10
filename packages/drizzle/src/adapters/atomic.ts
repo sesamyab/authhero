@@ -350,6 +350,14 @@ export async function runAtomic(
     return runInChildScope(db, () => runInOrder(statements));
   }
 
+  // A single statement is atomic on its own. It still waits for any open
+  // transaction, but opens none: direct writes from other requests are not
+  // queued, so one that ran inside a BEGIN here would be rolled back with
+  // this statement if it failed.
+  if (statements.length === 1) {
+    return runExclusive(db, () => runInOrder(statements));
+  }
+
   return runExclusive(db, async () => {
     await db.run(sql`BEGIN`);
     try {
