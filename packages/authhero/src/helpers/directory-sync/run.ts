@@ -55,6 +55,11 @@ export class SyncRun {
     this.budget = params.budget;
   }
 
+  /** For writes that must only apply while this run holds the lease. */
+  get lease(): { connection_id: string; token: string } {
+    return { connection_id: this.s.connection_id, token: this.token };
+  }
+
   /** Nothing new should be started. */
   get exhausted(): boolean {
     return this.budget.writes <= 0 || Date.now() >= this.budget.deadline;

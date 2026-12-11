@@ -192,16 +192,28 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
       if (i > 0 && run.exhausted) return false;
       const chunk = changes.slice(i, i + INLINE_MEMBER_CHANGES);
       await run.heartbeat();
-      await updateGroupWithMembers(
-        run.ctx,
-        s,
-        group,
+      // Applied only while the run still holds the lease, checked in the
+      // same atomic write: a run that was paused after the heartbeat, and
+      // taken over meanwhile, changes nothing.
+      const applied = await s.groups.updateWithMembers(
+        s.tenant_id,
+        group.id,
         {},
         {
-          mode: "inline",
-          changes: chunk,
+          add: chunk.flatMap((it) => (it.op === "add" ? [it.user_id] : [])),
+          remove: chunk.flatMap((it) =>
+            it.op === "remove" ? [it.user_id] : [],
+          ),
         },
+        undefined,
+        run.lease,
       );
+      if (!applied) {
+        // Throws when the lease is lost; otherwise the group was removed
+        // meanwhile.
+        await run.save();
+        break;
+      }
       run.wrote();
       const added = chunk.filter((it) => it.op === "add").length;
       run.state.summary.memberships_added += added;

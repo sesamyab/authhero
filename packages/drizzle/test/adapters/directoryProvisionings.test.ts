@@ -206,6 +206,59 @@ describe("directoryProvisionings adapter", () => {
       ).toEqual([]);
     });
 
+    it("applies member writes only while the lease is held", async () => {
+      const adapter = data.directoryProvisionings!;
+      const groups = data.groups!;
+      await adapter.create(tenantId, config);
+      expect(await request("sync1", 0)).toBe(true);
+      expect(await claim("a", 0)).not.toBeNull();
+      const group = await groups.create(tenantId, { name: "Team" });
+      const lease = (token: string) => ({ connection_id: connectionId, token });
+      const members = async () =>
+        (
+          await data.userGroups!.listMembers(tenantId, group.id, { take: 10 })
+        ).members.map((m) => m.user_id);
+
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          {},
+          { add: ["auth0|a"] },
+          undefined,
+          lease("a"),
+        ),
+      ).toBe(true);
+      expect(await members()).toEqual(["auth0|a"]);
+
+      // The lease expires, and another run takes over.
+      expect(await claim("b", 10)).not.toBeNull();
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          { name: "Stale" },
+          { add: ["auth0|b"], remove: ["auth0|a"] },
+          undefined,
+          lease("a"),
+        ),
+      ).toBe(false);
+      expect(await members()).toEqual(["auth0|a"]);
+      expect((await groups.get(tenantId, group.id))?.name).toBe("Team");
+
+      expect(
+        await groups.updateWithMembers(
+          tenantId,
+          group.id,
+          {},
+          { add: ["auth0|b"] },
+          undefined,
+          lease("b"),
+        ),
+      ).toBe(true);
+      expect((await members()).sort()).toEqual(["auth0|a", "auth0|b"]);
+    });
+
     it("gives the lease to one claimant at a time", async () => {
       const adapter = data.directoryProvisionings!;
       await adapter.create(tenantId, config);

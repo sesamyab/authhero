@@ -1251,6 +1251,51 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toBeNull();
     });
 
+    it("changes no members after another run has taken over the lease", async () => {
+      google.users = [person("1", "anna"), person("2", "bo")];
+      google.groups = [
+        { id: "g1", name: "Alpha", members: [member("1"), member("2")] },
+      ];
+      const server = await setup();
+      await sync(server);
+      const both = [userId("anna"), userId("bo")].sort();
+      expect(await members(server, "Alpha")).toEqual(both);
+
+      google.groups = [{ id: "g1", name: "Alpha", members: [member("1")] }];
+      let tookOver = false;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          if (
+            !tookOver &&
+            url.pathname.endsWith("/members") &&
+            url.searchParams.get("includeDerivedMembership") === "true"
+          ) {
+            // The run is paused, its lease expires, and another run takes
+            // over. Within the run, too little time passes for a heartbeat,
+            // so only the write itself can notice.
+            tookOver = true;
+            const later = Date.now() + 10 * 60 * 1000;
+            const claimed = await store(server).claim(TENANT, CONNECTION, {
+              token: "other-run",
+              now: new Date(later).toISOString(),
+              expires_at: new Date(later + 60_000).toISOString(),
+            });
+            expect(claimed).toBeTruthy();
+          }
+          return google.handle(request);
+        },
+      );
+      await store(server).update(TENANT, CONNECTION, {
+        next_synchronization_at: "2020-01-01T00:00:00.000Z",
+      });
+      await run(server);
+      expect(tookOver).toBe(true);
+      expect(await members(server, "Alpha")).toEqual(both);
+    });
+
     it("finishes the groups also when reading them takes the whole budget", async () => {
       google.pageSize = 1;
       google.groups = ["Alpha", "Beta", "Gamma"].map((name, i) => ({
