@@ -9,9 +9,10 @@ import {
  * identity, or a user of another connection.
  */
 export class IdentityConflictError extends Error {
-  constructor(userId: string) {
+  constructor(userId: string, message?: string) {
     super(
-      `The user id ${userId} belongs to another person in the directory or to another connection. Remove that user to let this one in.`,
+      message ??
+        `The user id ${userId} belongs to another person in the directory or to another connection. Remove that user to let this one in.`,
     );
     this.name = "IdentityConflictError";
   }
@@ -23,6 +24,11 @@ export class IdentityConflictError extends Error {
  * before the user.
  */
 const PENDING_CLAIM_MS = 5 * 60 * 1000;
+
+/** A claim recent enough that its user may still be being created. */
+function isPendingClaim(claim: ScimExternalId): boolean {
+  return Date.now() - Date.parse(claim.created_at) < PENDING_CLAIM_MS;
+}
 
 export interface FederatedIdentity {
   tenant_id: string;
@@ -64,11 +70,20 @@ export async function findFederatedUser(
     // The user was removed, and the id may since have gone to a user of
     // another connection, which the conflict check below then refuses. A
     // claim of this identity for the id it gets is kept: that is a creation
-    // in progress, maybe by a concurrent sign-in or sync. A mapping to no
-    // user is only removed while that user still doesn't exist.
+    // in progress, maybe by a concurrent sign-in or sync.
     if (mapped) {
       await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
     } else if (mapping.user_id !== user_id) {
+      // A recent claim for another id is a creation in progress by an
+      // operation that saw another email for the same person (a rename).
+      // Removing it would let both create a user.
+      if (isPendingClaim(mapping)) {
+        throw new IdentityConflictError(
+          mapping.user_id,
+          "The user of this identity is being created. Try again shortly.",
+        );
+      }
+      // Only removed while that user still doesn't exist.
       await scimExternalIds?.removeOrphaned(
         tenant_id,
         connection.id,
@@ -89,7 +104,7 @@ export async function findFederatedUser(
     // user that was removed, or by a creation that failed. This identity's
     // own claim is kept for the creation that comes next.
     if (claimed && claimed.external_id !== external_id) {
-      if (Date.now() - Date.parse(claimed.created_at) < PENDING_CLAIM_MS) {
+      if (isPendingClaim(claimed)) {
         throw new IdentityConflictError(user_id);
       }
       // Unless the other identity's user was created meanwhile.

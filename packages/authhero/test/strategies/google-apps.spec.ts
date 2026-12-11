@@ -432,6 +432,43 @@ describe("google-apps connections", () => {
       ).resolves.toBeNull();
     });
 
+    it("keeps a recent claim of the same person for another id", async () => {
+      const server = await setup();
+      const data = server.env.data;
+      // An operation that saw the person's previous email claimed that id and
+      // is still creating the user.
+      const previous = "google-apps|anna.old@acme.example";
+      await data.scimExternalIds?.create(TENANT, {
+        connection_id: CONNECTION,
+        external_id: "first",
+        user_id: previous,
+      });
+      await expect(
+        findFederatedUser(data, identity("first")),
+      ).rejects.toBeInstanceOf(IdentityConflictError);
+      expect(
+        await data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "first",
+        ),
+      ).toMatchObject({ user_id: previous });
+
+      // A claim that old was left by a creation that failed.
+      const later = Date.now() + 6 * 60 * 1000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      await expect(
+        findFederatedUser(data, identity("first")),
+      ).resolves.toBeNull();
+      expect(
+        await data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "first",
+        ),
+      ).toBeNull();
+    });
+
     it("removes the old claim of a user that was never created", async () => {
       const server = await setup();
       const data = server.env.data;
