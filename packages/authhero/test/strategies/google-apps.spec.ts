@@ -345,6 +345,35 @@ describe("google-apps connections", () => {
       );
       expect(accepted.status, await accepted.clone().text()).toBe(201);
     });
+
+    it("refuses a link that a pre-update hook adds to a provisioned user", async () => {
+      const server = await setup({ api_enable_users: true }, true);
+      await olderUser(server);
+      await signIn(server, {});
+      const userId = "google-apps|anna@acme.example";
+      server.env.hooks = {
+        onExecutePreUserUpdate: async (_event, api) => {
+          await api.user.setUserMetadata("linked_to", "email|older");
+        },
+      };
+      const response = await server.managementApp.request(
+        `/users/${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            authorization: `Bearer ${await getAdminToken()}`,
+            "tenant-id": TENANT,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ given_name: "Anna" }),
+        },
+        server.env,
+      );
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("must be the primary account");
+      const user = await server.env.data.users.get(TENANT, userId);
+      expect(user?.linked_to ?? null).toBeNull();
+    });
   });
 
   describe("automatic linking of a provisioned user", () => {

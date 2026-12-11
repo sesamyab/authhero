@@ -158,6 +158,21 @@ export function createUserUpdateHooks(
     // carry the stored value.
     updates = withNormalizedEmail(updates);
 
+    // A pre-update hook can add a link with `setUserMetadata("linked_to", …)`,
+    // so the fast path's rule is checked again here.
+    if (updates.linked_to) {
+      if (updates.linked_to === user_id) {
+        throw new JSONHTTPException(400, {
+          message: "Cannot link a user to itself",
+        });
+      }
+      if (await isDirectoryProvisionedUserId(data, tenant_id, user_id)) {
+        throw new JSONHTTPException(400, {
+          message: SYNCED_USER_MUST_BE_PRIMARY,
+        });
+      }
+    }
+
     const updateContext = {
       previousUser,
       updates: sanitizeUserUpdates(updates),

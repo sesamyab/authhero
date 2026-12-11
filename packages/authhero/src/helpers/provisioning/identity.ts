@@ -53,7 +53,9 @@ export async function findFederatedUser(
   );
   if (mapping) {
     const mapped = await data.users.get(tenant_id, mapping.user_id);
-    if (mapped) return mapped;
+    if (mapped?.connection === connection.name) return mapped;
+    // The user was removed, and the id may since have gone to a user of
+    // another connection, which the conflict check below then refuses.
     await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
   }
 
