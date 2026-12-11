@@ -388,6 +388,34 @@ describe("emailProviders write-only credentials", () => {
     expect(moved.status).toBe(400);
   });
 
+  it("does not resolve providers or fields to inherited properties", async () => {
+    const { env, send, stored } = await setup();
+
+    const created = await send("POST", {
+      name: "constructor",
+      credentials: { token: "tok-123" },
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.credentials).toEqual({ token_hint: "••••••••" });
+
+    await env.data.emailProviders.update("tenantId", {
+      name: "smtp",
+      credentials: {
+        smtp_host: "smtp.example.com",
+        toString: "stored-field-value",
+      },
+    });
+    const kept = await send("PATCH", {
+      credentials: { smtp_host: "smtp.example.com", smtp_user: "mailer" },
+    });
+    expect(kept.status).toBe(200);
+    expect(await stored()).toEqual({
+      smtp_host: "smtp.example.com",
+      smtp_user: "mailer",
+      toString: "stored-field-value",
+    });
+  });
+
   it("leaves credential values out of the audit events", async () => {
     const { env, send } = await setup({ outbox: true });
     const events: unknown[] = [];

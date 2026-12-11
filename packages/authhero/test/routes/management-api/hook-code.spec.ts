@@ -312,6 +312,40 @@ describe("management-api hook-code", () => {
       expect(stored?.secrets).toEqual({ A: "1" });
     });
 
+    it("does not resolve a secret name to an inherited property", async () => {
+      const { env, managementClient, token } = await setup();
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { A: "1" },
+      });
+
+      for (const name of ["toString", "constructor", "__proto__"]) {
+        const response = await managementClient["hook-code"][":id"].$put(
+          {
+            param: { id: created.id },
+            json: { code: "v2", secrets: [{ name }] },
+            header: { "tenant-id": "tenantId" },
+          },
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+        expect(response.status).toBe(400);
+      }
+
+      const reserved = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: { code: "v2", secrets: [{ name: "__proto__", value: "x" }] },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      expect(reserved.status).toBe(400);
+
+      const stored = await env.data.hookCode.get("tenantId", created.id);
+      expect(stored?.code).toBe("v1");
+      expect(stored?.secrets).toEqual({ A: "1" });
+    });
+
     it("leaves secret values out of the audit events", async () => {
       const { env, managementClient, token } = await setup({ outbox: true });
       const created = await env.data.hookCode.create("tenantId", {

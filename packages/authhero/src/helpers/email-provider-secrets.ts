@@ -52,14 +52,24 @@ const PROVIDER_FIELDS: Record<string, ProviderFields> = {
 
 const HINT_SUFFIX = "_hint";
 
+const NO_FIELDS: ProviderFields = { plain: [], routingSafe: [] };
+
+// Own-property lookups only: a provider or field named after an
+// Object.prototype member (`constructor`, `toString`) must not resolve to it.
 function fieldsFor(providerName: string | undefined): ProviderFields {
-  return (
-    (providerName ? PROVIDER_FIELDS[providerName] : undefined) ?? {
-      plain: [],
-      routingSafe: [],
-    }
-  );
+  if (!providerName || !Object.hasOwn(PROVIDER_FIELDS, providerName)) {
+    return NO_FIELDS;
+  }
+  return PROVIDER_FIELDS[providerName] ?? NO_FIELDS;
 }
+
+function ownValue(record: Credentials, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+// `__proto__` is never a credential field; assigning it would change the
+// object's prototype instead of adding a key.
+const RESERVED_KEY = "__proto__";
 
 function isPlainField(providerName: string | undefined, key: string) {
   return fieldsFor(providerName).plain.includes(key);
@@ -79,6 +89,7 @@ export function redactEmailProviderCredentials(
 ): Credentials {
   const redacted: Credentials = {};
   for (const [key, value] of Object.entries(credentials ?? {})) {
+    if (key === RESERVED_KEY) continue;
     if (isPlainField(providerName, key)) {
       redacted[key] = value;
     } else if (hasValue(value)) {
@@ -115,7 +126,7 @@ export function normalizeEmailProviderCredentialWrites(
 ): Credentials {
   const normalized: Credentials = {};
   for (const [key, value] of Object.entries(credentials)) {
-    if (key.endsWith(HINT_SUFFIX)) continue;
+    if (key === RESERVED_KEY || key.endsWith(HINT_SUFFIX)) continue;
     if (!isPlainField(providerName, key)) {
       if (value === undefined || value === null || isBlank(value)) continue;
       if (typeof value === "string" && value.includes(SECRET_MASK)) continue;
@@ -161,14 +172,15 @@ export function mergeEmailProviderCredentials(params: {
   const kept = Object.keys(storedCredentials).filter(
     (key) =>
       !isPlainField(nextName, key) &&
-      hasValue(storedCredentials[key]) &&
-      !(key in incoming),
+      key !== RESERVED_KEY &&
+      hasValue(ownValue(storedCredentials, key)) &&
+      !Object.hasOwn(incoming, key),
   );
 
   const changed = Object.keys(incoming).filter(
     (key) =>
       !routingSafe.includes(key) &&
-      !sameValue(incoming[key], storedCredentials[key]),
+      !sameValue(incoming[key], ownValue(storedCredentials, key)),
   );
 
   if (kept.length > 0 && changed.length > 0) {
@@ -177,7 +189,7 @@ export function mergeEmailProviderCredentials(params: {
 
   const credentials: Credentials = { ...incoming };
   for (const key of kept) {
-    credentials[key] = storedCredentials[key];
+    credentials[key] = ownValue(storedCredentials, key);
   }
   return { credentials };
 }

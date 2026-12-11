@@ -55,15 +55,38 @@ function toPublicHookCode(hookCode: HookCode) {
   };
 }
 
+// Assigning `__proto__` changes an object's prototype instead of adding a key,
+// so it can't be a secret name.
+const RESERVED_SECRET_NAME = "__proto__";
+
+function rejectReservedName(name: string) {
+  if (name === RESERVED_SECRET_NAME) {
+    throw managementError(
+      400,
+      `${RESERVED_SECRET_NAME} is not a valid secret name`,
+      "invalid_body",
+    );
+  }
+}
+
 function resolveSecrets(
   secrets: HookCodeSecretsWrite | undefined,
   stored: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
-  if (secrets === undefined || !Array.isArray(secrets)) return secrets;
+  if (secrets === undefined) return undefined;
+  if (!Array.isArray(secrets)) {
+    Object.keys(secrets).forEach(rejectReservedName);
+    return secrets;
+  }
 
   const resolved: Record<string, string> = {};
   for (const { name, value } of secrets) {
-    const next = value ?? stored?.[name];
+    rejectReservedName(name);
+    // Own-property lookup: a secret named `toString` or `constructor` must not
+    // resolve to an inherited function.
+    const next =
+      value ??
+      (stored && Object.hasOwn(stored, name) ? stored[name] : undefined);
     if (next === undefined) {
       throw managementError(
         400,
