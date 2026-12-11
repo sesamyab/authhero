@@ -43,7 +43,7 @@ export function createRolesAdapter(ctx: DynamoDBContext): RolesAdapter {
   return {
     async create(tenantId: string, role: RoleInsert): Promise<Role> {
       const now = new Date().toISOString();
-      const id = nanoid();
+      const id = role.id || nanoid();
 
       const item: RoleItem = {
         PK: roleKeys.pk(tenantId),

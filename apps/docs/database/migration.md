@@ -61,13 +61,11 @@ console.log(formatSyncManagementApiResult(result));
 
 Pass the adapters of the database itself, not ones wrapped with the [runtime fallback](/customization/multi-tenancy/runtime-fallback). In a scaffolded project the `local` template's `npm run migrate` includes the sync. The Cloudflare templates apply migrations with Wrangler, which cannot run code, so there it is a command of its own: `npm run sync:local` or `npm run sync:remote` after the migrations.
 
-Upgrading the packages does not change files in a project you scaffolded earlier, so there you add the sync yourself. For `local`, call it in `src/migrate.ts` as above. For Cloudflare, add this to `src/seed.ts` before the call to `seed()`:
+Upgrading the packages does not change files in a project you scaffolded earlier, so there you add the sync yourself. For `local`, call it in `src/migrate.ts` as above. For Cloudflare, import `syncManagementApi` from `authhero` in `src/seed.ts` and add this before the call to `seed()`, with the same tenant id as that call (`main` in a single-tenant project):
 
 ```typescript
 if (url.pathname === "/sync") {
-  const result = await syncManagementApi(adapters, {
-    tenantId: "control_plane",
-  });
+  const result = await syncManagementApi(adapters, { tenantId: "main" });
   return Response.json({ success: true, result });
 }
 ```
