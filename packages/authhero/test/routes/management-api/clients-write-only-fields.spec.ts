@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { createToken, getAdminToken } from "../../helpers/token";
 import { getTestServer } from "../../helpers/test-server";
+import { z } from "@hono/zod-openapi";
+import { clientInsertSchema } from "@authhero/adapter-interfaces";
 
 // Auth0 returns client_secret, encryption_key, signing_keys and
 // client_authentication_methods only to callers holding read:client_keys (or
@@ -312,12 +314,14 @@ describe("clients: write-only fields", () => {
       expect(stored?.client_secret).toBe(SECRET);
     });
 
-    it("still sets a new secret", async () => {
+    it("sets a new secret with update:client_keys", async () => {
       const server = await setup();
       const response = await request(
         server,
         "/clients/keyed-client",
-        await getAdminToken(),
+        await createToken({
+          permissions: ["update:clients", "update:client_keys"],
+        }),
         {
           method: "PATCH",
           body: JSON.stringify({ client_secret: "a-new-secret-value" }),
@@ -329,6 +333,231 @@ describe("clients: write-only fields", () => {
         "keyed-client",
       );
       expect(stored?.client_secret).toBe("a-new-secret-value");
+    });
+
+    it.each([
+      ["client_secret", { client_secret: "a-new-secret-value" }],
+      ["encryption_key", { encryption_key: { pub: "other" } }],
+      ["encryption_key (cleared)", { encryption_key: {} }],
+      ["signing_keys", { signing_keys: [] }],
+    ])(
+      "refuses to change %s with update:clients only",
+      async (_label, update) => {
+        const server = await setup();
+        const response = await request(
+          server,
+          "/clients/keyed-client",
+          await getAdminToken(),
+          { method: "PATCH", body: JSON.stringify(update) },
+        );
+        expect(response.status).toBe(403);
+        expect(await json(response)).toMatchObject({
+          statusCode: 403,
+          error: "Forbidden",
+          message: "Insufficient scope, expected any of: update:client_keys",
+          errorCode: "insufficient_scope",
+        });
+        const stored = await server.env.data.clients.get(
+          "tenantId",
+          "keyed-client",
+        );
+        expect(stored?.client_secret).toBe(SECRET);
+        expect(stored?.encryption_key).toEqual({ pub: "pub", cert: "cert" });
+        expect(stored?.signing_keys).toHaveLength(1);
+      },
+    );
+
+    it("changes client_authentication_methods with update:client_credentials", async () => {
+      const methods = { private_key_jwt: { credentials: [{ id: "cred_1" }] } };
+      const server = await setup();
+      const refused = await request(
+        server,
+        "/clients/keyed-client",
+        await getAdminToken(),
+        {
+          method: "PATCH",
+          body: JSON.stringify({ client_authentication_methods: methods }),
+        },
+      );
+      expect(refused.status).toBe(403);
+      expect((await json(refused)).message).toBe(
+        "Insufficient scope, expected any of: update:client_credentials,update:client_keys",
+      );
+
+      const allowed = await request(
+        server,
+        "/clients/keyed-client",
+        await createToken({
+          permissions: ["update:clients", "update:client_credentials"],
+        }),
+        {
+          method: "PATCH",
+          body: JSON.stringify({ client_authentication_methods: methods }),
+        },
+      );
+      expect(allowed.status).toBe(200);
+      const stored = await server.env.data.clients.get(
+        "tenantId",
+        "keyed-client",
+      );
+      expect(stored?.client_authentication_methods).toEqual(methods);
+    });
+
+    it("accepts the stored key fields sent back unchanged", async () => {
+      // What the admin form does when the token can read the keys but not
+      // update them: it saves the whole record it loaded.
+      const server = await setup();
+      const loaded = await json(
+        await request(
+          server,
+          "/clients/keyed-client",
+          await readOnlyToken(["read:client_keys"]),
+        ),
+      );
+      const response = await request(
+        server,
+        "/clients/keyed-client",
+        await getAdminToken(),
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: "Saved",
+            client_secret: loaded.client_secret,
+            encryption_key: loaded.encryption_key,
+            signing_keys: loaded.signing_keys,
+            client_authentication_methods: loaded.client_authentication_methods,
+          }),
+        },
+      );
+      expect(response.status).toBe(200);
+      const stored = await server.env.data.clients.get(
+        "tenantId",
+        "keyed-client",
+      );
+      expect(stored?.name).toBe("Saved");
+      expect(stored?.client_secret).toBe(SECRET);
+    });
+
+    it("answers 404 for a missing client before checking key scopes", async () => {
+      const server = await setup();
+      const response = await request(
+        server,
+        "/clients/missing-client",
+        await getAdminToken(),
+        {
+          method: "PATCH",
+          body: JSON.stringify({ client_secret: "a-new-secret-value" }),
+        },
+      );
+      expect(response.status).toBe(404);
+    });
+  });
+
+  describe("POST /clients with key fields", () => {
+    function create(server: TestServer, token: string, body: object) {
+      return request(server, "/clients", token, {
+        method: "POST",
+        body: JSON.stringify({ name: "new app", ...body }),
+      });
+    }
+
+    it("generates a secret without extra scopes, also for a blank one", async () => {
+      const server = await setup();
+      const token = await createToken({ permissions: ["create:clients"] });
+      for (const body of [{}, { client_secret: "" }]) {
+        const response = await create(server, token, body);
+        expect(response.status).toBe(201);
+        const client = await json(response);
+        expect(typeof client.client_secret).toBe("string");
+        expect(client.client_secret).not.toBe("");
+      }
+    });
+
+    it("refuses a chosen secret with create:clients only", async () => {
+      const server = await setup();
+      const response = await create(
+        server,
+        await createToken({ permissions: ["create:clients"] }),
+        { client_secret: "a-chosen-secret-value" },
+      );
+      expect(response.status).toBe(403);
+      expect((await json(response)).message).toBe(
+        "Insufficient scope, expected any of: create:client_keys,update:client_keys",
+      );
+    });
+
+    it.each(["create:client_keys", "update:client_keys"])(
+      "accepts a chosen secret with %s",
+      async (scope) => {
+        const server = await setup();
+        const response = await create(
+          server,
+          await createToken({ permissions: ["create:clients", scope] }),
+          { client_secret: "a-chosen-secret-value" },
+        );
+        expect(response.status).toBe(201);
+        expect((await json(response)).client_secret).toBe(
+          "a-chosen-secret-value",
+        );
+      },
+    );
+
+    it("needs create:client_credentials for client_authentication_methods", async () => {
+      const server = await setup();
+      const body = {
+        client_authentication_methods: {
+          private_key_jwt: { credentials: [{ id: "cred_1" }] },
+        },
+      };
+      const refused = await create(
+        server,
+        await createToken({ permissions: ["create:clients"] }),
+        body,
+      );
+      expect(refused.status).toBe(403);
+
+      const allowed = await create(
+        server,
+        await createToken({
+          permissions: ["create:clients", "create:client_credentials"],
+        }),
+        body,
+      );
+      expect(allowed.status).toBe(201);
+    });
+
+    it("accepts empty key fields without extra scopes", async () => {
+      const server = await setup();
+      const response = await create(
+        server,
+        await createToken({ permissions: ["create:clients"] }),
+        {
+          encryption_key: {},
+          signing_keys: [],
+          client_authentication_methods: {},
+        },
+      );
+      expect(response.status).toBe(201);
+    });
+  });
+
+  describe("PATCH body schema", () => {
+    it("adds no defaults inside nested objects", () => {
+      // Only top-level defaults are dropped by the route (see pickProvided), so
+      // a nested default would overwrite stored values on a partial update.
+      const schema = z.object(clientInsertSchema.shape).partial();
+      const nested = {
+        refresh_token: { leeway: 5 },
+        oidc_logout: { backchannel_logout_initiators: {} },
+        session_transfer: { can_create_session_transfer_token: true },
+        token_exchange: {},
+        jwt_configuration: { alg: "RS256" },
+        addons: { samlp: {} },
+      };
+      const parsed = Object.entries(schema.parse(nested)).filter(
+        ([key]) => key in nested,
+      );
+      expect(Object.fromEntries(parsed)).toEqual(nested);
     });
   });
 });

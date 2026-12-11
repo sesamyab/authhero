@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  authErrors,
   managementError,
   managementValidationHook,
   notFound,
@@ -27,6 +28,7 @@ import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
 import {
   canReadClientKeys,
+  missingClientKeyWriteScopes,
   namesClientKeyField,
   withoutBlankClientSecret,
   withoutClientKeys,
@@ -446,8 +448,20 @@ const patchById = defineRoute({
         message: `Client is managed via its Client ID Metadata Document at ${id}. Update the document instead.`,
       });
     }
-    if (clientBefore && isSystemClient(clientBefore)) {
+    if (!clientBefore || isSystemClient(clientBefore)) {
       throw notFound.clientOnUpdate();
+    }
+    // Changing a key field needs update:client_keys (or, for
+    // client_authentication_methods, update:client_credentials) on top of
+    // update:clients. Sending back the stored value is not a change.
+    const missingKeyScopes = missingClientKeyWriteScopes(
+      ctx.var.user,
+      clientUpdate,
+      clientBefore,
+      "update",
+    );
+    if (missingKeyScopes) {
+      throw authErrors.insufficientScope(missingKeyScopes);
     }
     const sessionTransfer = mergeSessionTransfer(
       clientUpdate.session_transfer,
@@ -534,6 +548,19 @@ const postRoot = defineRoute({
         message:
           "Cannot create a client with a reserved 'authhero-try-connection-' prefix.",
       });
+    }
+
+    // A caller-chosen key field needs create:client_keys (or, for
+    // client_authentication_methods, create:client_credentials). A generated
+    // secret needs nothing extra.
+    const missingKeyScopes = missingClientKeyWriteScopes(
+      ctx.var.user,
+      pickProvided(body, rawBody),
+      undefined,
+      "create",
+    );
+    if (missingKeyScopes) {
+      throw authErrors.insufficientScope(missingKeyScopes);
     }
 
     const withDefaults = applyAppTypeDefaults(body, rawBody);

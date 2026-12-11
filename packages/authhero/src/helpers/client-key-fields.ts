@@ -67,3 +67,98 @@ export function withoutBlankClientSecret<T extends { client_secret?: string }>(
   const { client_secret: _clientSecret, ...rest } = update;
   return rest;
 }
+
+/**
+ * Scopes that allow writing each key field, as in Auth0:
+ * `client_authentication_methods` takes the client-credentials scope, the
+ * others the client-keys scope.
+ */
+const CLIENT_KEY_WRITE_SCOPES: Record<
+  ClientKeyField,
+  { create: string[]; update: string[] }
+> = {
+  client_secret: {
+    create: ["create:client_keys", "update:client_keys"],
+    update: ["update:client_keys"],
+  },
+  encryption_key: {
+    create: ["create:client_keys", "update:client_keys"],
+    update: ["update:client_keys"],
+  },
+  signing_keys: {
+    create: ["create:client_keys", "update:client_keys"],
+    update: ["update:client_keys"],
+  },
+  client_authentication_methods: {
+    create: ["create:client_credentials", "create:client_keys"],
+    update: ["update:client_credentials", "update:client_keys"],
+  },
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isEmptyValue(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  return isPlainRecord(value) && Object.keys(value).length === 0;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return (
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameValue(item, b[index]))
+    );
+  }
+  if (isPlainRecord(a) && isPlainRecord(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => key in b && sameValue(a[key], b[key]))
+    );
+  }
+  return false;
+}
+
+/**
+ * Whether `value` changes the stored key field. Sending back the stored value,
+ * or an empty value where nothing is stored, is not a change; nor is a blank
+ * `client_secret`, which keeps the stored one.
+ */
+function changesKeyField(
+  field: ClientKeyField,
+  value: unknown,
+  stored: unknown,
+): boolean {
+  if (value === undefined) return false;
+  if (field === "client_secret") {
+    if (typeof value !== "string" || value.trim() === "") return false;
+    return value.trim() !== stored;
+  }
+  if (isEmptyValue(value) && isEmptyValue(stored)) return false;
+  return !sameValue(value, stored);
+}
+
+/**
+ * The scopes the caller is missing to write the key fields in `body`, or
+ * `undefined` when it may. `body` must hold only the fields the request named,
+ * and `stored` is the client before the write (none on create).
+ */
+export function missingClientKeyWriteScopes(
+  user: unknown,
+  body: Partial<Record<ClientKeyField, unknown>>,
+  stored: Partial<Record<ClientKeyField, unknown>> | undefined,
+  operation: "create" | "update",
+): string[] | undefined {
+  for (const field of CLIENT_KEY_FIELDS) {
+    if (!changesKeyField(field, body[field], stored?.[field])) continue;
+    const scopes = CLIENT_KEY_WRITE_SCOPES[field][operation];
+    if (!tokenHasAnyScope(user, scopes)) return scopes;
+  }
+  return undefined;
+}

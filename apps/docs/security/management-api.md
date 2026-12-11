@@ -55,6 +55,15 @@ As in Auth0, `client_secret`, `encryption_key`, `signing_keys` and `client_authe
 
 `POST /api/v2/clients` always returns the new application with its `client_secret`, so save it then if the caller cannot read keys. A `PATCH` that leaves out `client_secret`, or sends it empty, keeps the stored secret.
 
+Changing these fields needs a key scope too, otherwise the request fails with `403`:
+
+| Field | `PATCH /api/v2/clients/{id}` | `POST /api/v2/clients` |
+| --- | --- | --- |
+| `client_secret`, `encryption_key`, `signing_keys` | `update:client_keys` | `create:client_keys` or `update:client_keys` |
+| `client_authentication_methods` | `update:client_credentials` or `update:client_keys` | `create:client_credentials` or `create:client_keys` |
+
+Sending back the stored value is not a change, so a form that saves the whole application it loaded keeps working. A secret generated on create needs no extra scope.
+
 ## Tenant Isolation
 
 Every Management API request is scoped to a single tenant. The tenant is determined from the request context (domain, token claims, or path). A management token for Tenant A cannot access Tenant B's resources.

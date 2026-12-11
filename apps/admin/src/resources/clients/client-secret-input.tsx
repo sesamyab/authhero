@@ -16,7 +16,7 @@ export function isClientSecretHidden(
 }
 
 export const HIDDEN_SECRET_HELPER_TEXT =
-  "Hidden: reading the client secret requires the read:client_keys permission. Leave blank to keep it, or enter a new secret to replace it.";
+  "Hidden: reading the client secret requires the read:client_keys permission. Leave blank to keep it. Replacing it requires update:client_keys.";
 
 export function ClientSecretInput() {
   const record = useRecordContext();
