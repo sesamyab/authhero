@@ -50,7 +50,8 @@ export async function syncUsers(
           run,
           user,
           mapping,
-          mapping ? existing.get(mapping.user_id) : undefined,
+          // A retry reads the user again: the first try may have blocked it.
+          mapping && !isRetry ? existing.get(mapping.user_id) : undefined,
         );
       } else if (mapping) {
         await deprovisionUser(run, mapping, existing.get(mapping.user_id));
@@ -163,20 +164,47 @@ async function syncUser(
     mapped.blocked,
     known ? mapping?.status : undefined,
   );
-  const changes = {
-    ...changedFields(current, user, mapped),
-    ...(blocked !== undefined ? { blocked } : {}),
+  let recorded = mapping?.status;
+  const record = async (next: ExternalIdStatus | undefined) => {
+    if (next && next !== recorded) {
+      await setStatus(run, current.user_id, next);
+      recorded = next;
+    }
   };
+  // The block is written on its own, before the profile, so a profile change
+  // that fails (an email that is taken) cannot keep a suspended user in.
+  // The sync only lifts the blocks it owns, so a block is recorded as its own
+  // before it is written, and the record is changed after an unblock. A
+  // failed write then leaves a state the next sync can finish.
+  if (blocked === true) {
+    await record(status);
+    await updateProvisionedUser(
+      run.ctx,
+      s,
+      current,
+      { blocked: true },
+      undefined,
+    );
+    run.wrote();
+    state.summary.users_blocked++;
+  } else if (blocked === false) {
+    await updateProvisionedUser(
+      run.ctx,
+      s,
+      current,
+      { blocked: false },
+      undefined,
+    );
+    run.wrote();
+    state.summary.users_unblocked++;
+  }
+  await record(status);
+
+  const changes = changedFields(current, user, mapped);
   if (Object.keys(changes).length > 0) {
     await updateProvisionedUser(run.ctx, s, current, changes, undefined);
     run.wrote();
-    if (blocked === true) state.summary.users_blocked++;
-    else if (blocked === false) state.summary.users_unblocked++;
-    else state.summary.users_updated++;
-  }
-  // After the write: if it fails the next sync does it again.
-  if (status && status !== mapping?.status) {
-    await setStatus(run, current.user_id, status);
+    state.summary.users_updated++;
   }
   if (current.linked_to) {
     addUserError(state, {
@@ -214,6 +242,12 @@ async function deprovisionUser(
   user: User | undefined,
 ): Promise<void> {
   if (!user || mapping.status === "deleted") return;
+  if (user.blocked && mapping.status !== "suspended") {
+    // Blocked by somebody else, who is also the one to lift it.
+    return;
+  }
+  // Recorded before the block, as in syncUser.
+  await setStatus(run, user.user_id, "deleted");
   if (!user.blocked) {
     await updateProvisionedUser(
       run.ctx,
@@ -224,11 +258,7 @@ async function deprovisionUser(
     );
     run.wrote();
     run.state.summary.users_blocked++;
-  } else if (mapping.status !== "suspended") {
-    // Blocked by somebody else, who is also the one to lift it.
-    return;
   }
-  await setStatus(run, user.user_id, "deleted");
 }
 
 async function setStatus(

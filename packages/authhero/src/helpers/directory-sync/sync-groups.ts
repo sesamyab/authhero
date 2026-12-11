@@ -160,6 +160,9 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
         .map((user_id) => ({ op: "remove" as const, user_id })),
     ];
     for (let i = 0; i < changes.length; i += INLINE_MEMBER_CHANGES) {
+      // The first batch always runs, so a large group makes progress. The
+      // group stays unfinished and the next run computes what is left.
+      if (i > 0 && run.exhausted) return false;
       const chunk = changes.slice(i, i + INLINE_MEMBER_CHANGES);
       await updateGroupWithMembers(
         run.ctx,

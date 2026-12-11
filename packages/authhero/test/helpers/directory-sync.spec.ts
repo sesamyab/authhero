@@ -8,6 +8,7 @@ import {
 import { runDirectorySync } from "../../src";
 import { GOOGLE_DEFAULT_MAPPING } from "../../src/helpers/directory-sync/mapping";
 import { newSyncState } from "../../src/helpers/directory-sync/state";
+import { listAllMemberIds } from "../../src/helpers/scim/group-members";
 import { resolveUserPermissionNames } from "../../src/helpers/effective-authorization";
 import { parseJWT } from "../../src/utils/jwt";
 import { GoogleUser, MockGoogle } from "./mock-google";
@@ -351,6 +352,66 @@ describe("directory sync", () => {
       google.users = [person("1", "anna"), person("2", "bo")];
       await sync(server);
       expect(await user(server, "anna")).toMatchObject({ blocked: false });
+    });
+
+    it("blocks a suspended user also when their new email is taken", async () => {
+      google.users = [person("1", "anna"), person("2", "bo")];
+      const server = await setup();
+      await sync(server);
+      google.users = [
+        person("1", "anna", {
+          suspended: true,
+          primaryEmail: "bo@acme.example",
+        }),
+        person("2", "bo"),
+      ];
+      const result = await sync(server);
+      expect(result.last_synchronization_error).toContain(
+        "email_or_username_is_taken",
+      );
+      expect(await user(server, "anna")).toMatchObject({
+        blocked: true,
+        email: "anna@acme.example",
+      });
+      expect(result.last_synchronization_error).toMatch(/^1 user /);
+    });
+
+    it("can still lift its own block after a failed write", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      await sync(server);
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds?.setStatus) throw new Error("no setStatus");
+
+      // The block is recorded first, so a failed record blocks nothing yet.
+      vi.spyOn(externalIds, "setStatus").mockRejectedValueOnce(
+        new Error("database unavailable"),
+      );
+      google.users = [person("1", "anna", { suspended: true })];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: false });
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+      google.users = [person("1", "anna")];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: false });
+
+      // A block is never written before it is recorded as the sync's own.
+      const blockedWhenRecorded: boolean[] = [];
+      const setStatus = externalIds.setStatus.bind(externalIds);
+      vi.spyOn(externalIds, "setStatus").mockImplementation(
+        async (tenant_id, connection_id, user_id, status) => {
+          const before = await server.env.data.users.get(tenant_id, user_id);
+          if (status !== "active") blockedWhenRecorded.push(!!before?.blocked);
+          return setStatus(tenant_id, connection_id, user_id, status);
+        },
+      );
+      google.users = [person("1", "anna", { suspended: true })];
+      await sync(server);
+      google.users = [person("2", "bo")];
+      google.deletedUsers = [person("1", "anna")];
+      await sync(server);
+      expect(blockedWhenRecorded[0]).toBe(false);
     });
 
     it("blocks suspended users also when the mapping leaves it out", async () => {
@@ -899,6 +960,37 @@ describe("directory sync", () => {
           memberships_added: 33,
         },
       });
+    });
+
+    it("stops between batches of members when the budget is used up", async () => {
+      const everybody = Array.from({ length: 101 }, (_, i) =>
+        person(`${i + 1}`, `p${i + 1}`),
+      );
+      google.users = everybody;
+      google.groups = [{ id: "g1", name: "Staff", members: [] }];
+      const server = await setup();
+      await sync(server);
+
+      google.groups = [
+        {
+          id: "g1",
+          name: "Staff",
+          members: everybody.map((it) => member(it.id)),
+        },
+      ];
+      await store(server).update(TENANT, CONNECTION, {
+        next_synchronization_at: "2020-01-01T00:00:00.000Z",
+      });
+      const staff = async () => {
+        const group = (await groups(server)).find((it) => it.name === "Staff");
+        return listAllMemberIds(server.env.data, TENANT, group?.id ?? "");
+      };
+      expect((await run(server, { maxWrites: 1 })).pending).toBe(true);
+      expect(await staff()).toHaveLength(100);
+      for (let runs = 0; runs < 10; runs++) {
+        if (!(await run(server)).pending) break;
+      }
+      expect(await staff()).toHaveLength(101);
     });
 
     it("waits and tries again when Google limits the rate", async () => {
