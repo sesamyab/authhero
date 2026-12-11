@@ -36,6 +36,7 @@ const SENSITIVE_FIELDS = new Set([
   "otp",
   "signing_keys",
   "credentials",
+  "secrets",
   "encryption_key",
   "otp_secret",
   "http_authorization",
@@ -77,6 +78,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   );
 }
 
+// A `[{ name, value }]` secrets list (actions store secrets this way) keeps
+// its names, so an audit event still shows which secrets an entity carries.
+// Any other shape, such as a `{ NAME: value }` map, is replaced whole.
+function redactSecrets(value: unknown): unknown {
+  if (!Array.isArray(value)) return "[REDACTED]";
+  const names: Array<{ name: string }> = [];
+  for (const item of value) {
+    if (!isPlainObject(item) || typeof item.name !== "string") {
+      return "[REDACTED]";
+    }
+    names.push({ name: item.name });
+  }
+  return names;
+}
+
 // Recurses into nested objects: several entities keep their credential one
 // level down (a log stream's `sink.http_authorization`, for example), so a
 // top-level-only sweep would let it through into the audit event.
@@ -94,7 +110,7 @@ function redactSensitiveFields(
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
     if (SENSITIVE_FIELDS.has(key)) {
-      result[key] = "[REDACTED]";
+      result[key] = key === "secrets" ? redactSecrets(value) : "[REDACTED]";
     } else if (
       tailMask &&
       TAIL_MASKED_FIELDS.has(key) &&

@@ -13,7 +13,8 @@ export const SECRET_OPTION_FIELDS = [
 
 export type ConnectionOptions = NonNullable<Connection["options"]>;
 
-const MASK = "••••••••";
+export const SECRET_MASK = "••••••••";
+const MASK = SECRET_MASK;
 // Only reveal a prefix for secrets long enough that four characters don't
 // meaningfully narrow them down — a short hand-written secret would otherwise
 // leak a quarter of itself. The mask is a fixed width regardless of the real
@@ -21,7 +22,7 @@ const MASK = "••••••••";
 const MIN_HINTABLE_LENGTH = 16;
 const HINT_PREFIX_LENGTH = 4;
 
-function secretHint(value: unknown): string | undefined {
+export function secretHint(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length === 0) {
     return undefined;
   }
@@ -120,7 +121,7 @@ export function normalizeSecretWrites(
   return normalized;
 }
 
-function isBlank(value: unknown): boolean {
+export function isBlank(value: unknown): boolean {
   return typeof value === "string" && value.trim() === "";
 }
 

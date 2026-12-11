@@ -102,6 +102,41 @@ export function scopeForms(scope: string): string[] {
   return reversed === scope ? [scope] : [scope, reversed];
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/**
+ * Everything a verified token grants: its `permissions` array plus its `scope`
+ * claim, which may be a space-separated string or an array.
+ */
+export function tokenGrants(payload: unknown): string[] {
+  if (typeof payload !== "object" || payload === null) return [];
+  const permissions =
+    "permissions" in payload ? stringList(payload.permissions) : [];
+  const scope = "scope" in payload ? payload.scope : undefined;
+  const scopes =
+    typeof scope === "string"
+      ? scope.split(" ").filter(Boolean)
+      : stringList(scope);
+  return [...permissions, ...scopes];
+}
+
+/**
+ * Whether a verified token holds any of `scopes`, in either spelling (see
+ * `scopeForms`). This is the check the middleware applies to a route's
+ * `Bearer` scopes; handlers use it on `ctx.var.user` for finer decisions.
+ */
+export function tokenHasAnyScope(
+  payload: unknown,
+  scopes: readonly string[],
+): boolean {
+  const granted = new Set(tokenGrants(payload));
+  return scopes.flatMap(scopeForms).some((scope) => granted.has(scope));
+}
+
 export function createAuthMiddleware(
   app: OpenAPIHono<{ Bindings: Bindings; Variables: Variables }>,
   options: AuthMiddlewareOptions = {},
@@ -350,24 +385,11 @@ export function createAuthMiddleware(
           }
         }
 
-        const permissions = Array.isArray(tokenPayload.permissions)
-          ? tokenPayload.permissions
-          : [];
-        const scopes =
-          typeof tokenPayload.scope === "string"
-            ? tokenPayload.scope.split(" ")
-            : Array.isArray(tokenPayload.scope)
-              ? tokenPayload.scope
-              : [];
-
-        if (requiredPermissions.length) {
-          const acceptedForms = requiredPermissions.flatMap(scopeForms);
-          const hasMatch =
-            acceptedForms.some((scope) => permissions.includes(scope)) ||
-            acceptedForms.some((scope) => scopes.includes(scope));
-          if (!hasMatch) {
-            throw authErrors.insufficientScope(requiredPermissions);
-          }
+        if (
+          requiredPermissions.length &&
+          !tokenHasAnyScope(tokenPayload, requiredPermissions)
+        ) {
+          throw authErrors.insufficientScope(requiredPermissions);
         }
       } catch (error) {
         if (error instanceof HTTPException) {
