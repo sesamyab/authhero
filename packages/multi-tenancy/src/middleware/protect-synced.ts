@@ -293,11 +293,46 @@ async function enforceSyncedLocks(
 }
 
 /**
+ * Settings stored below a connection that belong to the tenant but follow the
+ * connection's lock: the SCIM configuration and its tokens. Creating them is
+ * a POST, so these are matched for every write method.
+ */
+const CONNECTION_SETTINGS_PATH =
+  /\/api\/v2\/connections\/([^/]+)\/scim-configuration(?:\/.*)?$/;
+
+/**
+ * A connection synced from a parent with `override: "none"` allows no changes
+ * in the child, and that extends to its SCIM settings (the admin UI shows
+ * them read-only too). Connections that allow edits, and the tenant's own
+ * connections, are not affected.
+ */
+async function enforceConnectionSettingsLock(
+  ctx: Parameters<typeof getRequestData>[0],
+  tenantId: string,
+  connectionId: string,
+): Promise<void> {
+  if (!isSyncedRowId(connectionId)) return;
+  const row = await readSyncedRow(getRequestData(ctx), tenantId, {
+    type: "connection",
+    id: connectionId,
+  });
+  // A missing connection is the route's 404 to give.
+  if (!row) return;
+  if ((row.override ?? "fields") === "none") {
+    throw new HTTPException(403, {
+      message:
+        "This connection is synced from a parent tenant that allows no changes to it, so its SCIM settings cannot be changed.",
+    });
+  }
+}
+
+/**
  * Creates middleware to protect system resources from modification.
  *
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
- * error if modification is attempted.
+ * error if modification is attempted. Writes to a connection's SCIM settings
+ * (create, update and delete) follow the lock of a connection synced from a parent.
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.
@@ -317,6 +352,21 @@ export function createProtectSyncedMiddleware(): MiddlewareHandler<{
   Variables: ProtectSystemVariables;
 }> {
   return async (ctx, next) => {
+    const settings = ctx.req.path.match(CONNECTION_SETTINGS_PATH);
+    if (
+      settings?.[1] &&
+      ["POST", "PATCH", "PUT", "DELETE"].includes(ctx.req.method)
+    ) {
+      const tenantId =
+        ctx.var.tenant_id ||
+        ctx.req.header("x-tenant-id") ||
+        ctx.req.header("tenant-id");
+      if (tenantId) {
+        await enforceConnectionSettingsLock(ctx, tenantId, settings[1]);
+      }
+      return next();
+    }
+
     // Only check write operations
     if (!["PATCH", "PUT", "DELETE"].includes(ctx.req.method)) {
       return next();
