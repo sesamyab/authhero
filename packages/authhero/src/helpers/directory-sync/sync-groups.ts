@@ -55,10 +55,20 @@ export async function syncGroups(run: SyncRun): Promise<boolean> {
 
   // First, so that the name of a removed group is free.
   const wantedIds = new Set(wanted.map((it) => it.id));
+  const pickedIds = picked && new Set(picked.map((it) => it.id));
   const obsolete = [...byExternalId].filter(([id]) => !wantedIds.has(id));
   for (const [externalId, group] of obsolete) {
     if (run.exhausted) return false;
-    if (!remote.has(externalId) && !(await isGone(run, externalId))) continue;
+    // A deselected group goes in any case. Otherwise only the directory
+    // itself saying the group is gone counts, not a list that misses it.
+    const deselected = pickedIds !== undefined && !pickedIds.has(externalId);
+    if (
+      !deselected &&
+      !remote.has(externalId) &&
+      !(await isGone(run, externalId))
+    ) {
+      continue;
+    }
     // Groups inside it stay, and lose their parent.
     await removeConnectionGroup(s, group);
     run.wrote();
@@ -122,6 +132,7 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
     const wanted = new Set<string>();
     const externalIds: string[] = [];
     let isEveryone = false;
+    let listed = true;
     try {
       await forEachPage(
         run,
@@ -137,10 +148,18 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
         },
       );
     } catch (err) {
-      // Deleted since the groups were listed. The next sync removes it.
+      // Deleted since the groups were listed. The next sync removes it, and
+      // until then its members stay: a part of a list says nothing about
+      // the members that are not in it.
       if (!(err instanceof DirectorySourceError) || err.code !== "not_found") {
         throw err;
       }
+      listed = false;
+    }
+    if (!listed) {
+      run.state.cursor = external_id;
+      await run.heartbeat();
+      continue;
     }
     for (const id of await userIdsOf(run, externalIds)) wanted.add(id);
     if (isEveryone) {

@@ -31,6 +31,9 @@ const MEMBERS_PER_PAGE = 200;
 
 const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 16_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+/** A run that is past its deadline still finishes the request it began. */
+const MIN_REQUEST_TIMEOUT_MS = 1_000;
 /** An access token with less left than this is renewed first. */
 const TOKEN_MARGIN_MS = 60_000;
 
@@ -195,17 +198,40 @@ export function createGoogleDirectory({
     let renewed = false;
     for (let attempt = 1; ; attempt++) {
       const token = await getAccessToken(false);
-      const response = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
-        },
-      }).catch(() => undefined);
+      // The body is read under the same timeout, so a request that stalls
+      // can't keep the run past its deadline.
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        requestTimeout(deadline),
+      );
+      let response: Response | undefined;
+      let body: unknown;
+      try {
+        response = await fetch(url, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        }).catch(() => undefined);
+        body = await response?.json().catch(() => undefined);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (controller.signal.aborted) {
+        // Retried, or the run pauses and the next one goes on from here.
+        if (attempt >= MAX_ATTEMPTS || Date.now() >= deadline) {
+          throw new DirectorySourceError(
+            "unavailable",
+            "The Google Directory API did not answer in time",
+          );
+        }
+        continue;
+      }
 
       if (response?.ok) {
-        const parsed = schema.safeParse(
-          await response.json().catch(() => undefined),
-        );
+        const parsed = schema.safeParse(body);
         if (parsed.success) return parsed.data;
         throw new DirectorySourceError(
           "unexpected",
@@ -213,7 +239,7 @@ export function createGoogleDirectory({
         );
       }
 
-      const error = await readError(response);
+      const error = readError(response, body);
       if (response?.status === 401 && !renewed) {
         renewed = true;
         await getAccessToken(true);
@@ -312,12 +338,23 @@ function toPage<T, U>(
   return { items: items.map(convert), ...(next ? { next } : {}) };
 }
 
+/** The time one request may take: 30 seconds, and never past the deadline. */
+function requestTimeout(deadline: number): number {
+  return Math.max(
+    MIN_REQUEST_TIMEOUT_MS,
+    Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()),
+  );
+}
+
 /** Google's own error text is for the administrator of the connection. */
-async function readError(response: Response | undefined): Promise<{
+function readError(
+  response: Response | undefined,
+  body: unknown,
+): {
   code: "credentials" | "not_found" | "invalid_page_token" | "unexpected";
   message: string;
   retry: boolean;
-}> {
+} {
   if (!response) {
     return {
       code: "unexpected",
@@ -326,9 +363,7 @@ async function readError(response: Response | undefined): Promise<{
     };
   }
   const { status } = response;
-  const parsed = errorSchema.safeParse(
-    await response.json().catch(() => undefined),
-  );
+  const parsed = errorSchema.safeParse(body);
   const details = parsed.success ? parsed.data.error : undefined;
   const reasons = details?.errors?.map((it) => it.reason ?? "") ?? [];
   const message = `The Google Directory API answered ${status}${

@@ -116,7 +116,14 @@ async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
       include_totals: false,
       q: batch.map((id) => `user_id:${escapeLuceneValue(id)}`).join(" OR "),
     });
-    for (const user of found) existing.set(user.user_id, user);
+    // A mapping can outlive its user, whose id may since have gone to a user
+    // of another connection. `syncUser` then goes through
+    // `findFederatedUser`, which removes the mapping and refuses that user.
+    for (const user of found) {
+      if (user.connection === run.s.connection.name) {
+        existing.set(user.user_id, user);
+      }
+    }
   }
   return { mappings, existing };
 }

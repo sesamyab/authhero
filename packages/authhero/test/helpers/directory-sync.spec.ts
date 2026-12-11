@@ -6,6 +6,7 @@ import {
   Group,
 } from "@authhero/adapter-interfaces";
 import { runDirectorySync } from "../../src";
+import { createGoogleDirectory } from "../../src/helpers/directory-sync/google-directory";
 import { GOOGLE_DEFAULT_MAPPING } from "../../src/helpers/directory-sync/mapping";
 import { newSyncState } from "../../src/helpers/directory-sync/state";
 import { listAllMemberIds } from "../../src/helpers/scim/group-members";
@@ -414,6 +415,41 @@ describe("directory sync", () => {
       expect(blockedWhenRecorded[0]).toBe(false);
     });
 
+    it("leaves a user of another connection alone when the id has moved there", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      await sync(server);
+      // Removing a user leaves its mapping, and the id can be taken again.
+      await server.env.data.users.remove(TENANT, userId("anna"));
+      expect(
+        await server.env.data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "1",
+        ),
+      ).toBeTruthy();
+      await server.env.data.users.create(TENANT, {
+        user_id: userId("anna"),
+        email: "anna@acme.example",
+        email_verified: true,
+        name: "Other",
+        provider: "google-apps",
+        connection: "other",
+        is_social: false,
+      });
+
+      google.users = [person("1", "anna", { suspended: true })];
+      const result = await sync(server);
+      expect(result.last_synchronization_error).toContain(
+        "user_id_belongs_to_another_user",
+      );
+      expect(await user(server, "anna")).toMatchObject({
+        connection: "other",
+        name: "Other",
+        blocked: false,
+      });
+    });
+
     it("blocks suspended users also when the mapping leaves it out", async () => {
       google.users = [person("1", "anna", { suspended: true })];
       const server = await setup({
@@ -705,12 +741,15 @@ describe("directory sync", () => {
       ).toEqual(["g2"]);
 
       // The list is empty by mistake; the group itself still answers.
-      vi.stubGlobal("fetch", async (input: URL, init?: RequestInit) => {
-        const url = new URL(input);
-        return url.pathname.endsWith("/groups")
-          ? Response.json({ kind: "admin#directory#groups" })
-          : google.handle(new Request(url, init));
-      });
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          return new URL(request.url).pathname.endsWith("/groups")
+            ? Response.json({ kind: "admin#directory#groups" })
+            : google.handle(request);
+        },
+      );
       await sync(server);
       expect(await groupNames(server)).toEqual(["Beta"]);
     });
@@ -727,6 +766,86 @@ describe("directory sync", () => {
       await store(server).replaceGroups(TENANT, CONNECTION, [{ id: "g2" }]);
       await sync(server);
       expect(await groupNames(server)).toEqual(["Beta"]);
+    });
+
+    it("removes a deselected group also when Google's list misses it", async () => {
+      google.groups = [
+        { id: "g1", name: "Alpha", members: [] },
+        { id: "g2", name: "Beta", members: [] },
+      ];
+      const server = await setup({ synchronize_groups: "selected" });
+      await store(server).addGroups(TENANT, CONNECTION, [
+        { id: "g1" },
+        { id: "g2" },
+      ]);
+      await sync(server);
+      await store(server).removeGroups(TENANT, CONNECTION, ["g1"]);
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          return new URL(request.url).pathname.endsWith("/groups")
+            ? Response.json({ kind: "admin#directory#groups" })
+            : google.handle(request);
+        },
+      );
+      await sync(server);
+      expect(await groupNames(server)).toEqual(["Beta"]);
+    });
+
+    it("keeps the members when a group's member list fails halfway", async () => {
+      google.pageSize = 1;
+      google.users = [person("1", "anna"), person("2", "bo")];
+      google.groups = [
+        { id: "g1", name: "Alpha", members: [member("1"), member("2")] },
+      ];
+      const server = await setup();
+      await sync(server);
+      const both = [userId("anna"), userId("bo")].sort();
+      expect(await members(server, "Alpha")).toEqual(both);
+
+      // The group is deleted after the first page of its members.
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          return url.pathname.endsWith("/members") &&
+            url.searchParams.has("pageToken")
+            ? Response.json(
+                {
+                  error: {
+                    message: "Resource Not Found: groupKey",
+                    errors: [{ reason: "notFound" }],
+                  },
+                },
+                { status: 404 },
+              )
+            : google.handle(request);
+        },
+      );
+      await sync(server);
+      expect(await members(server, "Alpha")).toEqual(both);
+    });
+
+    it("refuses to run without the adapter methods it needs", async () => {
+      google.users = [person("1", "anna")];
+      google.groups = [{ id: "g1", name: "Alpha", members: [member("1")] }];
+      const server = await setup();
+      await sync(server);
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds) throw new Error("no scimExternalIds");
+      externalIds.listByConnection = undefined;
+
+      google.groups = [{ id: "g1", name: "Alpha", members: [] }];
+      const result = await sync(server);
+      expect(result).toMatchObject({
+        last_synchronization_status: "failed",
+        last_synchronization_error: expect.stringContaining(
+          "scimExternalIds.listByConnection",
+        ),
+      });
+      expect(await members(server, "Alpha")).toEqual([userId("anna")]);
     });
 
     it("leaves groups as they are when groups are turned off", async () => {
@@ -1047,6 +1166,28 @@ describe("directory sync", () => {
       expect(result.last_synchronization_status).toBe("failed");
       expect(result.last_synchronization_error).toContain("503");
       expect(await logs(server, "directory_sync_started")).toHaveLength(1);
+    });
+
+    it("gives up on a request that doesn't answer", async () => {
+      vi.stubGlobal(
+        "fetch",
+        (_input: URL, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
+      );
+      const source = createGoogleDirectory({
+        options: {},
+        getAccessToken: async () => "token",
+        deadline: Date.now(),
+      });
+      const started = Date.now();
+      await expect(source.listUsers({})).rejects.toMatchObject({
+        code: "unavailable",
+      });
+      expect(Date.now() - started).toBeLessThan(5_000);
     });
 
     it("starts the users again when a page token has expired", async () => {

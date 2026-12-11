@@ -30,6 +30,16 @@ const MAX_STALLS = 6;
 const MAX_RESTARTS = 5;
 
 /**
+ * Optional in the adapter interface, but without them the sync would take
+ * every user for unknown, and remove all members of the synced groups.
+ */
+const SYNC_EXTERNAL_ID_METHODS = [
+  "listByExternalIds",
+  "listByConnection",
+  "setStatus",
+] as const;
+
+/**
  * `idle`: nothing to do, or another process does it; `paused`: the rest is
  * for the next run; `finished`: completed or failed.
  */
@@ -110,12 +120,17 @@ export async function runConnectionSync(
   };
 
   try {
-    const problem = connection
-      ? directoryRequirementError(connection, {
-          synchronize_groups: provisioning.synchronize_groups,
-          sync: true,
-        })
-      : "The connection does not exist";
+    const missing = SYNC_EXTERNAL_ID_METHODS.find(
+      (method) => !scimExternalIds[method],
+    );
+    const problem = missing
+      ? `The database adapter does not support directory sync: scimExternalIds.${missing} is missing`
+      : connection
+        ? directoryRequirementError(connection, {
+            synchronize_groups: provisioning.synchronize_groups,
+            sync: true,
+          })
+        : "The connection does not exist";
     if (!connection || problem) {
       await finish("failed", problem);
       return "finished";
