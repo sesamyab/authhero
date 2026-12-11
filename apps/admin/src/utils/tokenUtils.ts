@@ -164,6 +164,35 @@ async function getNonOrgAccessToken(
   }
 }
 
+const CLIENT_CREDENTIALS_SCOPE =
+  "read:users update:users create:users delete:users read:user_idp_tokens " +
+  "read:clients update:clients create:clients delete:clients " +
+  "read:connections update:connections create:connections delete:connections " +
+  "read:resource_servers update:resource_servers create:resource_servers delete:resource_servers " +
+  "read:rules update:rules create:rules delete:rules " +
+  "read:email_templates update:email_templates " +
+  "read:tenant_settings update:tenant_settings " +
+  "read:logs read:stats read:branding update:branding read:forms";
+
+// Lets the client details show the client secret. Requested separately: the
+// token endpoint refuses the whole request (403) when the client's grant
+// lacks a requested scope, and the admin works without this one.
+const CLIENT_KEYS_SCOPE = "read:client_keys";
+
+async function requestClientCredentialsToken(
+  domain: string,
+  body: Record<string, string>,
+): Promise<Response> {
+  return fetch(`https://proxy.authhe.ro/oauth/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Auth0-Domain": domain,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 async function fetchTokenWithClientCredentials(
   domain: string,
   clientId: string,
@@ -176,15 +205,7 @@ async function fetchTokenWithClientCredentials(
     client_secret: clientSecret,
     // Use the management API audience for cross-tenant operations
     audience: "urn:authhero:management",
-    scope:
-      "read:users update:users create:users delete:users read:user_idp_tokens " +
-      "read:clients update:clients create:clients delete:clients " +
-      "read:connections update:connections create:connections delete:connections " +
-      "read:resource_servers update:resource_servers create:resource_servers delete:resource_servers " +
-      "read:rules update:rules create:rules delete:rules " +
-      "read:email_templates update:email_templates " +
-      "read:tenant_settings update:tenant_settings " +
-      "read:logs read:stats read:branding update:branding read:forms",
+    scope: `${CLIENT_CREDENTIALS_SCOPE} ${CLIENT_KEYS_SCOPE}`,
   };
 
   // Add organization if specified - this will include org_id in the token
@@ -193,14 +214,13 @@ async function fetchTokenWithClientCredentials(
     body.organization = organizationId.toLowerCase();
   }
 
-  const response = await fetch(`https://proxy.authhe.ro/oauth/token`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Auth0-Domain": domain,
-    },
-    body: JSON.stringify(body),
-  });
+  let response = await requestClientCredentialsToken(domain, body);
+  if (response.status === 403) {
+    response = await requestClientCredentialsToken(domain, {
+      ...body,
+      scope: CLIENT_CREDENTIALS_SCOPE,
+    });
+  }
 
   if (!response.ok) {
     throw new Error("Failed to fetch token with client credentials");

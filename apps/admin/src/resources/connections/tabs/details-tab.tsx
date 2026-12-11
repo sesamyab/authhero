@@ -213,7 +213,10 @@ export function DetailsTab() {
   return (
     <>
       <TextInput source="id" readOnly />
-      <TextInput source="name" />
+      <TextInput
+        source="name"
+        readOnly={["samlp", "oidc", "okta", "oauth2"].includes(strategy ?? "")}
+      />
       <TextInput source="strategy" readOnly />
       <TextInput
         source="display_name"
@@ -265,8 +268,8 @@ export function DetailsTab() {
         <>
           <TextInput
             source="options.realms"
-            label="Tenant ID"
-            helperText="Azure AD tenant GUID, 'organizations', or 'common'"
+            label="Realms"
+            helperText="Recommended: the directory (tenant) ID or a domain verified in the directory, e.g. contoso.com. Only then can a sign-in find an existing user of this connection by email. Left empty, 'organizations' or 'common': any work account can sign in, users are matched by their Microsoft ID only, and emails are stored as unverified."
           />
           <TextInput
             source="options.scope"

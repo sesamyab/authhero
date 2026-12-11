@@ -9,7 +9,7 @@ type HookCodeBody = {
   id: string;
   tenant_id: string;
   code: string;
-  secrets?: Record<string, string>;
+  secrets?: Array<{ name: string; value?: string }>;
   created_at: string;
   updated_at: string;
   deploymentStatus?: "deployed" | "failed" | "not_required";
@@ -69,9 +69,10 @@ describe("management-api hook-code", () => {
       expect(body).toMatchObject({
         tenant_id: "tenantId",
         code: "export default async function () {}",
-        secrets: { API_KEY: "secret" },
+        secrets: [{ name: "API_KEY" }],
         deploymentStatus: "not_required",
       });
+      expect(JSON.stringify(body)).not.toContain('"secret"');
       expect(body.id).toEqual(expect.any(String));
       expect(body.created_at).toEqual(expect.any(String));
       expect(body.updated_at).toEqual(expect.any(String));
@@ -79,6 +80,7 @@ describe("management-api hook-code", () => {
 
       const stored = await env.data.hookCode.get("tenantId", body.id);
       expect(stored?.code).toBe("export default async function () {}");
+      expect(stored?.secrets).toEqual({ API_KEY: "secret" });
     });
 
     it("deploys through the code executor and reports deployed", async () => {
@@ -163,8 +165,9 @@ describe("management-api hook-code", () => {
         id: created.id,
         tenant_id: "tenantId",
         code: "export default async function () {}",
-        secrets: { TOKEN: "abc" },
+        secrets: [{ name: "TOKEN" }],
       });
+      expect(JSON.stringify(body)).not.toContain("abc");
     });
 
     it("returns 404 for an unknown id", async () => {
@@ -225,7 +228,7 @@ describe("management-api hook-code", () => {
       expect(body).toMatchObject({
         id: created.id,
         code: "v2",
-        secrets: { A: "2" },
+        secrets: [{ name: "A" }],
         deploymentStatus: "deployed",
       });
       expect(deployCalls).toEqual([{ id: created.id, code: "v2" }]);
@@ -233,6 +236,142 @@ describe("management-api hook-code", () => {
       const stored = await env.data.hookCode.get("tenantId", created.id);
       expect(stored?.code).toBe("v2");
       expect(stored?.secrets).toEqual({ A: "2" });
+    });
+
+    it("keeps a named secret sent without a value and removes the ones left out", async () => {
+      const { env, managementClient, token } = await setup();
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { KEEP: "kept-value", DROP: "dropped-value" },
+      });
+
+      const response = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: {
+            code: "v2",
+            secrets: [{ name: "KEEP" }, { name: "NEW", value: "new-value" }],
+          },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as HookCodeBody;
+      expect(body.secrets).toEqual([{ name: "KEEP" }, { name: "NEW" }]);
+      expect(JSON.stringify(body)).not.toContain("-value");
+
+      const stored = await env.data.hookCode.get("tenantId", created.id);
+      expect(stored?.secrets).toEqual({
+        KEEP: "kept-value",
+        NEW: "new-value",
+      });
+    });
+
+    it("keeps every stored secret when the write leaves secrets out", async () => {
+      const { env, managementClient, token } = await setup();
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { A: "1", B: "2" },
+      });
+
+      const response = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: { code: "v2" },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(200);
+      const stored = await env.data.hookCode.get("tenantId", created.id);
+      expect(stored?.secrets).toEqual({ A: "1", B: "2" });
+    });
+
+    it("returns 400 for a named secret without a value and nothing stored", async () => {
+      const { env, managementClient, token } = await setup();
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { A: "1" },
+      });
+
+      const response = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: { code: "v2", secrets: [{ name: "UNKNOWN" }] },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(400);
+      const stored = await env.data.hookCode.get("tenantId", created.id);
+      expect(stored?.code).toBe("v1");
+      expect(stored?.secrets).toEqual({ A: "1" });
+    });
+
+    it("does not resolve a secret name to an inherited property", async () => {
+      const { env, managementClient, token } = await setup();
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { A: "1" },
+      });
+
+      for (const name of ["toString", "constructor", "__proto__"]) {
+        const response = await managementClient["hook-code"][":id"].$put(
+          {
+            param: { id: created.id },
+            json: { code: "v2", secrets: [{ name }] },
+            header: { "tenant-id": "tenantId" },
+          },
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+        expect(response.status).toBe(400);
+      }
+
+      const reserved = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: { code: "v2", secrets: [{ name: "__proto__", value: "x" }] },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      expect(reserved.status).toBe(400);
+
+      const stored = await env.data.hookCode.get("tenantId", created.id);
+      expect(stored?.code).toBe("v1");
+      expect(stored?.secrets).toEqual({ A: "1" });
+    });
+
+    it("leaves secret values out of the audit events", async () => {
+      const { env, managementClient, token } = await setup({ outbox: true });
+      const created = await env.data.hookCode.create("tenantId", {
+        code: "v1",
+        secrets: { A: "stored-secret-value" },
+      });
+      const events: unknown[] = [];
+      const outbox = env.data.outbox!;
+      const originalCreate = outbox.create.bind(outbox);
+      outbox.create = async (tenantId, event) => {
+        events.push(event);
+        return originalCreate(tenantId, event);
+      };
+
+      const response = await managementClient["hook-code"][":id"].$put(
+        {
+          param: { id: created.id },
+          json: { code: "v2", secrets: { A: "sent-secret-value" } },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(200);
+      expect(events.length).toBeGreaterThan(0);
+      expect(JSON.stringify(events)).not.toContain("secret-value");
     });
 
     it("returns 404 for an unknown id", async () => {

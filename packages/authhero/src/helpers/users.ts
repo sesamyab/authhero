@@ -1,6 +1,7 @@
 import {
   Address,
   ConnectionSelfService,
+  LogTypes,
   User,
   UserDataAdapter,
   escapeLuceneValue,
@@ -9,9 +10,14 @@ import { isUntrustedSelfServiceEmail } from "./self-service-connections";
 import { EnrichedClient } from "./client";
 import { Context } from "hono";
 import { Bindings, Variables } from "../types";
-import { userIdGenerate } from "../utils/user-id";
+import { providerUserId, userIdGenerate } from "../utils/user-id";
+import {
+  matchesWithinConnection,
+  userIdIncludesConnection,
+} from "./federated-user-id";
 import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 import { JSONHTTPException } from "../errors/json-http-exception";
+import { logMessage } from "./logging";
 import { normalizeEmail } from "../utils/email";
 import {
   DatabaseConnectionScope,
@@ -110,6 +116,12 @@ interface GetUserByProviderParams {
    * `resolveDatabaseConnectionScope`; `undefined` keeps the unscoped lookup.
    */
   connection?: DatabaseConnectionScope;
+  /**
+   * Only match users whose stored `connection` is exactly this name. Used for
+   * providers that several connections share and whose users belong to one
+   * connection only (`oidc`, `okta`, `oauth2`).
+   */
+  connectionName?: string;
 }
 
 export async function getUserByProvider({
@@ -118,6 +130,7 @@ export async function getUserByProvider({
   username,
   provider,
   connection,
+  connectionName,
 }: GetUserByProviderParams): Promise<User | null> {
   let userIdQuery: string;
 
@@ -141,11 +154,15 @@ export async function getUserByProvider({
     q: `${userIdQuery} provider:${escapeLuceneValue(provider)}`,
   });
 
+  const inConnection =
+    connectionName === undefined
+      ? users
+      : users.filter((user) => user.connection === connectionName);
   const matches = connection
-    ? users
+    ? inConnection
         .filter((user) => isUserInConnectionScope(user, connection))
         .sort(compareByConnectionScope(connection))
-    : users;
+    : inConnection;
 
   if (!connection && matches.length > 1) {
     console.error("More than one user found for same username and provider");
@@ -935,6 +952,17 @@ interface GetOrCreateUserByProviderParams {
    * asserted, so email-based linking never acts on it.
    */
   selfService?: ConnectionSelfService | null;
+  /**
+   * `false` matches an existing user by `userId` only, never by email or
+   * username. Defaults to `true`.
+   */
+  matchByIdentifier?: boolean;
+  /**
+   * The connection doesn't vouch for the email it asserts: it is stored with
+   * `email_verified: false`, an existing user's `email_verified` is cleared,
+   * and a linked primary's is left as it is.
+   */
+  emailUntrusted?: boolean;
   userId?: string;
   profileData?: Record<string, unknown>;
   ip?: string;
@@ -964,6 +992,8 @@ export async function getOrCreateUserByProvider(
     ip = "",
     set_user_root_attributes,
     selfService,
+    matchByIdentifier = true,
+    emailUntrusted = false,
   } = params;
 
   // Normalized once, before the lookup, because this function both reads and
@@ -987,14 +1017,15 @@ export async function getOrCreateUserByProvider(
   // Self-Service SSO guard: whoever configured the identity provider controls
   // what it asserts, so outside the connection's verified domains its
   // `email_verified` is never trusted.
-  const untrustedEmail = isUntrustedSelfServiceEmail(selfService, username);
+  const untrustedEmail =
+    emailUntrusted || isUntrustedSelfServiceEmail(selfService, username);
 
   // When the caller passes the upstream subject (social/enterprise callback,
   // refresh-token migration) the user id is deterministic, and it is the
   // stable identity: the stored email can drift from the IdP's (a user or
   // admin edit, an import, an IdP-side rename). Look up by id first and only
   // fall back to email + provider for older rows whose id isn't `provider|sub`.
-  const expectedUserId = userId ? `${provider}|${userId}` : undefined;
+  const expectedUserId = userId ? providerUserId(provider, userId) : undefined;
   // Database users of several connections share one provider, so their
   // identifier lookup is scoped to the target connection (#1702). Other
   // providers identify one connection already.
@@ -1011,15 +1042,49 @@ export async function getOrCreateUserByProvider(
   // the same email. The fallback exists for rows from before ids were
   // provider|sub, which samlp never had: match the asserted subject only.
   const exactIdOnly = provider === "samlp" && expectedUserId !== undefined;
+  // oidc, okta and oauth2 connections share their provider too, and their
+  // subject (`{connection}|{sub}`, see buildFederatedSubject) includes the
+  // connection, as in Auth0. Their users belong to one connection, so every
+  // match below must be a user of this connection. Users created before the
+  // connection was part of the id keep their `{provider}|{sub}` id. waad
+  // users belong to one connection as well, with `waad|{sub}` ids.
+  const withinConnection =
+    provider !== "samlp" && matchesWithinConnection(provider);
+  // A raw subject that itself starts with `{connection}|` has no older id of
+  // its own: `{provider}|{subject}` would be another subject's current id.
+  const rawSubject =
+    withinConnection &&
+    userIdIncludesConnection(provider) &&
+    userId?.startsWith(`${connection}|`)
+      ? userId.slice(connection.length + 1)
+      : undefined;
+  const legacyUserId =
+    rawSubject !== undefined && !rawSubject.startsWith(`${connection}|`)
+      ? providerUserId(provider, rawSubject)
+      : undefined;
+  const isOwnConnection = (user: User | null): user is User =>
+    !!user && (!withinConnection || user.connection === connection);
   const findExistingIdentity = async (): Promise<User | null> => {
     if (expectedUserId) {
       const byId = await ctx.env.data.users.get(
         client.tenant.id,
         expectedUserId,
       );
-      if (byId || exactIdOnly) {
+      if (isOwnConnection(byId) || exactIdOnly) {
         return byId;
       }
+    }
+    if (legacyUserId) {
+      const byLegacyId = await ctx.env.data.users.get(
+        client.tenant.id,
+        legacyUserId,
+      );
+      if (isOwnConnection(byLegacyId)) {
+        return byLegacyId;
+      }
+    }
+    if (!matchByIdentifier) {
+      return null;
     }
     return getUserByProvider({
       userAdapter: ctx.env.data.users,
@@ -1027,6 +1092,7 @@ export async function getOrCreateUserByProvider(
       username,
       provider,
       connection: connectionScope,
+      connectionName: withinConnection ? connection : undefined,
     });
   };
 
@@ -1039,7 +1105,7 @@ export async function getOrCreateUserByProvider(
 
   if (!user) {
     const userData = {
-      user_id: expectedUserId ?? `${provider}|${userIdGenerate()}`,
+      user_id: expectedUserId ?? providerUserId(provider, userIdGenerate()),
       email:
         connection !== "sms" && username.includes("@") ? username : undefined,
       phone_number: connection === "sms" ? username : rootAttrs.phone_number,
@@ -1084,6 +1150,44 @@ export async function getOrCreateUserByProvider(
       }
       identity = await findExistingIdentity();
       if (!identity) {
+        if (withinConnection || exactIdOnly) {
+          // The id, email or username is taken by a user of another
+          // connection, which this login does not sign in to. Answer like
+          // other refused logins (back to the login page) rather than with a
+          // bare conflict, and tell the administrator which user it is.
+          const existing =
+            (expectedUserId
+              ? await ctx.env.data.users.get(client.tenant.id, expectedUserId)
+              : null) ??
+            (await getUserByProvider({
+              userAdapter: ctx.env.data.users,
+              tenant_id: client.tenant.id,
+              username,
+              provider,
+            }));
+          const holder = existing
+            ? `user ${existing.user_id} of connection ${existing.connection || "(none)"}`
+            : `a user of another connection`;
+          logMessage(ctx, client.tenant.id, {
+            type: LogTypes.FAILED_LOGIN,
+            description: matchByIdentifier
+              ? `Sign-in through ${connection} refused: ${holder} has the same id, email or username. To allow it, create the ${connection} user without that email and link it to that user.`
+              : `Sign-in through ${connection} refused: ${holder} has the same id, email or username, and ${connection} matches users by id only. To allow it, set the connection's Realms to its directory, or create the ${connection} user without that email and link it to that user.`,
+            connection,
+            strategy: provider,
+            details: {
+              connection,
+              user_id: userData.user_id,
+              existing_user_id: existing?.user_id,
+              existing_connection: existing?.connection,
+            },
+          });
+          throw new JSONHTTPException(400, {
+            error: "access_denied",
+            error_description:
+              "You cannot sign in with this account. Contact the administrator.",
+          });
+        }
         throw err;
       }
       user = await resolveIdentity(identity);
@@ -1093,10 +1197,13 @@ export async function getOrCreateUserByProvider(
   }
 
   const syncRootAttributes = effectiveMode === "on_each_login";
-  // A self-service secondary authenticates its linked primary, but the
-  // primary's verification belongs to a different identity.
+  // A self-service secondary, or one whose connection doesn't vouch for its
+  // email, authenticates its linked primary, but the primary's verification
+  // belongs to a different identity.
   const preservePrimaryVerification =
-    !!selfService && !!identity && identity.user_id !== user.user_id;
+    (!!selfService || emailUntrusted) &&
+    !!identity &&
+    identity.user_id !== user.user_id;
   const clearEmailVerification =
     !preservePrimaryVerification &&
     (untrustedEmail || isUntrustedSelfServiceEmail(selfService, user.email));

@@ -396,6 +396,47 @@ describe("getOrganizationToken", () => {
     });
   });
 
+  it("asks for read:client_keys so the client secret can be shown", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ access_token: "cc-token" }), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getOrganizationToken(clientCredentialsConfig, "acme");
+    const scopes = JSON.parse(fetchMock.mock.calls[0]![1].body).scope.split(
+      " ",
+    );
+    expect(scopes).toContain("read:clients");
+    expect(scopes).toContain("read:client_keys");
+  });
+
+  it("retries without read:client_keys when the grant lacks it", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "access_denied" }), {
+          status: 403,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: "cc-token" }), {
+          status: 200,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      getOrganizationToken(clientCredentialsConfig, "acme"),
+    ).resolves.toBe("cc-token");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retry = JSON.parse(fetchMock.mock.calls[1]![1].body);
+    expect(retry.scope.split(" ")).not.toContain("read:client_keys");
+    expect(retry.scope.split(" ")).toContain("read:clients");
+    expect(retry.organization).toBe("acme");
+  });
+
   it("surfaces a failed client-credentials exchange", async () => {
     vi.stubGlobal(
       "fetch",

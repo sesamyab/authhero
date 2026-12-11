@@ -101,7 +101,7 @@ export const BUILTIN_STRATEGIES: Record<string, StrategyHandler> = {
   [Strategy.OIDC]: oidc,
   [Strategy.OAUTH2]: oauth2,
   // Okta enterprise connections are OIDC under the hood; aliasing the OIDC
-  // handler keeps the wire-level `okta|<sub>` user_id prefix that Auth0 emits.
+  // handler keeps the `okta|` user_id prefix.
   [Strategy.OKTA]: oidc,
   [Strategy.SAMLP]: samlp,
 };
@@ -127,8 +127,8 @@ export function getStrategy(
 
 // Enterprise strategies (used for classifying the auth session, not for
 // provider-prefix resolution — Auth0 prefixes user_ids with the strategy
-// name regardless of social/enterprise; the connection name is embedded
-// in the id body for samlp: samlp|<connection>|<nameid>).
+// name regardless of social/enterprise; for samlp, oidc, okta and oauth2 the
+// connection name is part of the id body, see helpers/federated-user-id.ts).
 export const ENTERPRISE_STRATEGIES = new Set<string>([
   Strategy.OIDC,
   Strategy.SAMLP,
@@ -141,7 +141,9 @@ export const ENTERPRISE_STRATEGIES = new Set<string>([
 // Get provider name from a connection (Auth0 compatible).
 // Auth0 always prefixes user_ids with the strategy name:
 //   windowslive|<sub>, waad|<oid>, samlp|<conn>|<nameid>, oidc|<conn>|<sub>.
-export function getProviderFromConnection(connection: Connection): string {
+export function getProviderFromConnection(
+  connection: Pick<Connection, "strategy">,
+): string {
   return connection.strategy;
 }
 

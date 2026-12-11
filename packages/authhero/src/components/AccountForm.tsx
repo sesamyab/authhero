@@ -12,6 +12,7 @@ import Card, {
 import Button from "./ui/button";
 import AppLogo from "./AppLogo";
 import ErrorMessage from "./ErrorMessage";
+import { userIdParse } from "../utils/user-id";
 
 export interface AccountFormProps {
   error?: string;
@@ -101,7 +102,7 @@ const AccountForm: FC<AccountFormProps> = ({
   // Get linked identities - exclude the primary identity
   // Handle both formats: "provider|user_id" and "user_id"
   const primaryUserId = user.user_id.includes("|")
-    ? user.user_id.split("|")[1]
+    ? userIdParse(user.user_id)
     : user.user_id;
 
   const linkedIdentities =
