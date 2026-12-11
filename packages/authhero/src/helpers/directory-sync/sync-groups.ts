@@ -53,12 +53,17 @@ export async function syncGroups(run: SyncRun): Promise<boolean> {
     ),
   );
 
+  // Reading the groups can take the whole budget. The first write still runs,
+  // so that every attempt makes progress.
+  let progressed = false;
+  const stop = () => progressed && run.exhausted;
+
   // First, so that the name of a removed group is free.
   const wantedIds = new Set(wanted.map((it) => it.id));
   const pickedIds = picked && new Set(picked.map((it) => it.id));
   const obsolete = [...byExternalId].filter(([id]) => !wantedIds.has(id));
   for (const [externalId, group] of obsolete) {
-    if (run.exhausted) return false;
+    if (stop()) return false;
     // A deselected group goes in any case. Otherwise only the directory
     // itself saying the group is gone counts, not a list that misses it.
     const deselected = pickedIds !== undefined && !pickedIds.has(externalId);
@@ -70,10 +75,11 @@ export async function syncGroups(run: SyncRun): Promise<boolean> {
       continue;
     }
     // Groups inside it stay, and lose their parent.
+    await run.heartbeat();
     await removeConnectionGroup(s, group);
     run.wrote();
+    progressed = true;
     run.state.summary.groups_removed++;
-    await run.heartbeat();
   }
   for (const { id } of picked ?? []) {
     if (remote.has(id) || !(await isGone(run, id))) continue;
@@ -89,11 +95,13 @@ export async function syncGroups(run: SyncRun): Promise<boolean> {
   while (todo.length > 0) {
     const taken: DirectoryGroup[] = [];
     for (const group of todo) {
-      if (run.exhausted) return false;
-      if (!(await writeGroup(run, s, group, byExternalId.get(group.id)))) {
+      if (stop()) return false;
+      await run.heartbeat();
+      if (await writeGroup(run, s, group, byExternalId.get(group.id))) {
+        progressed = true;
+      } else {
         taken.push(group);
       }
-      await run.heartbeat();
     }
     if (taken.length === todo.length) {
       for (const { name } of taken) {
@@ -183,6 +191,7 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
       // group stays unfinished and the next run computes what is left.
       if (i > 0 && run.exhausted) return false;
       const chunk = changes.slice(i, i + INLINE_MEMBER_CHANGES);
+      await run.heartbeat();
       await updateGroupWithMembers(
         run.ctx,
         s,
@@ -197,7 +206,6 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
       const added = chunk.filter((it) => it.op === "add").length;
       run.state.summary.memberships_added += added;
       run.state.summary.memberships_removed += chunk.length - added;
-      await run.heartbeat();
     }
     run.state.cursor = external_id;
     await run.heartbeat();

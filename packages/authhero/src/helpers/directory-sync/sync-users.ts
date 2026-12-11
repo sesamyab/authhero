@@ -44,6 +44,8 @@ export async function syncUsers(
   const conflicts: DirectoryUser[] = [];
   const syncOne = async (user: DirectoryUser, isRetry: boolean) => {
     const mapping = mappings.get(user.id);
+    // Before the writes, see `heartbeat`.
+    await run.heartbeat();
     try {
       if (user.in_scope) {
         await syncUser(
@@ -85,6 +87,7 @@ export async function syncDeletedUsers(
     if (run.exhausted) return false;
     const mapping = mappings.get(user.id);
     if (!mapping) continue;
+    await run.heartbeat();
     try {
       await deprovisionUser(run, mapping, existing.get(mapping.user_id));
     } catch (err) {
@@ -145,19 +148,30 @@ async function syncUser(
   const current = known ?? (await findFederatedUser(s.data, identity));
 
   if (!current) {
-    await createProvisionedUser(
-      s,
-      newUserFields(identity.user_id, user, mapped),
-      undefined,
-    );
-    run.wrote();
-    state.summary.users_created++;
+    // Claimed first, with its block, so that a user that is created is never
+    // without them, and another identity can't take it meanwhile.
     await rememberFederatedUser(
       s.data,
       identity,
       identity.user_id,
       mapped.blocked ? "suspended" : "active",
     );
+    try {
+      await createProvisionedUser(
+        s,
+        newUserFields(identity.user_id, user, mapped),
+        undefined,
+      );
+    } catch (err) {
+      await s.data.scimExternalIds.remove(
+        s.tenant_id,
+        s.connection_id,
+        identity.user_id,
+      );
+      throw err;
+    }
+    run.wrote();
+    state.summary.users_created++;
     return;
   }
 

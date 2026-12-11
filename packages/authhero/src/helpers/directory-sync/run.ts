@@ -83,7 +83,12 @@ export class SyncRun {
     this.savedAt = now;
   }
 
-  /** Keep the lease during a long step. */
+  /**
+   * Keep the lease during a long step. Called before every write too: the
+   * write then starts with the lease confirmed and at least
+   * `LEASE_MS - HEARTBEAT_MS` left, so a run that has lost it (a slow answer
+   * from the directory) stops with {@link LeaseLostError} instead.
+   */
   async heartbeat(): Promise<void> {
     if (Date.now() - this.savedAt > HEARTBEAT_MS) await this.save();
   }

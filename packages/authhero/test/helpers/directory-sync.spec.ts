@@ -13,6 +13,7 @@ import { listAllMemberIds } from "../../src/helpers/scim/group-members";
 import { resolveUserPermissionNames } from "../../src/helpers/effective-authorization";
 import { parseJWT } from "../../src/utils/jwt";
 import { GoogleUser, MockGoogle } from "./mock-google";
+import { getAdminToken } from "./token";
 import { TestServer, getTestServer } from "./test-server";
 
 const TENANT = "tenantId";
@@ -471,6 +472,58 @@ describe("directory sync", () => {
         await sync(server);
         expect(await user(server, "anna")).toMatchObject({ blocked: true });
       }
+    });
+
+    it("keeps an administrator's block that came after the sync's own", async () => {
+      google.users = [person("1", "anna", { suspended: true })];
+      const server = await setup();
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+
+      const response = await server.managementApp.request(
+        `/users/${encodeURIComponent(userId("anna"))}`,
+        {
+          method: "PATCH",
+          headers: {
+            authorization: `Bearer ${await getAdminToken()}`,
+            "tenant-id": TENANT,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ blocked: true }),
+        },
+        server.env,
+      );
+      expect(response.status).toBe(200);
+
+      google.users = [person("1", "anna")];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+    });
+
+    it("records a new user's block before the user exists", async () => {
+      const server = await setup();
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds) throw new Error("no scimExternalIds");
+      const create = externalIds.create.bind(externalIds);
+      const claims: { existed: boolean; status?: string }[] = [];
+      vi.spyOn(externalIds, "create").mockImplementation(
+        async (tenant_id, insert) => {
+          const existing = await server.env.data.users.get(
+            tenant_id,
+            insert.user_id,
+          );
+          claims.push({ existed: !!existing, status: insert.status });
+          return create(tenant_id, insert);
+        },
+      );
+      google.users = [person("1", "anna", { suspended: true })];
+      await sync(server);
+      expect(claims).toEqual([{ existed: false, status: "suspended" }]);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+
+      google.users = [person("1", "anna")];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: false });
     });
 
     it("blocks deleted and moved users, but not those that are only missing", async () => {
@@ -1166,6 +1219,61 @@ describe("directory sync", () => {
       expect(result.last_synchronization_status).toBe("failed");
       expect(result.last_synchronization_error).toContain("503");
       expect(await logs(server, "directory_sync_started")).toHaveLength(1);
+    });
+
+    it("writes nothing after another run has taken over the lease", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      let tookOver = false;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          if (!tookOver && new URL(request.url).pathname.endsWith("/users")) {
+            // The answer is so slow that the lease expires, and another run
+            // takes over.
+            tookOver = true;
+            vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+            const claimed = await store(server).claim(TENANT, CONNECTION, {
+              token: "other-run",
+              now: new Date(Date.now()).toISOString(),
+              expires_at: new Date(Date.now() + 60_000).toISOString(),
+            });
+            expect(claimed).toBeTruthy();
+          }
+          return google.handle(request);
+        },
+      );
+      // A budget longer than the lease, so only the lease stops the run.
+      await run(server, { budgetMs: 10 * 60 * 1000 });
+      expect(tookOver).toBe(true);
+      expect(await user(server, "anna")).toBeNull();
+    });
+
+    it("finishes the groups also when reading them takes the whole budget", async () => {
+      google.pageSize = 1;
+      google.groups = ["Alpha", "Beta", "Gamma"].map((name, i) => ({
+        id: `g${i}`,
+        name,
+        members: [],
+      }));
+      const server = await setup();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          // Every page of groups takes longer than a run may.
+          if (new URL(request.url).pathname.endsWith("/groups")) {
+            vi.setSystemTime(Date.now() + 60_000);
+          }
+          return google.handle(request);
+        },
+      );
+      const result = await sync(server);
+      expect(result.last_synchronization_status).toBe("completed");
+      expect(await groupNames(server)).toEqual(["Alpha", "Beta", "Gamma"]);
     });
 
     it("gives up on a request that doesn't answer", async () => {
