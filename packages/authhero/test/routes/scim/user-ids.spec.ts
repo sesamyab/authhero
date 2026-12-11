@@ -227,6 +227,20 @@ describe("SCIM user ids", () => {
     expect(await connectionUserIds(server, "corp-oidc")).toEqual([]);
   });
 
+  it.each(["samlp", "oidc"])(
+    "rejects a userName that is not a string (%s)",
+    async (strategy) => {
+      const server = await getTestServer();
+      const { request } = await setupScim(server, { strategy });
+      const response = await request("POST", "/Users", {
+        userName: 42,
+        externalId: "ext-1",
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).scimType).toBe("invalidValue");
+    },
+  );
+
   it("rejects a create when the configured path can't be parsed", async () => {
     const server = await getTestServer();
     const { request } = await setupScim(server, {
@@ -414,6 +428,55 @@ describe("SCIM create when the externalId mapping fails", () => {
       ),
     ).toMatchObject({ user_id: "samlp|corp-saml|alice@example.com" });
   });
+});
+
+it("gives the mapping back to a user provisioned again while it is reclaimed", async () => {
+  const stale = "samlp|corp-saml|alice";
+  let reads = 0;
+  const server = await getTestServer({
+    wrapDataAdapter: (data) => ({
+      ...data,
+      users: {
+        ...data.users,
+        get: async (tenantId, userId) => {
+          const user = await data.users.get(tenantId, userId);
+          // The concurrent create lands right after the reclaim's check. The
+          // first read is the duplicate check on the externalId.
+          if (userId === stale && ++reads === 2) {
+            await data.users.create(tenantId, {
+              user_id: stale,
+              provider: "samlp",
+              connection: "corp-saml",
+              email_verified: true,
+              is_social: false,
+            });
+          }
+          return user;
+        },
+      },
+    }),
+  });
+  const { connection, request } = await setupScim(server);
+  await server.env.data.scimExternalIds!.create(TENANT, {
+    connection_id: connection.id,
+    external_id: "ext-1",
+    user_id: stale,
+  });
+
+  const response = await request("POST", "/Users", {
+    userName: "bob",
+    externalId: "ext-1",
+  });
+  expect(response.status).toBe(409);
+  expect((await response.json()).scimType).toBe("uniqueness");
+  expect(await connectionUserIds(server, "corp-saml")).toEqual([stale]);
+  expect(
+    await server.env.data.scimExternalIds!.getByExternalId(
+      TENANT,
+      connection.id,
+      "ext-1",
+    ),
+  ).toMatchObject({ user_id: stale });
 });
 
 it("returns the provisioned identity when account linking attaches it to an existing user", async () => {

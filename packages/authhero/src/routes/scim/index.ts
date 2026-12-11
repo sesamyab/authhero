@@ -496,6 +496,27 @@ async function upsertExternalId(
       s.connection_id,
       claimed.user_id,
     );
+    // That user may have been provisioned again since the check above. A create
+    // looks for its mapping after writing the user, so either the user is
+    // visible here and gets the mapping back, or that create finds the mapping
+    // gone and the unique index decides between the two.
+    if (await s.data.users.get(s.tenant_id, claimed.user_id)) {
+      await s.data.scimExternalIds
+        .create(s.tenant_id, {
+          connection_id: s.connection_id,
+          external_id: externalId,
+          user_id: claimed.user_id,
+        })
+        .catch((err) => {
+          // The other request already wrote it.
+          if (!isUniqueViolation(err)) throw err;
+        });
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
   }
 
   if (existing) {
@@ -1375,11 +1396,15 @@ export function createScimApi(config: AuthHeroConfig) {
       throw new ScimError(400, "Invalid JSON body");
     })) as Record<string, unknown>;
 
+    // Before the mapping, which expects the identifiers to be strings.
+    const user_id = resolveScimUserId(s.connection, s.configuration, body);
+    if (body.userName !== undefined && typeof body.userName !== "string") {
+      throw new ScimError(400, "userName must be a string", "invalidValue");
+    }
     const mapped = scimResourceToUserFields(body);
     if (!mapped.email && !mapped.username) {
       throw new ScimError(400, "userName is required", "invalidValue");
     }
-    const user_id = resolveScimUserId(s.connection, s.configuration, body);
     assertScimIdentifierLengths(mapped);
 
     // Uniqueness: userName and externalId are unique within the connection.

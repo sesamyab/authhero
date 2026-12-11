@@ -40,7 +40,7 @@ const scimConfigurationResponseSchema = z.object({
 const scimConfigurationBodySchema = z.object({
   user_id_attribute: z.string().optional().openapi({
     description:
-      "The SCIM attribute that a provisioned user's `user_id` is built from. It must carry the value the identity provider sends at login: the NameID for SAML, `sub` for OIDC. Defaults to `userName` for `samlp` connections and to `externalId` for every other strategy.",
+      "The SCIM attribute that a provisioned user's `user_id` is built from. It must carry the value logins on the connection build the `user_id` from: `sub` for OIDC, and for SAML the NameID, or the assertion attribute the connection names in `options.user_id_attribute` or `options.fieldsMap.user_id`. Defaults to `userName` for `samlp` connections and to `externalId` for every other strategy.",
   }),
   mapping: z.array(scimMappingEntrySchema).optional().openapi({
     description:

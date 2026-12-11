@@ -71,6 +71,13 @@ function setup() {
           BEFORE,
         );
     },
+    mapping(connection_id: string, user_id: string) {
+      sqlite
+        .prepare(
+          "INSERT INTO scim_external_ids (tenant_id, connection_id, external_id, user_id, created_at) VALUES ('t1', ?, 'ext', ?, ?)",
+        )
+        .run(connection_id, user_id, BEFORE);
+    },
     rows(): Record<string, string> {
       return Object.fromEntries(
         sqlite
@@ -95,14 +102,13 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
     db.user("samlp|5f7c8ec7c33c6c004bbafe82", "provisioned");
     db.connection("logged-in");
     db.user("samlp|logged-in|alice@example.com", "logged-in");
-    // Renamed since: the users still carry the old name.
+    // Renamed, and its old name is used by another connection now.
     db.connection("renamed", { name: "new-name" });
-    db.user("samlp|5f7c8ec7c33c6c004bbafe83", "old-name");
-    db.sqlite
-      .prepare(
-        "INSERT INTO scim_external_ids (tenant_id, connection_id, external_id, user_id, created_at) VALUES ('t1', 'renamed', 'ext', 'samlp|5f7c8ec7c33c6c004bbafe83', ?)",
-      )
-      .run(BEFORE);
+    db.user("samlp|5f7c8ec7c33c6c004bbafe83", "logged-in");
+    db.mapping("renamed", "samlp|5f7c8ec7c33c6c004bbafe83");
+    // The only provisioned user was deleted outside SCIM.
+    db.connection("user-deleted");
+    db.mapping("user-deleted", "samlp|5f7c8ec7c33c6c004bbafe84");
     // Same connection name in another tenant, and another strategy's user.
     db.connection("neighbour");
     db.user("samlp|neighbour|bob", "neighbour", "t2");
@@ -111,6 +117,7 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
     apply(db.sqlite, TARGET);
     const expected = {
       empty: "userName",
+      "user-deleted": "userName",
       neighbour: "userName",
       "oidc-empty": "externalId",
       explicit: "emails[primary eq true].value",
@@ -129,6 +136,7 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
     expect(touched.map((row) => row.connection_id)).toEqual([
       "empty",
       "neighbour",
+      "user-deleted",
     ]);
     for (const { updated_at } of touched) {
       expect(new Date(updated_at).toISOString()).toBe(updated_at);
@@ -137,6 +145,15 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
     // Safe to run again.
     apply(db.sqlite, TARGET);
     expect(db.rows()).toEqual(expected);
+  });
+
+  it("skips a tenant with a SAML user it can't attribute", () => {
+    const db = setup();
+    // Renamed after provisioning a user without an externalId.
+    db.connection("renamed", { name: "new-name" });
+    db.user("samlp|5f7c8ec7c33c6c004bbafe83", "old-name");
+    apply(db.sqlite, TARGET);
+    expect(db.rows()).toEqual({ renamed: "externalId" });
   });
 
   it("does nothing without SCIM configurations", () => {

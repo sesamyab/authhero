@@ -99,7 +99,7 @@ When the connection takes the user id from an assertion attribute instead of the
 
 Earlier versions gave provisioned users a random id. Those users keep it, and on SAML connections a login still doesn't match them. To get matching ids, delete the users and let the identity provider provision them again. That also removes their groups, roles and metadata.
 
-Earlier versions also stored `externalId` as the `user_id_attribute` of every configuration. The upgrade changes it to `userName` for SAML connections that have no users yet, and leaves all other configurations as they are. If you chose `externalId` on purpose for such a connection, set it back:
+Earlier versions also stored `externalId` as the `user_id_attribute` of every configuration. The upgrade changes it to `userName` for SAML connections that have no users yet, and leaves all other configurations as they are. It also skips the connection when the tenant has SAML users from a connection that was renamed or deleted, because they could belong to it. If you chose `externalId` on purpose for such a connection, set it back before the identity provider provisions anyone, since users keep the id they were created with:
 
 ```http
 PATCH /api/v2/connections/{connection_id}/scim-configuration
