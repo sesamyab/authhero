@@ -162,9 +162,10 @@ export const tenantInsertSchema = z.object({
       // groups and their ancestor groups to user access tokens.
       include_groups_claim: z.boolean().optional(),
       // AuthHero extension — not part of Auth0. The universal login the
-      // tenant's applications use: "2" → the widget login (/u2), "1" or
-      // unset → the classic login (/u). An application can override it with
-      // client_metadata.universal_login_version. Goes away with /u in 1.0.
+      // tenant's applications use: "2" or unset → the widget login (/u2),
+      // "1" → the deprecated classic login (/u). An application can override
+      // it with client_metadata.universal_login_version. Goes away with /u in
+      // 1.0.
       universal_login_version: z.enum(["1", "2"]).optional(),
     })
     .optional(),

@@ -3,10 +3,11 @@ import { testClient } from "hono/testing";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
 
-describe("universal login version selection (#1741)", () => {
+describe("universal login version selection (#1741, #1742)", () => {
   it.each([
     ["2", undefined, "/u2/"],
-    [undefined, undefined, "/u/"],
+    [undefined, undefined, "/u2/"],
+    [undefined, "1", "/u/"],
     ["1", undefined, "/u/"],
     ["2", "1", "/u/"],
     [undefined, "2", "/u2/"],

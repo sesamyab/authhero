@@ -156,6 +156,10 @@ export async function getTestServer(
     default_audience: "https://example.com",
     sender_email: "login@example.com",
     sender_name: "SenderName",
+    // An unset flag means /u2 since #1742. Most of the legacy flow tests
+    // still drive the classic login at /u, so the fixture tenant stays pinned
+    // to it until they move to /u2 (#1744).
+    flags: { universal_login_version: "1" },
   });
 
   // Always create email provider for tests (required after removing DEFAULT_TENANT_ID fallback)
