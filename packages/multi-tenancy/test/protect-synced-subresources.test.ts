@@ -261,4 +261,49 @@ describe("inherited connections, roles and actions in a child tenant", () => {
     expect(viaClient.status).toBe(404);
     expect(await enabledClients(LOCKED_CONNECTION)).toEqual([]);
   });
+
+  const permissionsBody = {
+    permissions: [
+      { resource_server_identifier: API, permission_name: "read:things" },
+    ],
+  };
+
+  it("refuses to add or remove the permissions of a system role", async () => {
+    const add = await request(
+      "POST",
+      `/api/v2/roles/${ids.systemRole}/permissions`,
+      permissionsBody,
+    );
+    expect(add.status).toBe(403);
+    expect(await add.text()).toMatch(/system resource/);
+
+    const remove = await request(
+      "DELETE",
+      `/api/v2/roles/${ids.systemRole}/permissions`,
+      permissionsBody,
+    );
+    expect(remove.status).toBe(403);
+
+    const permissions = await request(
+      "GET",
+      `/api/v2/roles/${ids.systemRole}/permissions`,
+    );
+    expect(permissions.status).toBe(200);
+    expect(await permissions.json()).toHaveLength(1);
+  });
+
+  it("allows the permissions of the tenant's own role", async () => {
+    const add = await request(
+      "POST",
+      `/api/v2/roles/${ids.ownRole}/permissions`,
+      permissionsBody,
+    );
+    expect(add.ok).toBe(true);
+    const remove = await request(
+      "DELETE",
+      `/api/v2/roles/${ids.ownRole}/permissions`,
+      permissionsBody,
+    );
+    expect(remove.ok).toBe(true);
+  });
 });

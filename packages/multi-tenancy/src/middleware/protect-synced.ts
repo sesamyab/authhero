@@ -349,12 +349,49 @@ async function enforceConnectionSettingsLock(
 }
 
 /**
+ * Writes below an entity that change it as a whole: which permissions a role
+ * grants. They follow the entity's lock: a system role (`is_system`) refuses
+ * them.
+ *
+ * A connection's enabled clients are not listed: the clients belong to the
+ * tenant, which enables them on its inherited connections too.
+ */
+const LOCKED_SUBRESOURCE_WRITES: {
+  pattern: RegExp;
+  methods: string[];
+  type: "role";
+  what: string;
+}[] = [
+  {
+    pattern: /\/api\/v2\/roles\/([^/]+)\/permissions$/,
+    methods: ["POST", "DELETE"],
+    type: "role",
+    what: "its permissions cannot be changed",
+  },
+];
+
+async function enforceSubresourceLock(
+  ctx: Parameters<typeof getRequestData>[0],
+  tenantId: string,
+  type: "role",
+  id: string,
+  what: string,
+): Promise<void> {
+  if (await isSystemEntity(getRequestData(ctx), tenantId, { type, id })) {
+    throw new HTTPException(403, {
+      message: `This ${getEntityTypeName(type)} is a system resource, so ${what}. Make changes in the control plane instead.`,
+    });
+  }
+}
+
+/**
  * Creates middleware to protect system resources from modification.
  *
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
  * error if modification is attempted. Writes to a connection's SCIM settings
  * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
+ * Changes to a role's permissions follow the role's lock (see LOCKED_SUBRESOURCE_WRITES).
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.
@@ -385,6 +422,19 @@ export function createProtectSyncedMiddleware(): MiddlewareHandler<{
         ctx.req.header("tenant-id");
       if (tenantId) {
         await enforceConnectionSettingsLock(ctx, tenantId, settings[1]);
+      }
+      return next();
+    }
+
+    for (const write of LOCKED_SUBRESOURCE_WRITES) {
+      const id = ctx.req.path.match(write.pattern)?.[1];
+      if (!id || !write.methods.includes(ctx.req.method)) continue;
+      const tenantId =
+        ctx.var.tenant_id ||
+        ctx.req.header("x-tenant-id") ||
+        ctx.req.header("tenant-id");
+      if (tenantId) {
+        await enforceSubresourceLock(ctx, tenantId, write.type, id, write.what);
       }
       return next();
     }
