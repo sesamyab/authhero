@@ -50,6 +50,15 @@ export function transformClient(data: Record<string, unknown>) {
   }
   if ("disable_sign_ups" in out) delete out.disable_sign_ups;
 
+  // An empty secret input means "keep the stored secret". That includes a
+  // secret the API did not return because the token lacks read:client_keys.
+  if (
+    out.client_secret == null ||
+    (typeof out.client_secret === "string" && out.client_secret.trim() === "")
+  ) {
+    delete out.client_secret;
+  }
+
   if (isPlainObject(out.refresh_token)) {
     const cleaned: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(out.refresh_token)) {

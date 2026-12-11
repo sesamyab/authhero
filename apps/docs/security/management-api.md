@@ -38,7 +38,8 @@ Management API access is controlled by scopes. Request only the scopes your appl
 | `create:users` | Create new users |
 | `update:users` | Update user properties |
 | `delete:users` | Delete users |
-| `read:clients` | List and get applications |
+| `read:clients` | List and get applications, without their keys |
+| `read:client_keys` | List and get applications, with their keys |
 | `update:clients` | Update application settings |
 | `read:connections` | List and get connections |
 | `read:roles` | List and get roles |
@@ -47,6 +48,12 @@ Management API access is controlled by scopes. Request only the scopes your appl
 | `create:organizations` | Create organizations |
 
 The full scope list mirrors Auth0's Management API scopes.
+
+### Application keys
+
+As in Auth0, `client_secret`, `encryption_key`, `signing_keys` and `client_authentication_methods` are write-only for most callers. `GET /api/v2/clients` and `GET /api/v2/clients/{id}`, and the response of `PATCH /api/v2/clients/{id}`, include them only when the token holds `read:client_keys` or `read:client_credentials`; with `read:clients` alone the application is returned without them. Filtering (`q`) or sorting on one of these fields also needs that scope, otherwise the request fails with `400`.
+
+`POST /api/v2/clients` always returns the new application with its `client_secret`, so save it then if the caller cannot read keys. A `PATCH` that leaves out `client_secret`, or sends it empty, keeps the stored secret.
 
 ## Tenant Isolation
 

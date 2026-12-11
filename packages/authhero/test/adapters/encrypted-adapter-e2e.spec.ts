@@ -59,7 +59,9 @@ describe("encrypted adapter — auth flow e2e", () => {
   it("returns the decrypted client_secret through the management API", async () => {
     const { managementApp, env } = await getTestServer({ encryption: true });
     const { getAdminToken } = await import("../helpers/token");
-    const token = await getAdminToken();
+    const token = await getAdminToken({
+      permissions: ["read:clients", "read:client_keys"],
+    });
     const client = testClient(managementApp, env);
 
     const response = await client.clients[":id"].$get(

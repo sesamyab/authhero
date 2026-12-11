@@ -63,6 +63,7 @@ async function setup(): Promise<TestServer> {
     scopes: [
       { value: "read:users" },
       { value: "read:clients" },
+      { value: "read:client_keys" },
       { value: "read:connections" },
       { value: "read:resource_servers" },
     ],
@@ -81,6 +82,13 @@ async function setup(): Promise<TestServer> {
       role_id: role.id,
       resource_server_identifier: MANAGEMENT_API_AUDIENCE,
       permission_name: "read:clients",
+    },
+    {
+      role_id: role.id,
+      resource_server_identifier: MANAGEMENT_API_AUDIENCE,
+      // The API then returns the client's key fields, which the MCP layer
+      // must still redact.
+      permission_name: "read:client_keys",
     },
     {
       role_id: role.id,

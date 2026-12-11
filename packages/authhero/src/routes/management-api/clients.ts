@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -24,6 +25,16 @@ import { defineRoute } from "../../utils/define-route";
 import { requireTenantId, withTotals } from "./helpers";
 import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
+import {
+  canReadClientKeys,
+  namesClientKeyField,
+  withoutBlankClientSecret,
+  withoutClientKeys,
+} from "../../helpers/client-key-fields";
+
+// Auth0 serves a client to `read:clients` and to `read:client_keys`; its
+// write-only fields (see CLIENT_KEY_FIELDS) only to the latter.
+const READ_CLIENT_SCOPES = ["read:clients", "read:client_keys"];
 
 // Platform-managed clients with no business meaning to admins (e.g. the
 // per-tenant "AuthHero Try Connection" stub created by ensureTryConnectionClient).
@@ -67,6 +78,19 @@ function mergeSessionTransfer(
 ): SessionTransfer | undefined {
   if (!update || Object.keys(update).length === 0) return undefined;
   return { ...SESSION_TRANSFER_DEFAULTS, ...stored, ...update };
+}
+
+// The fields of a validated body that the caller actually sent, so the
+// schema's defaults never overwrite stored values on a partial update.
+function pickProvided<T extends object>(parsed: T, raw: unknown): Partial<T> {
+  const provided: Partial<T> = {};
+  if (typeof raw !== "object" || raw === null) return provided;
+  for (const key in parsed) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) {
+      provided[key] = parsed[key];
+    }
+  }
+  return provided;
 }
 
 // External callers must not be able to forge the CIMD marker via
@@ -181,7 +205,7 @@ const getRoot = defineRoute({
     },
     security: [
       {
-        Bearer: ["read:clients"],
+        Bearer: READ_CLIENT_SCOPES,
       },
     ],
     responses: {
@@ -204,6 +228,17 @@ const getRoot = defineRoute({
     const { page, per_page, include_totals, sort, q, from, take } =
       ctx.req.valid("query");
 
+    // Filtering or sorting on a write-only field would reveal its value
+    // without returning it, so it needs the same scope as reading it.
+    const readKeys = canReadClientKeys(ctx.var.user);
+    if (!readKeys && (namesClientKeyField(q) || namesClientKeyField(sort))) {
+      throw managementError(
+        400,
+        "Query validation error: 'Filtering or sorting on client_secret, encryption_key, signing_keys or client_authentication_methods requires the read:client_keys scope'.",
+        "invalid_query_string",
+      );
+    }
+
     const result = await ctx.env.data.clients.list(tenant_id, {
       page,
       per_page,
@@ -220,7 +255,9 @@ const getRoot = defineRoute({
     // pages without a separate query, and the inflation is at most ~1 per
     // tenant. `length` reflects the filtered page so the client can render
     // the slice it received.
-    const clients = result.clients.filter((c) => !isSystemClient(c));
+    const clients = result.clients
+      .filter((c) => !isSystemClient(c))
+      .map((c) => (readKeys ? c : withoutClientKeys(c)));
 
     // Keyset (checkpoint) pagination: return Auth0's { items, next } shape so
     // clients can page past the first page via the opaque cursor. The cursor
@@ -262,7 +299,7 @@ const getById = defineRoute({
     },
     security: [
       {
-        Bearer: ["read:clients"],
+        Bearer: READ_CLIENT_SCOPES,
       },
     ],
     responses: {
@@ -286,7 +323,9 @@ const getById = defineRoute({
       throw notFound.client();
     }
 
-    return ctx.json(client);
+    return ctx.json(
+      canReadClientKeys(ctx.var.user) ? client : withoutClientKeys(client),
+    );
   },
 });
 
@@ -393,7 +432,13 @@ const patchById = defineRoute({
     const { id } = ctx.req.valid("param");
     const body = ctx.req.valid("json");
 
-    const clientUpdate = stripCimdMetadata(body);
+    // Zod fills the insert schema's defaults into the partial body, which
+    // would reset every field the caller left out (and generate a new
+    // secret). Only the fields present in the request are written.
+    const rawBody: unknown = await ctx.req.json().catch(() => ({}));
+    const clientUpdate = withoutBlankClientSecret(
+      stripCimdMetadata(pickProvided(body, rawBody)),
+    );
 
     const clientBefore = await ctx.env.data.clients.get(tenant_id, id);
     if (isCimdClient(clientBefore)) {
@@ -431,7 +476,9 @@ const patchById = defineRoute({
       body,
     });
 
-    return ctx.json(client);
+    return ctx.json(
+      canReadClientKeys(ctx.var.user) ? client : withoutClientKeys(client),
+    );
   },
 });
 
