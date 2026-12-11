@@ -696,6 +696,34 @@ describe("SCIM attribute names and values", () => {
     expect(body.Resources[0].id).toBe("oidc|corp|Sub-1");
   });
 
+  it("answers 400 invalidSyntax when the body is not a JSON object", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+
+    for (const body of [null, ["alice@example.com"]]) {
+      const response = await request("POST", "/Users", body);
+      expect(response.status).toBe(400);
+      expect((await response.json()).scimType).toBe("invalidSyntax");
+    }
+
+    const created = await request("POST", "/Users", {
+      userName: "alice@example.com",
+      externalId: "Sub-1",
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const replaced = await request(
+      "PUT",
+      `/Users/${encodeURIComponent(id)}`,
+      null,
+    );
+    expect(replaced.status).toBe(400);
+    expect((await replaced.json()).scimType).toBe("invalidSyntax");
+  });
+
   it("rejects a value with a lone surrogate before writing anything", async () => {
     const server = await getTestServer();
     const { request } = await setupScim(server, {

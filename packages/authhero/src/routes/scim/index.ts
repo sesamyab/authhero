@@ -149,6 +149,28 @@ async function resolveScim(ctx: Ctx): Promise<ScimContext> {
   };
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// A User resource body must be a JSON object; `null`, arrays and scalars are
+// rejected before any attribute is read.
+async function readUserResourceBody(
+  ctx: Ctx,
+): Promise<Record<string, unknown>> {
+  const parsed: unknown = await ctx.req.json().catch(() => {
+    throw new ScimError(400, "Invalid JSON body");
+  });
+  if (!isJsonObject(parsed)) {
+    throw new ScimError(
+      400,
+      "Request body must be a JSON object",
+      "invalidSyntax",
+    );
+  }
+  return canonicalizeScimUserResource(parsed);
+}
+
 // ServiceProviderConfig advertises `filter.maxResults`, so honour it: a larger
 // requested count is clamped rather than served.
 function clampCount(requested: number): number {
@@ -1378,11 +1400,7 @@ export function createScimApi(config: AuthHeroConfig) {
   // --- Create ---
   app.post("/Users", async (ctx) => {
     const s = await resolveScim(ctx);
-    const body = canonicalizeScimUserResource(
-      (await ctx.req.json().catch(() => {
-        throw new ScimError(400, "Invalid JSON body");
-      })) as Record<string, unknown>,
-    );
+    const body = await readUserResourceBody(ctx);
 
     // Before the mapping, which expects the identifiers to be strings.
     const { userId: user_id, legacyUserId } = resolveScimUserId(
@@ -1507,11 +1525,7 @@ export function createScimApi(config: AuthHeroConfig) {
     const user = await loadUserInConnection(s, ctx.req.param("id"));
     if (!user) throw new ScimError(404, "User not found");
 
-    const body = canonicalizeScimUserResource(
-      (await ctx.req.json().catch(() => {
-        throw new ScimError(400, "Invalid JSON body");
-      })) as Record<string, unknown>,
-    );
+    const body = await readUserResourceBody(ctx);
     const { externalId, ...userFields } = scimResourceToUserFields(body);
 
     const willBlock = userFields.blocked === true && !user.blocked;
