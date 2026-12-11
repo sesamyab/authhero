@@ -54,6 +54,7 @@ import { applyScimPatch } from "../../helpers/scim/patch";
 import {
   userToScimResource,
   scimResourceToUserFields,
+  canonicalizeScimUserResource,
   userToFilterAttributes,
   ScimUserResource,
 } from "../../helpers/scim/user-mapping";
@@ -1377,9 +1378,11 @@ export function createScimApi(config: AuthHeroConfig) {
   // --- Create ---
   app.post("/Users", async (ctx) => {
     const s = await resolveScim(ctx);
-    const body = (await ctx.req.json().catch(() => {
-      throw new ScimError(400, "Invalid JSON body");
-    })) as Record<string, unknown>;
+    const body = canonicalizeScimUserResource(
+      (await ctx.req.json().catch(() => {
+        throw new ScimError(400, "Invalid JSON body");
+      })) as Record<string, unknown>,
+    );
 
     // Before the mapping, which expects the identifiers to be strings.
     const { userId: user_id, legacyUserId } = resolveScimUserId(
@@ -1481,7 +1484,14 @@ export function createScimApi(config: AuthHeroConfig) {
     // here: the primary may belong to another connection, where this client
     // can't address it.
     if (user.user_id !== user_id) {
-      user = (await s.data.users.get(s.tenant_id, user_id)) ?? user;
+      const provisioned = await s.data.users.get(s.tenant_id, user_id);
+      if (!provisioned) {
+        throw new ScimError(
+          500,
+          "The provisioned user could not be read back; retry the request",
+        );
+      }
+      user = provisioned;
     }
     return scimJson(
       ctx,
@@ -1497,9 +1507,11 @@ export function createScimApi(config: AuthHeroConfig) {
     const user = await loadUserInConnection(s, ctx.req.param("id"));
     if (!user) throw new ScimError(404, "User not found");
 
-    const body = (await ctx.req.json().catch(() => {
-      throw new ScimError(400, "Invalid JSON body");
-    })) as Record<string, unknown>;
+    const body = canonicalizeScimUserResource(
+      (await ctx.req.json().catch(() => {
+        throw new ScimError(400, "Invalid JSON body");
+      })) as Record<string, unknown>,
+    );
     const { externalId, ...userFields } = scimResourceToUserFields(body);
 
     const willBlock = userFields.blocked === true && !user.blocked;

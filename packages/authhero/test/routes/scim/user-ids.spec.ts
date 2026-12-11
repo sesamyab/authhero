@@ -631,6 +631,119 @@ it("keeps the mapping of a user provisioned between two other reclaims of it", a
   ).toMatchObject({ user_id: alice });
 });
 
+it("answers an error instead of the linked user when the provisioned identity can't be read back", async () => {
+  // The identity disappears right after the create (with account linking)
+  // committed.
+  let committed = false;
+  const server = await getTestServer({
+    wrapDataAdapter: (data) => ({
+      ...data,
+      transaction: async (fn) => {
+        const result = await data.transaction(fn);
+        committed = true;
+        return result;
+      },
+      users: {
+        ...data.users,
+        get: async (tenantId, userId) =>
+          committed && userId === "samlp|corp-saml|alice@example.com"
+            ? null
+            : data.users.get(tenantId, userId),
+      },
+    }),
+  });
+  await server.env.data.users.create(TENANT, {
+    user_id: "auth2|existing",
+    email: "alice@example.com",
+    email_verified: true,
+    provider: "auth2",
+    connection: "Username-Password-Authentication",
+    is_social: false,
+  });
+  const { request } = await setupScim(server);
+  const response = await request("POST", "/Users", {
+    userName: "alice@example.com",
+    externalId: "ext-1",
+  });
+  expect(response.status).toBe(500);
+  expect(JSON.stringify(await response.json())).not.toContain("auth2|existing");
+});
+
+describe("SCIM attribute names and values", () => {
+  it("reads attribute names in any case", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+    const response = await request("POST", "/Users", {
+      USERNAME: "alice@example.com",
+      EXTERNALID: "Sub-1",
+      Name: { GIVENNAME: "Alice" },
+    });
+    expect(response.status).toBe(201);
+    const created = await response.json();
+    expect(created.id).toBe("oidc|corp|Sub-1");
+    expect(created.externalId).toBe("Sub-1");
+    expect(created.name?.givenName).toBe("Alice");
+
+    const found = await request(
+      "GET",
+      `/Users?filter=${encodeURIComponent('externalId eq "Sub-1"')}`,
+    );
+    const body = await found.json();
+    expect(body.totalResults).toBe(1);
+    expect(body.Resources[0].id).toBe("oidc|corp|Sub-1");
+  });
+
+  it("rejects a value with a lone surrogate before writing anything", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+    const response = await request("POST", "/Users", {
+      userName: "alice@example.com",
+      externalId: "Sub-\ud800",
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).scimType).toBe("invalidValue");
+    expect(await connectionUserIds(server, "corp")).toEqual([]);
+  });
+
+  it("keeps valid non-ASCII values as sent", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+    const response = await request("POST", "/Users", {
+      userName: "asa@example.com",
+      externalId: "Åsa-😀",
+    });
+    expect(response.status).toBe(201);
+    expect((await response.json()).id).toBe("oidc|corp|Åsa-😀");
+  });
+
+  it("treats boolean filter literals in any case", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      user_id_attribute: "emails[primary eq TRUE].value",
+    });
+    const response = await request("POST", "/Users", {
+      userName: "alice@example.com",
+      emails: [
+        { value: "alice@home.example.com", type: "home", primary: false },
+        { value: "alice@work.example.com", type: "work", primary: true },
+      ],
+    });
+    expect(response.status).toBe(201);
+    expect((await response.json()).id).toBe(
+      "samlp|corp-saml|alice@work.example.com",
+    );
+  });
+});
+
 it("returns the provisioned identity when account linking attaches it to an existing user", async () => {
   const server = await getTestServer();
   const { env } = server;

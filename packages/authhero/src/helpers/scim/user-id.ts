@@ -65,6 +65,15 @@ export function isSupportedScimAttributePath(path: string): boolean {
   }
 }
 
+function isWellFormed(value: string): boolean {
+  try {
+    encodeURIComponent(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function assertMaxLength(
   attribute: string,
   value: string | undefined,
@@ -123,6 +132,15 @@ export function resolveScimUserId(
     throw new ScimError(
       400,
       `${attribute} is required: the user id is built from it`,
+      "invalidValue",
+    );
+  }
+  // The id goes into URLs (`meta.location`), which can't carry a lone
+  // surrogate. Valid Unicode is kept as sent, so the id still matches login.
+  if (!isWellFormed(value)) {
+    throw new ScimError(
+      400,
+      `${attribute} is not valid Unicode`,
       "invalidValue",
     );
   }

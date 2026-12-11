@@ -73,7 +73,8 @@ export function parsePath(
         kind: "filtered",
         key,
         filterAttr,
-        filterValue: boolVal !== undefined ? boolVal === "true" : strVal!,
+        filterValue:
+          boolVal !== undefined ? boolVal.toLowerCase() === "true" : strVal!,
       });
     } else if (/[[\]]/.test(part)) {
       throw new UnsupportedPatchError(`Unsupported path segment "${part}"`);
