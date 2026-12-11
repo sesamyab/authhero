@@ -1382,7 +1382,11 @@ export function createScimApi(config: AuthHeroConfig) {
     })) as Record<string, unknown>;
 
     // Before the mapping, which expects the identifiers to be strings.
-    const user_id = resolveScimUserId(s.connection, s.configuration, body);
+    const { userId: user_id, legacyUserId } = resolveScimUserId(
+      s.connection,
+      s.configuration,
+      body,
+    );
     if (body.userName !== undefined && typeof body.userName !== "string") {
       throw new ScimError(400, "userName must be a string", "invalidValue");
     }
@@ -1420,6 +1424,15 @@ export function createScimApi(config: AuthHeroConfig) {
     // Ids are unique in the whole tenant.
     if (await s.data.users.get(s.tenant_id, user_id)) {
       throw userExistsConflict();
+    }
+    // A user of this connection with the older `{strategy}|{value}` id is the
+    // same person: logins on the connection find them by that id as long as
+    // no user has the current one.
+    if (legacyUserId) {
+      const existing = await s.data.users.get(s.tenant_id, legacyUserId);
+      if (existing?.connection === s.connection.name) {
+        throw userExistsConflict();
+      }
     }
 
     const insert = {

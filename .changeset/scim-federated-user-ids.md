@@ -7,7 +7,7 @@
 
 Users provisioned through SCIM now get the same `user_id` as a login on the connection, instead of a random one. On a SAML connection, a provisioned user was never matched at login and a duplicate was created, without the provisioned user's groups, roles and blocked state.
 
-The id is built from the SCIM attribute named by the configuration's `user_id_attribute`: `samlp|{connection}|{value}` for SAML and `{strategy}|{value}` for other strategies. Login ids don't change.
+The id is built from the SCIM attribute named by the configuration's `user_id_attribute`, with the same helper logins use: `{strategy}|{connection}|{value}` for SAML, OIDC, Okta and OAuth2 connections, and `{strategy}|{value}` for other strategies. Login ids don't change. On OIDC, Okta and OAuth2 connections, `POST /Users` answers `409` when a user of the connection already has the older `{strategy}|{value}` id, which logins still accept.
 
 What to know when upgrading:
 

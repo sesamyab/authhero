@@ -77,10 +77,13 @@ The response contains the raw `token` **once** — it is stored only as a hash a
 
 A provisioned user gets the `user_id` that a login on the same connection would give them, so their first login finds the provisioned user along with their groups, roles and blocked state. The id is built from the SCIM attribute named by `user_id_attribute`:
 
-| Strategy                        | `user_id`                           | Default `user_id_attribute` |
-| ------------------------------- | ----------------------------------- | --------------------------- |
-| `samlp`                         | `samlp\|{connection name}\|{value}` | `userName`                  |
-| Others (`oidc`, `okta`, `waad`) | `{strategy}\|{value}`               | `externalId`                |
+| Strategy                    | `user_id`                                | Default `user_id_attribute` |
+| --------------------------- | ---------------------------------------- | --------------------------- |
+| `samlp`                     | `samlp\|{connection name}\|{value}`      | `userName`                  |
+| `oidc`, `okta`, `oauth2`    | `{strategy}\|{connection name}\|{value}` | `externalId`                |
+| Others (`waad`)             | `{strategy}\|{value}`                    | `externalId`                |
+
+These are the ids logins create, as in Auth0 (see [User ID formats](/entities/identity/users#user-id-formats)). A value that itself starts with `{connection name}|` is still prefixed, as at login.
 
 The attribute must carry the same value the identity provider sends at login: the NameID for SAML, the `sub` claim for OIDC. The value is used exactly as it was sent. `Alice@Example.com` keeps its case in the id, while the stored email is lowercased, so the identity provider must use the same spelling in SCIM and at login.
 
@@ -88,6 +91,7 @@ The attribute must carry the same value the identity provider sends at login: th
 
 - **The value is required.** A `POST /Users` without it, or with an empty or non-string value, is answered `400` with `scimType: invalidValue`. The same goes for a value that makes the id longer than 191 characters, the most that roles and permissions can refer to on MySQL.
 - **The id is unique in the tenant.** When a user with that id already exists, the answer is `409` with `scimType: uniqueness`.
+- **Users from before the connection was part of the id count too.** On `oidc`, `okta` and `oauth2` connections, users created before their ids included the connection keep `{strategy}|{value}`, and logins still find them by it. When a user of the same connection has that id, `POST /Users` is answered `409` with `scimType: uniqueness` instead of creating a second user.
 - **The id never changes.** It is set when the user is created. A later `PUT` or `PATCH` can change `userName` or `externalId`, but the `user_id` stays. If the change also changes what the identity provider sends at login, delete the user and provision them again.
 - **URL-encode it.** The id contains `|` and often `@` or `/`. `meta.location` and the `Location` header are encoded, and a client that builds the URL itself must encode the id too: `/Users/samlp%7Ccorp%7Calice%40example.com`.
 
@@ -240,7 +244,7 @@ Every successful SCIM operation writes a `Successful SCIM Operation` (`sscim`) a
 
 ## Limitations
 
-- **Entra ID (`waad`) ids usually don't match a login.** AuthHero builds the login id from the ID token's `sub`, which Entra makes unique per application, while Entra's SCIM client normally sends the user's object id as `externalId`. The provisioned user is then `waad|{object id}` and the login looks for `waad|{sub}`. The two are only connected through the email: the login finds the provisioned user when both carry the same address, and creates a second user when they differ.
+- **Entra ID (`waad`) ids usually don't match a login.** AuthHero builds the login id from the ID token's `sub`, which Entra makes unique per application, while Entra's SCIM client normally sends the user's object id as `externalId`. The provisioned user is then `waad|{object id}` and the login looks for `waad|{sub}`. The two are only connected through the email, and only when the connection's Realms names one directory (see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id)): the login then finds the provisioned user when both carry the same address. Otherwise, or when the addresses differ, the login creates a second user.
 - **User ids that differ only in case or accents are the same id on MySQL.** The `user_id` column uses MySQL's default case- and accent-insensitive collation, so `samlp|corp|Alice` and `samlp|corp|alice` can't both exist there, and the second one is answered `409`. SQLite and D1 compare ids exactly.
 - **SCIM groups hold users only.** SCIM can't nest groups. A connection group can still be nested in a tenant group through the Management API, see [Nested groups](./user-groups.md#nested-groups).
 - **A `PUT /Groups/{id}` without `members` leaves the members unchanged** instead of clearing them, so a client that renames a group cannot empty it by accident. Send `"members": []` to clear it. `externalId` cannot be removed from a group, only replaced.

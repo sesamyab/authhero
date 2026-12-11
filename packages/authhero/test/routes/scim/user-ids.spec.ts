@@ -96,9 +96,14 @@ describe("SCIM user ids", () => {
     });
   });
 
-  it.each(["oidc", "okta", "waad"])(
-    "builds {strategy}|{externalId} on an %s connection",
-    async (strategy) => {
+  it.each([
+    ["oidc", "oidc|corp|Sub-1"],
+    ["okta", "okta|corp|Sub-1"],
+    ["oauth2", "oauth2|corp|Sub-1"],
+    ["waad", "waad|Sub-1"],
+  ])(
+    "builds the login's user id on an %s connection",
+    async (strategy, expected) => {
       const server = await getTestServer();
       const { request } = await setupScim(server, {
         name: "corp",
@@ -109,9 +114,72 @@ describe("SCIM user ids", () => {
         externalId: "Sub-1",
       });
       expect(response.status).toBe(201);
-      expect((await response.json()).id).toBe(`${strategy}|Sub-1`);
+      expect((await response.json()).id).toBe(expected);
     },
   );
+
+  it("prefixes a value that already starts with the connection name", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+    const response = await request("POST", "/Users", {
+      userName: "alice@example.com",
+      externalId: "corp|Sub-1",
+    });
+    expect(response.status).toBe(201);
+    expect((await response.json()).id).toBe("oidc|corp|corp|Sub-1");
+  });
+
+  it.each(["oidc", "okta", "oauth2"])(
+    "answers 409 when a user of the %s connection has the id without the connection",
+    async (strategy) => {
+      const server = await getTestServer();
+      const { request } = await setupScim(server, { name: "corp", strategy });
+      await server.env.data.users.create(TENANT, {
+        user_id: `${strategy}|Sub-1`,
+        email: "alice@example.com",
+        provider: strategy,
+        connection: "corp",
+        is_social: false,
+        email_verified: true,
+      });
+
+      const response = await request("POST", "/Users", {
+        userName: "alice.smith@example.com",
+        externalId: "Sub-1",
+      });
+      expect(response.status).toBe(409);
+      expect((await response.json()).scimType).toBe("uniqueness");
+      expect(await connectionUserIds(server, "corp")).toEqual([
+        `${strategy}|Sub-1`,
+      ]);
+    },
+  );
+
+  it("ignores a user of another connection with the id without the connection", async () => {
+    const server = await getTestServer();
+    const { request } = await setupScim(server, {
+      name: "corp",
+      strategy: "oidc",
+    });
+    await server.env.data.users.create(TENANT, {
+      user_id: "oidc|Sub-1",
+      email: "alice@other.example.com",
+      provider: "oidc",
+      connection: "other",
+      is_social: false,
+      email_verified: true,
+    });
+
+    const response = await request("POST", "/Users", {
+      userName: "alice@example.com",
+      externalId: "Sub-1",
+    });
+    expect(response.status).toBe(201);
+    expect((await response.json()).id).toBe("oidc|corp|Sub-1");
+  });
 
   it.each([
     ["externalId", "ext-1"],
@@ -199,9 +267,9 @@ describe("SCIM user ids", () => {
 
     expect((await env.data.loginSessions.get(TENANT, loginSession.id))!.user_id)
       // The login resolved to the provisioned user and created no other.
-      .toBe("oidc|Sub-42");
+      .toBe("oidc|corp-oidc|Sub-42");
     expect(await connectionUserIds(server, "corp-oidc")).toEqual([
-      "oidc|Sub-42",
+      "oidc|corp-oidc|Sub-42",
     ]);
   });
 
@@ -259,8 +327,9 @@ describe("SCIM user ids", () => {
       name: "corp-oidc",
       strategy: "oidc",
     });
-    // `oidc|` plus 186 characters is the 191 that roles can refer to.
-    const longest = "x".repeat(186);
+    // `oidc|corp-oidc|` plus 176 characters is the 191 that roles can refer
+    // to.
+    const longest = "x".repeat(176);
     for (const body of [
       { userName: "a@example.com", externalId: `${longest}x` },
       { userName: "u".repeat(129), externalId: "ext-1" },
@@ -279,8 +348,10 @@ describe("SCIM user ids", () => {
 
   it("answers 409 when the user id exists, in this connection or another", async () => {
     const server = await getTestServer();
-    const first = await setupScim(server, { name: "one", strategy: "oidc" });
-    const second = await setupScim(server, { name: "two", strategy: "oidc" });
+    // waad ids don't include the connection, so two connections can build the
+    // same one.
+    const first = await setupScim(server, { name: "one", strategy: "waad" });
+    const second = await setupScim(server, { name: "two", strategy: "waad" });
     expect(
       (
         await first.request("POST", "/Users", {

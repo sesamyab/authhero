@@ -1,5 +1,8 @@
 import { Connection, ScimConfiguration } from "@authhero/adapter-interfaces";
-import { buildFederatedUserId } from "../federated-user-id";
+import {
+  buildFederatedUserId,
+  legacyFederatedUserId,
+} from "../federated-user-id";
 import { scimAttr } from "./group-mapping";
 import { parsePath, UnsupportedPatchError } from "./patch";
 import { ScimError } from "./responses";
@@ -95,12 +98,15 @@ export function assertScimIdentifierLengths(fields: {
  * raw value is used, since login doesn't normalize it either. Without a usable
  * value this is a 400, never a generated id: that user could not be matched at
  * login.
+ *
+ * `legacyUserId` is the older `{strategy}|{value}` id a login on the
+ * connection also accepts, when the strategy had one.
  */
 export function resolveScimUserId(
   connection: Connection,
   configuration: ScimConfiguration,
   resource: Record<string, unknown>,
-): string {
+): { userId: string; legacyUserId?: string } {
   const attribute = configuration.user_id_attribute;
   let value: unknown;
   try {
@@ -126,5 +132,5 @@ export function resolveScimUserId(
     userId,
     MAX_USER_ID_LENGTH,
   );
-  return userId;
+  return { userId, legacyUserId: legacyFederatedUserId(connection, value) };
 }
