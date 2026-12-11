@@ -21,6 +21,7 @@ import {
   googleWorkspaceDomains,
 } from "../google-workspace";
 import { logMessage } from "../logging";
+import { getBaseData } from "../request-data";
 import { setTenantId } from "../set-tenant-id";
 import { createGoogleDirectory } from "./google-directory";
 import { DirectorySourceError } from "./source";
@@ -47,8 +48,12 @@ async function getGoogleConnection(
   ctx: Ctx,
   tenantId: string,
   connectionId: string,
+  { fresh = false }: { fresh?: boolean } = {},
 ): Promise<Connection> {
-  const connection = await ctx.env.data.connections.get(tenantId, connectionId);
+  // The request's adapter serves connections from a cache. `fresh` reads the
+  // database.
+  const data = fresh ? getBaseData(ctx, ctx.env.data) : ctx.env.data;
+  const connection = await data.connections.get(tenantId, connectionId);
   if (
     !connection ||
     connection.strategy !== Strategy.GOOGLE_APPS ||
@@ -224,9 +229,26 @@ export async function finishDirectorySetup(
       );
     }
 
+    // The calls to Google take seconds, and the connection can be edited
+    // meanwhile. Write onto it as it is now, and only when the consent still
+    // fits it.
+    const current = await getGoogleConnection(
+      ctx,
+      tenant_id,
+      row.connection_id,
+      { fresh: true },
+    );
+    if (
+      consentTarget(current.options) !== target ||
+      googleDirectoryScopes(current.options).some((it) => !granted.has(it))
+    ) {
+      throw new DirectorySetupError(
+        "The connection was changed during the setup. Open the setup link again.",
+      );
+    }
     await connections.update(tenant_id, row.connection_id, {
       options: {
-        ...connection.options,
+        ...current.options,
         admin_access_token: tokens.accessToken(),
         admin_access_token_expiresin: tokens
           .accessTokenExpiresAt()

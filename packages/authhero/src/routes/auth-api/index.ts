@@ -94,9 +94,13 @@ export default function create(config: AuthHeroConfig) {
         cleanupIntervalMs: 0,
       });
 
+    // Kept on the context for the few reads that must not be cached, such as
+    // the connection a Google Workspace setup writes its consent to.
+    const baseData = getBaseData(ctx, config.dataAdapter);
+    ctx.set("baseData", baseData);
     const data = composeAuthData({
       ctx,
-      rawData: getBaseData(ctx, config.dataAdapter),
+      rawData: baseData,
       cacheAdapter,
       defaultTtl: config.dataAdapter.cache ? 300 : 0,
       // Bundle-covered entities (tenants/connections/clientConnections/

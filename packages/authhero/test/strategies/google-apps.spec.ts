@@ -621,6 +621,48 @@ describe("google-apps connections", () => {
       expect(google.tokenRequests).toHaveLength(0);
     });
 
+    /** Run `edit` while the setup is checking the directory with Google. */
+    function editDuringCheck(edit: () => Promise<unknown>) {
+      const handle = google.handle.bind(google);
+      vi.spyOn(google, "handle").mockImplementation(async (request) => {
+        if (new URL(request.url).pathname.endsWith("/users")) await edit();
+        return handle(request);
+      });
+    }
+
+    it("keeps edits made to the connection during the setup", async () => {
+      const server = await setup(API);
+      const state = (await begin(server)).searchParams.get("state");
+      consent();
+      editDuringCheck(() =>
+        server.env.data.connections.update(TENANT, CONNECTION, {
+          options: { ...OPTIONS, ...API, client_secret: "rotated-secret" },
+        }),
+      );
+      expect((await finish(server, state)).status).toBe(200);
+      expect(await storedOptions(server)).toMatchObject({
+        client_secret: "rotated-secret",
+        admin_refresh_token: "refresh-1",
+      });
+    });
+
+    it("refuses a consent when the domains change during the setup", async () => {
+      const server = await setup(API);
+      const state = (await begin(server)).searchParams.get("state");
+      consent();
+      editDuringCheck(() =>
+        server.env.data.connections.update(TENANT, CONNECTION, {
+          options: { ...OPTIONS, ...API, domain: "other.example" },
+        }),
+      );
+      const response = await finish(server, state);
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("was changed");
+      const options = await storedOptions(server);
+      expect(options?.domain).toBe("other.example");
+      expect(options?.admin_refresh_token).toBeUndefined();
+    });
+
     it("shows a page when the administrator declines, without Google's text", async () => {
       const server = await setup(API);
       const state = (await begin(server)).searchParams.get("state");
