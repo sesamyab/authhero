@@ -60,7 +60,7 @@ function configuration(
 ): ScimConfigurationRecord {
   return {
     connection_id: "con_1",
-    connection_name: "acme-sso",
+    connection_name: "example-sso",
     strategy: "samlp",
     user_id_attribute: "userName",
     mapping: [{ scim: "userName", auth0: "email" }],
@@ -148,7 +148,7 @@ function renderTab(
   provider: ReturnType<typeof createProvider>,
   record: Record<string, unknown> = {
     id: "con_1",
-    name: "acme-sso",
+    name: "example-sso",
     strategy: "samlp",
     options: {},
   },
@@ -252,7 +252,50 @@ describe("ProvisioningTab", () => {
       expect(screen.queryByLabelText("SCIM token")).toBe(null),
     );
     expect(document.body.innerHTML).not.toContain("scim-secret-value");
-  });
+  }, 15_000);
+
+  it("can't be dismissed while the token is created, and reopens empty", async () => {
+    const provider = createProvider({ config: configuration() });
+    let finish: (value: ScimTokenRecord & { token: string }) => void = () => {};
+    provider.createScimToken.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderTab(provider);
+
+    fireEvent.click(await screen.findByText("Create token"));
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+    const pending = await screen.findByRole("button", { name: "Creating…" });
+    expect(pending).toHaveProperty("disabled", true);
+
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveProperty("disabled", true);
+    fireEvent.click(cancel);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    finish({
+      token_id: "tok_new",
+      scopes: [],
+      created_at: "2026-03-01T00:00:00.000Z",
+      token: "scim-secret-value",
+    });
+    expect(await screen.findByLabelText("SCIM token")).toHaveProperty(
+      "value",
+      "scim-secret-value",
+    );
+
+    fireEvent.click(screen.getByText("I have copied the token"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+
+    fireEvent.click(screen.getByText("Create token"));
+    expect(await screen.findByText("Create SCIM token")).toBeTruthy();
+    expect(screen.queryByLabelText("SCIM token")).toBe(null);
+    expect(document.body.innerHTML).not.toContain("scim-secret-value");
+  }, 15_000);
 
   it("creates a token that never expires without a valid_until", async () => {
     const provider = createProvider({ config: configuration() });
@@ -355,7 +398,7 @@ describe("ProvisioningTab", () => {
   it("tells SAML admins which attribute the login uses for the user id", async () => {
     renderTab(createProvider({ config: configuration() }), {
       id: "con_1",
-      name: "acme-sso",
+      name: "example-sso",
       strategy: "samlp",
       options: { fieldsMap: { user_id: ["uid", "employeeNumber"] } },
     });
@@ -369,7 +412,7 @@ describe("ProvisioningTab", () => {
   it("is read-only on an inherited connection the parent locked", async () => {
     renderTab(createProvider({ config: configuration(), tokens: [TOKEN] }), {
       id: "con_sy0123456789abcde",
-      name: "acme-sso",
+      name: "example-sso",
       strategy: "samlp",
       override: "none",
       options: {},

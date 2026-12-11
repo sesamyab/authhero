@@ -118,7 +118,9 @@ function CreateTokenDialog({
 
   // Reset once the exit animation has finished (onCloseAutoFocus), so the
   // dialog doesn't flip back to the create form while it fades out. The
-  // content, secret included, is unmounted at the same moment.
+  // content, secret included, is unmounted at the same moment. The parent
+  // also mounts a fresh dialog for every opening, so a secret can't carry
+  // over to a later one.
   const reset = () => {
     setSecret(null);
     setLifetime("365");
@@ -126,7 +128,15 @@ function CreateTokenDialog({
     setAllScopes(true);
     setScopes([]);
   };
-  const close = onClose;
+  // While the token is being created the dialog can't be dismissed (Cancel,
+  // the close button, Escape, a click outside): the response carries the
+  // only copy of the secret, and it has to land in an open dialog.
+  const close = () => {
+    if (!creating) onClose();
+  };
+  const blockWhileCreating = (event: Event) => {
+    if (creating) event.preventDefault();
+  };
 
   const toggleScope = (scope: string, checked: boolean) =>
     setScopes((current) =>
@@ -154,7 +164,12 @@ function CreateTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={reset}>
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={reset}
+        onEscapeKeyDown={blockWhileCreating}
+        onInteractOutside={blockWhileCreating}
+      >
         <DialogHeader>
           <DialogTitle>
             {secret ? "SCIM token created" : "Create SCIM token"}
@@ -273,7 +288,12 @@ function CreateTokenDialog({
             </Button>
           ) : (
             <>
-              <Button type="button" variant="ghost" onClick={close}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={close}
+                disabled={creating}
+              >
                 Cancel
               </Button>
               <Button
@@ -310,6 +330,8 @@ export function ScimTokensCard({
     retry: false,
   });
   const [creating, setCreating] = useState(false);
+  // A new key for every opening mounts a fresh dialog with empty state.
+  const [dialogKey, setDialogKey] = useState(0);
   const [revoking, setRevoking] = useState<ScimTokenRecord | null>(null);
   const [revokePending, setRevokePending] = useState(false);
 
@@ -344,7 +366,10 @@ export function ScimTokensCard({
           <Button
             type="button"
             size="sm"
-            onClick={() => setCreating(true)}
+            onClick={() => {
+              setDialogKey((key) => key + 1);
+              setCreating(true);
+            }}
             disabled={tokens.isError}
           >
             <Plus className="h-4 w-4" />
@@ -429,6 +454,7 @@ export function ScimTokensCard({
       </CardContent>
 
       <CreateTokenDialog
+        key={dialogKey}
         connectionId={connectionId}
         open={creating}
         onClose={() => setCreating(false)}
