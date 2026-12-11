@@ -526,6 +526,10 @@ const postRoot = defineRoute({
           "application/json": {
             schema: userInsertSchema.extend({
               password: z.string().optional(),
+              user_id: z.string().optional().openapi({
+                description:
+                  "The id of the new user, without the provider prefix. On oidc, okta, oauth2 and samlp connections it is stored as `{provider}|{connection}|{id}`, the id a login through the connection gives. An id that already starts with `{connection}|` is taken as that full form and is not prefixed again.",
+              }),
             }),
           },
         },
@@ -639,7 +643,8 @@ const postRoot = defineRoute({
     //
     // For oidc, okta, oauth2 and samlp the id is the one a login on the
     // connection gives: `{provider}|{connection}|{id}`. An id that already
-    // starts with the connection is not prefixed again.
+    // starts with `{connection}|` is taken as that full form and is not
+    // prefixed again (see the user_id description on this route).
     const rawUserId = body["user_id"];
     const idPart = rawUserId
       ? stripProviderPrefix(rawUserId, provider)

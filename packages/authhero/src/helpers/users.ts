@@ -1032,9 +1032,15 @@ export async function getOrCreateUserByProvider(
   // connection was part of the id keep their `{provider}|{sub}` id.
   const withinConnection =
     provider !== "samlp" && userIdIncludesConnection(provider);
-  const legacyUserId =
+  // A raw subject that itself starts with `{connection}|` has no older id of
+  // its own: `{provider}|{subject}` would be another subject's current id.
+  const rawSubject =
     withinConnection && userId?.startsWith(`${connection}|`)
-      ? providerUserId(provider, userId.slice(connection.length + 1))
+      ? userId.slice(connection.length + 1)
+      : undefined;
+  const legacyUserId =
+    rawSubject !== undefined && !rawSubject.startsWith(`${connection}|`)
+      ? providerUserId(provider, rawSubject)
       : undefined;
   const isOwnConnection = (user: User | null): user is User =>
     !!user && (!withinConnection || user.connection === connection);

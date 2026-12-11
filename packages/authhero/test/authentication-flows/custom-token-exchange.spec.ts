@@ -1069,6 +1069,26 @@ describe("custom token exchange with an action profile", () => {
       expect(parseJWT(body.access_token!)?.payload.sub).toBe("oidc|ext-2");
     });
 
+    it("does not give a user_id that starts with the connection name another user", async () => {
+      const { oauthApp, env } = await oidcSetup("partner-oidc|ext-4");
+      await env.data.users.create(TENANT_ID, {
+        user_id: "oidc|partner-oidc|ext-4",
+        email: "ext4@acme.test",
+        provider: "oidc",
+        connection: "partner-oidc",
+        is_social: false,
+      });
+
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: "anything",
+      });
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(
+        "oidc|partner-oidc|partner-oidc|ext-4",
+      );
+    });
+
     it("does not resolve an oidc|{id} user of another connection", async () => {
       const { oauthApp, env } = await oidcSetup("ext-3");
       await env.data.users.create(TENANT_ID, {

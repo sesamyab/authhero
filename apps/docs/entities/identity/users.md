@@ -41,7 +41,7 @@ Users of `oidc`, `okta` and `oauth2` connections created before the connection w
 
 In `identities[]` the provider prefix is left out, so `oidc|corporate-oidc|248289761001` is reported as `provider: "oidc"`, `user_id: "corporate-oidc|248289761001"`. Use the same two values to link (`POST /api/v2/users/{id}/identities`) or unlink (`DELETE /api/v2/users/{id}/identities/oidc/corporate-oidc%7C248289761001`) the identity, and URL-encode the `|` in paths.
 
-`POST /api/v2/users` on one of these connections builds the same id a login does: `user_id: "248289761001"` becomes `oidc|corporate-oidc|248289761001`. An id that already starts with the connection name is not prefixed again.
+`POST /api/v2/users` on one of these connections builds the same id a login does: `user_id: "248289761001"` becomes `oidc|corporate-oidc|248289761001`. An id that already starts with the connection name and a `|` (`corporate-oidc|248289761001`) is taken as the full form and is not prefixed again, so both requests create `oidc|corporate-oidc|248289761001`. To create a user whose own id starts with the connection name, send the full form: `corporate-oidc|corporate-oidc|...`.
 
 ## Blocking a User
 

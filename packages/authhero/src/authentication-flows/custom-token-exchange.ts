@@ -889,7 +889,14 @@ async function findOrCreateConnectionUser(
   const tenantId = client.tenant.id;
   const provider = getProviderFromConnection(connection);
   const userId = buildFederatedUserId(connection, params.user_id);
-  const legacyUserId = providerUserId(provider, params.user_id);
+  // Users created before the connection was part of the id. A user_id that
+  // itself starts with `{connection}|` has no older id of its own:
+  // `{provider}|{user_id}` would be another user's current id.
+  const legacyUserId =
+    userId !== providerUserId(provider, params.user_id) &&
+    !params.user_id.startsWith(`${connection.name}|`)
+      ? providerUserId(provider, params.user_id)
+      : undefined;
   const attributes = params.attributes;
 
   // Database connections share the provider prefix, so the same id can
@@ -908,7 +915,7 @@ async function findOrCreateConnectionUser(
 
   const existing =
     (await ctx.env.data.users.get(tenantId, userId)) ??
-    (legacyUserId !== userId
+    (legacyUserId
       ? await ctx.env.data.users.get(tenantId, legacyUserId)
       : null);
   if (existing) {

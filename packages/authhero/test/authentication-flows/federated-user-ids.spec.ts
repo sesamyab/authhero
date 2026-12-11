@@ -266,6 +266,25 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
     ).toBeNull();
   });
 
+  it("does not give a subject that starts with the connection name another subject's user", async () => {
+    const server = await setup(strategy);
+    await server.env.data.users.create("tenantId", {
+      user_id: `${strategy}|partner-a|x`,
+      email: "x@example.com",
+      provider: strategy,
+      connection: "partner-a",
+      is_social: false,
+    });
+
+    const response = await login(
+      server,
+      "partner-a",
+      "unverified:partner-a|x:prefixed@example.com",
+    );
+
+    expect(signedInAs(response)).toBe(`${strategy}|partner-a|partner-a|x`);
+  });
+
   it("finds a user of the same connection by email when the id differs", async () => {
     const server = await setup(strategy);
     // e.g. provisioned ahead of the first login
