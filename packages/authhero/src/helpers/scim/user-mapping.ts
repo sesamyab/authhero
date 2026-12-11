@@ -119,6 +119,8 @@ function withCanonicalKeys(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(record)) {
+    // Not a SCIM attribute; assigning it would replace out's prototype.
+    if (key === "__proto__") continue;
     const lower = key.toLowerCase();
     out[names.find((name) => name.toLowerCase() === lower) ?? key] = value;
   }
