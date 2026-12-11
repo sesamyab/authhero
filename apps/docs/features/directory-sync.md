@@ -192,7 +192,7 @@ The email always comes from `primaryEmail`. Attributes that identify a user or b
 | Deleted                                  | The same. The user is not removed.                                                             |
 | Moved to a domain outside the connection | The same.                                                                                      |
 
-The sync only lifts blocks that it has set itself. A user that an administrator has blocked in AuthHero stays blocked.
+The sync only lifts blocks that it has set itself. A user that an administrator has blocked in AuthHero stays blocked, also when the sync had blocked the user first.
 
 ::: warning Google reports deleted users for 20 days
 AuthHero only blocks a user when Google says that they are deleted, never because they are missing from a list. Google says so for 20 days after the deletion. If no sync finishes in that time, the user is not blocked, though they still can't sign in with Google. Keep `synchronize_automatically` on.
