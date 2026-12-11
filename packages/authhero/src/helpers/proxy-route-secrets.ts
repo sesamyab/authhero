@@ -1,5 +1,6 @@
 import { HandlerConfig, ProxyRoute } from "@authhero/adapter-interfaces";
 import { isBlank, SECRET_MASK, secretHint } from "./connection-secrets";
+import { CONTROL_PLANE_SYNC_EVENT_PREFIX } from "./control-plane-sync-events";
 
 /**
  * Write-only values in proxy route handler options:
@@ -222,4 +223,58 @@ export function mergeProxyRouteHandlers(
   }
 
   return { handlers };
+}
+
+function isHandlerConfig(value: unknown): value is HandlerConfig {
+  return (
+    isRecord(value) &&
+    typeof value.type === "string" &&
+    (value.options === undefined || isRecord(value.options))
+  );
+}
+
+/**
+ * A `controlplane.sync.*` payload as a management API read may show it: the
+ * write-only handler values of a proxy route replaced by hints. A payload that
+ * is not a proxy route is left out, since nothing else is known to be safe.
+ */
+function redactSyncPayload(
+  payload: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!payload) return undefined;
+  const { handlers } = payload;
+  if (!Array.isArray(handlers) || !handlers.every(isHandlerConfig)) {
+    return undefined;
+  }
+  return { ...payload, handlers: handlers.map(redactProxyRouteHandler) };
+}
+
+/**
+ * Outbox rows as the management API returns them. A `controlplane.sync.*`
+ * row carries the full entity, because it is what replicates the entity to
+ * the control plane; reads get the redacted form.
+ */
+export function redactOutboxEventForRead<
+  T extends {
+    event_type: string;
+    target: {
+      before?: Record<string, unknown>;
+      after?: Record<string, unknown>;
+    };
+  },
+>(event: T): T {
+  if (!event.event_type.startsWith(CONTROL_PLANE_SYNC_EVENT_PREFIX)) {
+    return event;
+  }
+  const { before, after, ...target } = event.target;
+  const redactedBefore = redactSyncPayload(before);
+  const redactedAfter = redactSyncPayload(after);
+  return {
+    ...event,
+    target: {
+      ...target,
+      ...(redactedBefore ? { before: redactedBefore } : {}),
+      ...(redactedAfter ? { after: redactedAfter } : {}),
+    },
+  };
 }

@@ -10,6 +10,7 @@ import { auditEventSchema } from "@authhero/adapter-interfaces";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
+import { redactOutboxEventForRead } from "../../helpers/proxy-route-secrets";
 const outboxEventSchema = auditEventSchema.extend({
   created_at: z.string(),
   processed_at: z.string().nullable(),
@@ -102,17 +103,20 @@ const getRoot = defineRoute({
       take,
     });
 
+    // Replication rows carry write-only values; reads get them redacted.
+    const events = result.events.map(redactOutboxEventForRead);
+
     // Checkpoint (from/take): { events, next }. Checkpoint is an authhero
     // extension here; Auth0 has no equivalent endpoint.
     if (from !== undefined || take !== undefined) {
-      return ctx.json({ events: result.events, next: result.next });
+      return ctx.json({ events, next: result.next });
     }
 
     return ctx.json({
-      events: result.events,
+      events,
       start: result.start,
       limit: result.limit,
-      length: result.events.length,
+      length: events.length,
       total: result.length,
     });
   },
