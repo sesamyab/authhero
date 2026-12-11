@@ -894,10 +894,13 @@ function writtenUserName(
   const stored: Partial<User> = { ...current, ...write.fields };
   const value = readTarget(stored, mapping.userName);
   if (typeof value === "string" && value) return value;
+  const previous = current ? readTarget(current, mapping.userName) : undefined;
+  // A value the user already had, unchanged by this write, is not validated
+  // again: an unrelated write (a deactivation) must not fail on it.
+  if (current && sameValue(value ?? null, previous ?? null)) return undefined;
   if (value !== undefined && value !== null && value !== "") {
     throw invalidValue('The SCIM attribute "userName" must be a string');
   }
-  const previous = current ? readTarget(current, mapping.userName) : undefined;
   if (typeof previous === "string" && previous) {
     throw new ScimError(
       400,

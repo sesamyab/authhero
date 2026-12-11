@@ -635,3 +635,31 @@ describe("aliases of one field in a PATCH", () => {
     ).toEqual({ role: "lead" });
   });
 });
+
+describe("a non-string userName the user already has", () => {
+  const mapping = compiled([
+    { scim: "userName", auth0: "app_metadata.employeeNumber" },
+    { scim: "title", auth0: "app_metadata.title" },
+  ]);
+  const current = user({ app_metadata: { employeeNumber: 1001 } });
+
+  it("does not block an unrelated write such as a deactivation", () => {
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [
+      { op: "replace", path: "active", value: false },
+    ]);
+    expect(mappedPatchToUser(mapping, before, after, current).fields).toEqual({
+      blocked: true,
+    });
+    expect(
+      mappedResourceToUser(mapping, { userName: 1001, active: false }, current)
+        .fields.blocked,
+    ).toBe(true);
+  });
+
+  it("still refuses a change to another non-string value", () => {
+    expect(() =>
+      mappedResourceToUser(mapping, { userName: 1002 }, current),
+    ).toThrow(expect.objectContaining({ scimType: "invalidValue" }));
+  });
+});
