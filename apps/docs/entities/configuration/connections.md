@@ -60,7 +60,7 @@ Third-party identity providers. The built-in strategies are `google-oauth2`, `ap
 
 ### Enterprise Connections
 
-Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC, with Auth0's `okta|<sub>` user ids), `waad` (Microsoft Entra ID) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
+Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC), `waad` (Microsoft Entra ID) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
 
 ```typescript
 {
@@ -78,6 +78,40 @@ Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. 
 ```
 
 The upstream provider redirects back to `https://<your-auth-domain>/login/callback` unless the connection sets `options.callback_url`.
+
+Users of `oidc`, `okta` and `oauth2` connections get the id `{strategy}|{connection name}|{sub}`, as in Auth0, and a login matches users of its own connection only. See [User ID Formats](/entities/identity/users#user-id-formats).
+
+### Microsoft Entra ID
+
+A `waad` connection signs in work and school accounts from Microsoft Entra ID (Azure AD):
+
+```typescript
+{
+  "name": "contoso-entra",
+  "strategy": "waad",
+  "options": {
+    "client_id": "app_registration_client_id",
+    "client_secret": "app_registration_client_secret",
+    "realms": "contoso.com"
+  }
+}
+```
+
+**Realms** (`options.realms`) is the directory people sign in from. Set it to the directory (tenant) ID, such as `8eaef023-2b34-4da1-9baa-8bc8c9d6a490`, or to a domain verified in that directory, such as `contoso.com`. This is recommended. Leaving it empty means `organizations`: any work or school account of any directory can sign in. `common` also lets personal Microsoft accounts in, and `consumers` only them.
+
+How a login finds its user:
+
+- Users get the id `waad|{sub}`, where `sub` is the subject Microsoft issues for the app registration. A login only finds users of its own connection; a user of another connection is never signed in, updated or linked by it.
+- When Realms is a directory ID or a domain, a login whose subject isn't known yet also finds a user of the connection with the same email, for example a user you created in advance. This only happens when the ID token was issued by that directory (its `tid` and `iss` claims).
+- When Realms is empty, `organizations`, `common`, `consumers` or a value that isn't a directory ID or domain, a login is matched by subject only. Microsoft does not verify the email of a work account in general, and anyone with an account in any directory could sign in, so the email is stored with `email_verified: false` and is never used to find or link to another account. Users who signed in before keep working: their subject doesn't change.
+- When the ID token contains `xms_edov: false` (Microsoft's flag that the email's domain is not verified by its owner), the email is treated the same way.
+- A login without a subject is refused.
+
+If a sign-in is refused, the user returns to the login page with `access_denied` and the tenant logs have a failed-login entry that names the connection. It usually means another user already has the same email or Microsoft subject:
+
+- The user exists on another connection (for example one you replaced). Sign them in through that connection, or delete or relink that user.
+- The user was created in advance with an email, and Realms is not a directory. Set Realms to the directory ID or domain, so the login can find that user by email.
+- To keep one account for someone who signs in through two connections, link the second identity to the existing user (`POST /api/v2/users/{id}/identities`).
 
 ## SAML
 

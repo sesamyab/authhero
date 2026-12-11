@@ -24,6 +24,14 @@ export const mockStrategy: Strategy = {
       return { sub, email, email_verified: true };
     }
 
+    // `unverified:<sub>:<email>`: a subject and an email without
+    // `email_verified`, so built-in email linking stays out of the way. An
+    // empty email leaves the claim out.
+    if (code.startsWith("unverified:")) {
+      const [, sub = "", email = ""] = code.split(":");
+      return email ? { sub, email } : { sub };
+    }
+
     // This is a way to provide different mock responses
     switch (code) {
       case "foo@example.com":

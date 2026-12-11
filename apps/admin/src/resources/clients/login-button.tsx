@@ -34,7 +34,7 @@ function buildAuthorizeUrl(baseUrl: string, clientId: string): string {
 // the stale DB row (status stays "pending" until something syncs it), whereas
 // getOne hits the Cloudflare-backed path that refreshes status and writes back
 // "ready" — so we only learn the real status by fetching the domain itself.
-async function resolveCustomBaseUrl(
+export async function resolveCustomBaseUrl(
   dataProvider: AuthHeroDataProvider,
 ): Promise<string | null> {
   const { data } = await dataProvider.getList<CustomDomainRecord>(

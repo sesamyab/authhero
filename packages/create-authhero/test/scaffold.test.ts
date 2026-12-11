@@ -124,6 +124,13 @@ describe("local template", () => {
     );
   });
 
+  it("syncs the Management API after the migrations", () => {
+    const migrate = readFile(projects.local.projectPath, "src/migrate.ts");
+    expect(migrate.indexOf("syncManagementApi(adapters")).toBeGreaterThan(
+      migrate.indexOf("migrate(db, { migrationsFolder })"),
+    );
+  });
+
   it("generates a single-tenant app and seed", () => {
     const { projectPath } = projects.local;
     const app = readFile(projectPath, "src/app.ts");
@@ -201,6 +208,18 @@ describe("cloudflare template", () => {
     const devVars = readFile(projects.cloudflare.projectPath, ".dev.vars");
     expectValidEncryptionKey(devVars, "ENCRYPTION_KEY");
     expect(devVars).not.toContain("CONTROL_PLANE_ENCRYPTION_KEY");
+  });
+
+  it("can sync the Management API without running the seed", () => {
+    const { projectPath } = projects.cloudflare;
+    const pkg = readJson(path.join(projectPath, "package.json"));
+    expect(pkg.scripts["sync:remote"]).toBe(
+      "node seed-helper.js '' '' remote sync",
+    );
+    const worker = readFile(projectPath, "src/seed.ts");
+    const sync = worker.indexOf('url.pathname === "/sync"');
+    expect(sync).toBeGreaterThan(-1);
+    expect(sync).toBeLessThan(worker.indexOf("await seed("));
   });
 
   it("depends on the drizzle adapter", () => {

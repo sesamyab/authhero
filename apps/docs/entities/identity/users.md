@@ -11,7 +11,7 @@ Users are the individuals who authenticate through AuthHero. Each user belongs t
 
 Each user has:
 
-- **user_id**: Unique identifier (format: `{connection}|{id}`)
+- **user_id**: Unique identifier (format: `{provider}|{id}`, see [User ID Formats](#user-id-formats))
 - **email**: Email address
 - **email_verified**: Whether the email has been verified
 - **name**: Full name
@@ -22,6 +22,28 @@ Each user has:
 - **identities**: Array of linked authentication identities
 - **blocked**: Auth0-parity account block flag (see [Blocking a User](#blocking-a-user))
 - **login_count / last_login / last_ip**: Login activity counters (see [Login Activity](#login-activity))
+
+## User ID Formats
+
+A user id starts with the provider, which is the connection's strategy (`auth0` for database connections). What follows depends on the strategy, as in Auth0:
+
+| Strategy                          | User id                                | Example                                |
+| --------------------------------- | -------------------------------------- | -------------------------------------- |
+| Database                          | `auth0\|{id}`                          | `auth0\|65a1f0c2e4b0a1b2c3d4e5f6`       |
+| `email`, `sms`                    | `{strategy}\|{id}`                     | `email\|65a1f0c2e4b0a1b2c3d4e5f6`       |
+| Social (`google-oauth2`, ...)     | `{strategy}\|{sub}`                    | `google-oauth2\|109876543210987654321` |
+| `waad`                            | `waad\|{sub}`                          | `waad\|AAAAAAAAAAAAAAAAAAAAAIkzqFVrSaSaFHy782bbtaQ` |
+| `oidc`, `okta`, `oauth2`, `samlp` | `{strategy}\|{connection name}\|{sub}` | `oidc\|corporate-oidc\|248289761001`    |
+
+For `oidc`, `okta`, `oauth2` and `samlp` connections the connection's name is part of the id. A subject is only unique within the identity provider that issued it, and a tenant can have several connections with the same strategy, so a login finds users of its own connection only: by id, and for `oidc`, `okta` and `oauth2` by email within the connection. The name of such a connection cannot be changed, as in Auth0.
+
+`waad` (Microsoft Entra ID) ids keep the form `waad|{sub}`, but a login also finds users of its own connection only. It matches by email as well only when the connection's Realms names one directory; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
+
+Users of `oidc`, `okta` and `oauth2` connections created before the connection was part of the id keep their `{strategy}|{sub}` id. A login still finds them, as long as the user belongs to the connection the login comes through.
+
+In `identities[]` the provider prefix is left out, so `oidc|corporate-oidc|248289761001` is reported as `provider: "oidc"`, `user_id: "corporate-oidc|248289761001"`. Use the same two values to link (`POST /api/v2/users/{id}/identities`) or unlink (`DELETE /api/v2/users/{id}/identities/oidc/corporate-oidc%7C248289761001`) the identity, and URL-encode the `|` in paths.
+
+`POST /api/v2/users` on one of these connections builds the same id a login does: `user_id: "248289761001"` becomes `oidc|corporate-oidc|248289761001`. An id that already starts with the connection name and a `|` (`corporate-oidc|248289761001`) is taken as the full form and is not prefixed again, so both requests create `oidc|corporate-oidc|248289761001`. To create a user whose own id starts with the connection name, send the full form: `corporate-oidc|corporate-oidc|...`.
 
 ## Blocking a User
 

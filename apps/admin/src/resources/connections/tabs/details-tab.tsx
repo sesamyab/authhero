@@ -16,6 +16,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useTenantId } from "@/TenantContext";
+import { SigningCertificatesInput } from "../saml/signing-certificates";
+import { FieldsMapInput } from "../saml/fields-map-input";
 
 const isDbConnection = (strategy?: string) =>
   isDatabaseConnectionStrategy(strategy);
@@ -154,13 +156,7 @@ function SamlConfiguration() {
         label="Sign Out URL"
         helperText="Optional. The identity provider's single logout URL."
       />
-      <TextInput
-        source="options.signingCert"
-        label="Signing Certificate"
-        multiline
-        rows={4}
-        helperText="The identity provider's X.509 signing certificate (PEM). Responses not signed with it are rejected."
-      />
+      <SigningCertificatesInput />
       <TextInput
         source="options.issuer"
         label="IdP Entity ID"
@@ -193,8 +189,9 @@ function SamlConfiguration() {
       <TextInput
         source="options.user_id_attribute"
         label="User ID Attribute"
-        helperText="Optional. The SAML attribute holding the user id. Defaults to the NameID."
+        helperText="Optional. The SAML attribute holding the user id. Defaults to the Attribute Mapping's user_id, else the NameID. With SCIM provisioning on, its User ID attribute must carry the same value, or a login creates a second user."
       />
+      <FieldsMapInput />
       <TextInput
         source="options.entityId"
         label="SP Entity ID Override"
@@ -216,7 +213,10 @@ export function DetailsTab() {
   return (
     <>
       <TextInput source="id" readOnly />
-      <TextInput source="name" />
+      <TextInput
+        source="name"
+        readOnly={["samlp", "oidc", "okta", "oauth2"].includes(strategy ?? "")}
+      />
       <TextInput source="strategy" readOnly />
       <TextInput
         source="display_name"
@@ -268,8 +268,8 @@ export function DetailsTab() {
         <>
           <TextInput
             source="options.realms"
-            label="Tenant ID"
-            helperText="Azure AD tenant GUID, 'organizations', or 'common'"
+            label="Realms"
+            helperText="Recommended: the directory (tenant) ID or a domain verified in the directory, e.g. contoso.com. Only then can a sign-in find an existing user of this connection by email. Left empty, 'organizations' or 'common': any work account can sign in, users are matched by their Microsoft ID only, and emails are stored as unverified."
           />
           <TextInput
             source="options.scope"

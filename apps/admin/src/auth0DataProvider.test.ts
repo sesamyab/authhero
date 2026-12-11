@@ -1676,3 +1676,116 @@ describe("group nesting and effective access", () => {
     ]);
   });
 });
+
+describe("SCIM provisioning", () => {
+  const SCIM_BASE = `${API_URL}/api/v2/connections/con%2F1/scim-configuration`;
+
+  it("reads the configuration, and reads a 404 as SCIM being off", async () => {
+    const config = {
+      connection_id: "con/1",
+      connection_name: "sso",
+      strategy: "samlp",
+      user_id_attribute: "userName",
+      mapping: [],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    };
+    const { client, calls } = createHttpClient(() => config);
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    expect(await provider.getScimConfiguration("con/1")).toEqual(config);
+    expect(calls[0]?.url).toBe(SCIM_BASE);
+    expect(headerOf(calls[0], "tenant-id")).toBe(TENANT_ID);
+
+    const notFound = async () => {
+      throw Object.assign(new Error("Not found"), { httpStatus: 404 });
+    };
+    const off = auth0DataProvider(API_URL, notFound, TENANT_ID);
+    expect(await off.getScimConfiguration("con/1")).toBeNull();
+  });
+
+  it("passes every other failure through, so a 403 is not read as off", async () => {
+    const forbidden = async () => {
+      throw Object.assign(new Error("Forbidden"), { httpStatus: 403 });
+    };
+    const provider = auth0DataProvider(API_URL, forbidden, TENANT_ID);
+    await expect(provider.getScimConfiguration("con/1")).rejects.toMatchObject({
+      httpStatus: 403,
+    });
+    // The default mapping is the probe for SCIM support, so its 404 must
+    // reach the caller.
+    const notMounted = async () => {
+      throw Object.assign(new Error("Not found"), { httpStatus: 404 });
+    };
+    const old = auth0DataProvider(API_URL, notMounted, TENANT_ID);
+    await expect(old.getScimDefaultMapping("con/1")).rejects.toMatchObject({
+      httpStatus: 404,
+    });
+  });
+
+  it("turns SCIM on with an empty body so the server picks the defaults", async () => {
+    const { client, calls } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.createScimConfiguration("con/1");
+
+    expect(calls[0]?.url).toBe(SCIM_BASE);
+    expect(calls[0]?.options?.method).toBe("POST");
+    expect(bodyOf(calls[0])).toEqual({});
+  });
+
+  it("patches the attribute and mapping and deletes the configuration", async () => {
+    const { client, calls } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.updateScimConfiguration("con/1", {
+      user_id_attribute: "externalId",
+      mapping: [{ scim: "userName", auth0: "email" }],
+    });
+    await provider.deleteScimConfiguration("con/1");
+    await provider.getScimDefaultMapping("con/1");
+
+    expect(calls.map((c) => [c.options?.method ?? "GET", c.url])).toEqual([
+      ["PATCH", SCIM_BASE],
+      ["DELETE", SCIM_BASE],
+      ["GET", `${SCIM_BASE}/default-mapping`],
+    ]);
+    expect(bodyOf(calls[0])).toEqual({
+      user_id_attribute: "externalId",
+      mapping: [{ scim: "userName", auth0: "email" }],
+    });
+  });
+
+  it("lists, creates and revokes tokens", async () => {
+    const created = {
+      token_id: "tok_1",
+      token: "secret-value",
+      scopes: ["get:users"],
+      valid_until: "2027-01-01T00:00:00.000Z",
+      created_at: "2026-01-01T00:00:00.000Z",
+    };
+    const { client, calls } = createHttpClient(({ options }) =>
+      options?.method === "POST" ? created : [],
+    );
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    expect(await provider.listScimTokens("con/1")).toEqual([]);
+    expect(
+      await provider.createScimToken("con/1", {
+        scopes: ["get:users"],
+        valid_until: "2027-01-01T00:00:00.000Z",
+      }),
+    ).toEqual(created);
+    await provider.deleteScimToken("con/1", "tok/1");
+
+    expect(calls.map((c) => [c.options?.method ?? "GET", c.url])).toEqual([
+      ["GET", `${SCIM_BASE}/tokens`],
+      ["POST", `${SCIM_BASE}/tokens`],
+      ["DELETE", `${SCIM_BASE}/tokens/tok%2F1`],
+    ]);
+    expect(bodyOf(calls[1])).toEqual({
+      scopes: ["get:users"],
+      valid_until: "2027-01-01T00:00:00.000Z",
+    });
+  });
+});

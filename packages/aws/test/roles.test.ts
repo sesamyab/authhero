@@ -6,6 +6,24 @@ describe("roles", () => {
     await teardownTestServer();
   });
 
+  it("uses the id it is given", async () => {
+    const { data } = await getTestServer();
+
+    const created = await data.roles.create("tenantId", {
+      id: "rol_given",
+      name: "admin",
+    });
+
+    expect(created.id).toBe("rol_given");
+    expect((await data.roles.get("tenantId", "rol_given"))?.name).toBe("admin");
+
+    // The same id again does not replace the role.
+    await expect(
+      data.roles.create("tenantId", { id: "rol_given", name: "other" }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await data.roles.get("tenantId", "rol_given"))?.name).toBe("admin");
+  });
+
   it("should support crud operations", async () => {
     const { data } = await getTestServer();
 

@@ -1017,6 +1017,96 @@ describe("custom token exchange with an action profile", () => {
     });
   });
 
+  describe("setUserByConnection on an oidc connection", () => {
+    async function oidcSetup(user_id: string) {
+      const server = await setup(`
+        exports.onExecuteCustomTokenExchange = async (event, api) => {
+          api.authentication.setUserByConnection(
+            "partner-oidc",
+            { user_id: ${JSON.stringify(user_id)} },
+            { creationBehavior: "create_if_not_exists", updateBehavior: "none" },
+          );
+        };
+      `);
+      for (const name of ["partner-oidc", "other-oidc"]) {
+        await server.env.data.connections.create(TENANT_ID, {
+          id: name,
+          name,
+          strategy: "oidc",
+          options: {},
+        });
+      }
+      return server;
+    }
+
+    it("gives a new user the id a login on the connection gives", async () => {
+      const { oauthApp, env } = await oidcSetup("ext-1");
+
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: "anything",
+      });
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(
+        "oidc|partner-oidc|ext-1",
+      );
+    });
+
+    it("keeps the oidc|{id} id of an existing user of the connection", async () => {
+      const { oauthApp, env } = await oidcSetup("ext-2");
+      await env.data.users.create(TENANT_ID, {
+        user_id: "oidc|ext-2",
+        provider: "oidc",
+        connection: "partner-oidc",
+        is_social: false,
+      });
+
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: "anything",
+      });
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe("oidc|ext-2");
+    });
+
+    it("does not give a user_id that starts with the connection name another user", async () => {
+      const { oauthApp, env } = await oidcSetup("partner-oidc|ext-4");
+      await env.data.users.create(TENANT_ID, {
+        user_id: "oidc|partner-oidc|ext-4",
+        email: "ext4@acme.test",
+        provider: "oidc",
+        connection: "partner-oidc",
+        is_social: false,
+      });
+
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: "anything",
+      });
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(
+        "oidc|partner-oidc|partner-oidc|ext-4",
+      );
+    });
+
+    it("does not resolve an oidc|{id} user of another connection", async () => {
+      const { oauthApp, env } = await oidcSetup("ext-3");
+      await env.data.users.create(TENANT_ID, {
+        user_id: "oidc|ext-3",
+        provider: "oidc",
+        connection: "other-oidc",
+        is_social: false,
+      });
+
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: "anything",
+      });
+
+      expect(status).toBe(400);
+      expect(body).toMatchObject({ error: "invalid_request" });
+    });
+  });
+
   function setUserByConnectionAction(
     attributes: Record<string, string>,
     updateBehavior = "none",

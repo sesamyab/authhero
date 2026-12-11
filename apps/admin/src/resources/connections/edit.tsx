@@ -13,26 +13,16 @@ import { PasswordPolicyTab } from "./tabs/password-policy-tab";
 import { ClientsTab } from "./tabs/clients-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { TryConnectionButton } from "./try-connection-button";
-
-// Recursively strip null values so cleared inputs don't send "null" to the API.
-function stripNulls(value: unknown): unknown {
-  if (value === null) return undefined;
-  if (Array.isArray(value)) {
-    return value.map(stripNulls).filter((v) => v !== undefined);
-  }
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .map(([k, v]) => [k, stripNulls(v)])
-        .filter(([, v]) => v !== undefined),
-    );
-  }
-  return value;
-}
+import { stripNulls } from "./strip-nulls";
+import {
+  ProvisioningTab,
+  hasProvisioningTab,
+} from "./provisioning/provisioning-tab";
 
 function ConnectionTabs() {
   const record = useRecordContext();
   const isDb = isDatabaseConnectionStrategy(record?.strategy);
+  const hasProvisioning = hasProvisioningTab(record?.strategy);
 
   return (
     <UrlTabs defaultValue="details" className="w-full">
@@ -44,6 +34,9 @@ function ConnectionTabs() {
         )}
         {isDb && (
           <TabsTrigger value="password-policy">Password Policy</TabsTrigger>
+        )}
+        {hasProvisioning && (
+          <TabsTrigger value="provisioning">Provisioning</TabsTrigger>
         )}
         <TabsTrigger value="clients">Clients</TabsTrigger>
         <TabsTrigger value="raw">Raw JSON</TabsTrigger>
@@ -67,6 +60,11 @@ function ConnectionTabs() {
       {isDb && (
         <TabsContent value="password-policy" className="mt-4">
           <PasswordPolicyTab />
+        </TabsContent>
+      )}
+      {hasProvisioning && (
+        <TabsContent value="provisioning" className="mt-4">
+          <ProvisioningTab />
         </TabsContent>
       )}
       <TabsContent value="clients" className="mt-4">

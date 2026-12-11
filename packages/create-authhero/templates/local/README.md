@@ -16,6 +16,10 @@ A local AuthHero authentication server using SQLite for development.
    npm run migrate
    ```
 
+   Run it again after upgrading the `authhero` packages: it also adds new
+   Management API scopes to existing tenants and their `Tenant Admin` role. Log in
+   again afterwards to get the new permissions.
+
 3. Start the development server:
    ```bash
    npm run dev

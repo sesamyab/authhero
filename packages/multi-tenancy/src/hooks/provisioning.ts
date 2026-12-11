@@ -25,6 +25,7 @@ import {
   ADMIN_REQUIRES_SCOPES,
   DEFAULT_ADMIN_ROLE_NAME,
   DEFAULT_OWNER_ROLE_NAME,
+  ensureAdminRole,
   ensureRoleWithScopes,
   globalManagementPermissions,
   tenantOwnerScopes,
@@ -319,16 +320,12 @@ async function resolveCreatorRoles(
 
   if (!issuer && !provisionRoles) return {};
 
-  // The admin role has every management scope, topped up with scopes added
-  // since it was created.
-  const adminRoleId = await ensureRoleWithScopes(
+  // Created with every management scope; an existing one is topped up with
+  // scopes that are new to the Management API.
+  const adminRoleId = await ensureAdminRole(
     ctx.adapters,
     controlPlaneTenantId,
-    {
-      name: adminRoleName,
-      description: adminRoleDescription,
-      scopes: MANAGEMENT_API_SCOPES.map((scope) => scope.value),
-    },
+    { name: adminRoleName, description: adminRoleDescription },
   );
   // The owner role is kept up to date on every creation too, whoever the
   // creator is, so an existing one picks up scopes added since it was created.

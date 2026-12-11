@@ -23,6 +23,7 @@ import {
 import { escapeHtml } from "../sanitization-utils";
 import { PASSKEY_TYPES } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
+import { userIdParse } from "../../../utils/user-id";
 
 const CONTINUATION_SCOPE = "account";
 
@@ -185,7 +186,7 @@ export async function accountScreen(
       (identity) =>
         !(
           identity.provider === user.provider &&
-          identity.user_id === user.user_id.split("|")[1]
+          identity.user_id === userIdParse(user.user_id)
         ),
     ) || [];
 

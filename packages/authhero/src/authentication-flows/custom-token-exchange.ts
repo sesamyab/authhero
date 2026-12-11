@@ -22,6 +22,8 @@ import { safeCompare } from "../utils/safe-compare";
 import { loadJwks } from "../helpers/client-keys";
 import { consumeSingleUseJti } from "../helpers/client-assertion-replay";
 import { resolvePrimaryUser } from "../helpers/users";
+import { buildFederatedUserId } from "../helpers/federated-user-id";
+import { providerUserId } from "../utils/user-id";
 import {
   ASYMMETRIC_JWS_ALGS,
   decodeCompactJws,
@@ -864,10 +866,14 @@ type ReplaceableAttributes = Omit<
 >;
 
 /**
- * Look up `<strategy>|<user_id>` in the connection and optionally create or
- * update it. Returns null when the user doesn't exist and creation is off.
- * Creation goes through the hook-wrapped users adapter, so registration hooks
- * and account linking run as for any other new user.
+ * Look up the connection's user `user_id` and optionally create or update it.
+ * The id is the one a login on the connection gives that user (see
+ * buildFederatedUserId): `<strategy>|<user_id>`, or
+ * `<strategy>|<connection>|<user_id>` for oidc, okta, oauth2 and samlp. Users
+ * created before the connection was part of the id keep `<strategy>|<user_id>`.
+ * Returns null when the user doesn't exist and creation is off. Creation goes
+ * through the hook-wrapped users adapter, so registration hooks and account
+ * linking run as for any other new user.
  */
 async function findOrCreateConnectionUser(
   ctx: Ctx,
@@ -882,7 +888,15 @@ async function findOrCreateConnectionUser(
 ): Promise<User | null> {
   const tenantId = client.tenant.id;
   const provider = getProviderFromConnection(connection);
-  const userId = `${provider}|${params.user_id}`;
+  const userId = buildFederatedUserId(connection, params.user_id);
+  // Users created before the connection was part of the id. A user_id that
+  // itself starts with `{connection}|` has no older id of its own:
+  // `{provider}|{user_id}` would be another user's current id.
+  const legacyUserId =
+    userId !== providerUserId(provider, params.user_id) &&
+    !params.user_id.startsWith(`${connection.name}|`)
+      ? providerUserId(provider, params.user_id)
+      : undefined;
   const attributes = params.attributes;
 
   // Database connections share the provider prefix, so the same id can
@@ -899,7 +913,11 @@ async function findOrCreateConnectionUser(
     });
   };
 
-  const existing = await ctx.env.data.users.get(tenantId, userId);
+  const existing =
+    (await ctx.env.data.users.get(tenantId, userId)) ??
+    (legacyUserId
+      ? await ctx.env.data.users.get(tenantId, legacyUserId)
+      : null);
   if (existing) {
     assertInConnection(existing);
     if (params.update) {
@@ -914,7 +932,7 @@ async function findOrCreateConnectionUser(
         Object.entries(replaceable).filter(([, value]) => value !== undefined),
       );
       if (Object.keys(updates).length > 0) {
-        await ctx.env.data.users.update(tenantId, userId, updates);
+        await ctx.env.data.users.update(tenantId, existing.user_id, updates);
         return { ...existing, ...updates };
       }
     }

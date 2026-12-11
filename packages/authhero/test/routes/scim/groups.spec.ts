@@ -224,6 +224,207 @@ describe("SCIM /Groups endpoints", () => {
     ).toMatchObject({ groups: [] });
   });
 
+  it("provisions Unicode displayNames exactly as sent", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+
+    const send = (method: string, path: string, body: unknown) =>
+      app.request(
+        `${base}${path}`,
+        { method, headers: h, body: JSON.stringify(body) },
+        env,
+      );
+    const lookup = async (filter: string): Promise<string[]> => {
+      const res = await app.request(
+        `${base}/Groups?filter=${encodeURIComponent(filter)}`,
+        { headers: h },
+        env,
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      return body.Resources.map((r: { id: string }) => r.id);
+    };
+
+    const create = await send("POST", "/Groups", {
+      schemas: [GROUP_URN],
+      displayName: "Säljare",
+      externalId: "sales-se",
+    });
+    expect(create.status).toBe(201);
+    const created = await create.json();
+    expect(created.displayName).toBe("Säljare");
+
+    // Found by its UTF-8 spelling, by JSON \u escapes, and in a compound
+    // filter evaluated in memory.
+    expect(await lookup('displayName eq "Säljare"')).toEqual([created.id]);
+    expect(await lookup('displayName eq "S\\u00e4ljare"')).toEqual([
+      created.id,
+    ]);
+    expect(
+      await lookup('displayName eq "Säljare" or externalId eq "nope"'),
+    ).toEqual([created.id]);
+    // The decomposed spelling is a different name.
+    expect(await lookup('displayName eq "Sa\u0308ljare"')).toEqual([]);
+
+    // PUT renames to Japanese.
+    const put = await send("PUT", `/Groups/${created.id}`, {
+      schemas: [GROUP_URN],
+      displayName: "営業チーム",
+    });
+    expect(put.status).toBe(200);
+    expect((await put.json()).displayName).toBe("営業チーム");
+    expect(await lookup('displayName eq "営業チーム"')).toEqual([created.id]);
+
+    // PATCH with a path, then without one, to emoji names.
+    const patchPath = await send("PATCH", `/Groups/${created.id}`, {
+      schemas: [PATCH_URN],
+      Operations: [
+        { op: "replace", path: "displayName", value: "🚀 Launch 👩\u200D💻" },
+      ],
+    });
+    expect(patchPath.status).toBe(204);
+    expect((await env.data.groups!.get(TENANT, created.id))?.name).toBe(
+      "🚀 Launch 👩\u200D💻",
+    );
+    expect(
+      await lookup('displayName eq "\\ud83d\\ude80 Launch 👩\u200D💻"'),
+    ).toEqual([created.id]);
+
+    const decomposed = "Sa\u0308ljare åäö";
+    const patchValue = await send("PATCH", `/Groups/${created.id}`, {
+      schemas: [PATCH_URN],
+      Operations: [{ op: "replace", value: { displayName: decomposed } }],
+    });
+    expect(patchValue.status).toBe(204);
+    const get = await app.request(
+      `${base}/Groups/${created.id}`,
+      { headers: h },
+      env,
+    );
+    // Returned exactly as sent: not normalized to the composed form.
+    expect((await get.json()).displayName).toBe(decomposed);
+
+    // A second group with the same name conflicts.
+    const duplicate = await send("POST", "/Groups", {
+      schemas: [GROUP_URN],
+      displayName: decomposed,
+    });
+    expect(duplicate.status).toBe(409);
+  });
+
+  it("matches displayName exactly in compound filters too", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const kelvin = String.fromCodePoint(0x212a); // lowercases to "k"
+
+    const ids: Record<string, string> = {};
+    for (const displayName of [kelvin, "K", "Other"]) {
+      const res = await app.request(
+        `${base}/Groups`,
+        {
+          method: "POST",
+          headers: h,
+          body: JSON.stringify({ schemas: [GROUP_URN], displayName }),
+        },
+        env,
+      );
+      expect(res.status).toBe(201);
+      ids[displayName] = (await res.json()).id;
+    }
+    const lookup = async (filter: string): Promise<string[]> => {
+      const res = await app.request(
+        `${base}/Groups?filter=${encodeURIComponent(filter)}`,
+        { headers: h },
+        env,
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      return body.Resources.map((r: { id: string }) => r.id).sort();
+    };
+
+    // Targeted lookup and in-memory scan agree on what each clause matches.
+    expect(await lookup('displayName eq "K"')).toEqual([ids["K"]]);
+    expect(
+      await lookup('displayName eq "K" or displayName eq "Other"'),
+    ).toEqual([ids["K"], ids["Other"]].sort());
+    expect(await lookup('displayName eq "k"')).toEqual([]);
+    expect(
+      await lookup('displayName eq "k" or displayName eq "Other"'),
+    ).toEqual([ids["Other"]]);
+    expect(
+      await lookup(`displayName eq "${kelvin}" or displayName eq "Other"`),
+    ).toEqual([ids[kelvin], ids["Other"]].sort());
+  });
+
+  it("rejects displayNames outside the group-name rule", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const send = (method: string, path: string, body: unknown) =>
+      app.request(
+        `${base}${path}`,
+        { method, headers: h, body: JSON.stringify(body) },
+        env,
+      );
+
+    const create = await send("POST", "/Groups", {
+      schemas: [GROUP_URN],
+      displayName: "Valid",
+    });
+    const { id } = await create.json();
+
+    for (const displayName of [
+      "",
+      "🚀".repeat(129),
+      "line\nbreak",
+      "nul\u0000",
+      "sep\u2029arator",
+      "bidi\u202Eoverride",
+      "invisible\uFEFF",
+      "lone\uDE80surrogate",
+    ]) {
+      const label = JSON.stringify(displayName);
+      const post = await send("POST", "/Groups", {
+        schemas: [GROUP_URN],
+        displayName,
+      });
+      expect(post.status, label).toBe(400);
+      expect((await post.json()).scimType, label).toBe("invalidValue");
+      const put = await send("PUT", `/Groups/${id}`, {
+        schemas: [GROUP_URN],
+        displayName,
+      });
+      expect(put.status, label).toBe(400);
+      const patch = await send("PATCH", `/Groups/${id}`, {
+        schemas: [PATCH_URN],
+        Operations: [
+          { op: "replace", path: "displayName", value: displayName },
+        ],
+      });
+      expect(patch.status, label).toBe(400);
+    }
+
+    // 128 emoji is 256 UTF-16 units but within the 128-character limit.
+    const longest = await send("POST", "/Groups", {
+      schemas: [GROUP_URN],
+      displayName: "🚀".repeat(128),
+    });
+    expect(longest.status).toBe(201);
+
+    const { groups } = await env.data.groups!.list(TENANT, {
+      connection_id: connection.id,
+      type: "connection",
+    });
+    expect(groups.map((g) => g.name).sort()).toEqual(
+      ["Valid", "🚀".repeat(128)].sort(),
+    );
+  });
+
   it("accepts Entra-style PATCH operations", async () => {
     const { app, env } = await getTestServer();
     const { connection, token } = await setupScim(env, { name: "entra" });

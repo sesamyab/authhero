@@ -136,6 +136,8 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
           migrate: "wrangler d1 migrations apply AUTH_DB --local",
           "seed:local": "node seed-helper.js",
           "seed:remote": "node seed-helper.js '' '' remote",
+          "sync:local": "node seed-helper.js '' '' local sync",
+          "sync:remote": "node seed-helper.js '' '' remote sync",
           seed: "node seed-helper.js",
           setup:
             "cp wrangler.toml wrangler.local.toml && cp .dev.vars.example .dev.vars && echo '✅ Created wrangler.local.toml and .dev.vars - update with your IDs'",
@@ -286,6 +288,8 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
             "wrangler d1 migrations apply AUTH_DB --local && wrangler d1 migrations apply AUTH_DB_CONTROL_PLANE_MIGRATIONS --local",
           "seed:local": "node seed-helper.js",
           "seed:remote": "node seed-helper.js '' '' remote",
+          "sync:local": "node seed-helper.js '' '' local sync",
+          "sync:remote": "node seed-helper.js '' '' remote sync",
           seed: "node seed-helper.js",
           // Never overwrite: `create-authhero` has already written .dev.vars
           // with generated keys, and re-running setup must not drop them.
@@ -864,7 +868,14 @@ function generateCloudflareSeedFileContent(
   return `import { drizzle } from "drizzle-orm/d1";
 import createAdapters from "@authhero/drizzle";
 import * as schema from "@authhero/drizzle/schema/sqlite";
-import { seed, createEncryptedDataAdapter, loadEncryptionKey } from "authhero";
+import {
+  seed,
+  syncManagementApi,
+  createEncryptedDataAdapter,
+  loadEncryptionKey,
+} from "authhero";
+
+const TENANT_ID = "${tenantId}";
 
 interface Env {
   AUTH_DB: D1Database;
@@ -888,11 +899,20 @@ export default {
         adapters = createEncryptedDataAdapter(adapters, encryptionKey);
       }
 
+      // \`npm run sync:*\`: after an upgrade, add new Management API scopes to the
+      // existing tenant and its admin role. Leaves users and clients alone.
+      if (url.pathname === "/sync") {
+        const result = await syncManagementApi(adapters, {
+          tenantId: TENANT_ID,
+        });
+        return Response.json({ success: true, result });
+      }
+
       const result = await seed(adapters, {
         adminUsername,
         adminPassword,
         issuer,
-        tenantId: "${tenantId}",
+        tenantId: TENANT_ID,
         tenantName: "${tenantName}",
         isControlPlane: ${!!multiTenant},
         clientId: "default",

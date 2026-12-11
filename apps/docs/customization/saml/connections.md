@@ -82,6 +82,12 @@ In the admin UI, create a connection with the **SAML** strategy and fill in its 
 | `callback_url`       | ACS URL override, used verbatim.                                                                                                                                                                                                                                                                                                        |
 | `domain_aliases`     | Email domains routed to this connection by [Home Realm Discovery](/features/home-realm-discovery).                                                                                                                                                                                                                                      |
 
+On the details tab of the admin UI:
+
+- **Signing Certificate** and **Additional Signing Certificates** edit `signingCert` and `signingCerts`. Each certificate shows its common name and validity, flagged when it has expired or expires within 30 days, and text that isn't a readable certificate is flagged before saving. To rotate, add the IdP's next certificate as an additional one, switch the IdP over, then remove the old one. When metadata is set and is read on save (because it changed, or the sign-in URL or signing certificate is empty), the certificates in the metadata replace both fields.
+- **Attribute Mapping** edits `fieldsMap`: one row per profile field, with one SAML attribute or several in fallback order. A single attribute is saved as a string, several as a list. Values the editor can't show (anything other than a string or a list of strings) are kept unchanged. Removing the last row removes `fieldsMap`.
+- With [SCIM provisioning](/features/scim-provisioning) on, the SCIM user id attribute has to carry the same value as the user id the login reads here (`user_id_attribute`, else `fieldsMap.user_id`, else the `NameID`), or a login creates a second user.
+
 ## Register AuthHero at the IdP
 
 Give the IdP administrator these values, with `{auth-domain}` the domain users sign in on (the tenant's custom domain if it has one):
@@ -107,7 +113,7 @@ The IdP must:
 3. The IdP posts a `SAMLResponse` to the ACS URL.
 4. AuthHero validates it and continues the login like any other connection: account linking, actions, MFA and the token response all apply.
 
-The user id is Auth0's `samlp|{connection}|{user id}`. Users are found by that id only, never by email: when another SAML connection's IdP asserts an email that a user of a different SAML connection already has, the login fails with a conflict instead of signing in to that account.
+The user id is Auth0's `samlp|{connection}|{user id}`. Users are found by that id only, never by email: when another SAML connection's IdP asserts an email that a user of a different SAML connection already has, the login is refused (back to the login page with `access_denied`) instead of signing in to that account.
 
 ### What is validated
 

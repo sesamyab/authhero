@@ -359,14 +359,16 @@ The tenant's D1 needs at least one admin user, a signing key, and the management
 
 This step needs the tenant project from [3.4](#_3-4-deploy-the-tenant-worker-into-the-dispatch-namespace), so do steps 1–3 there (scaffold, point it at the D1, apply the schema) first, then come back here before you deploy.
 
-The scaffolded seed creates a tenant called `main` and derives the issuer from the request URL, which is `localhost` when you run it through `wrangler dev`. Change the `seed()` call in `src/seed.ts` to match your tenant:
+The scaffolded seed creates a tenant called `main` and derives the issuer from the request URL, which is `localhost` when you run it through `wrangler dev`. In `src/seed.ts`, change `TENANT_ID` and the `seed()` call to match your tenant:
 
 ```typescript
+const TENANT_ID = "acme";
+
 const result = await seed(adapters, {
   adminUsername,
   adminPassword,
   issuer: "https://auth.acme.com/", // the tenant's public URL, not localhost
-  tenantId: "acme",
+  tenantId: TENANT_ID,
   tenantName: "Acme Inc",
   isControlPlane: false,
   clientId: "default",
@@ -389,8 +391,8 @@ The response contains `"success":true` when the seed completed.
 The management API refuses a username that contains `@`, and the users list validates every row it returns, so one such user makes `GET /users` answer `500` for the whole tenant. Keep the address out of the username (`admin`, not `admin@acme.com`); an address belongs in the email field.
 :::
 
-::: warning Don't use `npm run seed:remote`
-The script starts `wrangler dev` without `--config wrangler.local.toml`, so it never sees your real `database_id`.
+::: warning `npm run seed:remote` in older projects
+In a project scaffolded with `create-authhero` 0.53 or earlier, the script starts `wrangler dev` without `--config wrangler.local.toml`, so it never sees your real `database_id`. Use the commands above there.
 :::
 
 The seed encrypts credential fields with the `ENCRYPTION_KEY` in `.dev.vars`. The deployed Worker must use the **same** key — see [3.5](#_3-5-wire-secrets).
@@ -562,7 +564,7 @@ npx wrangler dev src/seed.ts --remote --config wrangler.local.toml
 curl "http://localhost:8787/?username=admin&password=<password>"
 ```
 
-The response has `"success":true` and includes the `clientSecret` of the `default` client (you need it in [4.7](#_4-7-get-a-management-token)). Don't use `npm run seed:remote`: it starts `wrangler dev` without `--config wrangler.local.toml`.
+The response has `"success":true` and includes the `clientSecret` of the `default` client (you need it in [4.7](#_4-7-get-a-management-token)). Don't use `npm run seed:remote` in a project scaffolded with `create-authhero` 0.53 or earlier: it starts `wrangler dev` without `--config wrangler.local.toml`.
 
 Now register the control plane's host so requests to it resolve to the `control_plane` tenant. Do this after the seed, since the row references the tenant. Save the statement as `control-domain.sql`:
 

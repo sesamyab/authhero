@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { GROUP_NAME_MAX_LENGTH, groupNameError } from "../utils/group-name";
 
 /**
  * User groups (#1883), following Auth0's Enterprise Groups. Members of a group
@@ -27,15 +28,25 @@ export const DEFAULT_GROUP_MAX_DEPTH = 5;
 export const GROUP_ID_PREFIX = "grp_";
 export const GROUP_ID_PATTERN = /^grp_[1-9a-km-zA-HJ-NP-Z]{14,22}$/;
 
-// 1–128 printable ASCII characters, as in Auth0.
+// 1–128 printable Unicode characters; see `groupNameError`. Auth0 allows only
+// printable ASCII. Length is checked in code points, so it is not expressed
+// as `.max()` (UTF-16 units); the OpenAPI `maxLength` counts code points too.
 const groupNameSchema = z
   .string()
-  .min(1)
-  .max(128)
-  .regex(/^[\x20-\x7E]+$/, "Must be printable ASCII")
+  .superRefine((name, ctx) => {
+    const error = groupNameError(name);
+    if (error) {
+      ctx.addIssue({
+        code: "custom",
+        message: error.charAt(0).toUpperCase() + error.slice(1),
+      });
+    }
+  })
   .openapi({
+    minLength: 1,
+    maxLength: GROUP_NAME_MAX_LENGTH,
     description:
-      "Name of the group. Unique per connection (or among tenant groups). 1–128 printable ASCII characters.",
+      "Name of the group, returned exactly as sent. Unique per connection (or among tenant groups), compared exactly. 1–128 printable Unicode characters: no control characters, line breaks, bidi controls, invisible formatting characters or unpaired surrogates. Auth0 allows only printable ASCII.",
   });
 
 export const groupInsertSchema = z.object({
