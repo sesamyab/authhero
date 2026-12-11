@@ -210,6 +210,66 @@ describe("management-api SCIM configuration", () => {
     },
   );
 
+  it("accepts only user_id_attribute paths that can be read", async () => {
+    const { managementApp, env } = await getTestServer();
+    const token = await getAdminToken();
+    const connection = await createConnection(env);
+    const save = (method: string, user_id_attribute: string) =>
+      managementApp.request(
+        `/connections/${connection.id}/scim-configuration`,
+        {
+          method,
+          headers: auth(token),
+          body: JSON.stringify({ user_id_attribute }),
+        },
+        env,
+      );
+    const unreadable = ["", " ", "name..givenName", "emails[primary].value"];
+
+    for (const path of unreadable) {
+      expect((await save("POST", path)).status).toBe(400);
+    }
+    expect((await save("POST", "externalId")).status).toBe(201);
+    for (const path of unreadable) {
+      expect((await save("PATCH", path)).status).toBe(400);
+    }
+    for (const path of [
+      "userName",
+      "name.givenName",
+      "emails[primary eq true].value",
+      'emails[type eq "work"].value',
+    ]) {
+      const response = await save("PATCH", path);
+      expect(response.status).toBe(200);
+      expect((await response.json()).user_id_attribute).toBe(path);
+    }
+  });
+
+  it("answers 409 to concurrent creates of the same configuration", async () => {
+    // Every request passes the existence check before any of them writes.
+    const { managementApp, env } = await getTestServer({
+      wrapDataAdapter: (data) => ({
+        ...data,
+        scimConfigurations: {
+          ...data.scimConfigurations!,
+          get: async () => null,
+        },
+      }),
+    });
+    const token = await getAdminToken();
+    const connection = await createConnection(env);
+    const create = () =>
+      managementApp.request(
+        `/connections/${connection.id}/scim-configuration`,
+        { method: "POST", headers: auth(token), body: JSON.stringify({}) },
+        env,
+      );
+    const statuses = (await Promise.all([create(), create()])).map(
+      (response) => response.status,
+    );
+    expect(statuses.sort()).toEqual([201, 409]);
+  });
+
   it("404s the default mapping of an unknown connection", async () => {
     const { managementApp, env } = await getTestServer();
     const token = await getAdminToken();

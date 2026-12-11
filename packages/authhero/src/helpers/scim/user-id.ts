@@ -49,6 +49,19 @@ export function readScimAttribute(
   return current;
 }
 
+/** Whether `readScimAttribute` can read `path`, so it can be configured. */
+export function isSupportedScimAttributePath(path: string): boolean {
+  try {
+    const segments = parsePath(path);
+    return (
+      segments.length > 0 && segments.every(({ key }) => key.trim() !== "")
+    );
+  } catch (err) {
+    if (err instanceof UnsupportedPatchError) return false;
+    throw err;
+  }
+}
+
 function assertMaxLength(
   attribute: string,
   value: string | undefined,

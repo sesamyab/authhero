@@ -12,6 +12,7 @@ import {
   ScimConfigurationsAdapter,
   ScimTokensAdapter,
   Connection,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
@@ -22,6 +23,7 @@ import {
   DEFAULT_SCIM_MAPPING,
   defaultUserIdAttribute,
 } from "../../helpers/scim/default-mapping";
+import { isSupportedScimAttributePath } from "../../helpers/scim/user-id";
 
 // ---------------------------------------------------------------------------
 // Schemas (Auth0-parity response shapes)
@@ -38,10 +40,16 @@ const scimConfigurationResponseSchema = z.object({
 });
 
 const scimConfigurationBodySchema = z.object({
-  user_id_attribute: z.string().optional().openapi({
-    description:
-      "The SCIM attribute that a provisioned user's `user_id` is built from. It must carry the value logins on the connection build the `user_id` from: `sub` for OIDC, and for SAML the NameID, or the assertion attribute the connection names in `options.user_id_attribute` or `options.fieldsMap.user_id`. Defaults to `userName` for `samlp` connections and to `externalId` for every other strategy.",
-  }),
+  user_id_attribute: z
+    .string()
+    .refine(isSupportedScimAttributePath, {
+      message: "user_id_attribute is not a supported SCIM attribute path",
+    })
+    .optional()
+    .openapi({
+      description:
+        "The SCIM attribute that a provisioned user's `user_id` is built from. It must carry the value logins on the connection build the `user_id` from: `sub` for OIDC, and for SAML the NameID, or the assertion attribute the connection names in `options.user_id_attribute` or `options.fieldsMap.user_id`. Defaults to `userName` for `samlp` connections and to `externalId` for every other strategy.",
+    }),
   mapping: z.array(scimMappingEntrySchema).optional().openapi({
     description:
       "Attribute mapping between SCIM resource fields and AuthHero user fields. Defaults to the standard mapping when omitted.",
@@ -210,21 +218,25 @@ const createConfiguration = defineRoute({
 
     const connection = await requireConnection(ctx, tenant_id, connection_id);
 
-    const existing = await scimConfigurations.get(tenant_id, connection_id);
-    if (existing) {
-      throw conflict.other(
-        "SCIM configuration already exists for this connection",
-      );
+    const alreadyExists = () =>
+      conflict.other("SCIM configuration already exists for this connection");
+    if (await scimConfigurations.get(tenant_id, connection_id)) {
+      throw alreadyExists();
     }
 
-    const configuration = await scimConfigurations.create(tenant_id, {
-      connection_id,
-      user_id_attribute:
-        body.user_id_attribute ?? defaultUserIdAttribute(connection.strategy),
-      // Copy the default so a stored configuration never shares the exported
-      // array with every other configuration.
-      mapping: body.mapping ?? [...DEFAULT_SCIM_MAPPING],
-    });
+    const configuration = await scimConfigurations
+      .create(tenant_id, {
+        connection_id,
+        user_id_attribute:
+          body.user_id_attribute ?? defaultUserIdAttribute(connection.strategy),
+        // Copy the default so a stored configuration never shares the exported
+        // array with every other configuration.
+        mapping: body.mapping ?? [...DEFAULT_SCIM_MAPPING],
+      })
+      .catch((err) => {
+        // A concurrent request created it after the check above.
+        throw isUniqueViolation(err) ? alreadyExists() : err;
+      });
 
     await logMessage(ctx, tenant_id, {
       type: LogTypes.SUCCESS_API_OPERATION,
