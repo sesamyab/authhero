@@ -55,15 +55,22 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
     body?: unknown,
   ) => Promise<Response>;
   let lockedTokenId: string;
+  let childRequest: (method: string, path: string) => Promise<Response>;
+  let adapters: ReturnType<typeof createAdapters>;
+  // Connection ids whose lookup fails, to prove the lock fails closed.
+  const failing = new Set<string>();
 
   const LOCKED = sy("con_", "1");
   const LOCKED_UNCONFIGURED = sy("con_", "2");
   const EDITABLE = sy("con_", "3");
   const OWN = "con_own";
   const SYSTEM = "con_system";
+  // Synced from the control plane as platform-scoped: hidden from the child.
+  const PLATFORM = sy("con_", "4");
 
   beforeEach(async () => {
-    const adapters = createAdapters(await createMigratedDb());
+    adapters = createAdapters(await createMigratedDb());
+    failing.clear();
     for (const id of [CONTROL_PLANE, CHILD]) {
       await adapters.tenants.create({
         id,
@@ -113,6 +120,13 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
       scopes: [],
     });
 
+    await conn(PLATFORM, "platform", { scope: "platform", override: "none" });
+    await adapters.scimConfigurations!.create(CHILD, {
+      connection_id: PLATFORM,
+      user_id_attribute: "externalId",
+      mapping: [],
+    });
+
     // The locked connection already has SCIM settings (set up before the
     // parent locked it), so updates and deletes can be tried too.
     await adapters.scimConfigurations!.create(CHILD, {
@@ -129,30 +143,34 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
     });
 
     const { app } = initMultiTenant({
-      dataAdapter: adapters,
+      dataAdapter: {
+        ...adapters,
+        connections: {
+          ...adapters.connections,
+          get: async (tenantId: string, id: string) => {
+            if (failing.has(id)) throw new Error("connection lookup failed");
+            return adapters.connections.get(tenantId, id);
+          },
+        },
+      },
       controlPlane: {
         tenantId: CONTROL_PLANE,
         clientId: "control-plane-client",
       },
     });
     const now = Math.floor(Date.now() / 1000);
-    const token = await signRs256(signingKey.pkcs7!, signingKey.kid, {
-      iss: ISSUER,
-      aud: MANAGEMENT_AUDIENCE,
-      sub: "admin",
-      tenant_id: CONTROL_PLANE,
-      permissions: [
-        "read:scim_config",
-        "create:scim_config",
-        "update:scim_config",
-        "delete:scim_config",
-        "read:scim_token",
-        "create:scim_token",
-        "delete:scim_token",
-      ],
-      iat: now,
-      exp: now + 3600,
-    });
+    const sign = (tenant_id: string) =>
+      signRs256(signingKey.pkcs7!, signingKey.kid, {
+        iss: ISSUER,
+        aud: MANAGEMENT_AUDIENCE,
+        sub: "admin",
+        tenant_id,
+        permissions: PERMISSIONS,
+        iat: now,
+        exp: now + 3600,
+      });
+    const token = await sign(CONTROL_PLANE);
+    const childToken = await sign(CHILD);
     const env = {
       ISSUER,
       AUTH_URL: "https://auth.example.com",
@@ -172,7 +190,30 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
         },
         env,
       );
+    childRequest = (method, path) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${childToken}`,
+            "tenant-id": CHILD,
+            "content-type": "application/json",
+          },
+        },
+        env,
+      );
   });
+
+  const PERMISSIONS = [
+    "read:scim_config",
+    "create:scim_config",
+    "update:scim_config",
+    "delete:scim_config",
+    "read:scim_token",
+    "create:scim_token",
+    "delete:scim_token",
+  ];
 
   const scim = (id: string, rest = "") =>
     `/api/v2/connections/${id}/scim-configuration${rest}`;
@@ -241,5 +282,31 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
       ).toBe(204);
       expect((await request("DELETE", scim(id))).status).toBe(204);
     }
+  });
+
+  it("answers not found for the SCIM settings of a connection hidden from the caller", async () => {
+    const writes: [string, string][] = [
+      ["DELETE", scim(PLATFORM)],
+      ["POST", scim(PLATFORM, "/tokens")],
+    ];
+    for (const [method, path] of writes) {
+      const response = await childRequest(method, path);
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
+    expect(
+      await adapters.scimConfigurations!.get(CHILD, PLATFORM),
+    ).not.toBeNull();
+  });
+
+  it("refuses the write when the connection cannot be read", async () => {
+    failing.add(SYSTEM);
+    const response = await request("DELETE", scim(SYSTEM));
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(
+      await adapters.scimConfigurations!.get(CHILD, SYSTEM),
+    ).not.toBeNull();
+    expect(
+      await adapters.scimTokens!.listByConnection(CHILD, SYSTEM),
+    ).toHaveLength(1);
   });
 });

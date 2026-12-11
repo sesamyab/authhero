@@ -438,10 +438,9 @@ describe("review follow-ups", () => {
       }).userName,
     ).toBe("taken");
     // An empty effective value is no userName at all.
-    expect(
-      mappedResourceToUser(mapping, { userName: "fresh", displayName: "" })
-        .userName,
-    ).toBeUndefined();
+    expect(() =>
+      mappedResourceToUser(mapping, { userName: "fresh", displayName: "" }),
+    ).toThrow(ScimError);
   });
 
   it("matches any exposed element of a multi-valued attribute in a filter", () => {
@@ -496,5 +495,74 @@ describe("review follow-ups", () => {
     expect(
       mappedPatchToUser(mapping, before, after, current).fields.app_metadata,
     ).toEqual({ org: { department: "Sales" } });
+  });
+});
+
+describe("second review follow-ups", () => {
+  it("does not treat repeated default entries as the default mapping", () => {
+    const repeated = DEFAULT_SCIM_MAPPING.map(() => DEFAULT_SCIM_MAPPING[0]!);
+    expect(() => compileScimMapping(repeated)).toThrow(ScimError);
+    // A reordered default is still the default.
+    expect(compileScimMapping([...DEFAULT_SCIM_MAPPING].reverse())).toBeNull();
+  });
+
+  it("leaves unrelated metadata alone when clearing under a missing parent", () => {
+    const mapping = compiled();
+    const current = user({
+      username: "alice",
+      app_metadata: { department: "keep" },
+    });
+    const write = mappedResourceToUser(
+      mapping,
+      { userName: "alice", [ENT]: { department: null } },
+      current,
+    );
+    expect(write.fields.app_metadata).toEqual({ department: "keep" });
+  });
+
+  it("refuses to remove or retype a userName stored in metadata", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "app_metadata.login" },
+      { scim: "title", auth0: "app_metadata.title" },
+    ]);
+    const current = user({ app_metadata: { login: "alice" } });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const removed = applyScimPatch(before, [
+      { op: "remove", path: "userName" },
+    ]);
+    expect(() => mappedPatchToUser(mapping, before, removed, current)).toThrow(
+      expect.objectContaining({ scimType: "mutability" }),
+    );
+    expect(() =>
+      mappedResourceToUser(mapping, { userName: 42 }, current),
+    ).toThrow(expect.objectContaining({ scimType: "invalidValue" }));
+    // Users stored without a login can still be changed otherwise.
+    const legacy = user({ app_metadata: {} });
+    const legacyBefore = mappedUserAttributes(mapping, legacy, undefined);
+    const titled = applyScimPatch(legacyBefore, [
+      { op: "add", path: "title", value: "Boss" },
+    ]);
+    expect(
+      mappedPatchToUser(mapping, legacyBefore, titled, legacy).fields
+        .app_metadata,
+    ).toEqual({ title: "Boss" });
+  });
+
+  it("keeps a shared field when another attribute still supplies it", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "username" },
+      { scim: "displayName", auth0: "name" },
+      { scim: "title", auth0: "name" },
+    ]);
+    const current = user({ username: "alice", name: "Alice A" });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [{ op: "remove", path: "title" }]);
+    expect(
+      mappedPatchToUser(mapping, before, after, current).fields.name,
+    ).not.toBe("");
+    const both = applyScimPatch(after, [{ op: "remove", path: "displayName" }]);
+    expect(mappedPatchToUser(mapping, before, both, current).fields.name).toBe(
+      "",
+    );
   });
 });

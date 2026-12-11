@@ -308,29 +308,39 @@ const CONNECTION_SETTINGS_PATH =
  * connections, are not affected.
  */
 async function enforceConnectionSettingsLock(
-  ctx: Parameters<typeof getRequestData>[0],
+  ctx: Parameters<typeof getRequestData>[0] & {
+    var: { executorData?: DataAdapters };
+  },
   tenantId: string,
   connectionId: string,
 ): Promise<void> {
-  if (
-    await isSystemEntity(getRequestData(ctx), tenantId, {
-      type: "connection",
-      id: connectionId,
-    })
-  ) {
+  // Read errors propagate: a lock that cannot be checked refuses the write.
+  const connection = await getRequestData(ctx).connections.get(
+    tenantId,
+    connectionId,
+  );
+  if (!connection) {
+    // A platform row hidden from this caller behaves as if it did not exist,
+    // so its settings are not found either. A connection that does not exist
+    // at all is the route's 404 to give.
+    const hidden = ctx.var.executorData
+      ? await ctx.var.executorData.connections.get(tenantId, connectionId)
+      : null;
+    if (hidden) {
+      throw new HTTPException(404, { message: "Connection not found" });
+    }
+    return;
+  }
+  if (connection.is_system === true) {
     throw new HTTPException(403, {
       message:
         "This connection is a system resource, so its SCIM settings cannot be changed.",
     });
   }
-  if (!isSyncedRowId(connectionId)) return;
-  const row = await readSyncedRow(getRequestData(ctx), tenantId, {
-    type: "connection",
-    id: connectionId,
-  });
-  // A missing connection is the route's 404 to give.
-  if (!row) return;
-  if ((row.override ?? "fields") === "none") {
+  if (
+    isSyncedRowId(connectionId) &&
+    (connection.override ?? "fields") === "none"
+  ) {
     throw new HTTPException(403, {
       message:
         "This connection is synced from a parent tenant that allows no changes to it, so its SCIM settings cannot be changed.",

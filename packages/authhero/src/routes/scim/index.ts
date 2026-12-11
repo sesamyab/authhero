@@ -283,7 +283,17 @@ async function findByUserName(
       include_totals: false,
       q: `${field}:${escapeLuceneValue(userName)} connection:${escapeLuceneValue(s.connection.name)}`,
     });
-    candidates = users;
+    // Under a mapping, a row found by its column must also expose that
+    // value as its userName (a user with both an email and a username shows
+    // only the email).
+    const { mapping } = s;
+    candidates = mapping
+      ? users.filter(
+          (u) =>
+            mappedUserName(mapping, u)?.toLowerCase() ===
+            userName.toLowerCase(),
+        )
+      : users;
   } else {
     const wanted = userName.toLowerCase();
     const { users } = await listConnectionUsers(s);
@@ -520,6 +530,44 @@ function writeFromResource(
   if (s.mapping) return mappedResourceToUser(s.mapping, resource, current);
   const { externalId, ...fields } = scimResourceToUserFields(resource);
   return { fields, externalId, userName: fields.email ?? fields.username };
+}
+
+/**
+ * Uniqueness checks for a PUT or PATCH, run before anything is saved so a
+ * refused request leaves the profile untouched: the externalId must not be
+ * claimed by another user, and under a custom mapping a changed userName must
+ * not be another user's.
+ */
+async function assertReplaceIsUnique(
+  s: ScimContext,
+  user: User,
+  write: MappedWrite,
+): Promise<void> {
+  if (write.externalId) {
+    const claimed = await s.data.scimExternalIds.getByExternalId(
+      s.tenant_id,
+      s.connection_id,
+      write.externalId,
+    );
+    if (claimed && claimed.user_id !== user.user_id) {
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
+  }
+  if (!s.mapping || !write.userName) return;
+  const previous = mappedUserName(s.mapping, user);
+  if (previous?.toLowerCase() === write.userName.toLowerCase()) return;
+  const existing = await findByUserName(s, write.userName);
+  if (existing && existing.user_id !== user.user_id) {
+    throw new ScimError(
+      409,
+      "A user with this userName already exists",
+      "uniqueness",
+    );
+  }
 }
 
 async function upsertExternalId(
@@ -1460,7 +1508,9 @@ export function createScimApi(config: AuthHeroConfig) {
     const body = (await ctx.req.json().catch(() => {
       throw new ScimError(400, "Invalid JSON body");
     })) as Record<string, unknown>;
-    const { externalId, fields: userFields } = writeFromResource(s, body, user);
+    const write = writeFromResource(s, body, user);
+    await assertReplaceIsUnique(s, user, write);
+    const { externalId, fields: userFields } = write;
 
     const willBlock = userFields.blocked === true && !user.blocked;
     await s.data.users.update(s.tenant_id, user.user_id, userFields);
@@ -1500,9 +1550,11 @@ export function createScimApi(config: AuthHeroConfig) {
     // Absent attributes are omitted by the mapper, so a PATCH that only
     // touches `active` leaves the rest of the profile alone. A custom mapping
     // writes only what the operations changed, and clears what they removed.
-    const { externalId, fields: userFields } = s.mapping
+    const write = s.mapping
       ? mappedPatchToUser(s.mapping, current, patched, user)
       : writeFromResource(s, patched);
+    await assertReplaceIsUnique(s, user, write);
+    const { externalId, fields: userFields } = write;
     const willBlock = userFields.blocked === true && !user.blocked;
     await s.data.users.update(s.tenant_id, user.user_id, userFields);
     await upsertExternalId(s, user.user_id, externalId);

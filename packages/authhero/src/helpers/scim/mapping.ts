@@ -476,7 +476,12 @@ function sameAsDefault(mapping: ScimMappingEntry[]): boolean {
   const key = (entry: ScimMappingEntry) =>
     `${entry.scim.trim()}\u0000${entry.auth0.trim()}`;
   const defaults = new Set(DEFAULT_SCIM_MAPPING.map(key));
-  return mapping.every((entry) => defaults.has(key(entry)));
+  // Distinct entries only: repeating one default entry is not the default.
+  const entries = new Set(mapping.map(key));
+  return (
+    entries.size === defaults.size &&
+    [...entries].every((entry) => defaults.has(entry))
+  );
 }
 
 /**
@@ -751,7 +756,7 @@ function invalidValue(message: string): ScimError {
 
 function setMetadata(bag: Json, path: string[], value: unknown): void {
   let current = bag;
-  path.forEach((key, index) => {
+  for (const [index, key] of path.entries()) {
     if (index === path.length - 1) {
       if (value === null) delete current[key];
       else current[key] = structuredClone(value);
@@ -761,12 +766,21 @@ function setMetadata(bag: Json, path: string[], value: unknown): void {
     if (isObject(next)) {
       current = next;
     } else {
+      // Nothing to clear below a parent that does not exist.
       if (value === null) return;
       const created: Json = {};
       current[key] = created;
       current = created;
     }
-  });
+  }
+}
+
+function sameTarget(a: Target, b: Target): boolean {
+  if (a.kind === "root" && b.kind === "root") return a.field === b.field;
+  if (a.kind === "metadata" && b.kind === "metadata") {
+    return a.bag === b.bag && a.path.join(".") === b.path.join(".");
+  }
+  return a.kind === b.kind;
 }
 
 /**
@@ -867,6 +881,7 @@ function writtenUserName(
   mapping: CompiledScimMapping,
   write: MappedWrite,
   resource: Json,
+  current: User | undefined,
 ): string | undefined {
   const nonEmpty = (value: unknown) =>
     typeof value === "string" && value ? value : undefined;
@@ -881,7 +896,25 @@ function writtenUserName(
     // Another entry later in the mapping may have filled the same path, so
     // the stored value, not the sent one, is the user's userName.
     const bag = write.fields[target.bag];
-    if (bag) return nonEmpty(readNested(bag, target.path));
+    if (bag) {
+      const stored = readNested(bag, target.path);
+      const before = readNested(current?.[target.bag], target.path);
+      if (stored !== undefined && stored !== null && stored !== "") {
+        if (typeof stored !== "string") {
+          throw invalidValue('The SCIM attribute "userName" must be a string');
+        }
+        return stored;
+      }
+      // A user that has a userName (or is being created) must keep one.
+      if (!current || nonEmpty(before)) {
+        throw new ScimError(
+          400,
+          "The user's userName cannot be removed through SCIM",
+          "mutability",
+        );
+      }
+      return undefined;
+    }
   }
   return nonEmpty(lookup(resource, "userName"));
 }
@@ -903,7 +936,7 @@ export function mappedResourceToUser(
     changes.push({ entry, value });
   }
   const write = activeAndExternalId(resource, applyChanges(changes, current));
-  write.userName = writtenUserName(mapping, write, resource);
+  write.userName = writtenUserName(mapping, write, resource, current);
   return write;
 }
 
@@ -927,7 +960,21 @@ export function mappedPatchToUser(
     const previous = readScimPath(before, entry.path);
     const next = readScimPath(after, entry.path);
     if (sameValue(previous ?? null, next ?? null)) continue;
-    changes.push({ entry, value: next === undefined ? null : next });
+    if (next === undefined || next === null) {
+      // Another attribute mapped to the same field still supplies a value,
+      // so removing this one keeps the field.
+      const survivor = mapping.entries
+        .filter((other) => other !== entry)
+        .filter((other) => sameTarget(other.target, entry.target))
+        .map((other) => ({
+          entry: other,
+          value: readScimPath(after, other.path),
+        }))
+        .find(({ value }) => value !== undefined && value !== null);
+      changes.push(survivor ?? { entry, value: null });
+      continue;
+    }
+    changes.push({ entry, value: next });
   }
   const write = applyChanges(changes, current);
   if (!sameValue(lookup(before, "active"), lookup(after, "active"))) {
@@ -937,7 +984,7 @@ export function mappedPatchToUser(
   if (typeof externalId === "string" && externalId) {
     write.externalId = externalId;
   }
-  write.userName = writtenUserName(mapping, write, after);
+  write.userName = writtenUserName(mapping, write, after, current);
   return write;
 }
 

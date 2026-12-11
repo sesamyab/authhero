@@ -267,6 +267,95 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     expect(empty.status).toBe(400);
   });
 
+  it("refuses a PUT with another user's externalId before saving anything", async () => {
+    const { call, env } = await setup(CUSTOM_MAPPING);
+    await call("POST", "/Users", ALICE);
+    const bob = await (
+      await call("POST", "/Users", {
+        userName: "bob",
+        externalId: "ext-bob",
+        title: "Designer",
+      })
+    ).json();
+
+    const put = await call("PUT", `/Users/${bob.id}`, {
+      userName: "bob",
+      externalId: "ext-alice",
+      title: "Manager",
+    });
+    expect(put.status).toBe(409);
+    const stored = await env.data.users.get(TENANT, bob.id);
+    expect(stored!.app_metadata).toEqual({ title: "Designer" });
+  });
+
+  it("refuses to rename a userName to another user's", async () => {
+    const { call } = await setup([
+      { scim: "userName", auth0: "app_metadata.login" },
+      { scim: "emails[primary eq true].value", auth0: "email" },
+    ]);
+    await call("POST", "/Users", {
+      userName: "alice",
+      emails: [{ value: "a@example.com", primary: true }],
+    });
+    const bob = await (
+      await call("POST", "/Users", {
+        userName: "bob",
+        emails: [{ value: "b@example.com", primary: true }],
+      })
+    ).json();
+
+    const patch = await call("PATCH", `/Users/${bob.id}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "replace", path: "userName", value: "ALICE" }],
+    });
+    expect(patch.status).toBe(409);
+    const put = await call("PUT", `/Users/${bob.id}`, {
+      userName: "alice",
+      emails: [{ value: "b@example.com", primary: true }],
+    });
+    expect(put.status).toBe(409);
+    // Keeping one's own userName is not a conflict.
+    const own = await call("PUT", `/Users/${bob.id}`, {
+      userName: "Bob",
+      emails: [{ value: "b@example.com", primary: true }],
+    });
+    expect(own.status).toBe(200);
+  });
+
+  it("only matches userName on the value the user exposes", async () => {
+    const { filter, env } = await setup([
+      { scim: "userName", auth0: "email" },
+      { scim: "title", auth0: "app_metadata.title" },
+    ]);
+    await env.data.users.create(TENANT, {
+      user_id: "oidc|both",
+      email: "bob@example.com",
+      username: "alice",
+      email_verified: true,
+      is_social: false,
+      provider: "oidc",
+      connection: "okta-ent",
+    });
+    await env.data.users.create(TENANT, {
+      user_id: "oidc|nameonly",
+      username: "carol",
+      is_social: false,
+      email_verified: false,
+      provider: "oidc",
+      connection: "okta-ent",
+    });
+
+    const byUsername = await (await filter('userName eq "alice"')).json();
+    expect(byUsername.totalResults).toBe(0);
+    const byEmail = await (
+      await filter('userName eq "bob@example.com"')
+    ).json();
+    expect(byEmail.totalResults).toBe(1);
+    // A user without an email shows their username, and is found by it.
+    const byFallback = await (await filter('userName eq "carol"')).json();
+    expect(byFallback.totalResults).toBe(1);
+  });
+
   it("refuses to remove the user's email", async () => {
     const { call } = await setup(CUSTOM_MAPPING);
     const { id } = await (await call("POST", "/Users", ALICE)).json();
