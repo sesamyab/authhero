@@ -170,6 +170,57 @@ describe("management-api SCIM configuration", () => {
     expect(afterDelete.status).toBe(404);
   });
 
+  it.each([
+    ["samlp", "userName"],
+    ["oidc", "externalId"],
+    ["okta", "externalId"],
+    ["waad", "externalId"],
+  ])(
+    "defaults user_id_attribute for %s to %s, and keeps an explicit value",
+    async (strategy, expected) => {
+      const { managementApp, env } = await getTestServer();
+      const token = await getAdminToken();
+      const connection = await createConnection(env, {
+        name: "default-conn",
+        strategy,
+      });
+      const base = `/connections/${connection.id}/scim-configuration`;
+      const request = (method: string, path = "", body?: unknown) =>
+        managementApp.request(
+          `${base}${path}`,
+          {
+            method,
+            headers: auth(token),
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          },
+          env,
+        );
+
+      const defaults = await request("GET", "/default-mapping");
+      expect((await defaults.json()).user_id_attribute).toBe(expected);
+
+      const created = await request("POST", "", {});
+      expect(created.status).toBe(201);
+      expect((await created.json()).user_id_attribute).toBe(expected);
+
+      const other = expected === "userName" ? "externalId" : "userName";
+      await request("DELETE");
+      const explicit = await request("POST", "", { user_id_attribute: other });
+      expect((await explicit.json()).user_id_attribute).toBe(other);
+    },
+  );
+
+  it("404s the default mapping of an unknown connection", async () => {
+    const { managementApp, env } = await getTestServer();
+    const token = await getAdminToken();
+    const res = await managementApp.request(
+      "/connections/con_missing/scim-configuration/default-mapping",
+      { headers: auth(token) },
+      env,
+    );
+    expect(res.status).toBe(404);
+  });
+
   it("only deletes a token through its own connection", async () => {
     const { managementApp, env } = await getTestServer();
     const token = await getAdminToken();

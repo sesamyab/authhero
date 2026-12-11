@@ -13,9 +13,10 @@ export type ScimMappingEntry = z.infer<typeof scimMappingEntrySchema>;
 
 export const scimConfigurationInsertSchema = z.object({
   connection_id: z.string(),
-  // Which SCIM attribute AuthHero treats as the stable external identifier.
-  // Auth0 defaults to `externalId` for most strategies.
-  user_id_attribute: z.string().default("externalId"),
+  // The SCIM attribute a provisioned user's `user_id` is built from. Required:
+  // the default depends on the connection's strategy, which only the caller
+  // knows (`userName` for SAML, otherwise `externalId`).
+  user_id_attribute: z.string(),
   mapping: z.array(scimMappingEntrySchema).default([]),
 });
 

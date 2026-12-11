@@ -20,7 +20,7 @@ import { requireTenantId } from "./helpers";
 import { mintScimToken } from "../../helpers/scim/mint-token";
 import {
   DEFAULT_SCIM_MAPPING,
-  DEFAULT_USER_ID_ATTRIBUTE,
+  defaultUserIdAttribute,
 } from "../../helpers/scim/default-mapping";
 
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ const scimConfigurationResponseSchema = z.object({
 const scimConfigurationBodySchema = z.object({
   user_id_attribute: z.string().optional().openapi({
     description:
-      "Which SCIM attribute is used as the stable external identifier. Defaults to `externalId`.",
+      "The SCIM attribute that a provisioned user's `user_id` is built from. It must carry the value the identity provider sends at login: the NameID for SAML, `sub` for OIDC. Defaults to `userName` for `samlp` connections and to `externalId` for every other strategy.",
   }),
   mapping: z.array(scimMappingEntrySchema).optional().openapi({
     description:
@@ -219,7 +219,8 @@ const createConfiguration = defineRoute({
 
     const configuration = await scimConfigurations.create(tenant_id, {
       connection_id,
-      user_id_attribute: body.user_id_attribute ?? DEFAULT_USER_ID_ATTRIBUTE,
+      user_id_attribute:
+        body.user_id_attribute ?? defaultUserIdAttribute(connection.strategy),
       // Copy the default so a stored configuration never shares the exported
       // array with every other configuration.
       mapping: body.mapping ?? [...DEFAULT_SCIM_MAPPING],
@@ -349,14 +350,19 @@ const getDefaultMapping = defineRoute({
             }),
           },
         },
-        description: "The default SCIM attribute mapping",
+        description:
+          "The default SCIM attribute mapping, and the default `user_id_attribute` for the connection's strategy",
       },
     },
   }),
   handler: async (ctx) => {
+    const tenant_id = requireTenantId(ctx);
+    const connection_id = ctx.req.param("id")!;
+    const connection = await requireConnection(ctx, tenant_id, connection_id);
+
     return ctx.json(
       {
-        user_id_attribute: DEFAULT_USER_ID_ATTRIBUTE,
+        user_id_attribute: defaultUserIdAttribute(connection.strategy),
         mapping: DEFAULT_SCIM_MAPPING,
       },
       200,

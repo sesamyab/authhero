@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../errors/json-http-exception";
+import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
 import {
   LogTypes,
   Connection,
@@ -14,6 +15,7 @@ import {
   DataAdapters,
   TenantOperation,
   escapeLuceneValue,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
 import { applyConfigMiddleware } from "../../middlewares/apply-config";
@@ -33,7 +35,6 @@ import { composeAuthData } from "../../helpers/compose-auth-data";
 import { createInMemoryCache } from "../../adapters/cache/in-memory";
 import { scimAuthMiddleware } from "../../middlewares/scim-auth";
 import { logMessage } from "../../helpers/logging";
-import { userIdGenerate } from "../../utils/user-id";
 import { normalizeEmail } from "../../utils/email";
 import { revokeUserSessions } from "../../helpers/revoke-user-sessions";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
@@ -56,6 +57,10 @@ import {
   userToFilterAttributes,
   ScimUserResource,
 } from "../../helpers/scim/user-mapping";
+import {
+  assertScimIdentifierLengths,
+  resolveScimUserId,
+} from "../../helpers/scim/user-id";
 import {
   serviceProviderConfig,
   resourceTypes,
@@ -89,6 +94,7 @@ import {
   usersOutsideConnection,
 } from "../../helpers/scim/group-members";
 import { waitUntil } from "../../helpers/wait-until";
+import { getProviderFromConnection } from "../../strategies";
 
 const MAX_LIST_SCAN = 1000;
 const DEFAULT_COUNT = 100;
@@ -193,16 +199,18 @@ async function externalIdsFor(
   return byUserId;
 }
 
+// User ids carry `|`, and whatever the identity provider put in the attribute
+// they are built from (`@`, `/`, spaces, ...).
+function userLocation(s: ScimContext, user_id: string): string {
+  return `${s.baseUrl}/Users/${encodeURIComponent(user_id)}`;
+}
+
 function toResourceWith(
   s: ScimContext,
   user: User,
   externalId: string | undefined,
 ): ScimUserResource {
-  return userToScimResource(
-    user,
-    externalId,
-    `${s.baseUrl}/Users/${user.user_id}`,
-  );
+  return userToScimResource(user, externalId, userLocation(s, user.user_id));
 }
 
 async function toResource(
@@ -474,10 +482,19 @@ async function upsertExternalId(
     externalId,
   );
   if (claimed && claimed.user_id !== user_id) {
-    throw new ScimError(
-      409,
-      "A user with this externalId already exists",
-      "uniqueness",
+    if (await s.data.users.get(s.tenant_id, claimed.user_id)) {
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
+    // Left behind by a user that was deleted outside SCIM. Without this, the
+    // identity provider could never provision that person again.
+    await s.data.scimExternalIds.remove(
+      s.tenant_id,
+      s.connection_id,
+      claimed.user_id,
     );
   }
 
@@ -492,8 +509,9 @@ async function upsertExternalId(
       user_id,
     });
   } catch (err) {
-    // Lost a race on the unique index. Put the previous mapping back so the
-    // user doesn't end up with no externalId at all, then report the conflict.
+    // Put the previous mapping back so the user doesn't end up with no
+    // externalId at all, then report a lost race on the unique index as a
+    // conflict.
     if (existing) {
       await s.data.scimExternalIds
         .create(s.tenant_id, {
@@ -503,13 +521,39 @@ async function upsertExternalId(
         })
         .catch(() => undefined);
     }
-    console.error("SCIM externalId mapping failed:", err);
+    if (!isUniqueViolation(err)) throw err;
     throw new ScimError(
       409,
       "A user with this externalId already exists",
       "uniqueness",
     );
   }
+}
+
+/**
+ * Remove a user this request created but can't finish provisioning, so the
+ * identity provider's retry starts clean instead of hitting a 409. The normal
+ * delete runs first, so receivers of the registration event also get a
+ * deletion event; a hook that refuses deletions doesn't keep the half-created
+ * user alive. Never throws: the caller reports the original failure.
+ */
+async function discardCreatedUser(
+  s: ScimContext,
+  user_id: string,
+): Promise<void> {
+  try {
+    await s.data.users.remove(s.tenant_id, user_id);
+  } catch {
+    try {
+      await s.data.transaction((trx) => trx.users.remove(s.tenant_id, user_id));
+    } catch (err) {
+      console.error(`Removing half-created SCIM user ${user_id} failed:`, err);
+    }
+  }
+}
+
+function userExistsConflict(): ScimError {
+  return new ScimError(409, "The user already exists", "uniqueness");
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,6 +1379,8 @@ export function createScimApi(config: AuthHeroConfig) {
     if (!mapped.email && !mapped.username) {
       throw new ScimError(400, "userName is required", "invalidValue");
     }
+    const user_id = resolveScimUserId(s.connection, s.configuration, body);
+    assertScimIdentifierLengths(mapped);
 
     // Uniqueness: userName and externalId are unique within the connection.
     if (mapped.email || mapped.username) {
@@ -1361,9 +1407,14 @@ export function createScimApi(config: AuthHeroConfig) {
       }
     }
 
-    const provider = s.connection.strategy;
-    const user = await s.data.users.create(s.tenant_id, {
-      user_id: `${provider}|${userIdGenerate()}`,
+    // Ids are unique in the tenant, not per connection: two OIDC connections
+    // share the `oidc|` prefix, so a user of another connection conflicts too.
+    if (await s.data.users.get(s.tenant_id, user_id)) {
+      throw userExistsConflict();
+    }
+
+    const insert = {
+      user_id,
       email: mapped.email,
       username: mapped.username,
       given_name: mapped.given_name,
@@ -1372,18 +1423,39 @@ export function createScimApi(config: AuthHeroConfig) {
       blocked: mapped.blocked ?? false,
       email_verified: true,
       is_social: false,
-      provider,
+      provider: getProviderFromConnection(s.connection),
       connection: s.connection.name,
-    });
+    };
+    let user: User;
+    try {
+      user = await s.data.users.create(s.tenant_id, insert);
+    } catch (err) {
+      // A concurrent request created the user, or the email or username is
+      // taken by a user of another connection with the same strategy.
+      if (isUniqueConstraintError(err)) throw userExistsConflict();
+      throw err;
+    }
 
-    await upsertExternalId(s, user.user_id, mapped.externalId);
-    logScim(ctx, s, "SCIM user provisioned", user.user_id);
+    try {
+      await upsertExternalId(s, user_id, mapped.externalId);
+    } catch (err) {
+      await discardCreatedUser(s, user_id);
+      throw err;
+    }
+    logScim(ctx, s, "SCIM user provisioned", user_id);
 
+    // When account linking attached the new user to an existing one, `create`
+    // returns that primary. The SCIM resource is the identity provisioned
+    // here: the primary may belong to another connection, where this client
+    // can't address it.
+    if (user.user_id !== user_id) {
+      user = (await s.data.users.get(s.tenant_id, user_id)) ?? user;
+    }
     return scimJson(
       ctx,
       await toResource(s, user),
       201,
-      `${s.baseUrl}/Users/${user.user_id}`,
+      userLocation(s, user.user_id),
     );
   });
 

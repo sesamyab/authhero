@@ -1,4 +1,4 @@
-import { ScimMappingEntry } from "@authhero/adapter-interfaces";
+import { ScimMappingEntry, Strategy } from "@authhero/adapter-interfaces";
 
 /**
  * Default SCIM ↔ AuthHero attribute mapping, mirroring Auth0's default
@@ -16,4 +16,11 @@ export const DEFAULT_SCIM_MAPPING: ScimMappingEntry[] = [
   { scim: "active", auth0: "blocked" },
 ];
 
-export const DEFAULT_USER_ID_ATTRIBUTE = "externalId";
+/**
+ * The SCIM attribute that identifies a user when a configuration doesn't name
+ * one, as in Auth0: `userName` for SAML, where it normally equals the NameID,
+ * and `externalId` for every other strategy.
+ */
+export function defaultUserIdAttribute(strategy: string): string {
+  return strategy === Strategy.SAMLP ? "userName" : "externalId";
+}

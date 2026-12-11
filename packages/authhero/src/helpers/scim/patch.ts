@@ -40,7 +40,9 @@ interface PathSegmentFiltered {
   // read from `rest[0]` in applyToTarget rather than stored here.
 }
 
-function parsePath(path: string): (PathSegmentPlain | PathSegmentFiltered)[] {
+export function parsePath(
+  path: string,
+): (PathSegmentPlain | PathSegmentFiltered)[] {
   const segments: (PathSegmentPlain | PathSegmentFiltered)[] = [];
   // Split on dots that are not inside [...].
   const parts: string[] = [];

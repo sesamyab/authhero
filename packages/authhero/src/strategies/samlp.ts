@@ -22,6 +22,7 @@ import {
 } from "@authhero/saml/core";
 import { nanoid } from "nanoid";
 import { Bindings, Variables } from "../types";
+import { buildFederatedSubject } from "../helpers/federated-user-id";
 import { resolveSigningKeys } from "../helpers/signing-keys";
 import { getConnectionCallbackUrl, UserInfo, UserInfoWithRaw } from "./index";
 
@@ -243,8 +244,8 @@ export function mapSamlAssertion(
       : undefined);
 
   const userinfo: UserInfo = {
-    // Auth0's samlp user id: samlp|{connection}|{user id}.
-    sub: `${connection.name}|${userId}`,
+    // `{connection}|{user id}`: the login flow adds the `samlp|` provider.
+    sub: buildFederatedSubject(connection, userId),
     email,
     given_name: firstValue(attributes, namesFor("given_name")),
     family_name: firstValue(attributes, namesFor("family_name")),

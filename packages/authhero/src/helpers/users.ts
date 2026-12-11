@@ -9,7 +9,7 @@ import { isUntrustedSelfServiceEmail } from "./self-service-connections";
 import { EnrichedClient } from "./client";
 import { Context } from "hono";
 import { Bindings, Variables } from "../types";
-import { userIdGenerate } from "../utils/user-id";
+import { providerUserId, userIdGenerate } from "../utils/user-id";
 import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { normalizeEmail } from "../utils/email";
@@ -994,7 +994,7 @@ export async function getOrCreateUserByProvider(
   // stable identity: the stored email can drift from the IdP's (a user or
   // admin edit, an import, an IdP-side rename). Look up by id first and only
   // fall back to email + provider for older rows whose id isn't `provider|sub`.
-  const expectedUserId = userId ? `${provider}|${userId}` : undefined;
+  const expectedUserId = userId ? providerUserId(provider, userId) : undefined;
   // Database users of several connections share one provider, so their
   // identifier lookup is scoped to the target connection (#1702). Other
   // providers identify one connection already.

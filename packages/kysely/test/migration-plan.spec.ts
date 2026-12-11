@@ -66,7 +66,7 @@ describe("planMigrations", () => {
   it("plans only the migrations that have not run", async () => {
     const db = createDb();
     await migrateToLatest(db, false);
-    // The last ten migrations are rolled back together: a pending migration
+    // The last eleven migrations are rolled back together: a pending migration
     // may not sort before an executed one.
     const pending = [
       "2026-11-23T12:00:00_client_registration_token_invites",
@@ -79,6 +79,7 @@ describe("planMigrations", () => {
       "2026-12-10T12:00:00_branding_powered_by_logo_link",
       "2026-12-11T12:00:00_groups",
       "2026-12-12T12:00:00_group_closure",
+      "2026-12-13T12:00:00_scim_saml_user_id_attribute",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);

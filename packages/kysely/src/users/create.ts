@@ -7,6 +7,7 @@ import {
   UserInsert,
   CreateOptions,
   WriteOptions,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { insertOutboxEvent } from "../outbox/create";
 
@@ -102,11 +103,7 @@ export function create(db: Kysely<Database>) {
         await db.transaction().execute(execute);
       }
     } catch (err: any) {
-      if (
-        err.code === "SQLITE_CONSTRAINT_UNIQUE" ||
-        err.code === "ER_DUP_ENTRY" ||
-        err.message.includes("AlreadyExists")
-      ) {
+      if (isUniqueViolation(err)) {
         throw new HTTPException(409, { message: "User already exists" });
       }
       throw new HTTPException(500, { message: `${err.code}, ${err.message}` });
