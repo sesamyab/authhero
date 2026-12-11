@@ -161,7 +161,7 @@ export function userToFilterAttributes(
   user: User,
   externalId: string | undefined,
   mapping?: CompiledScimMapping | null,
-): Record<string, ScimFilterValue | undefined> {
+): Record<string, ScimFilterValue | ScimFilterValue[] | undefined> {
   if (mapping) {
     return mappedFilterAttributes(
       mapping,

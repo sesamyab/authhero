@@ -14,7 +14,10 @@ import {
 } from "../../../src/helpers/scim/mapping";
 import { DEFAULT_SCIM_MAPPING } from "../../../src/helpers/scim/default-mapping";
 import { applyScimPatch } from "../../../src/helpers/scim/patch";
-import { parseScimFilter } from "../../../src/helpers/scim/filter";
+import {
+  evaluateScimFilter,
+  parseScimFilter,
+} from "../../../src/helpers/scim/filter";
 import { ScimError } from "../../../src/helpers/scim/responses";
 
 const ENT = SCIM_ENTERPRISE_USER_URN;
@@ -403,7 +406,7 @@ describe("custom mapping, filters", () => {
       userName: "alice",
       externalId: "ext-1",
       active: true,
-      "emails.value": "alice@work.example",
+      "emails.value": ["alice@work.example"],
       [`${ENT}:department`]: "R&D",
     });
 
@@ -419,5 +422,79 @@ describe("custom mapping, filters", () => {
         parseScimFilter('displayName eq "Alice"'),
       ),
     ).toThrow(/not in this connection's attribute mapping/);
+  });
+});
+
+describe("review follow-ups", () => {
+  it("takes userName from the stored metadata value, not the sent one", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "app_metadata.login" },
+      { scim: "displayName", auth0: "app_metadata.login" },
+    ]);
+    expect(
+      mappedResourceToUser(mapping, {
+        userName: "fresh",
+        displayName: "taken",
+      }).userName,
+    ).toBe("taken");
+    // An empty effective value is no userName at all.
+    expect(
+      mappedResourceToUser(mapping, { userName: "fresh", displayName: "" })
+        .userName,
+    ).toBeUndefined();
+  });
+
+  it("matches any exposed element of a multi-valued attribute in a filter", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "username" },
+      { scim: 'emails[type eq "work"].value', auth0: "email" },
+      {
+        scim: 'emails[type eq "home"].value',
+        auth0: "app_metadata.home_email",
+      },
+    ]);
+    const attributes = mappedFilterAttributes(
+      mapping,
+      mappedUserAttributes(
+        mapping,
+        user({
+          username: "alice",
+          email: "alice@work.example",
+          app_metadata: { home_email: "alice@home.example" },
+        }),
+        undefined,
+      ),
+    );
+    for (const address of ["alice@work.example", "alice@home.example"]) {
+      expect(
+        evaluateScimFilter(
+          parseScimFilter(`emails.value eq "${address}"`),
+          attributes,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      evaluateScimFilter(
+        parseScimFilter('emails.value eq "someone@else.example"'),
+        attributes,
+      ),
+    ).toBe(false);
+  });
+
+  it("replaces an extension attribute whatever the case of its name", () => {
+    const mapping = compiled();
+    const current = user({
+      username: "alice",
+      email: "alice@work.example",
+      app_metadata: { org: { department: "R&D" } },
+    });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [
+      { op: "replace", path: `${ENT}:Department`, value: "Sales" },
+    ]);
+    expect(after[ENT]).toEqual({ department: "Sales" });
+    expect(
+      mappedPatchToUser(mapping, before, after, current).fields.app_metadata,
+    ).toEqual({ org: { department: "Sales" } });
   });
 });

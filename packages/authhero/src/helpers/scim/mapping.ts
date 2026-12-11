@@ -639,7 +639,11 @@ function writeScimPath(resource: Json, path: ScimPath, value: unknown): void {
 // ---------------------------------------------------------------------------
 
 function readMetadata(user: User, bag: MetadataBag, path: string[]): unknown {
-  let current: unknown = user[bag];
+  return readNested(user[bag], path);
+}
+
+function readNested(root: unknown, path: string[]): unknown {
+  let current: unknown = root;
   for (const key of path) {
     if (
       !isObject(current) ||
@@ -864,6 +868,8 @@ function writtenUserName(
   write: MappedWrite,
   resource: Json,
 ): string | undefined {
+  const nonEmpty = (value: unknown) =>
+    typeof value === "string" && value ? value : undefined;
   const { target } = mapping.userName;
   if (target.kind === "root") {
     const value =
@@ -871,8 +877,13 @@ function writtenUserName(
       (target.field === "email" ? write.fields.username : undefined);
     if (value) return value;
   }
-  const sent = lookup(resource, "userName");
-  return typeof sent === "string" && sent ? sent : undefined;
+  if (target.kind === "metadata") {
+    // Another entry later in the mapping may have filled the same path, so
+    // the stored value, not the sent one, is the user's userName.
+    const bag = write.fields[target.bag];
+    if (bag) return nonEmpty(readNested(bag, target.path));
+  }
+  return nonEmpty(lookup(resource, "userName"));
 }
 
 /**
@@ -942,8 +953,9 @@ export function mappedPatchToUser(
 export function mappedFilterAttributes(
   mapping: CompiledScimMapping,
   attributes: Json,
-): Record<string, ScimFilterValue | undefined> {
-  const flat: Record<string, ScimFilterValue | undefined> = {};
+): Record<string, ScimFilterValue | ScimFilterValue[] | undefined> {
+  const flat: Record<string, ScimFilterValue | ScimFilterValue[] | undefined> =
+    {};
   const scalar = (value: unknown): ScimFilterValue | undefined =>
     typeof value === "string" ||
     typeof value === "boolean" ||
@@ -957,11 +969,15 @@ export function mappedFilterAttributes(
     const value = scalar(readScimPath(attributes, entry.path));
     flat[pathKey(entry.path)] = value;
     if (entry.path.kind === "filtered") {
-      // `emails.value eq "…"` matches the element the mapping exposes.
-      const plain = `${entry.path.attr}.${entry.path.sub}`;
-      if (flat[plain] === undefined || entry.path.filterAttr === "primary") {
-        flat[plain] = value;
-      }
+      // `emails.value eq "…"` matches any element the resource exposes.
+      const { attr, sub } = entry.path;
+      const list = attributes[attr];
+      const values = (Array.isArray(list) ? list : [])
+        .map((element) =>
+          isObject(element) ? scalar(lookup(element, sub)) : undefined,
+        )
+        .filter((item): item is ScimFilterValue => item !== undefined);
+      flat[`${attr}.${sub}`] = values;
     }
     if (entry.path.kind === "enterprise") {
       // RFC 7644 also allows the dotted form of an extension attribute.

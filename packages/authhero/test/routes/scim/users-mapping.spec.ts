@@ -239,6 +239,34 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     expect(found.Resources[0].userName).toBe("A.Login");
   });
 
+  it("checks userName uniqueness against the value that is stored", async () => {
+    const { call } = await setup([
+      { scim: "userName", auth0: "app_metadata.login" },
+      { scim: "displayName", auth0: "app_metadata.login" },
+      { scim: "emails[primary eq true].value", auth0: "email" },
+    ]);
+    const first = await call("POST", "/Users", {
+      userName: "taken",
+      emails: [{ value: "a@example.com", primary: true }],
+    });
+    expect(first.status).toBe(201);
+
+    // A later entry writes the same metadata path, so "taken" is stored.
+    const duplicate = await call("POST", "/Users", {
+      userName: "fresh",
+      displayName: "taken",
+      emails: [{ value: "b@example.com", primary: true }],
+    });
+    expect(duplicate.status).toBe(409);
+
+    const empty = await call("POST", "/Users", {
+      userName: "other",
+      displayName: "",
+      emails: [{ value: "c@example.com", primary: true }],
+    });
+    expect(empty.status).toBe(400);
+  });
+
   it("refuses to remove the user's email", async () => {
     const { call } = await setup(CUSTOM_MAPPING);
     const { id } = await (await call("POST", "/Users", ALICE)).json();
