@@ -77,10 +77,11 @@ function ScimEndpointCard({ connectionId }: { connectionId: string }) {
           <Alert>
             <TriangleAlert className="h-4 w-4" />
             <AlertDescription>
-              This host does not identify the tenant: the admin adds a{" "}
-              <code>tenant-id</code> header to its own requests, but an identity
-              provider cannot. Add a custom domain for the tenant, or use the
-              tenant&apos;s subdomain of the auth server.
+              No SCIM URL is available for this tenant. The admin reaches it
+              through a host shared by several tenants and names the tenant in a{" "}
+              <code>tenant-id</code> header, which an identity provider cannot
+              send. Add a custom domain for the tenant, or use the tenant&apos;s
+              subdomain of the auth server.
             </AlertDescription>
           </Alert>
         )}

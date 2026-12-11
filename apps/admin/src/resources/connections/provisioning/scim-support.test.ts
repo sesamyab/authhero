@@ -3,6 +3,7 @@ import {
   ALL_SCIM_SCOPES,
   isTokenExpired,
   scimEndpointUrl,
+  selectScimEndpoints,
   supportsScim,
   validUntilFor,
 } from "./scim-support";
@@ -31,6 +32,52 @@ describe("scimEndpointUrl", () => {
     expect(scimEndpointUrl("https://login.example.com/", "con 1")).toBe(
       "https://login.example.com/scim/v2/connections/con%201",
     );
+  });
+});
+
+describe("selectScimEndpoints", () => {
+  const shared = "https://api.example.com";
+  const urls = (...args: Parameters<typeof selectScimEndpoints>) =>
+    selectScimEndpoints(...args).map((endpoint) => endpoint.url);
+
+  it("offers no URL for a shared host on a multi-tenant server", () => {
+    expect(
+      urls("con_1", null, {
+        url: shared,
+        source: "shared_host",
+        singleTenant: false,
+      }),
+    ).toEqual([]);
+  });
+
+  it("offers only the custom domain when the shared host can't name the tenant", () => {
+    expect(
+      urls("con_1", "https://login.example.org", {
+        url: shared,
+        source: "shared_host",
+        singleTenant: false,
+      }),
+    ).toEqual(["https://login.example.org/scim/v2/connections/con_1"]);
+  });
+
+  it("offers the shared host on a single-tenant server", () => {
+    expect(
+      urls("con_1", null, {
+        url: shared,
+        source: "shared_host",
+        singleTenant: true,
+      }),
+    ).toEqual(["https://api.example.com/scim/v2/connections/con_1"]);
+  });
+
+  it("offers the custom domain first, then the tenant subdomain", () => {
+    expect(
+      selectScimEndpoints("con_1", "https://login.example.org", {
+        url: "https://tenant1.auth.example.com",
+        source: "tenant_host",
+        singleTenant: false,
+      }).map((endpoint) => endpoint.source),
+    ).toEqual(["custom_domain", "tenant_host"]);
   });
 });
 

@@ -13,13 +13,13 @@ import {
   getTokenBaseUrl,
   resolveCustomBaseUrl,
 } from "@/resources/clients/login-button";
-import { scimEndpointUrl } from "./scim-support";
+import {
+  selectScimEndpoints,
+  type ScimEndpoint,
+  type TenantBase,
+} from "./scim-support";
 
-export interface ScimEndpoint {
-  url: string;
-  /** Where the host comes from; decides how the server finds the tenant. */
-  source: "custom_domain" | "tenant_host" | "shared_host";
-}
+export type { ScimEndpoint } from "./scim-support";
 
 export interface ScimEndpoints {
   endpoints: ScimEndpoint[];
@@ -37,11 +37,7 @@ export interface ScimEndpoints {
  * way the SCIM routes see it: a tenant subdomain or a custom domain names the
  * tenant, the shared API host does not.
  */
-export function classifyTenantBase(tenantId: string): {
-  url: string | null;
-  source: "tenant_host" | "shared_host";
-  singleTenant: boolean;
-} {
+export function classifyTenantBase(tenantId: string): TenantBase {
   const domain = getConfigValue("domain") || getSelectedDomainFromStorage();
   const url = getTokenBaseUrl(tenantId);
   const shared = resolveApiBase(domain || undefined).replace(/\/+$/, "");
@@ -57,8 +53,8 @@ export function classifyTenantBase(tenantId: string): {
 /**
  * The SCIM base URLs to give the identity provider: the tenant's ready custom
  * domain first (what its users already see), then the host the admin reaches
- * the tenant on. The server builds its own links from the request's origin,
- * so either works as long as it resolves the tenant.
+ * the tenant on when that host resolves the tenant by itself. The server
+ * builds its own links from the request's origin, so any of them works.
  */
 export function useScimEndpoints(connectionId: string): ScimEndpoints {
   const tenantId = useTenantId();
@@ -80,19 +76,7 @@ export function useScimEndpoints(connectionId: string): ScimEndpoints {
   });
 
   const base = tenantId ? classifyTenantBase(tenantId) : null;
-  const endpoints: ScimEndpoint[] = [];
-  if (customDomain.data) {
-    endpoints.push({
-      url: scimEndpointUrl(customDomain.data, connectionId),
-      source: "custom_domain",
-    });
-  }
-  if (base?.url) {
-    endpoints.push({
-      url: scimEndpointUrl(base.url, connectionId),
-      source: base.source,
-    });
-  }
+  const endpoints = selectScimEndpoints(connectionId, customDomain.data, base);
 
   return {
     endpoints,
