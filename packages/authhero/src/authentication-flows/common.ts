@@ -1607,6 +1607,11 @@ export interface CreateAuthResponseParams {
   existingSessionIdToLink?: string;
   refreshToken?: string;
   ticketAuth?: boolean;
+  /**
+   * The identity whose credentials were verified, recorded on a login ticket.
+   * Defaults to `user`. Redemption resolves it to its primary again.
+   */
+  ticketUserId?: string;
   authStrategy?: { strategy: string; strategy_type: string };
   /** The connection name used for authentication (e.g., "email", "google-oauth2") */
   authConnection?: string;
@@ -1692,7 +1697,7 @@ export async function createFrontChannelAuthResponse(
       login_id: params.loginSession.id,
       // The user whose credentials were just verified. Redemption logs in
       // exactly this user rather than looking the username up again.
-      user_id: user?.user_id,
+      user_id: params.ticketUserId ?? user?.user_id,
       expires_at: new Date(Date.now() + TICKET_EXPIRATION_TIME).toISOString(),
       code_verifier: [co_id, co_verifier].join("|"),
       redirect_uri: authParams.redirect_uri,

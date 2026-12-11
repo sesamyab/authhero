@@ -322,7 +322,7 @@ export async function passwordGrant(
   loginSession?: LoginSession,
   realm?: string,
   emailVerification?: LoginEmailVerification,
-): Promise<GrantFlowUserResult> {
+): Promise<GrantFlowUserResult & { ticketUserId: string }> {
   const { data } = ctx.env;
 
   const { username } = authParams;
@@ -576,11 +576,11 @@ export async function passwordGrant(
     throw invalidCredentialsError();
   }
 
-  // A blocked account cannot log in. Checked against the resolved primary
-  // (a block on the primary blocks all linked identities) and after password
-  // validation, so it neither enables enumeration nor leaks block status to
-  // someone without valid credentials.
-  if (primaryUser.blocked) {
+  // A blocked account cannot log in: neither the identity whose password was
+  // checked nor its resolved primary (a block on the primary blocks all linked
+  // identities). Checked after password validation, so it neither enables
+  // enumeration nor leaks block status to someone without valid credentials.
+  if (user.blocked || primaryUser.blocked) {
     logMessage(ctx, client.tenant.id, {
       type: LogTypes.FAILED_LOGIN,
       description: "User is blocked",
@@ -676,6 +676,8 @@ export async function passwordGrant(
     authParams,
     user: primaryUser,
     loginSession,
+    // The identity whose password was checked, for a login ticket.
+    ticketUserId: user.user_id,
   };
 }
 
