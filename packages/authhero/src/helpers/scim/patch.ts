@@ -40,10 +40,44 @@ interface PathSegmentFiltered {
   // read from `rest[0]` in applyToTarget rather than stored here.
 }
 
+const CORE_USER_URN = "urn:ietf:params:scim:schemas:core:2.0:User";
+const EXTENSION_URNS = [
+  "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
+];
+
+/**
+ * Split a schema URN off a fully qualified path (RFC 7644 §3.10). The URN
+ * contains dots ("2.0"), so it has to come off before the path is split on
+ * them. The core schema prefix is dropped; an extension URN becomes the first
+ * segment, matching how the extension sits in the resource as a nested object.
+ */
+function splitSchemaUrn(path: string): { urn?: string; rest: string } {
+  const lower = path.toLowerCase();
+  if (lower.startsWith(`${CORE_USER_URN.toLowerCase()}:`)) {
+    return { rest: path.slice(CORE_USER_URN.length + 1) };
+  }
+  for (const urn of EXTENSION_URNS) {
+    if (lower === urn.toLowerCase()) return { urn, rest: "" };
+    if (lower.startsWith(`${urn.toLowerCase()}:`)) {
+      return { urn, rest: path.slice(urn.length + 1) };
+    }
+  }
+  return { rest: path };
+}
+
+function isSchemaQualified(key: string): boolean {
+  const lower = key.toLowerCase();
+  return [CORE_USER_URN, ...EXTENSION_URNS].some((urn) =>
+    lower.startsWith(`${urn.toLowerCase()}:`),
+  );
+}
+
 export function parsePath(
-  path: string,
+  fullPath: string,
 ): (PathSegmentPlain | PathSegmentFiltered)[] {
   const segments: (PathSegmentPlain | PathSegmentFiltered)[] = [];
+  const { urn, rest: path } = splitSchemaUrn(fullPath);
+  if (urn) segments.push({ kind: "plain", key: urn });
   // Split on dots that are not inside [...].
   const parts: string[] = [];
   let depth = 0;
@@ -85,6 +119,45 @@ export function parsePath(
   return segments;
 }
 
+/**
+ * The key `object` already uses for `name`: SCIM attribute names are
+ * case-insensitive, so `Department` must replace an existing `department`
+ * rather than sit beside it while readers keep seeing the old value.
+ */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function keyIn(object: Json, name: string): string {
+  if (UNSAFE_KEYS.has(name)) {
+    throw new InvalidPatchError(`Invalid attribute name "${name}"`);
+  }
+  if (Object.prototype.hasOwnProperty.call(object, name)) return name;
+  const lower = name.toLowerCase();
+  return Object.keys(object).find((key) => key.toLowerCase() === lower) ?? name;
+}
+
+/** Merge `value` into `target`, matching existing keys case-insensitively. */
+function mergeInto(target: Json, value: Json): void {
+  for (const [name, item] of Object.entries(value)) {
+    const key = keyIn(target, name);
+    const current = target[key];
+    if (isObject(item) && isObject(current)) {
+      const merged: Json = { ...current };
+      mergeInto(merged, item);
+      target[key] = merged;
+    } else {
+      target[key] = item;
+    }
+  }
+}
+
+function matchesFilter(element: Json, seg: PathSegmentFiltered): boolean {
+  const actual = element[keyIn(element, seg.filterAttr)];
+  if (typeof actual === "string" && typeof seg.filterValue === "string") {
+    return actual.toLowerCase() === seg.filterValue.toLowerCase();
+  }
+  return actual === seg.filterValue;
+}
+
 function applyToTarget(
   resource: Json,
   segments: (PathSegmentPlain | PathSegmentFiltered)[],
@@ -94,29 +167,29 @@ function applyToTarget(
   const seg = segments[0];
   if (!seg) return;
   const rest = segments.slice(1);
+  const key = keyIn(resource, seg.key);
 
   if (seg.kind === "plain" && rest.length === 0) {
     if (op === "remove") {
-      delete resource[seg.key];
+      delete resource[key];
     } else {
-      resource[seg.key] = value;
+      resource[key] = value;
     }
     return;
   }
 
   if (seg.kind === "plain") {
-    if (!isObject(resource[seg.key])) resource[seg.key] = {};
-    applyToTarget(resource[seg.key] as Json, rest, op, value);
+    const child = resource[key];
+    const target: Json = isObject(child) ? child : {};
+    resource[key] = target;
+    applyToTarget(target, rest, op, value);
     return;
   }
 
   // filtered segment (multi-valued attribute)
-  const arr = Array.isArray(resource[seg.key])
-    ? (resource[seg.key] as Json[])
-    : [];
-  let element = arr.find(
-    (e) => isObject(e) && e[seg.filterAttr] === seg.filterValue,
-  );
+  const current = resource[key];
+  const arr: Json[] = Array.isArray(current) ? current.filter(isObject) : [];
+  let element = arr.find((e) => matchesFilter(e, seg));
   if (!element) {
     if (op === "remove") return; // nothing to remove
     element = { [seg.filterAttr]: seg.filterValue };
@@ -127,7 +200,7 @@ function applyToTarget(
       const idx = arr.indexOf(element);
       if (idx >= 0) arr.splice(idx, 1);
     } else if (isObject(value)) {
-      Object.assign(element, value);
+      mergeInto(element, value);
     }
   } else {
     if (rest.length > 1) {
@@ -139,13 +212,14 @@ function applyToTarget(
     }
     const subKey = (rest[0] as PathSegmentPlain)?.key;
     if (!subKey) throw new InvalidPatchError("Invalid value-path target");
+    const existing = keyIn(element, subKey);
     if (op === "remove") {
-      delete element[subKey];
+      delete element[existing];
     } else {
-      element[subKey] = value;
+      element[existing] = value;
     }
   }
-  resource[seg.key] = arr;
+  resource[key] = arr;
 }
 
 export function applyScimPatch(
@@ -172,11 +246,13 @@ export function applyScimPatch(
         );
       }
       for (const [k, v] of Object.entries(rawOp.value)) {
-        if (isObject(v) && isObject(result[k])) {
-          result[k] = { ...(result[k] as Json), ...v };
-        } else {
-          result[k] = v;
+        // `{"urn:…:enterprise:2.0:User:department": "…"}` addresses one
+        // attribute rather than naming a top-level key.
+        if (isSchemaQualified(k)) {
+          applyToTarget(result, parsePath(k), op, v);
+          continue;
         }
+        mergeInto(result, { [k]: v });
       }
       continue;
     }

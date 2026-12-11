@@ -224,10 +224,11 @@ export function ScimSettingsCard({
         <div className="flex flex-col gap-2">
           <Label>Attribute mapping</Label>
           <p className="text-sm text-muted-foreground">
-            SCIM attribute paths and the user fields they fill. The mapping is
-            stored with the connection, but provisioning currently applies the
-            default mapping on every connection; custom mappings take effect
-            once the server supports them.
+            SCIM attribute paths and the user fields they fill, applied when
+            users are provisioned and when they are read back. Attributes that
+            are not listed are ignored. User fields are root profile fields or
+            paths in <code>app_metadata</code> or <code>user_metadata</code>;
+            the mapping is checked when you save.
           </p>
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-[1fr_1fr_auto] gap-2 text-xs font-medium text-muted-foreground">

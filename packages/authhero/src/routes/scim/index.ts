@@ -63,6 +63,16 @@ import {
   resolveScimUserId,
 } from "../../helpers/scim/user-id";
 import {
+  CompiledScimMapping,
+  assertMappedFilterSupported,
+  compileScimMapping,
+  mappedPatchToUser,
+  mappedResourceToUser,
+  MappedWrite,
+  mappedUserName,
+  userNameField,
+} from "../../helpers/scim/mapping";
+import {
   serviceProviderConfig,
   resourceTypes,
   schemas,
@@ -114,6 +124,8 @@ interface ScimContext {
   connection_id: string;
   connection: Connection;
   configuration: ScimConfiguration;
+  /** The connection's custom attribute mapping; null for the default. */
+  mapping: CompiledScimMapping | null;
   data: DataAdapters & {
     scimExternalIds: NonNullable<DataAdapters["scimExternalIds"]>;
   };
@@ -144,6 +156,7 @@ async function resolveScim(ctx: Ctx): Promise<ScimContext> {
     connection_id,
     connection,
     configuration,
+    mapping: compileScimMapping(configuration.mapping),
     data: data as ScimContext["data"],
     baseUrl: `${origin}/scim/v2/connections/${connection_id}`,
   };
@@ -233,7 +246,12 @@ function toResourceWith(
   user: User,
   externalId: string | undefined,
 ): ScimUserResource {
-  return userToScimResource(user, externalId, userLocation(s, user.user_id));
+  return userToScimResource(
+    user,
+    externalId,
+    userLocation(s, user.user_id),
+    s.mapping,
+  );
 }
 
 async function toResource(
@@ -277,6 +295,14 @@ async function findByUserName(
   s: ScimContext,
   rawUserName: string,
 ): Promise<User | null> {
+  if (s.mapping) {
+    const target = userNameField(s.mapping);
+    // userName stored outside email/username can only be compared in memory.
+    if (!target) return findByMappedUserName(s, s.mapping, rawUserName);
+    // A username never holds "@", so such a userName cannot match one; it
+    // must not fall through to the email column and match another user.
+    if (target === "username" && rawUserName.includes("@")) return null;
+  }
   const isEmail = rawUserName.includes("@");
   const field = isEmail ? "email" : "username";
   // Provisioning payloads routinely carry padded values. Normalizing an
@@ -292,18 +318,59 @@ async function findByUserName(
       include_totals: false,
       q: `${field}:${escapeLuceneValue(userName)} connection:${escapeLuceneValue(s.connection.name)}`,
     });
-    candidates = users;
+    // Under a mapping, a row found by its column must also expose that
+    // value as its userName (a user with both an email and a username shows
+    // only the email).
+    const { mapping } = s;
+    candidates = mapping
+      ? users.filter(
+          (u) =>
+            mappedUserName(mapping, u)?.toLowerCase() ===
+            userName.toLowerCase(),
+        )
+      : users;
   } else {
     const wanted = userName.toLowerCase();
     const { users } = await listConnectionUsers(s);
     candidates = users.filter(
-      (u) => (u.email ?? u.username ?? "").toLowerCase() === wanted,
+      (u) =>
+        (
+          (s.mapping
+            ? mappedUserName(s.mapping, u)
+            : (u.email ?? u.username)) ?? ""
+        ).toLowerCase() === wanted,
     );
   }
 
   const inThisConnection = candidates.filter((u) => inConnection(s, u));
   return (
     inThisConnection.find((u) => !u.linked_to) ?? inThisConnection[0] ?? null
+  );
+}
+
+/**
+ * userName lookup for a mapping that stores it outside `email`/`username`:
+ * the whole connection is compared in memory, and a scan that did not cover
+ * every user cannot rule out a match, so it is refused rather than answered.
+ */
+async function findByMappedUserName(
+  s: ScimContext,
+  mapping: CompiledScimMapping,
+  userName: string,
+): Promise<User | null> {
+  const scan = await listConnectionUsers(s);
+  if (scan.truncated) {
+    throw new ScimError(
+      400,
+      `userName is mapped to a field that cannot be searched and this connection holds more than ${MAX_LIST_SCAN} users; map userName to email or username`,
+      "tooMany",
+    );
+  }
+  const wanted = userName.toLowerCase();
+  return (
+    scan.users.find(
+      (user) => mappedUserName(mapping, user)?.toLowerCase() === wanted,
+    ) ?? null
   );
 }
 
@@ -436,6 +503,8 @@ async function queryUsers(
       throw new ScimError(400, (err as Error).message, "invalidFilter");
     }
 
+    if (s.mapping) assertMappedFilterSupported(s.mapping, ast);
+
     const single = asSingleEquality(ast);
     if (single && typeof single.value === "string") {
       const attr = single.attribute.toLowerCase();
@@ -466,7 +535,7 @@ async function queryUsers(
     const matched = scan.users.filter((user) =>
       evaluateScimFilter(
         ast,
-        userToFilterAttributes(user, externalIds.get(user.user_id)),
+        userToFilterAttributes(user, externalIds.get(user.user_id), s.mapping),
       ),
     );
     const pageSlice = matched.slice(startIndex - 1, startIndex - 1 + count);
@@ -483,6 +552,58 @@ async function queryUsers(
 // ---------------------------------------------------------------------------
 // Create / replace / patch shared write helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The user fields a create (POST) or replace (PUT) body writes, through the
+ * connection's custom mapping or the default one.
+ */
+function writeFromResource(
+  s: ScimContext,
+  resource: Record<string, unknown>,
+  current?: User,
+): MappedWrite {
+  if (s.mapping) return mappedResourceToUser(s.mapping, resource, current);
+  const { externalId, ...fields } = scimResourceToUserFields(resource);
+  return { fields, externalId, userName: fields.email ?? fields.username };
+}
+
+/**
+ * Uniqueness checks for a PUT or PATCH, run before anything is saved so a
+ * refused request leaves the profile untouched: the externalId must not be
+ * claimed by another user, and under a custom mapping a changed userName must
+ * not be another user's.
+ */
+async function assertReplaceIsUnique(
+  s: ScimContext,
+  user: User,
+  write: MappedWrite,
+): Promise<void> {
+  if (write.externalId) {
+    const claimed = await s.data.scimExternalIds.getByExternalId(
+      s.tenant_id,
+      s.connection_id,
+      write.externalId,
+    );
+    if (claimed && claimed.user_id !== user.user_id) {
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
+  }
+  if (!s.mapping || !write.userName) return;
+  const previous = mappedUserName(s.mapping, user);
+  if (previous?.toLowerCase() === write.userName.toLowerCase()) return;
+  const existing = await findByUserName(s, write.userName);
+  if (existing && existing.user_id !== user.user_id) {
+    throw new ScimError(
+      409,
+      "A user with this userName already exists",
+      "uniqueness",
+    );
+  }
+}
 
 async function upsertExternalId(
   s: ScimContext,
@@ -1411,28 +1532,27 @@ export function createScimApi(config: AuthHeroConfig) {
     if (body.userName !== undefined && typeof body.userName !== "string") {
       throw new ScimError(400, "userName must be a string", "invalidValue");
     }
-    const mapped = scimResourceToUserFields(body);
-    if (!mapped.email && !mapped.username) {
+    const { fields, externalId, userName } = writeFromResource(s, body);
+    if (!userName) {
       throw new ScimError(400, "userName is required", "invalidValue");
     }
-    assertScimIdentifierLengths(mapped);
+    assertScimIdentifierLengths({
+      email: fields.email,
+      username: fields.username,
+      externalId,
+    });
 
     // Uniqueness: userName and externalId are unique within the connection.
-    if (mapped.email || mapped.username) {
-      const existing = await findByUserName(
-        s,
-        (mapped.email ?? mapped.username)!,
+    const existingUser = await findByUserName(s, userName);
+    if (existingUser) {
+      throw new ScimError(
+        409,
+        "A user with this userName already exists",
+        "uniqueness",
       );
-      if (existing) {
-        throw new ScimError(
-          409,
-          "A user with this userName already exists",
-          "uniqueness",
-        );
-      }
     }
-    if (mapped.externalId) {
-      const existing = await findByExternalId(s, mapped.externalId);
+    if (externalId) {
+      const existing = await findByExternalId(s, externalId);
       if (existing) {
         throw new ScimError(
           409,
@@ -1457,13 +1577,9 @@ export function createScimApi(config: AuthHeroConfig) {
     }
 
     const insert = {
+      ...fields,
       user_id,
-      email: mapped.email,
-      username: mapped.username,
-      given_name: mapped.given_name,
-      family_name: mapped.family_name,
-      name: mapped.name,
-      blocked: mapped.blocked ?? false,
+      blocked: fields.blocked ?? false,
       email_verified: true,
       is_social: false,
       provider: getProviderFromConnection(s.connection),
@@ -1480,8 +1596,8 @@ export function createScimApi(config: AuthHeroConfig) {
     }
 
     try {
-      if (mapped.externalId) {
-        await upsertExternalId(s, user_id, mapped.externalId);
+      if (externalId) {
+        await upsertExternalId(s, user_id, externalId);
       } else {
         // The id may have belonged to a user deleted outside SCIM. Don't let
         // the new user inherit that user's externalId.
@@ -1526,7 +1642,9 @@ export function createScimApi(config: AuthHeroConfig) {
     if (!user) throw new ScimError(404, "User not found");
 
     const body = await readUserResourceBody(ctx);
-    const { externalId, ...userFields } = scimResourceToUserFields(body);
+    const write = writeFromResource(s, body, user);
+    await assertReplaceIsUnique(s, user, write);
+    const { externalId, fields: userFields } = write;
 
     const willBlock = userFields.blocked === true && !user.blocked;
     await s.data.users.update(s.tenant_id, user.user_id, userFields);
@@ -1556,7 +1674,7 @@ export function createScimApi(config: AuthHeroConfig) {
     let patched: Record<string, unknown>;
     try {
       patched = applyScimPatch(
-        current as unknown as Record<string, unknown>,
+        current,
         operations as { op: string; path?: string; value?: unknown }[],
       );
     } catch (err) {
@@ -1564,8 +1682,13 @@ export function createScimApi(config: AuthHeroConfig) {
     }
 
     // Absent attributes are omitted by the mapper, so a PATCH that only
-    // touches `active` leaves the rest of the profile alone.
-    const { externalId, ...userFields } = scimResourceToUserFields(patched);
+    // touches `active` leaves the rest of the profile alone. A custom mapping
+    // writes only what the operations changed, and clears what they removed.
+    const write = s.mapping
+      ? mappedPatchToUser(s.mapping, current, patched, user)
+      : writeFromResource(s, patched);
+    await assertReplaceIsUnique(s, user, write);
+    const { externalId, fields: userFields } = write;
     const willBlock = userFields.blocked === true && !user.blocked;
     await s.data.users.update(s.tenant_id, user.user_id, userFields);
     await upsertExternalId(s, user.user_id, externalId);

@@ -346,4 +346,86 @@ describe("SCIM adapters", () => {
       ).toBe(true);
     });
   });
+
+  describe("custom attribute mapping storage", () => {
+    const ENT = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+    const mapping = [
+      { scim: "userName", auth0: "username" },
+      { scim: 'emails[type eq "work"].value', auth0: "email" },
+      { scim: `${ENT}:department`, auth0: "app_metadata.org.department" },
+      { scim: "roles", auth0: "app_metadata.roles" },
+      { scim: "preferredLanguage", auth0: "user_metadata.language" },
+      { scim: "active", auth0: "blocked" },
+    ];
+
+    it("stores a custom mapping verbatim and in order", async () => {
+      await data.scimConfigurations!.create(tenantId, {
+        connection_id: connectionId,
+        user_id_attribute: "externalId",
+        mapping,
+      });
+      expect(
+        (await data.scimConfigurations!.get(tenantId, connectionId))!.mapping,
+      ).toEqual(mapping);
+
+      const reordered = [...mapping].reverse();
+      await data.scimConfigurations!.update(tenantId, connectionId, {
+        mapping: reordered,
+      });
+      expect(
+        (await data.scimConfigurations!.get(tenantId, connectionId))!.mapping,
+      ).toEqual(reordered);
+    });
+
+    it("round-trips the user fields a mapping writes", async () => {
+      await data.tenants.create({
+        id: tenantId,
+        friendly_name: tenantId,
+        audience: "https://example.com",
+        sender_email: "admin@example.com",
+        sender_name: tenantId,
+      });
+      await data.users.create(tenantId, {
+        user_id: "oidc|scim-1",
+        username: "alice",
+        email: "alice@example.com",
+        given_name: "Alice",
+        family_name: "Smith",
+        email_verified: true,
+        provider: "oidc",
+        connection: "okta",
+        is_social: false,
+        app_metadata: { plan: "pro" },
+      });
+
+      // What the SCIM routes write for a custom mapping: nested metadata
+      // merged into the existing bag, and "" for a removed root attribute.
+      await data.users.update(tenantId, "oidc|scim-1", {
+        family_name: "",
+        blocked: true,
+        app_metadata: {
+          plan: "pro",
+          org: { department: "R&D" },
+          roles: [{ value: "admin" }, { value: "auditor" }],
+        },
+        user_metadata: { language: "sv" },
+      });
+
+      const stored = await data.users.get(tenantId, "oidc|scim-1");
+      expect(stored).toMatchObject({
+        username: "alice",
+        email: "alice@example.com",
+        given_name: "Alice",
+        blocked: true,
+        app_metadata: {
+          plan: "pro",
+          org: { department: "R&D" },
+          roles: [{ value: "admin" }, { value: "auditor" }],
+        },
+        user_metadata: { language: "sv" },
+      });
+      // Cleared: read back as empty, never the old value.
+      expect(stored!.family_name ?? "").toBe("");
+    });
+  });
 });

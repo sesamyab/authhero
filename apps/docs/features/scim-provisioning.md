@@ -43,7 +43,7 @@ Content-Type: application/json
 }
 ```
 
-Both fields are optional. Omitting `mapping` applies the default mapping (below), and omitting `user_id_attribute` applies the default for the connection's strategy (see [User ids](#user-ids)).
+Both fields are optional. Omitting `mapping` applies the default mapping (below), and omitting `user_id_attribute` applies the default for the connection's strategy (see [User ids](#user-ids)). A `mapping` that the SCIM endpoint could not apply safely is refused with a `400` (see [Custom mappings](#custom-mappings)).
 
 Other configuration routes:
 
@@ -146,7 +146,7 @@ A filter answer is always evaluated over the connection's **complete** user set:
 
 ### PATCH
 
-`add`, `replace`, and `remove` are supported, including pathless value merges, dotted paths (`name.givenName`), and value-filtered multi-valued paths (`emails[type eq "work"].value`). Microsoft Entra's deactivation PATCH is handled:
+`add`, `replace`, and `remove` are supported, including pathless value merges, dotted paths (`name.givenName`), value-filtered multi-valued paths (`emails[type eq "work"].value`) and schema-qualified paths (`urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department`). Microsoft Entra's deactivation PATCH is handled, including the string `"False"` some versions send:
 
 ```json
 {
@@ -212,6 +212,53 @@ The SCIM resource `id` is always the AuthHero `user_id` (see [User ids](#user-id
 | `active`                        | inverse of `blocked`                             |
 | `externalId`                    | stored per connection                            |
 
+A configuration whose `mapping` is empty or equal to the default uses exactly this behaviour.
+
+### Custom mappings
+
+A connection's `mapping` replaces the default. Each entry maps one SCIM attribute (`scim`) to one user field (`auth0`), in Auth0's format:
+
+```json
+{
+  "mapping": [
+    { "scim": "userName", "auth0": "username" },
+    { "scim": "emails[type eq \"work\"].value", "auth0": "email" },
+    { "scim": "name.givenName", "auth0": "given_name" },
+    { "scim": "name.familyName", "auth0": "family_name" },
+    { "scim": "title", "auth0": "app_metadata.title" },
+    {
+      "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+      "auth0": "app_metadata.department"
+    },
+    { "scim": "roles", "auth0": "app_metadata.roles" },
+    { "scim": "active", "auth0": "blocked" }
+  ]
+}
+```
+
+**SCIM attributes** are the core User attributes of RFC 7643 §4.1 and the enterprise extension (§4.3):
+
+- a simple attribute (`userName`, `displayName`, `title`, `preferredLanguage`, …) or a sub-attribute of a complex one (`name.givenName`, `…:User:manager.value`);
+- one element of a multi-valued attribute, selected with an `eq` filter: `emails[type eq "work"].value`, `phoneNumbers[primary eq true].value`, `addresses[type eq "work"].locality`. `emails[primary eq true].value` falls back to the first email when none is flagged primary;
+- a whole complex or multi-valued attribute (`roles`, `name`), into `app_metadata` or `user_metadata` only;
+- extension attributes in the RFC 7644 form `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:<attribute>`.
+
+`id`, `meta`, `schemas`, `password` and `groups` cannot be mapped. Each SCIM attribute can appear once.
+
+**User fields** are the root profile fields `email`, `username`, `phone_number`, `given_name`, `family_name`, `middle_name`, `name`, `nickname`, `preferred_username`, `picture`, `profile`, `website`, `gender`, `birthdate`, `zoneinfo` and `locale`, `blocked` (only from `active`), or a path inside `app_metadata` or `user_metadata` (up to five levels, keys of letters, digits, `_` and `-`). Identity and internal fields (`user_id`, `connection`, `provider`, `is_social`, `linked_to`, `email_verified`, `identities`, …) can never be written. Several SCIM attributes may fill the same field; when more than one carries a value, the later entry wins.
+
+How a mapping is applied:
+
+- **Unmapped attributes** are ignored in requests and left out of responses. A filter on an attribute the mapping does not expose returns `400` with `scimType: invalidFilter` instead of an empty result.
+- **Reads** project the user back through the same mapping, so a `GET` after a write shows the values written. Extension attributes appear under their schema URN, which is then listed in `schemas`.
+- **`active` and `externalId`** always keep their built-in handling, whether or not they are mapped: `active: false` blocks the user, and `externalId` is stored per connection for lookups (mapping it copies the value into the target field as well).
+- **`userName`** must be mapped. `userName eq "…"` filters and the uniqueness check on create use the mapped field: a targeted query for `email` or `username`, and an in-memory comparison for any other field, which is refused with `tooMany` on connections of more than 1,000 users. Mapped to `email`, a `userName` that is not an address is stored as `username`, as in the default.
+- **`PUT` and `POST`** write the mapped attributes the body carries; an attribute the body leaves out is left as it is. A `PATCH` writes only what its operations changed, and an attribute it removes clears its field (a metadata key is deleted, a root field is emptied). The user's `email` and `username` cannot be removed (`400`, `scimType: mutability`).
+- **Values** must fit the field: root fields take strings, `email` must be an address and `username` must not contain `@` (`400`, `scimType: invalidValue`). Metadata fields take any JSON value and are merged into the existing `app_metadata` / `user_metadata`.
+- **Email changes** go through the same user update as everywhere else, so the existing rules for email verification and automatic account linking apply unchanged.
+
+Differences from Auth0: AuthHero lets several SCIM attributes fill one field (its default does this for `email`), always applies `active` ↔ `blocked` and the `externalId` lookup even when a mapping leaves them out, requires `userName` to be mapped, and only accepts the core and enterprise schemas.
+
 ### Deactivation (`active: false`)
 
 Setting `active: false` (via `PUT` or `PATCH`) **blocks** the AuthHero user and **revokes their sessions and refresh tokens**, matching Auth0. A blocked user cannot log in or refresh tokens. Setting `active: true` again unblocks them — provisioning never hard-deletes on deactivation, so the reactivation path Entra expects is preserved.
@@ -227,7 +274,7 @@ SAML, OIDC, Okta Workforce and Entra connections have a **Provisioning** tab tha
 - **Tokens** are created with a lifetime (30 days to 1 year, a date, or no expiry) and either all operations or a chosen set of scopes. The secret is shown once, in the dialog, with a copy button; it is never stored in the admin's cache, the URL or a notification, and closing the dialog drops it. The list shows each token's operations, creation, last use and expiry. **Revoke** asks for confirmation; the IdP's next request with that token gets a `401`.
 - **Settings** edits `user_id_attribute` and the stored `mapping`, with **Reset to default** filling in the server's default mapping (read from `/default-mapping`, so the admin never assumes a default of its own). Changing `user_id_attribute` after users have been provisioned does not change their existing ids, so the IdP's next update may not find them. On a SAML connection, the attribute must carry the same value as the one the login uses as the user id (the connection's `user_id_attribute`, else `fieldsMap.user_id`, else the `NameID`), or a login creates a second user.
 
-A connection inherited from a parent tenant shows its provisioning read-only when the parent allows no changes. SCIM settings and tokens are not synced from the parent; each tenant has its own.
+A connection inherited from a parent tenant shows its provisioning read-only when the parent allows no changes, and the Management API refuses changes to its SCIM configuration and tokens the same way (`403`), as it does for a system connection; reading them is still allowed. SCIM settings and tokens are not synced from the parent; each tenant has its own.
 
 Without the `read:scim_config` (or `read:scim_token`) scope the tab names the missing scope, and on a server without SCIM it says SCIM is not available.
 
@@ -249,6 +296,5 @@ Every successful SCIM operation writes a `Successful SCIM Operation` (`sscim`) a
 - **SCIM groups hold users only.** SCIM can't nest groups. A connection group can still be nested in a tenant group through the Management API, see [Nested groups](./user-groups.md#nested-groups).
 - **A `PUT /Groups/{id}` without `members` leaves the members unchanged** instead of clearing them, so a client that renames a group cannot empty it by accident. Send `"members": []` to clear it. `externalId` cannot be removed from a group, only replaced.
 - **Staged membership changes are eventually consistent.** Until a staged change has been applied, `GET /Groups/{id}` shows the members as they currently are.
-- **Default mapping.** The per-connection `mapping` is stored but the provisioning path currently applies the default mapping; custom attribute maps are a planned enhancement.
-- **`PUT` replaces the attributes it carries.** Attributes omitted from a `PUT` body (and attributes cleared with a `remove` PATCH op) are left as they are rather than being emptied, because the user store has no representation for "clear this field".
+- **`PUT` replaces the attributes it carries.** Attributes omitted from a `PUT` body are left as they are rather than being emptied. With the default mapping, attributes cleared with a `remove` PATCH op are left as they are too; a [custom mapping](#custom-mappings) clears them.
 - Filters other than a single `userName`/`externalId` equality are evaluated in memory and are refused with `400` / `tooMany` on connections holding more than 1,000 users (see [Filtering](#filtering)).

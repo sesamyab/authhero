@@ -83,3 +83,37 @@ describe("SCIM patch applier", () => {
     );
   });
 });
+
+describe("unsafe path segments", () => {
+  it("refuses __proto__ in a path and in a pathless schema-qualified key", () => {
+    const ENT = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+    expect(() =>
+      applyScimPatch({}, [
+        { op: "add", path: `${ENT}:__proto__.polluted`, value: "x" },
+      ]),
+    ).toThrow(InvalidPatchError);
+    expect(() =>
+      applyScimPatch({}, [
+        { op: "add", value: { [`${ENT}:__proto__.polluted`]: "x" } },
+      ]),
+    ).toThrow(InvalidPatchError);
+    for (const segment of ["__proto__", "constructor", "prototype"]) {
+      expect(() =>
+        applyScimPatch({ name: {} }, [
+          { op: "replace", path: `name.${segment}`, value: 1 },
+        ]),
+      ).toThrow(InvalidPatchError);
+    }
+    // A pathless nested value: JSON.parse creates an own "__proto__" key,
+    // which an object literal would not.
+    const nested: unknown = JSON.parse(
+      '{"name":{"__proto__":{"polluted":"x"}}}',
+    );
+    expect(() =>
+      applyScimPatch({ name: { givenName: "Alice" } }, [
+        { op: "add", value: nested },
+      ]),
+    ).toThrow(InvalidPatchError);
+    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+  });
+});
