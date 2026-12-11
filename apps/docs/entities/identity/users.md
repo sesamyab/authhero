@@ -37,6 +37,8 @@ A user id starts with the provider, which is the connection's strategy (`auth0` 
 
 For `oidc`, `okta`, `oauth2` and `samlp` connections the connection's name is part of the id. A subject is only unique within the identity provider that issued it, and a tenant can have several connections with the same strategy, so a login finds users of its own connection only: by id, and for `oidc`, `okta` and `oauth2` by email within the connection. The name of such a connection cannot be changed, as in Auth0.
 
+`waad` (Microsoft Entra ID) ids keep the form `waad|{sub}`, but a login also finds users of its own connection only. It matches by email as well only when the connection's Realms names one directory; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
+
 Users of `oidc`, `okta` and `oauth2` connections created before the connection was part of the id keep their `{strategy}|{sub}` id. A login still finds them, as long as the user belongs to the connection the login comes through.
 
 In `identities[]` the provider prefix is left out, so `oidc|corporate-oidc|248289761001` is reported as `provider: "oidc"`, `user_id: "corporate-oidc|248289761001"`. Use the same two values to link (`POST /api/v2/users/{id}/identities`) or unlink (`DELETE /api/v2/users/{id}/identities/oidc/corporate-oidc%7C248289761001`) the identity, and URL-encode the `|` in paths.
