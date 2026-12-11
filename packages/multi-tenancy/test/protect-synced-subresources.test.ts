@@ -52,6 +52,7 @@ const CODE = "exports.onExecutePostLogin = async () => {};";
  * front of these routes.
  */
 describe("inherited connections, roles and actions in a child tenant", () => {
+  let adapters: ReturnType<typeof createAdapters>;
   let request: (
     method: string,
     path: string,
@@ -72,7 +73,7 @@ describe("inherited connections, roles and actions in a child tenant", () => {
   const API = "https://api.example.com";
 
   beforeEach(async () => {
-    const adapters = createAdapters(await createMigratedDb());
+    adapters = createAdapters(await createMigratedDb());
     for (const id of [CONTROL_PLANE, CHILD]) {
       await adapters.tenants.create({
         id,
@@ -328,5 +329,44 @@ describe("inherited connections, roles and actions in a child tenant", () => {
       `/api/v2/actions/actions/${EDITABLE_ACTION}/deploy`,
     );
     expect(deploy.status).toBe(200);
+  });
+
+  // Makes the next read through `get` fail, as an unavailable database would;
+  // later reads (the route's own) succeed.
+  const failNextRead = <T extends unknown[], R>(target: {
+    get: (...args: T) => Promise<R>;
+  }) => {
+    const get = target.get;
+    let failed = false;
+    target.get = async (...args: T) => {
+      if (!failed) {
+        failed = true;
+        throw new Error("read failed");
+      }
+      return get(...args);
+    };
+  };
+
+  it("refuses a role's permission change when its lock cannot be read", async () => {
+    failNextRead(adapters.roles);
+    const add = await request(
+      "POST",
+      `/api/v2/roles/${ids.systemRole}/permissions`,
+      {
+        permissions: [
+          { resource_server_identifier: API, permission_name: "read:things" },
+        ],
+      },
+    );
+    expect(add.ok).toBe(false);
+  });
+
+  it("refuses a deploy when the action's lock cannot be read", async () => {
+    failNextRead(adapters.actions);
+    const deploy = await request(
+      "POST",
+      `/api/v2/actions/actions/${LOCKED_ACTION}/deploy`,
+    );
+    expect(deploy.ok).toBe(false);
   });
 });

@@ -385,8 +385,11 @@ async function enforceSubresourceLock(
   id: string,
   what: string,
 ): Promise<void> {
+  // Read errors propagate: a lock that cannot be checked refuses the write.
+  const data = getRequestData(ctx);
   if (type === "role") {
-    if (await isSystemEntity(getRequestData(ctx), tenantId, { type, id })) {
+    const role = await data.roles.get(tenantId, id);
+    if (role?.is_system === true) {
       throw new HTTPException(403, {
         message: `This ${getEntityTypeName(type)} is a system resource, so ${what}. Make changes in the control plane instead.`,
       });
@@ -394,12 +397,11 @@ async function enforceSubresourceLock(
     return;
   }
   if (!isSyncedRowId(id)) return;
-  const info: SyncedEntityInfo = { type, id };
-  const row = await readSyncedRow(getRequestData(ctx), tenantId, info);
-  // A missing row is the route's 404 to give.
-  if (!row) return;
-  if ((row.override ?? "fields") === "none") {
-    throw forbidden(info, `allows no changes, so ${what}`);
+  const action = await data.actions.get(tenantId, id);
+  // A missing action is the route's 404 to give.
+  if (!action) return;
+  if ((action.override ?? "fields") === "none") {
+    throw forbidden({ type, id }, `allows no changes, so ${what}`);
   }
 }
 
