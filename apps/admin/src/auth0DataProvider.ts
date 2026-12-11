@@ -11,6 +11,8 @@ import {
   getTemplateLabel,
 } from "./resources/email-templates/template-names";
 import { resolveOrganizationMemberDeletion } from "./utils/organizationMembers";
+import { httpStatusOf } from "./utils/httpStatus";
+import type { ScimMappingEntry } from "@authhero/adapter-interfaces";
 
 function isNotFoundError(err: unknown): boolean {
   return (
@@ -506,6 +508,47 @@ export interface ClientRegistrationTokenRecord {
   created_at: string;
 }
 
+/** A connection's SCIM configuration, as the Management API returns it. */
+export interface ScimConfigurationRecord {
+  connection_id: string;
+  connection_name: string;
+  strategy: string;
+  user_id_attribute: string;
+  mapping: ScimMappingEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** The server's defaults for a new SCIM configuration on a connection. */
+export interface ScimDefaultMapping {
+  user_id_attribute: string;
+  mapping: ScimMappingEntry[];
+}
+
+export interface ScimConfigurationInput {
+  user_id_attribute?: string;
+  mapping?: ScimMappingEntry[];
+}
+
+/** SCIM token metadata. Never carries the secret. */
+export interface ScimTokenRecord {
+  token_id: string;
+  scopes: string[];
+  valid_until?: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+/** A just-created SCIM token: `token` is the secret, returned once. */
+export interface ScimTokenCreated extends ScimTokenRecord {
+  token: string;
+}
+
+export interface CreateScimTokenInput {
+  scopes?: string[];
+  valid_until?: string;
+}
+
 export interface CreateDeveloperInviteInput {
   preset: AppPreset;
   name: string;
@@ -531,6 +574,34 @@ export interface AuthHeroDataProvider extends DataProvider {
     clientId: string,
     ttlSec: number,
   ) => Promise<{ id: string; ticket: string; expires_at: string }>;
+
+  /** The connection's SCIM configuration, or `null` when SCIM is off (404). */
+  getScimConfiguration: (
+    connectionId: string,
+  ) => Promise<ScimConfigurationRecord | null>;
+  /**
+   * The server's defaults for this connection. Rejects with 404 or 501 when
+   * the server has no SCIM support, which tells that apart from "not on".
+   */
+  getScimDefaultMapping: (connectionId: string) => Promise<ScimDefaultMapping>;
+  /** Turns SCIM on. Omitted fields take the server's defaults. */
+  createScimConfiguration: (
+    connectionId: string,
+    input?: ScimConfigurationInput,
+  ) => Promise<ScimConfigurationRecord>;
+  updateScimConfiguration: (
+    connectionId: string,
+    input: ScimConfigurationInput,
+  ) => Promise<ScimConfigurationRecord>;
+  /** Turns SCIM off. The server deletes the connection's tokens with it. */
+  deleteScimConfiguration: (connectionId: string) => Promise<void>;
+  listScimTokens: (connectionId: string) => Promise<ScimTokenRecord[]>;
+  /** The secret is only in this response; callers must not store it. */
+  createScimToken: (
+    connectionId: string,
+    input: CreateScimTokenInput,
+  ) => Promise<ScimTokenCreated>;
+  deleteScimToken: (connectionId: string, tokenId: string) => Promise<void>;
 
   /**
    * How many tenants the caller owns against their cap, or `null` when the
@@ -895,6 +966,10 @@ export default (
   // plane's host, so the base is given separately.
   controlPlaneApiUrl = apiUrl,
 ): AuthHeroDataProvider => {
+  /** A connection's SCIM configuration route, or one below it. */
+  const scimUrl = (connectionId: string, path = "") =>
+    `${apiUrl}/api/v2/connections/${encodeURIComponent(connectionId)}/scim-configuration${path}`;
+
   // Get or create management client for SDK calls
   let managementClientPromise: Promise<ManagementClient> | null = null;
   const getManagementClient = async () => {
@@ -3867,6 +3942,73 @@ export default (
         },
       );
       return res.json;
+    },
+
+    getScimConfiguration: async (connectionId) => {
+      try {
+        const res = await httpClient(scimUrl(connectionId), {
+          headers: createHeaders(tenantId),
+        });
+        return res.json;
+      } catch (error) {
+        if (httpStatusOf(error) === 404) return null;
+        throw error;
+      }
+    },
+
+    getScimDefaultMapping: async (connectionId) => {
+      const res = await httpClient(scimUrl(connectionId, "/default-mapping"), {
+        headers: createHeaders(tenantId),
+      });
+      return res.json;
+    },
+
+    createScimConfiguration: async (connectionId, input) => {
+      const res = await httpClient(scimUrl(connectionId), {
+        method: "POST",
+        headers: createHeaders(tenantId),
+        body: JSON.stringify(input ?? {}),
+      });
+      return res.json;
+    },
+
+    updateScimConfiguration: async (connectionId, input) => {
+      const res = await httpClient(scimUrl(connectionId), {
+        method: "PATCH",
+        headers: createHeaders(tenantId),
+        body: JSON.stringify(input),
+      });
+      return res.json;
+    },
+
+    deleteScimConfiguration: async (connectionId) => {
+      await httpClient(scimUrl(connectionId), {
+        method: "DELETE",
+        headers: createHeaders(tenantId),
+      });
+    },
+
+    listScimTokens: async (connectionId) => {
+      const res = await httpClient(scimUrl(connectionId, "/tokens"), {
+        headers: createHeaders(tenantId),
+      });
+      return Array.isArray(res.json) ? res.json : [];
+    },
+
+    createScimToken: async (connectionId, input) => {
+      const res = await httpClient(scimUrl(connectionId, "/tokens"), {
+        method: "POST",
+        headers: createHeaders(tenantId),
+        body: JSON.stringify(input),
+      });
+      return res.json;
+    },
+
+    deleteScimToken: async (connectionId, tokenId) => {
+      await httpClient(
+        scimUrl(connectionId, `/tokens/${encodeURIComponent(tokenId)}`),
+        { method: "DELETE", headers: createHeaders(tenantId) },
+      );
     },
 
     listClientRegistrationTokens: async (params) => {
