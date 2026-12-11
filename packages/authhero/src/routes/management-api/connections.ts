@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -29,8 +30,9 @@ import { nanoid } from "nanoid";
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId, withTotals, listResponse } from "./helpers";
 import {
-  SECRET_OPTION_FIELDS,
+  keepStoredSecrets,
   normalizeSecretWrites,
+  secretDestinationChanges,
   redactSecretOptions,
   stripConnectionSecrets,
 } from "../../helpers/connection-secrets";
@@ -260,6 +262,10 @@ const patchById = defineRoute({
         },
         description: "The updated connection",
       },
+      400: {
+        description:
+          "A secret must be provided again because a field that decides where it is sent changed",
+      },
     },
   }),
   handler: async (ctx) => {
@@ -296,31 +302,37 @@ const patchById = defineRoute({
     // Build a separate patch payload so the original `body` stays free of
     // backfilled secrets for audit logging.
     let patchBody = body;
-    if (body.options) {
-      const mergedOptions = normalizeSecretWrites(body.options);
+    // A write that changes the strategy without sending options keeps every
+    // stored secret, so the same rule applies to it.
+    const options =
+      body.options ??
+      (connectionBefore?.options &&
+      body.strategy !== undefined &&
+      body.strategy !== connectionBefore.strategy
+        ? redactSecretOptions(connectionBefore.options)
+        : undefined);
+    if (options) {
+      const { options: mergedOptions, kept } = keepStoredSecrets(
+        normalizeSecretWrites(options),
+        connectionBefore?.options,
+      );
 
-      if (connectionBefore?.options) {
-        for (const { secret } of SECRET_OPTION_FIELDS) {
-          if (
-            mergedOptions[secret] === undefined &&
-            connectionBefore.options[secret] !== undefined
-          ) {
-            mergedOptions[secret] = connectionBefore.options[secret];
-          }
-        }
-
-        // Same "missing = keep" rule for the nested upstream migration secret.
-        const previousConfigSecret =
-          connectionBefore.options.configuration?.client_secret;
-        if (
-          mergedOptions.configuration &&
-          mergedOptions.configuration.client_secret === undefined &&
-          previousConfigSecret !== undefined
-        ) {
-          mergedOptions.configuration = {
-            ...mergedOptions.configuration,
-            client_secret: previousConfigSecret,
-          };
+      // A kept secret must be sent again when the write changes where it is
+      // sent (an endpoint, issuer, domain, tenant or account).
+      if (connectionBefore) {
+        const destination = secretDestinationChanges({
+          strategyBefore: connectionBefore.strategy,
+          strategyAfter: body.strategy ?? connectionBefore.strategy,
+          before: connectionBefore.options ?? {},
+          after: mergedOptions,
+          kept,
+        });
+        if (destination) {
+          throw managementError(
+            400,
+            `${destination.missing.join(", ")} must be provided when ${destination.changed.join(", ")} changes`,
+            "invalid_body",
+          );
         }
       }
 
