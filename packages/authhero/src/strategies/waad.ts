@@ -10,8 +10,10 @@ import {
 
 // Microsoft Azure AD / Entra ID (enterprise). Uses the Microsoft Identity
 // Platform v2.0 endpoint with the tenant segment from `options.realms`
-// (tenant GUID, `organizations`, etc.). Falls back to `organizations` so
-// only work/school accounts are accepted when no tenant is specified.
+// (directory id, verified domain, `organizations`, etc.). Falls back to
+// `organizations` so only work/school accounts are accepted when no directory
+// is specified. Users are matched within the connection, and by email only
+// when `realms` names one directory: see helpers/entra-directory.ts.
 export const displayName = "Microsoft Azure AD";
 
 export const logoDataUri = microsoftLogoDataUri;

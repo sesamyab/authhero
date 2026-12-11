@@ -21,6 +21,16 @@ export function userIdIncludesConnection(strategy: string): boolean {
 }
 
 /**
+ * True when a login on a connection of `strategy` only matches users of that
+ * connection. Besides the strategies whose ids include the connection, this
+ * covers `waad`: its ids stay `waad|{sub}`, but several connections can sign
+ * users in from different Microsoft Entra ID directories.
+ */
+export function matchesWithinConnection(strategy: string): boolean {
+  return userIdIncludesConnection(strategy) || strategy === Strategy.WAAD;
+}
+
+/**
  * The part of a federated user's id after `{provider}|`. For `samlp`, `oidc`,
  * `okta` and `oauth2` connections that is `{connection name}|{value}`, as in
  * Auth0. Other strategies use the identity provider's value as is.

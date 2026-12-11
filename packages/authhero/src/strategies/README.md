@@ -47,7 +47,8 @@ Each strategy file exports:
 - **Apple** (`apple`) - Apple Sign In with private key authentication
 - **Vipps** (`vipps`) - Vipps authentication (Norwegian payment provider)
 - **GitHub** (`github`) - GitHub OAuth authentication
-- **Microsoft** (`microsoft`) - Microsoft Entra ID (Azure AD) authentication with PKCE
+- **Microsoft Entra ID** (`waad`) - work and school accounts (Azure AD) with PKCE
+- **Microsoft Account** (`windowslive`) - personal Microsoft accounts with PKCE
 
 ## Usage in Components
 
@@ -174,7 +175,9 @@ This allows consumers to control the size and styling via className:
 - **`apple.ts`** - Apple Sign In implementation with private key
 - **`vipps.ts`** - Vipps authentication implementation
 - **`github.ts`** - GitHub OAuth implementation
-- **`microsoft.ts`** - Microsoft Entra ID implementation with PKCE
+- **`microsoft-entra.ts`** - Microsoft identity platform client shared by `waad` and `windowslive`
+- **`waad.ts`** - Microsoft Entra ID (work and school accounts)
+- **`windowslive.ts`** - Microsoft Account (personal accounts)
 - **`saml.ts`** - SAML authentication implementation
 
 ## Strategy-Specific Implementation Notes
@@ -187,18 +190,34 @@ This allows consumers to control the size and styling via className:
 - Fetches user profile and verified email addresses from GitHub API
 - Returns user ID as string, name, email, and avatar URL
 
-### Microsoft Strategy
+### Microsoft Entra ID Strategy (`waad`)
 
-- Uses Microsoft Entra ID (formerly Azure AD)
+- Uses the Microsoft identity platform v2.0 endpoints
 - Requires `client_id` and `client_secret` in connection options
-- Optional `realms` field for specifying tenant (defaults to `common`)
-  - `common` - Multi-tenant and personal Microsoft accounts
-  - `organizations` - Multi-tenant organizational accounts only
-  - `consumers` - Personal Microsoft accounts only
-  - `{tenant-id}` - Specific tenant ID or domain name
-- Uses PKCE for enhanced security
+- Optional `realms` field: the directory users sign in from
+  - `{directory id}` - a directory (tenant) id, e.g. `8eaef023-2b34-4da1-9baa-8bc8c9d6a490` (recommended)
+  - `{domain}` - a domain verified in the directory, e.g. `contoso.com` (recommended)
+  - `organizations` - work and school accounts of any directory (the default when `realms` is unset)
+  - `common` - any directory and personal Microsoft accounts
+  - `consumers` - personal Microsoft accounts only
+- User ids are `waad|{sub}`. A login only matches users of its own connection.
+- With a directory id or a domain in `realms`, a login whose subject is not
+  known yet also matches a user of the connection by email, if the ID token
+  was issued by that directory (`tid` and `iss`). Otherwise (unset, `common`,
+  `organizations`, `consumers` or an unrecognized value) it matches the
+  subject only, and the email is stored with `email_verified: false`, so it
+  never links to another account. `xms_edov: false` in the token has the same
+  effect.
+- A login with an empty subject is refused.
+- Uses PKCE
 - Default scope: `openid profile email`
-- Returns ID token with user claims
+
+### Microsoft Account Strategy (`windowslive`)
+
+- Personal Microsoft accounts only: always uses the `consumers` endpoint and
+  ignores `realms`
+- User ids are `windowslive|{sub}`
+- Default scope: `openid profile email`
 
 ## Benefits of This Architecture
 

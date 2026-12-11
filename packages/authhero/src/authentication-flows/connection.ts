@@ -29,8 +29,9 @@ import { isCimdClientId } from "../helpers/cimd";
 import { getOrCreateUserByProvider } from "../helpers/users";
 import {
   buildFederatedSubject,
-  userIdIncludesConnection,
+  matchesWithinConnection,
 } from "../helpers/federated-user-id";
+import { isEntraEmailTrusted } from "../helpers/entra-directory";
 import { finalizeAuthenticatedSession } from "./common";
 import { isDeviceLoginSession } from "../helpers/device-flow";
 import { isConnectLoginSession } from "../helpers/dcr/connect-state";
@@ -354,6 +355,7 @@ export async function connectionCallback(
       };
 
   const { sub, ...normalizedProfile } = userinfo;
+
   ctx.set("user_id", sub);
 
   // Persist the full decoded upstream claims when the strategy exposes them
@@ -373,10 +375,11 @@ export async function connectionCallback(
 
   ctx.set("username", email);
 
-  // User ids of these strategies are `{strategy}|{connection}|{subject}`: they
-  // require a subject from the identity provider. An empty one would give
-  // every such user the same id.
-  if (userIdIncludesConnection(connection.strategy)) {
+  // These strategies match users within the connection by id
+  // (`{strategy}|{connection}|{subject}`, or `waad|{subject}`): they require a
+  // subject from the identity provider. An empty one would give every such
+  // user the same id.
+  if (matchesWithinConnection(connection.strategy)) {
     const subject =
       connection.strategy === Strategy.SAMLP &&
       sub.startsWith(`${connection.name}|`)
@@ -400,6 +403,12 @@ export async function connectionCallback(
   const strategy_type = isEnterprise ? "enterprise" : StrategyType.SOCIAL;
   const isSocial = !isEnterprise;
 
+  const isEntra = connection.strategy === Strategy.WAAD;
+  // Microsoft Entra ID: the email is only used (to find an existing user of
+  // the connection, and as verified) when the connection names one directory
+  // and the token comes from it. Otherwise the login matches the subject only.
+  const entraEmailTrusted = isEntra && isEntraEmailTrusted(connection, raw);
+
   const user = await getOrCreateUserByProvider(ctx, {
     client,
     username: email,
@@ -415,6 +424,12 @@ export async function connectionCallback(
     ip: ctx.var.ip,
     set_user_root_attributes: connection.options.set_user_root_attributes,
     selfService: connection.self_service,
+    ...(isEntra
+      ? {
+          matchByIdentifier: entraEmailTrusted,
+          emailUntrusted: !entraEmailTrusted,
+        }
+      : {}),
   });
 
   return finalizeAuthenticatedSession(ctx, {

@@ -11,7 +11,10 @@ import { EnrichedClient } from "./client";
 import { Context } from "hono";
 import { Bindings, Variables } from "../types";
 import { providerUserId, userIdGenerate } from "../utils/user-id";
-import { userIdIncludesConnection } from "./federated-user-id";
+import {
+  matchesWithinConnection,
+  userIdIncludesConnection,
+} from "./federated-user-id";
 import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { logMessage } from "./logging";
@@ -949,6 +952,17 @@ interface GetOrCreateUserByProviderParams {
    * asserted, so email-based linking never acts on it.
    */
   selfService?: ConnectionSelfService | null;
+  /**
+   * `false` matches an existing user by `userId` only, never by email or
+   * username. Defaults to `true`.
+   */
+  matchByIdentifier?: boolean;
+  /**
+   * The connection doesn't vouch for the email it asserts: it is stored with
+   * `email_verified: false`, an existing user's `email_verified` is cleared,
+   * and a linked primary's is left as it is.
+   */
+  emailUntrusted?: boolean;
   userId?: string;
   profileData?: Record<string, unknown>;
   ip?: string;
@@ -978,6 +992,8 @@ export async function getOrCreateUserByProvider(
     ip = "",
     set_user_root_attributes,
     selfService,
+    matchByIdentifier = true,
+    emailUntrusted = false,
   } = params;
 
   // Normalized once, before the lookup, because this function both reads and
@@ -1001,7 +1017,8 @@ export async function getOrCreateUserByProvider(
   // Self-Service SSO guard: whoever configured the identity provider controls
   // what it asserts, so outside the connection's verified domains its
   // `email_verified` is never trusted.
-  const untrustedEmail = isUntrustedSelfServiceEmail(selfService, username);
+  const untrustedEmail =
+    emailUntrusted || isUntrustedSelfServiceEmail(selfService, username);
 
   // When the caller passes the upstream subject (social/enterprise callback,
   // refresh-token migration) the user id is deterministic, and it is the
@@ -1029,13 +1046,16 @@ export async function getOrCreateUserByProvider(
   // subject (`{connection}|{sub}`, see buildFederatedSubject) includes the
   // connection, as in Auth0. Their users belong to one connection, so every
   // match below must be a user of this connection. Users created before the
-  // connection was part of the id keep their `{provider}|{sub}` id.
+  // connection was part of the id keep their `{provider}|{sub}` id. waad
+  // users belong to one connection as well, with `waad|{sub}` ids.
   const withinConnection =
-    provider !== "samlp" && userIdIncludesConnection(provider);
+    provider !== "samlp" && matchesWithinConnection(provider);
   // A raw subject that itself starts with `{connection}|` has no older id of
   // its own: `{provider}|{subject}` would be another subject's current id.
   const rawSubject =
-    withinConnection && userId?.startsWith(`${connection}|`)
+    withinConnection &&
+    userIdIncludesConnection(provider) &&
+    userId?.startsWith(`${connection}|`)
       ? userId.slice(connection.length + 1)
       : undefined;
   const legacyUserId =
@@ -1062,6 +1082,9 @@ export async function getOrCreateUserByProvider(
       if (isOwnConnection(byLegacyId)) {
         return byLegacyId;
       }
+    }
+    if (!matchByIdentifier) {
+      return null;
     }
     return getUserByProvider({
       userAdapter: ctx.env.data.users,
@@ -1147,7 +1170,9 @@ export async function getOrCreateUserByProvider(
             : `a user of another connection`;
           logMessage(ctx, client.tenant.id, {
             type: LogTypes.FAILED_LOGIN,
-            description: `Sign-in through ${connection} refused: ${holder} has the same id, email or username. To allow it, create the ${connection} user without that email and link it to that user.`,
+            description: matchByIdentifier
+              ? `Sign-in through ${connection} refused: ${holder} has the same id, email or username. To allow it, create the ${connection} user without that email and link it to that user.`
+              : `Sign-in through ${connection} refused: ${holder} has the same id, email or username, and ${connection} matches users by id only. To allow it, set the connection's Realms to its directory, or create the ${connection} user without that email and link it to that user.`,
             connection,
             strategy: provider,
             details: {
@@ -1172,10 +1197,13 @@ export async function getOrCreateUserByProvider(
   }
 
   const syncRootAttributes = effectiveMode === "on_each_login";
-  // A self-service secondary authenticates its linked primary, but the
-  // primary's verification belongs to a different identity.
+  // A self-service secondary, or one whose connection doesn't vouch for its
+  // email, authenticates its linked primary, but the primary's verification
+  // belongs to a different identity.
   const preservePrimaryVerification =
-    !!selfService && !!identity && identity.user_id !== user.user_id;
+    (!!selfService || emailUntrusted) &&
+    !!identity &&
+    identity.user_id !== user.user_id;
   const clearEmailVerification =
     !preservePrimaryVerification &&
     (untrustedEmail || isUntrustedSelfServiceEmail(selfService, user.email));
