@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { getTestServer, teardownTestServer } from "./helpers/test-server";
 
 describe("connections conditional update", () => {
@@ -30,13 +30,17 @@ describe("connections conditional update", () => {
     const read = await data.connections.get(tenantId, "con-1");
     expect(read?.updated_at).toBeTruthy();
 
-    // Another write lands after the read.
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(
-      await data.connections.update(tenantId, "con-1", {
-        options: { client_id: "second" },
-      }),
-    ).toBe(true);
+    // Another write lands after the read, in the same millisecond.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(read!.updated_at!) });
+    try {
+      expect(
+        await data.connections.update(tenantId, "con-1", {
+          options: { client_id: "second" },
+        }),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(
       await data.connections.update(
@@ -48,6 +52,7 @@ describe("connections conditional update", () => {
     ).toBe(false);
     const after = await data.connections.get(tenantId, "con-1");
     expect(after?.options.client_id).toBe("second");
+    expect(after?.updated_at).not.toBe(read?.updated_at);
 
     expect(
       await data.connections.update(

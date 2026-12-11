@@ -6,6 +6,7 @@ import {
   ConnectionInternalFields,
   ConnectionWriteCondition,
   ListConnectionsResponse,
+  writeWithNextRevision,
   ListParams,
   connectionSchema,
 } from "@authhero/adapter-interfaces";
@@ -142,7 +143,6 @@ export function createConnectionsAdapter(
       const updates: Record<string, unknown> = {
         ...params,
         self_service: selfServiceToItem(params.self_service),
-        updated_at: new Date().toISOString(),
       };
 
       if (params.options !== undefined) {
@@ -158,30 +158,39 @@ export function createConnectionsAdapter(
       // Remove id from updates
       delete updates.id;
 
-      if (!condition) {
-        return updateItem(
-          ctx,
-          connectionKeys.pk(tenantId),
-          connectionKeys.sk(connectionId),
-          updates,
-        );
-      }
-      try {
-        return await updateItem(
-          ctx,
-          connectionKeys.pk(tenantId),
-          connectionKeys.sk(connectionId),
-          updates,
-          {
-            expression: "#condUpdatedAt = :condUpdatedAt",
-            names: { "#condUpdatedAt": "updated_at" },
-            values: { ":condUpdatedAt": condition.updated_at },
-          },
-        );
-      } catch (err) {
-        if (isConditionFailure(err)) return false;
-        throw err;
-      }
+      const pk = connectionKeys.pk(tenantId);
+      const sk = connectionKeys.sk(connectionId);
+      // `updated_at` is the connection's revision: every write changes it.
+      return writeWithNextRevision({
+        condition,
+        read: async () => {
+          const item = await getItem<ConnectionItem>(ctx, pk, sk);
+          return item ? { updated_at: item.updated_at ?? null } : undefined;
+        },
+        write: async (previous, next) => {
+          try {
+            return await updateItem(
+              ctx,
+              pk,
+              sk,
+              { ...updates, updated_at: next },
+              previous === null
+                ? {
+                    expression: "attribute_not_exists(#condUpdatedAt)",
+                    names: { "#condUpdatedAt": "updated_at" },
+                  }
+                : {
+                    expression: "#condUpdatedAt = :condUpdatedAt",
+                    names: { "#condUpdatedAt": "updated_at" },
+                    values: { ":condUpdatedAt": previous },
+                  },
+            );
+          } catch (err) {
+            if (isConditionFailure(err)) return false;
+            throw err;
+          }
+        },
+      });
     },
 
     async remove(tenantId: string, connectionId: string): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { eq, and, count as countFn, asc, desc } from "drizzle-orm";
+import { eq, and, count as countFn, asc, desc, isNull } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { HTTPException } from "hono/http-exception";
 import type {
@@ -6,6 +6,7 @@ import type {
   ConnectionWriteCondition,
   ListParams,
 } from "@authhero/adapter-interfaces";
+import { writeWithNextRevision } from "@authhero/adapter-interfaces";
 import { connections } from "../schema/sqlite";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
 import { buildLuceneFilter } from "../helpers/filter";
@@ -125,9 +126,7 @@ export function createConnectionsAdapter(db: DrizzleDb) {
       params: Partial<Connection>,
       condition?: ConnectionWriteCondition,
     ): Promise<boolean> {
-      const updateData: any = {
-        updated_at: new Date().toISOString(),
-      };
+      const updateData: any = {};
 
       if (params.name !== undefined) updateData.name = params.name;
       if (params.strategy !== undefined) updateData.strategy = params.strategy;
@@ -153,23 +152,37 @@ export function createConnectionsAdapter(db: DrizzleDb) {
           params.is_domain_connection,
         );
 
-      const where = and(
+      const row = and(
         eq(connections.tenant_id, tenant_id),
         eq(connections.id, connection_id),
-        condition
-          ? eq(connections.updated_at, condition.updated_at)
-          : undefined,
       );
-      if (!condition) {
-        await db.update(connections).set(updateData).where(where);
-        return true;
-      }
-      const updated = await db
-        .update(connections)
-        .set(updateData)
-        .where(where)
-        .returning({ id: connections.id });
-      return updated.length > 0;
+      // `updated_at` is the connection's revision: every write changes it.
+      return writeWithNextRevision({
+        condition,
+        read: async () =>
+          (
+            await db
+              .select({ updated_at: connections.updated_at })
+              .from(connections)
+              .where(row)
+              .limit(1)
+          )[0],
+        write: async (previous, next) => {
+          const updated = await db
+            .update(connections)
+            .set({ ...updateData, updated_at: next })
+            .where(
+              and(
+                row,
+                previous === null
+                  ? isNull(connections.updated_at)
+                  : eq(connections.updated_at, previous),
+              ),
+            )
+            .returning({ id: connections.id });
+          return updated.length > 0;
+        },
+      });
     },
 
     async list(tenant_id: string, params?: ListParams) {

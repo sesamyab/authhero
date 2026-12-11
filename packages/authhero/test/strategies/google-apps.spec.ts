@@ -846,15 +846,22 @@ describe("google-apps connections", () => {
         checked = true;
       });
       // The setup's last read sees the connection as it was; the edit lands
-      // between that read and the write.
+      // between that read and the write, in the same millisecond.
       vi.spyOn(connections, "get").mockImplementation(async (...args) => {
         const read = await get(...args);
-        if (checked && !edited) {
+        if (checked && !edited && read?.updated_at) {
           edited = true;
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          await update(TENANT, CONNECTION, {
-            options: { ...OPTIONS, ...API, client_secret: "rotated-secret" },
+          vi.useFakeTimers({
+            toFake: ["Date"],
+            now: Date.parse(read.updated_at),
           });
+          try {
+            await update(TENANT, CONNECTION, {
+              options: { ...OPTIONS, ...API, client_secret: "rotated-secret" },
+            });
+          } finally {
+            vi.useRealTimers();
+          }
         }
         return read;
       });
