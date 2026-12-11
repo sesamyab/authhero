@@ -208,7 +208,8 @@ export function parseScimFilter(input: string): ScimFilterNode {
  */
 export function evaluateScimFilter(
   node: ScimFilterNode,
-  attributes: Record<string, ScimFilterValue | undefined>,
+  // A list holds every value of a multi-valued attribute; `eq` matches any.
+  attributes: Record<string, ScimFilterValue | ScimFilterValue[] | undefined>,
   options: { caseExact?: boolean } = {},
 ): boolean {
   switch (node.type) {
@@ -229,14 +230,13 @@ export function evaluateScimFilter(
       if (key === undefined) return false;
       const actual = attributes[key];
       if (actual === undefined) return false;
-      if (
+      const equals = (candidate: ScimFilterValue) =>
         !options.caseExact &&
         typeof node.value === "string" &&
-        typeof actual === "string"
-      ) {
-        return actual.toLowerCase() === node.value.toLowerCase();
-      }
-      return actual === node.value;
+        typeof candidate === "string"
+          ? candidate.toLowerCase() === node.value.toLowerCase()
+          : candidate === node.value;
+      return Array.isArray(actual) ? actual.some(equals) : equals(actual);
     }
   }
 }

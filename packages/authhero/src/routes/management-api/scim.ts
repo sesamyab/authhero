@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   conflict,
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -22,6 +23,7 @@ import {
   DEFAULT_SCIM_MAPPING,
   DEFAULT_USER_ID_ATTRIBUTE,
 } from "../../helpers/scim/default-mapping";
+import { validateScimMapping } from "../../helpers/scim/mapping";
 
 // ---------------------------------------------------------------------------
 // Schemas (Auth0-parity response shapes)
@@ -141,6 +143,25 @@ function toConfigurationResponse(
   };
 }
 
+/**
+ * Refuse a mapping the SCIM endpoint could not apply safely (unknown SCIM
+ * paths, identity or internal user fields, unsafe metadata paths), with
+ * Auth0's payload-validation error.
+ */
+function assertValidMapping(
+  mapping: z.infer<typeof scimMappingEntrySchema>[] | undefined,
+): void {
+  if (!mapping) return;
+  const problem = validateScimMapping(mapping);
+  if (problem) {
+    throw managementError(
+      400,
+      `Payload validation error: '${problem.message}' on property ${problem.property}.`,
+      "invalid_body",
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -207,6 +228,7 @@ const createConfiguration = defineRoute({
     const connection_id = ctx.req.param("id")!;
     const body = ctx.req.valid("json");
     const { scimConfigurations } = requireScim(ctx.env.data);
+    assertValidMapping(body.mapping);
 
     const connection = await requireConnection(ctx, tenant_id, connection_id);
 
@@ -273,6 +295,7 @@ const updateConfiguration = defineRoute({
     const connection_id = ctx.req.param("id")!;
     const body = ctx.req.valid("json");
     const { scimConfigurations } = requireScim(ctx.env.data);
+    assertValidMapping(body.mapping);
 
     const connection = await requireConnection(ctx, tenant_id, connection_id);
 

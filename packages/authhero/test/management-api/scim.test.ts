@@ -254,4 +254,67 @@ describe("management-api SCIM configuration", () => {
     );
     expect(res.status).toBe(404);
   });
+  it("refuses a mapping the SCIM endpoint could not apply safely", async () => {
+    const { managementApp, env } = await getTestServer();
+    const token = await getAdminToken();
+    const connection = await createConnection(env);
+    const base = `/connections/${connection.id}/scim-configuration`;
+    const send = (method: string, body: unknown) =>
+      managementApp.request(
+        base,
+        { method, headers: auth(token), body: JSON.stringify(body) },
+        env,
+      );
+
+    const unsafe = await send("POST", {
+      mapping: [
+        { scim: "userName", auth0: "email" },
+        { scim: "displayName", auth0: "linked_to" },
+      ],
+    });
+    expect(unsafe.status).toBe(400);
+    const body = await unsafe.json();
+    expect(body).toMatchObject({
+      statusCode: 400,
+      error: "Bad Request",
+      errorCode: "invalid_body",
+    });
+    expect(body.message).toMatch(
+      /^Payload validation error: '.*linked_to.*' on property mapping\[1\]\.auth0\.$/,
+    );
+
+    const created = await send("POST", {
+      mapping: [
+        { scim: "userName", auth0: "email" },
+        {
+          scim: "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+          auth0: "app_metadata.department",
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+
+    for (const mapping of [
+      [{ scim: "title", auth0: "app_metadata.title" }],
+      [
+        { scim: "userName", auth0: "email" },
+        { scim: "title", auth0: "app_metadata.__proto__" },
+      ],
+      [
+        { scim: "userName", auth0: "email" },
+        { scim: "password", auth0: "app_metadata.secret" },
+      ],
+    ]) {
+      const response = await send("PATCH", { mapping });
+      expect(response.status, JSON.stringify(mapping)).toBe(400);
+    }
+
+    // Nothing was stored by the refused updates.
+    const current = await managementApp.request(
+      base,
+      { headers: auth(token) },
+      env,
+    );
+    expect((await current.json()).mapping).toHaveLength(2);
+  });
 });
