@@ -217,16 +217,9 @@ describe("cloudflare template", () => {
       "node seed-helper.js '' '' remote sync",
     );
     const worker = readFile(projectPath, "src/seed.ts");
-    const helper = readFile(projectPath, "seed-helper.js");
-    // "/" runs the seed, so the helper must not use it to see if the worker is
-    // up: that would create the default admin user.
-    expect(helper).toContain("fetch(`${workerUrl}/health`");
-    for (const route of ["/health", "/sync"]) {
-      expect(worker.indexOf(`url.pathname === "${route}"`)).toBeGreaterThan(-1);
-      expect(worker.indexOf(`url.pathname === "${route}"`)).toBeLessThan(
-        worker.indexOf("await seed("),
-      );
-    }
+    const sync = worker.indexOf('url.pathname === "/sync"');
+    expect(sync).toBeGreaterThan(-1);
+    expect(sync).toBeLessThan(worker.indexOf("await seed("));
   });
 
   it("depends on the drizzle adapter", () => {

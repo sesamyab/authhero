@@ -17,4 +17,4 @@ It adds missing scopes to the `urn:authhero:management` resource server and gran
 
 - `seed()` runs the sync when the Management API already exists.
 - Creating a tenant no longer gives an existing `Tenant Admin` role every management scope. It runs the same sync, so sensitive scopes and scopes you removed stay off the role.
-- `create-authhero`: the `local` template's `migrate` script includes the sync, and the Cloudflare templates have `sync:local` and `sync:remote`. `seed:remote` now uses `wrangler.local.toml`, and seeding no longer runs twice.
+- `create-authhero`: the `local` template's `migrate` script includes the sync, and the Cloudflare templates have `sync:local` and `sync:remote`. The seed helper waits for wrangler to report its URL before it seeds, and `seed:remote` uses `wrangler.local.toml`.

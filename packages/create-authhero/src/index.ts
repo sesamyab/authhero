@@ -885,9 +885,6 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    // seed-helper.js polls this until the worker is up.
-    if (url.pathname === "/health") return new Response("ok");
-
     const adminUsername = url.searchParams.get("username") || "admin";
     const adminPassword = url.searchParams.get("password") || "admin";
     // Compute issuer from the request URL (for Management API identifier)
