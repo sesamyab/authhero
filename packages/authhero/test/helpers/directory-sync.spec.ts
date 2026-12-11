@@ -534,6 +534,24 @@ describe("directory sync", () => {
       },
     );
 
+    it("finishes blocking a deleted user when the block failed before", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      await sync(server);
+      // What a failed block leaves: the deletion recorded, the user not
+      // blocked.
+      await server.env.data.scimExternalIds?.setStatus?.(
+        TENANT,
+        CONNECTION,
+        userId("anna"),
+        "deleted",
+      );
+      google.users = [];
+      google.deletedUsers = [person("1", "anna")];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+    });
+
     it("reports a user who is a secondary account, and still blocks them", async () => {
       google.users = [person("1", "anna", { suspended: true })];
       const server = await setup();

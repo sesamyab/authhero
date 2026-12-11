@@ -241,13 +241,17 @@ async function deprovisionUser(
   mapping: ScimExternalId,
   user: User | undefined,
 ): Promise<void> {
-  if (!user || mapping.status === "deleted") return;
+  if (!user) return;
   if (user.blocked && mapping.status !== "suspended") {
-    // Blocked by somebody else, who is also the one to lift it.
+    // Done already, or blocked by somebody else, who is also the one to lift
+    // it.
     return;
   }
-  // Recorded before the block, as in syncUser.
-  await setStatus(run, user.user_id, "deleted");
+  // Recorded before the block, as in syncUser. `deleted` on a user that is
+  // not blocked is a block that failed, and is finished here.
+  if (mapping.status !== "deleted") {
+    await setStatus(run, user.user_id, "deleted");
+  }
   if (!user.blocked) {
     await updateProvisionedUser(
       run.ctx,
