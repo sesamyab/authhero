@@ -10,21 +10,9 @@ import {
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
-import { applyConfigMiddleware } from "../../middlewares/apply-config";
-import { getBaseData, setRequestData } from "../../helpers/request-data";
 import { tenantMiddleware } from "../../middlewares/tenant";
 import { clientInfoMiddleware } from "../../middlewares/client-info";
-import { outboxMiddleware } from "../../middlewares/outbox";
-import { LogsDestination } from "../../helpers/outbox-destinations/logs";
-import { LogStreamDestination } from "../../helpers/outbox-destinations/log-streams";
-import { createArchiveDestinations } from "../../helpers/default-destinations";
-import { CodeHookDestination } from "../../helpers/outbox-destinations/code-hooks";
-import { WebhookDestination } from "../../helpers/outbox-destinations/webhooks";
-import { createServiceToken } from "../../helpers/service-token";
-import { RegistrationFinalizerDestination } from "../../helpers/outbox-destinations/registration-finalizer";
-import { serverTimingMiddleware } from "../../helpers/server-timing";
-import { composeAuthData } from "../../helpers/compose-auth-data";
-import { createInMemoryCache } from "../../adapters/cache/in-memory";
+import { useProvisioningStack } from "../../middlewares/provisioning-stack";
 import { scimAuthMiddleware } from "../../middlewares/scim-auth";
 import { logMessage } from "../../helpers/logging";
 import { userIdGenerate } from "../../utils/user-id";
@@ -654,11 +642,6 @@ function logScim(
 
 /** Mount connection-scoped SCIM provisioning with user lifecycle hooks and outbox delivery. */
 export function createScimApi(config: AuthHeroConfig) {
-  // Built once here rather than per request: the archive destinations validate
-  // their config in the constructor, and `getDestinations` runs in the outbox
-  // middleware's `finally` after the handler has committed. A bad config must
-  // fail `init()`, not a request whose writes already succeeded.
-  const archiveDestinations = createArchiveDestinations(config.outbox);
   const app = new OpenAPIHono<{ Bindings: Bindings; Variables: Variables }>();
 
   app.onError((err, ctx) => {
@@ -690,53 +673,7 @@ export function createScimApi(config: AuthHeroConfig) {
     });
   });
 
-  app.use(applyConfigMiddleware(config));
-  app.use(serverTimingMiddleware);
-  app.use(
-    outboxMiddleware({
-      getOutbox: (ctx) => getBaseData(ctx, config.dataAdapter).outbox,
-      getDestinations: (ctx) => {
-        const base = getBaseData(ctx, config.dataAdapter);
-        return [
-          new LogsDestination(base.logs),
-          new WebhookDestination(
-            base.hooks,
-            async (tenantId) => {
-              const token = await createServiceToken(ctx, tenantId, "webhook");
-              return token.access_token;
-            },
-            { webhookInvoker: config.webhookInvoker },
-          ),
-          new CodeHookDestination(base, ctx.env.codeExecutor, {
-            logCapture: config.actionExecutionLogs,
-          }),
-          new RegistrationFinalizerDestination(base.users),
-          ...(base.logStreams
-            ? [new LogStreamDestination(base.logStreams)]
-            : []),
-          ...archiveDestinations,
-        ];
-      },
-    }),
-  );
-  app.use(async (ctx, next) => {
-    const cacheAdapter =
-      config.dataAdapter.cache ||
-      createInMemoryCache({
-        defaultTtlSeconds: 0,
-        maxEntries: 100,
-        cleanupIntervalMs: 0,
-      });
-    const data = composeAuthData({
-      ctx,
-      rawData: getBaseData(ctx, config.dataAdapter),
-      cacheAdapter,
-      defaultTtl: config.dataAdapter.cache ? 300 : 0,
-      nonBundleEntities: ["clients", "forms"],
-    });
-    setRequestData(ctx, data);
-    return next();
-  });
+  useProvisioningStack(app, config);
   app.use(clientInfoMiddleware).use(tenantMiddleware).use(scimAuthMiddleware);
 
   // --- Discovery ---

@@ -1,0 +1,90 @@
+import {
+  DataAdapters,
+  DirectoryProvisioning,
+} from "@authhero/adapter-interfaces";
+import { ProvisioningContext, ProvisioningCtx } from "../provisioning/context";
+import { DirectorySource } from "./source";
+import { SyncState } from "./state";
+
+/** How long a sync that has stopped reporting progress blocks others. */
+export const LEASE_MS = 3 * 60 * 1000;
+const HEARTBEAT_MS = 30 * 1000;
+
+/** Another process has taken over, or the configuration was deleted. */
+export class LeaseLostError extends Error {}
+
+/** How much one run may do before it saves its position and returns. */
+export interface SyncBudget {
+  /** Epoch ms. */
+  deadline: number;
+  writes: number;
+}
+
+/** One run of a sync: what the steps need, and how they save progress. */
+export class SyncRun {
+  private savedAt = Date.now();
+  readonly ctx: ProvisioningCtx;
+  readonly s: ProvisioningContext;
+  readonly provisionings: NonNullable<DataAdapters["directoryProvisionings"]>;
+  readonly provisioning: DirectoryProvisioning;
+  readonly source: DirectorySource;
+  readonly synchronization_id: string;
+  readonly state: SyncState;
+  private readonly token: string;
+  private readonly budget: SyncBudget;
+
+  constructor(params: {
+    ctx: ProvisioningCtx;
+    s: ProvisioningContext;
+    provisionings: NonNullable<DataAdapters["directoryProvisionings"]>;
+    provisioning: DirectoryProvisioning;
+    source: DirectorySource;
+    synchronization_id: string;
+    state: SyncState;
+    token: string;
+    budget: SyncBudget;
+  }) {
+    this.ctx = params.ctx;
+    this.s = params.s;
+    this.provisionings = params.provisionings;
+    this.provisioning = params.provisioning;
+    this.source = params.source;
+    this.synchronization_id = params.synchronization_id;
+    this.state = params.state;
+    this.token = params.token;
+    this.budget = params.budget;
+  }
+
+  /** Nothing new should be started. */
+  get exhausted(): boolean {
+    return this.budget.writes <= 0 || Date.now() >= this.budget.deadline;
+  }
+
+  wrote(): void {
+    this.budget.writes--;
+  }
+
+  /** Save the position and extend the lease. */
+  async save(params: { release?: boolean } = {}): Promise<void> {
+    const now = Date.now();
+    const saved = await this.provisionings.checkpoint(
+      this.s.tenant_id,
+      this.s.connection_id,
+      this.token,
+      {
+        synchronization_id: this.synchronization_id,
+        state: this.state,
+        expires_at: new Date(
+          params.release ? now : now + LEASE_MS,
+        ).toISOString(),
+      },
+    );
+    if (!saved) throw new LeaseLostError();
+    this.savedAt = now;
+  }
+
+  /** Keep the lease during a long step. */
+  async heartbeat(): Promise<void> {
+    if (Date.now() - this.savedAt > HEARTBEAT_MS) await this.save();
+  }
+}

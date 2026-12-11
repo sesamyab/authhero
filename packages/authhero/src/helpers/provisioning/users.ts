@@ -1,6 +1,7 @@
 import { User, UserInsert } from "@authhero/adapter-interfaces";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
 import { revokeUserSessions } from "../revoke-user-sessions";
+import { getAllUsersByEmail } from "../users";
 import { ScimError } from "../scim/responses";
 import { ProvisioningContext, ProvisioningCtx } from "./context";
 
@@ -99,9 +100,38 @@ export async function updateProvisionedUser(
   externalId: string | undefined,
 ): Promise<void> {
   const willBlock = fields.blocked === true && !user.blocked;
+  await assertEmailIsFree(s, user, fields.email);
   await s.data.users.update(s.tenant_id, user.user_id, fields);
   await upsertExternalId(s, user.user_id, externalId);
   if (willBlock) await revokeUserSessions(ctx, s.tenant_id, user.user_id);
+}
+
+/**
+ * An address is unique per provider. Checked before the write, so a taken one
+ * is a uniqueness conflict and not a database error.
+ */
+async function assertEmailIsFree(
+  s: ProvisioningContext,
+  user: User,
+  email: string | null | undefined,
+): Promise<void> {
+  if (!email || email.toLowerCase() === user.email?.toLowerCase()) return;
+  const holders = await getAllUsersByEmail(
+    s.data.users,
+    s.tenant_id,
+    email.toLowerCase(),
+  );
+  if (
+    holders.some(
+      (it) => it.provider === user.provider && it.user_id !== user.user_id,
+    )
+  ) {
+    throw new ScimError(
+      409,
+      "A user with this email already exists",
+      "uniqueness",
+    );
+  }
 }
 
 /**

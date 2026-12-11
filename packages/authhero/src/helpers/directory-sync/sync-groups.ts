@@ -1,0 +1,375 @@
+import { HTTPException } from "hono/http-exception";
+import {
+  Group,
+  SYNCED_GROUP_NAME_MAX_LENGTH,
+  SynchronizedGroup,
+  groupNameError,
+} from "@authhero/adapter-interfaces";
+import {
+  ProvisioningGroupContext,
+  createGroupWithMembers,
+  removeConnectionGroup,
+  requireGroups,
+  updateGroupWithMembers,
+} from "../provisioning/groups";
+import { INLINE_MEMBER_CHANGES, listAllMemberIds } from "../scim/group-members";
+import { ScimError } from "../scim/responses";
+import { SyncRun } from "./run";
+import { DirectoryGroup, DirectorySourceError } from "./source";
+import { addGroupError } from "./state";
+
+const LOCAL_PAGE = 100;
+
+/**
+ * Create, rename and remove the connection's groups. Resolves false when the
+ * budget ran out; the step then has to be repeated, and what is done costs no
+ * writes.
+ */
+export async function syncGroups(run: SyncRun): Promise<boolean> {
+  const s = requireGroups(run.s);
+  // Every attempt sees all groups, and reports their errors again.
+  run.state.group_errors = [];
+
+  const remote = new Map<string, DirectoryGroup>();
+  await forEachPage(
+    run,
+    (page_token) => run.source.listGroups({ page_token }),
+    (group) => remote.set(group.id, group),
+  );
+
+  const picked =
+    run.provisioning.synchronize_groups === "selected"
+      ? await listPickedGroups(run)
+      : undefined;
+  const wanted = picked
+    ? picked.flatMap(({ id }) => remote.get(id) ?? [])
+    : [...remote.values()];
+  wanted.sort((a, b) => (a.id < b.id ? -1 : 1));
+
+  const local = await listConnectionGroups(s);
+  const byExternalId = new Map(
+    local.flatMap((group): [string, Group][] =>
+      group.external_id ? [[group.external_id, group]] : [],
+    ),
+  );
+
+  // First, so that the name of a removed group is free.
+  const wantedIds = new Set(wanted.map((it) => it.id));
+  const obsolete = [...byExternalId].filter(([id]) => !wantedIds.has(id));
+  for (const [externalId, group] of obsolete) {
+    if (run.exhausted) return false;
+    if (!remote.has(externalId) && !(await isGone(run, externalId))) continue;
+    // Groups inside it stay, and lose their parent.
+    await removeConnectionGroup(s, group);
+    run.wrote();
+    run.state.summary.groups_removed++;
+    await run.heartbeat();
+  }
+  for (const { id } of picked ?? []) {
+    if (remote.has(id) || !(await isGone(run, id))) continue;
+    await run.provisionings.removeGroups(s.tenant_id, s.connection_id, [id]);
+  }
+
+  const writable = withUsableNames(run, wanted);
+  let todo = writable.filter(
+    ({ id, name }) => byExternalId.get(id)?.name !== name,
+  );
+  // A group can take over a name that another one is about to leave, so keep
+  // going for as long as that frees something.
+  while (todo.length > 0) {
+    const taken: DirectoryGroup[] = [];
+    for (const group of todo) {
+      if (run.exhausted) return false;
+      if (!(await writeGroup(run, s, group, byExternalId.get(group.id)))) {
+        taken.push(group);
+      }
+      await run.heartbeat();
+    }
+    if (taken.length === todo.length) {
+      for (const { name } of taken) {
+        addGroupError(
+          run.state,
+          `The group "${name}" was not synchronized, because another group of the connection has that name`,
+        );
+      }
+      break;
+    }
+    todo = taken;
+  }
+  return true;
+}
+
+/**
+ * Bring the members of the synced groups up to date, one group at a time.
+ * `cursor` is the external id of the last one that is done.
+ */
+export async function syncMembers(run: SyncRun): Promise<boolean> {
+  const s = requireGroups(run.s);
+  const groups = (await listConnectionGroups(s))
+    .flatMap((group) =>
+      group.external_id ? [{ group, external_id: group.external_id }] : [],
+    )
+    .filter(
+      ({ external_id }) =>
+        run.state.cursor === undefined || external_id > run.state.cursor,
+    )
+    .sort((a, b) => (a.external_id < b.external_id ? -1 : 1));
+
+  let everyone: Promise<string[]> | undefined;
+  for (const { group, external_id } of groups) {
+    if (run.exhausted) return false;
+
+    const wanted = new Set<string>();
+    const externalIds: string[] = [];
+    let isEveryone = false;
+    try {
+      await forEachPage(
+        run,
+        (page_token) =>
+          run.source.listMembers({
+            group_id: external_id,
+            transitive: true,
+            page_token,
+          }),
+        (member) => {
+          if (member.type === "user") externalIds.push(member.id);
+          else if (member.type === "everyone") isEveryone = true;
+        },
+      );
+    } catch (err) {
+      // Deleted since the groups were listed. The next sync removes it.
+      if (!(err instanceof DirectorySourceError) || err.code !== "not_found") {
+        throw err;
+      }
+    }
+    for (const id of await userIdsOf(run, externalIds)) wanted.add(id);
+    if (isEveryone) {
+      everyone ??= listActiveUserIds(run);
+      for (const id of await everyone) wanted.add(id);
+    }
+
+    const current = new Set(
+      await listAllMemberIds(s.data, s.tenant_id, group.id),
+    );
+    const changes = [
+      ...[...wanted]
+        .filter((id) => !current.has(id))
+        .map((user_id) => ({ op: "add" as const, user_id })),
+      ...[...current]
+        .filter((id) => !wanted.has(id))
+        .map((user_id) => ({ op: "remove" as const, user_id })),
+    ];
+    for (let i = 0; i < changes.length; i += INLINE_MEMBER_CHANGES) {
+      const chunk = changes.slice(i, i + INLINE_MEMBER_CHANGES);
+      await updateGroupWithMembers(
+        run.ctx,
+        s,
+        group,
+        {},
+        {
+          mode: "inline",
+          changes: chunk,
+        },
+      );
+      run.wrote();
+      const added = chunk.filter((it) => it.op === "add").length;
+      run.state.summary.memberships_added += added;
+      run.state.summary.memberships_removed += chunk.length - added;
+      await run.heartbeat();
+    }
+    run.state.cursor = external_id;
+    await run.heartbeat();
+  }
+  return true;
+}
+
+async function forEachPage<T>(
+  run: SyncRun,
+  load: (page_token?: string) => Promise<{ items: T[]; next?: string }>,
+  handle: (item: T) => void,
+): Promise<void> {
+  let page_token: string | undefined;
+  do {
+    const page = await load(page_token);
+    page.items.forEach(handle);
+    page_token = page.next;
+    await run.heartbeat();
+  } while (page_token);
+}
+
+async function listPickedGroups(run: SyncRun): Promise<SynchronizedGroup[]> {
+  const groups: SynchronizedGroup[] = [];
+  let from: string | undefined;
+  do {
+    const page = await run.provisionings.listGroups(
+      run.s.tenant_id,
+      run.s.connection_id,
+      { take: LOCAL_PAGE, from },
+    );
+    groups.push(...page.groups);
+    from = page.next;
+  } while (from);
+  return groups;
+}
+
+async function listConnectionGroups(
+  s: ProvisioningGroupContext,
+): Promise<Group[]> {
+  const groups: Group[] = [];
+  // The first request has no cursor, `take` is what asks for one.
+  let from: string | undefined;
+  do {
+    const page = await s.groups.list(s.tenant_id, {
+      connection_id: s.connection_id,
+      take: LOCAL_PAGE,
+      ...(from ? { from } : {}),
+    });
+    groups.push(...page.groups);
+    from = page.next;
+  } while (from);
+  return groups;
+}
+
+/**
+ * Whether the directory itself says the group doesn't exist. That it was
+ * missing from a list is not enough: with the group, the roles that were
+ * assigned to it would be lost.
+ */
+async function isGone(run: SyncRun, groupId: string): Promise<boolean> {
+  try {
+    await run.source.listMembers({
+      group_id: groupId,
+      transitive: false,
+      limit: 1,
+    });
+    return false;
+  } catch (err) {
+    if (err instanceof DirectorySourceError && err.code === "not_found") {
+      return true;
+    }
+    throw err;
+  }
+}
+
+/** The groups with a valid, unique name; the others are reported. */
+function withUsableNames(
+  run: SyncRun,
+  groups: DirectoryGroup[],
+): DirectoryGroup[] {
+  const key = (group: DirectoryGroup) => group.name.toLowerCase();
+  const names = new Map<string, DirectoryGroup[]>();
+  for (const group of groups) {
+    names.set(key(group), [...(names.get(key(group)) ?? []), group]);
+  }
+  const label = (group: DirectoryGroup) => group.email ?? group.id;
+  return groups.filter((group) => {
+    const invalid = groupNameError(group.name, SYNCED_GROUP_NAME_MAX_LENGTH);
+    if (invalid) {
+      addGroupError(
+        run.state,
+        `The group ${label(group)} was not synchronized, because its name ${invalid}`,
+      );
+      return false;
+    }
+    const same = names.get(key(group)) ?? [];
+    if (same.length > 1) {
+      addGroupError(
+        run.state,
+        `${same.length} groups are named "${same[0]?.name}" and were not synchronized, because group names must be unique: ${same.map(label).join(", ")}`,
+      );
+      return false;
+    }
+    return true;
+  });
+}
+
+/** Resolves false when the name is taken by another group. */
+async function writeGroup(
+  run: SyncRun,
+  s: ProvisioningGroupContext,
+  { id, name }: DirectoryGroup,
+  existing: Group | undefined,
+): Promise<boolean> {
+  try {
+    if (existing) {
+      await updateGroupWithMembers(run.ctx, s, existing, { name }, null);
+      run.state.summary.groups_updated++;
+    } else {
+      // Made in advance, so that roles could be assigned to it.
+      const prepared = (
+        await s.groups.list(s.tenant_id, {
+          connection_id: s.connection_id,
+          name,
+          per_page: 2,
+        })
+      ).groups.find((it) => it.name === name);
+      if (prepared?.external_id) return false;
+      if (prepared) {
+        await updateGroupWithMembers(
+          run.ctx,
+          s,
+          prepared,
+          { external_id: id },
+          null,
+        );
+        run.state.summary.groups_updated++;
+      } else {
+        await createGroupWithMembers(
+          run.ctx,
+          s,
+          {
+            name,
+            external_id: id,
+            type: "connection",
+            connection_id: s.connection_id,
+          },
+          null,
+        );
+        run.state.summary.groups_created++;
+      }
+    }
+    run.wrote();
+    return true;
+  } catch (err) {
+    if (
+      (err instanceof ScimError || err instanceof HTTPException) &&
+      err.status === 409
+    ) {
+      return false;
+    }
+    throw err;
+  }
+}
+
+/** The users of these external ids; members that were never synced are left out. */
+async function userIdsOf(
+  run: SyncRun,
+  externalIds: string[],
+): Promise<string[]> {
+  if (externalIds.length === 0) return [];
+  const { data, tenant_id, connection_id } = run.s;
+  const mappings = await data.scimExternalIds.listByExternalIds?.(
+    tenant_id,
+    connection_id,
+    externalIds,
+  );
+  return (mappings ?? []).map((it) => it.user_id);
+}
+
+async function listActiveUserIds(run: SyncRun): Promise<string[]> {
+  const { data, tenant_id, connection_id } = run.s;
+  const ids: string[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page =
+      (await data.scimExternalIds.listByConnection?.(tenant_id, connection_id, {
+        after_user_id: after,
+        take: LOCAL_PAGE,
+      })) ?? [];
+    ids.push(
+      ...page.filter((it) => it.status !== "deleted").map((it) => it.user_id),
+    );
+    if (page.length < LOCAL_PAGE) return ids;
+    after = page.at(-1)?.user_id;
+  }
+}

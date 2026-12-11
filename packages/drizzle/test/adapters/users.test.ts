@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../helpers/test-server";
 
 describe("users adapter", () => {
@@ -215,5 +216,26 @@ describe("users adapter", () => {
     expect(fetched).toBeNull();
 
     expect(await data.userActivity!.get("tenant1", "auth0|user1")).toBeNull();
+  });
+
+  it("lists users by a batch of ids, as directory sync does", async () => {
+    // Unquoted, the quote and the space would end the term.
+    const ids = ['x|o"brien@acme.example', "x|a b@acme.example", "x|c"];
+    for (const [index, user_id] of [...ids, "x|other"].entries()) {
+      await data.users.create("tenant1", {
+        user_id,
+        email: `${index}@acme.example`,
+        email_verified: true,
+        is_social: false,
+        provider: "x",
+      });
+    }
+    const { users } = await data.users.list("tenant1", {
+      page: 0,
+      per_page: 10,
+      include_totals: false,
+      q: ids.map((id) => `user_id:${escapeLuceneValue(id)}`).join(" OR "),
+    });
+    expect(users.map((it) => it.user_id).sort()).toEqual([...ids].sort());
   });
 });
