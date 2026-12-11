@@ -382,6 +382,7 @@ describe("directory sync", () => {
       await sync(server);
       const externalIds = server.env.data.scimExternalIds;
       if (!externalIds?.setStatus) throw new Error("no setStatus");
+      const setStatus = externalIds.setStatus.bind(externalIds);
 
       // The block is recorded first, so a failed record blocks nothing yet.
       vi.spyOn(externalIds, "setStatus").mockRejectedValueOnce(
@@ -398,7 +399,6 @@ describe("directory sync", () => {
 
       // A block is never written before it is recorded as the sync's own.
       const blockedWhenRecorded: boolean[] = [];
-      const setStatus = externalIds.setStatus.bind(externalIds);
       vi.spyOn(externalIds, "setStatus").mockImplementation(
         async (tenant_id, connection_id, user_id, status) => {
           const before = await server.env.data.users.get(tenant_id, user_id);
