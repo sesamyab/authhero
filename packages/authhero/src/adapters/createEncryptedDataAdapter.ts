@@ -267,11 +267,12 @@ function wrapConnections(
         ? mapConnection(connection, codecFor(tenant_id).decrypt)
         : connection;
     },
-    update: async (tenant_id, connection_id, params) =>
+    update: async (tenant_id, connection_id, params, condition) =>
       base.update(
         tenant_id,
         connection_id,
         await mapConnection(params, codecFor(tenant_id).encrypt),
+        condition,
       ),
     list: async (tenant_id, params) => {
       const codec = codecFor(tenant_id);

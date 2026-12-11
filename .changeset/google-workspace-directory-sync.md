@@ -3,6 +3,7 @@
 "@authhero/adapter-interfaces": minor
 "@authhero/kysely-adapter": minor
 "@authhero/drizzle": minor
+"@authhero/aws-adapter": minor
 "@authhero/multi-tenancy": minor
 "@authhero/admin": minor
 "create-authhero": minor
@@ -16,5 +17,7 @@ Google Workspace Directory Sync, compatible with Auth0.
 - `runDirectorySync` brings users, groups and memberships into AuthHero. **Call it from a cron every five minutes**; nothing is synced automatically without it.
 
 Run the database migrations before deploying: `directory_provisionings`, `directory_synchronized_groups`, `scim_external_ids.status` and a wider `groups.name`.
+
+`connections.update` takes an optional `{ updated_at }` condition: the update is applied only while the connection is unchanged since it was read, and resolves `false` otherwise. Adapters outside this repository should support it.
 
 A SCIM update that moves a user to an email address that is taken now answers 409 `uniqueness` instead of 500.

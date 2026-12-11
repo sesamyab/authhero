@@ -2,6 +2,7 @@ import { Kysely } from "kysely";
 import {
   ConnectionInsert,
   ConnectionInternalFields,
+  ConnectionWriteCondition,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
 import { enforceToSql } from "../utils/configInheritance";
@@ -12,6 +13,7 @@ export function update(db: Kysely<Database>) {
     tenant_id: string,
     connection_id: string,
     connection: Partial<ConnectionInsert> & ConnectionInternalFields,
+    condition?: ConnectionWriteCondition,
   ): Promise<boolean> => {
     const { is_system, enforce, self_service, ...rest } = connection;
     // `enabled_clients` is virtual (join-table backed) and not a column.
@@ -26,7 +28,7 @@ export function update(db: Kysely<Database>) {
       updated_at: new Date().toISOString(),
     };
 
-    await db
+    let query = db
       .updateTable("connections")
       .set({
         ...sqlConnection,
@@ -42,9 +44,12 @@ export function update(db: Kysely<Database>) {
               : JSON.stringify(self_service),
       })
       .where("connections.id", "=", connection_id)
-      .where("connections.tenant_id", "=", tenant_id)
-      .execute();
+      .where("connections.tenant_id", "=", tenant_id);
+    if (condition) {
+      query = query.where("connections.updated_at", "=", condition.updated_at);
+    }
+    const result = await query.executeTakeFirst();
 
-    return true;
+    return condition ? Number(result.numUpdatedRows) > 0 : true;
   };
 }

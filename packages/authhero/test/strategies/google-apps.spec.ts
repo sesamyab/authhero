@@ -761,6 +761,72 @@ describe("google-apps connections", () => {
       expect(options?.admin_refresh_token).toBeUndefined();
     });
 
+    it("refuses a consent when directory access was turned off since", async () => {
+      const server = await setup(API);
+      const state = (await begin(server)).searchParams.get("state");
+      await server.env.data.connections.update(TENANT, CONNECTION, {
+        options: { ...OPTIONS, ...API, api_enable_users: false },
+      });
+      consent();
+      const response = await finish(server, state);
+      expect(response.status).toBe(400);
+      expect((await storedOptions(server))?.admin_refresh_token).toBe(
+        undefined,
+      );
+    });
+
+    it("refuses a consent when directory access is turned off during the setup", async () => {
+      const server = await setup(API);
+      const state = (await begin(server)).searchParams.get("state");
+      consent();
+      editDuringCheck(() =>
+        server.env.data.connections.update(TENANT, CONNECTION, {
+          options: { ...OPTIONS, ...API, api_enable_users: false },
+        }),
+      );
+      const response = await finish(server, state);
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("was changed");
+      const options = await storedOptions(server);
+      expect(options?.api_enable_users).toBe(false);
+      expect(options?.admin_refresh_token).toBeUndefined();
+    });
+
+    it("refuses a consent when the connection is edited right before the write", async () => {
+      const server = await setup(API);
+      const state = (await begin(server)).searchParams.get("state");
+      consent();
+      const { connections } = server.env.data;
+      const get = connections.get.bind(connections);
+      const update = connections.update.bind(connections);
+      let checked = false;
+      let edited = false;
+      editDuringCheck(async () => {
+        checked = true;
+      });
+      // The setup's last read sees the connection as it was; the edit lands
+      // between that read and the write.
+      vi.spyOn(connections, "get").mockImplementation(async (...args) => {
+        const read = await get(...args);
+        if (checked && !edited) {
+          edited = true;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          await update(TENANT, CONNECTION, {
+            options: { ...OPTIONS, ...API, client_secret: "rotated-secret" },
+          });
+        }
+        return read;
+      });
+      const response = await finish(server, state);
+      expect(edited).toBe(true);
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("was changed");
+      vi.restoreAllMocks();
+      const options = await storedOptions(server);
+      expect(options?.client_secret).toBe("rotated-secret");
+      expect(options?.admin_refresh_token).toBeUndefined();
+    });
+
     it("shows a page when the administrator declines, without Google's text", async () => {
       const server = await setup(API);
       const state = (await begin(server)).searchParams.get("state");

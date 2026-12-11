@@ -1,7 +1,11 @@
 import { eq, and, count as countFn, asc, desc } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { HTTPException } from "hono/http-exception";
-import type { Connection, ListParams } from "@authhero/adapter-interfaces";
+import type {
+  Connection,
+  ConnectionWriteCondition,
+  ListParams,
+} from "@authhero/adapter-interfaces";
 import { connections } from "../schema/sqlite";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
 import { buildLuceneFilter } from "../helpers/filter";
@@ -119,6 +123,7 @@ export function createConnectionsAdapter(db: DrizzleDb) {
       tenant_id: string,
       connection_id: string,
       params: Partial<Connection>,
+      condition?: ConnectionWriteCondition,
     ): Promise<boolean> {
       const updateData: any = {
         updated_at: new Date().toISOString(),
@@ -148,17 +153,23 @@ export function createConnectionsAdapter(db: DrizzleDb) {
           params.is_domain_connection,
         );
 
-      await db
+      const where = and(
+        eq(connections.tenant_id, tenant_id),
+        eq(connections.id, connection_id),
+        condition
+          ? eq(connections.updated_at, condition.updated_at)
+          : undefined,
+      );
+      if (!condition) {
+        await db.update(connections).set(updateData).where(where);
+        return true;
+      }
+      const updated = await db
         .update(connections)
         .set(updateData)
-        .where(
-          and(
-            eq(connections.tenant_id, tenant_id),
-            eq(connections.id, connection_id),
-          ),
-        );
-
-      return true;
+        .where(where)
+        .returning({ id: connections.id });
+      return updated.length > 0;
     },
 
     async list(tenant_id: string, params?: ListParams) {

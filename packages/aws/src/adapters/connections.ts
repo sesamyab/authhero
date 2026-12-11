@@ -4,6 +4,7 @@ import {
   Connection,
   ConnectionInsert,
   ConnectionInternalFields,
+  ConnectionWriteCondition,
   ListConnectionsResponse,
   ListParams,
   connectionSchema,
@@ -16,6 +17,7 @@ import {
   deleteItem,
   queryWithPagination,
   updateItem,
+  isConditionFailure,
   stripDynamoDBFields,
   removeNullProperties,
 } from "../utils";
@@ -135,6 +137,7 @@ export function createConnectionsAdapter(
       tenantId: string,
       connectionId: string,
       params: Partial<ConnectionInsert> & ConnectionInternalFields,
+      condition?: ConnectionWriteCondition,
     ): Promise<boolean> {
       const updates: Record<string, unknown> = {
         ...params,
@@ -155,12 +158,30 @@ export function createConnectionsAdapter(
       // Remove id from updates
       delete updates.id;
 
-      return updateItem(
-        ctx,
-        connectionKeys.pk(tenantId),
-        connectionKeys.sk(connectionId),
-        updates,
-      );
+      if (!condition) {
+        return updateItem(
+          ctx,
+          connectionKeys.pk(tenantId),
+          connectionKeys.sk(connectionId),
+          updates,
+        );
+      }
+      try {
+        return await updateItem(
+          ctx,
+          connectionKeys.pk(tenantId),
+          connectionKeys.sk(connectionId),
+          updates,
+          {
+            expression: "#condUpdatedAt = :condUpdatedAt",
+            names: { "#condUpdatedAt": "updated_at" },
+            values: { ":condUpdatedAt": condition.updated_at },
+          },
+        );
+      } catch (err) {
+        if (isConditionFailure(err)) return false;
+        throw err;
+      }
     },
 
     async remove(tenantId: string, connectionId: string): Promise<boolean> {

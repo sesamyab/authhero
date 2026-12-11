@@ -194,9 +194,13 @@ export async function finishDirectorySetup(
     administrator = claims.email;
 
     const granted = new Set(tokens.hasScopes() ? tokens.scopes() : []);
-    if (
-      googleDirectoryScopes(connection.options).some((it) => !granted.has(it))
-    ) {
+    const wanted = googleDirectoryScopes(connection.options);
+    if (wanted.length === 0) {
+      throw new DirectorySetupError(
+        "Directory access is not turned on for this connection.",
+      );
+    }
+    if (wanted.some((it) => !granted.has(it))) {
       throw new DirectorySetupError(
         "Some of the access was not given. Open the setup link again and allow everything that is asked for.",
       );
@@ -230,32 +234,42 @@ export async function finishDirectorySetup(
     }
 
     // The calls to Google take seconds, and the connection can be edited
-    // meanwhile. Write onto it as it is now, and only when the consent still
-    // fits it.
+    // meanwhile. Write onto it as it is now, only when the consent still fits
+    // it, and only if nobody changes it between this read and the write.
+    const changed = new DirectorySetupError(
+      "The connection was changed during the setup. Open the setup link again.",
+    );
     const current = await getGoogleConnection(
       ctx,
       tenant_id,
       row.connection_id,
       { fresh: true },
     );
+    const currentScopes = googleDirectoryScopes(current.options);
     if (
+      !current.updated_at ||
       consentTarget(current.options) !== target ||
-      googleDirectoryScopes(current.options).some((it) => !granted.has(it))
+      currentScopes.length === 0 ||
+      currentScopes.some((it) => !granted.has(it))
     ) {
-      throw new DirectorySetupError(
-        "The connection was changed during the setup. Open the setup link again.",
-      );
+      throw changed;
     }
-    await connections.update(tenant_id, row.connection_id, {
-      options: {
-        ...current.options,
-        admin_access_token: tokens.accessToken(),
-        admin_access_token_expiresin: tokens
-          .accessTokenExpiresAt()
-          .toISOString(),
-        admin_refresh_token: tokens.refreshToken(),
+    const saved = await connections.update(
+      tenant_id,
+      row.connection_id,
+      {
+        options: {
+          ...current.options,
+          admin_access_token: tokens.accessToken(),
+          admin_access_token_expiresin: tokens
+            .accessTokenExpiresAt()
+            .toISOString(),
+          admin_refresh_token: tokens.refreshToken(),
+        },
       },
-    });
+      { updated_at: current.updated_at },
+    );
+    if (!saved) throw changed;
     log(
       LogTypes.SUCCESS_API_OPERATION,
       "Google Workspace administrator setup completed",
