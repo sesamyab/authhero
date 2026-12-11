@@ -437,10 +437,12 @@ describe("review follow-ups", () => {
         displayName: "taken",
       }).userName,
     ).toBe("taken");
-    // An empty effective value is no userName at all.
-    expect(() =>
-      mappedResourceToUser(mapping, { userName: "fresh", displayName: "" }),
-    ).toThrow(ScimError);
+    // An empty effective value is no userName at all (the route answers
+    // "userName is required").
+    expect(
+      mappedResourceToUser(mapping, { userName: "fresh", displayName: "" })
+        .userName,
+    ).toBeUndefined();
   });
 
   it("matches any exposed element of a multi-valued attribute in a filter", () => {
@@ -564,5 +566,35 @@ describe("second review follow-ups", () => {
     expect(mappedPatchToUser(mapping, before, both, current).fields.name).toBe(
       "",
     );
+  });
+});
+
+describe("effective userName", () => {
+  it("is what a read exposes after the write", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "email" },
+      { scim: "title", auth0: "app_metadata.title" },
+    ]);
+    // Stored as username, but the existing email is still the userName.
+    const current = user({ email: "alice@example.com" });
+    const write = mappedResourceToUser(mapping, { userName: "bob" }, current);
+    expect(write.fields).toEqual({ username: "bob" });
+    expect(write.userName).toBe("alice@example.com");
+  });
+
+  it("refuses a write that clears a userName mapped to a clearable field", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "nickname" },
+      { scim: "title", auth0: "app_metadata.title" },
+    ]);
+    const current = user({ nickname: "alice" });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [{ op: "remove", path: "userName" }]);
+    expect(() => mappedPatchToUser(mapping, before, after, current)).toThrow(
+      expect.objectContaining({ scimType: "mutability" }),
+    );
+    expect(() =>
+      mappedResourceToUser(mapping, { userName: null }, current),
+    ).toThrow(expect.objectContaining({ scimType: "mutability" }));
   });
 });

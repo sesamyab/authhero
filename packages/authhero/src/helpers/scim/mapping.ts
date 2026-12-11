@@ -643,7 +643,11 @@ function writeScimPath(resource: Json, path: ScimPath, value: unknown): void {
 // User → SCIM resource
 // ---------------------------------------------------------------------------
 
-function readMetadata(user: User, bag: MetadataBag, path: string[]): unknown {
+function readMetadata(
+  user: Partial<User>,
+  bag: MetadataBag,
+  path: string[],
+): unknown {
   return readNested(user[bag], path);
 }
 
@@ -661,7 +665,7 @@ function readNested(root: unknown, path: string[]): unknown {
   return current;
 }
 
-function readTarget(user: User, entry: CompiledEntry): unknown {
+function readTarget(user: Partial<User>, entry: CompiledEntry): unknown {
   const { target } = entry;
   switch (target.kind) {
     case "blocked":
@@ -873,50 +877,35 @@ function activeAndExternalId(resource: Json, write: MappedWrite): MappedWrite {
 }
 
 /**
- * The userName the user has once `write` is stored: what its target field
- * holds, which is not the sent value when another attribute filled the same
- * field later in the mapping.
+ * The userName the user has once `write` is stored: what a read of the
+ * stored user exposes, which is not the sent value when another attribute
+ * filled the same field, or when the field keeps a value the write did not
+ * replace (a userName mapped to `email` that is not an address is stored as
+ * `username`, but the existing email is still what reads expose).
+ *
+ * A write that leaves a user without the userName they had is refused. On a
+ * create, an empty result is the route's "userName is required".
  */
 function writtenUserName(
   mapping: CompiledScimMapping,
   write: MappedWrite,
-  resource: Json,
   current: User | undefined,
 ): string | undefined {
-  const nonEmpty = (value: unknown) =>
-    typeof value === "string" && value ? value : undefined;
-  const { target } = mapping.userName;
-  if (target.kind === "root") {
-    const value =
-      write.fields[target.field] ||
-      (target.field === "email" ? write.fields.username : undefined);
-    if (value) return value;
+  const stored: Partial<User> = { ...current, ...write.fields };
+  const value = readTarget(stored, mapping.userName);
+  if (typeof value === "string" && value) return value;
+  if (value !== undefined && value !== null && value !== "") {
+    throw invalidValue('The SCIM attribute "userName" must be a string');
   }
-  if (target.kind === "metadata") {
-    // Another entry later in the mapping may have filled the same path, so
-    // the stored value, not the sent one, is the user's userName.
-    const bag = write.fields[target.bag];
-    if (bag) {
-      const stored = readNested(bag, target.path);
-      const before = readNested(current?.[target.bag], target.path);
-      if (stored !== undefined && stored !== null && stored !== "") {
-        if (typeof stored !== "string") {
-          throw invalidValue('The SCIM attribute "userName" must be a string');
-        }
-        return stored;
-      }
-      // A user that has a userName (or is being created) must keep one.
-      if (!current || nonEmpty(before)) {
-        throw new ScimError(
-          400,
-          "The user's userName cannot be removed through SCIM",
-          "mutability",
-        );
-      }
-      return undefined;
-    }
+  const previous = current ? readTarget(current, mapping.userName) : undefined;
+  if (typeof previous === "string" && previous) {
+    throw new ScimError(
+      400,
+      "The user's userName cannot be removed through SCIM",
+      "mutability",
+    );
   }
-  return nonEmpty(lookup(resource, "userName"));
+  return undefined;
 }
 
 /**
@@ -936,7 +925,7 @@ export function mappedResourceToUser(
     changes.push({ entry, value });
   }
   const write = activeAndExternalId(resource, applyChanges(changes, current));
-  write.userName = writtenUserName(mapping, write, resource, current);
+  write.userName = writtenUserName(mapping, write, current);
   return write;
 }
 
@@ -984,7 +973,7 @@ export function mappedPatchToUser(
   if (typeof externalId === "string" && externalId) {
     write.externalId = externalId;
   }
-  write.userName = writtenUserName(mapping, write, after, current);
+  write.userName = writtenUserName(mapping, write, current);
   return write;
 }
 
