@@ -187,6 +187,9 @@ describe("clients: write-only fields", () => {
       `q=${encodeURIComponent(`CLIENT_SECRET:>a`)}`,
       `q=${encodeURIComponent("_exists_:encryption_key")}`,
       `q=${encodeURIComponent("-signing_keys:x")}`,
+      `q=${encodeURIComponent("client_secret=x")}`,
+      `q=${encodeURIComponent('name:"a b" client_authentication_methods:x')}`,
+      `q=${encodeURIComponent("name:x OR client_secret:y")}`,
       "sort=client_secret:1",
     ])("rejects filtering or sorting on a key field: %s", async (query) => {
       const server = await setup();
@@ -198,6 +201,20 @@ describe("clients: write-only fields", () => {
       expect(response.status).toBe(400);
       const body = await json(response);
       expect(body.errorCode).toBe("invalid_query_string");
+    });
+
+    it.each([
+      `q=${encodeURIComponent('name:"client_secret"')}`,
+      `q=${encodeURIComponent("name:client_secret")}`,
+      `q=${encodeURIComponent("client_secret")}`,
+    ])("allows a key field name as a value: %s", async (query) => {
+      const server = await setup();
+      const response = await request(
+        server,
+        `/clients?${query}`,
+        await readOnlyToken(),
+      );
+      expect(response.status).toBe(200);
     });
 
     it("allows such a filter with read:client_keys", async () => {

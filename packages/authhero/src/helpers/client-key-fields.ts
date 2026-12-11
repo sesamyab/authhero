@@ -41,14 +41,36 @@ export function withoutClientKeys<T extends Partial<Client>>(
 }
 
 /**
- * Whether a `q` or `sort` value names one of the key fields. Compared without
- * regard to case or Lucene syntax, as some adapters resolve unknown field
+ * Whether a field name refers to one of the key fields. Compared without
+ * regard to case, and as a substring, as some adapters resolve unknown field
  * names straight to (case-insensitive) SQL columns.
  */
-export function namesClientKeyField(value: string | undefined): boolean {
-  if (!value) return false;
-  const lowered = value.toLowerCase();
+function isClientKeyFieldName(name: string): boolean {
+  const lowered = name.toLowerCase();
   return CLIENT_KEY_FIELDS.some((field) => lowered.includes(field));
+}
+
+/** Whether a `sort` value (`field:1` or `field:-1`) names a key field. */
+export function sortsOnClientKeyField(sort: string | undefined): boolean {
+  return !!sort && isClientKeyFieldName(sort);
+}
+
+/**
+ * Whether a Lucene `q` filters on a key field: `field:value`, `field=value`,
+ * `-field:value` or `_exists_:field`. Only field names count, so a value such
+ * as `name:"client_secret"` or a bare search term does not. Each
+ * whitespace-separated part is checked on its own, which also covers quoted
+ * values with spaces.
+ */
+export function filtersOnClientKeyField(q: string | undefined): boolean {
+  if (!q) return false;
+  return q.split(/\s+/).some((part) => {
+    const clause = part.replace(/^[-+(]+/, "");
+    const exists = clause.match(/^_exists_:(.*)$/);
+    if (exists) return isClientKeyFieldName(exists[1] ?? "");
+    const separator = clause.search(/[:=]/);
+    return separator > 0 && isClientKeyFieldName(clause.slice(0, separator));
+  });
 }
 
 /**

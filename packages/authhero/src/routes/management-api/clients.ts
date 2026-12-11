@@ -28,8 +28,9 @@ import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
 import {
   canReadClientKeys,
+  filtersOnClientKeyField,
   missingClientKeyWriteScopes,
-  namesClientKeyField,
+  sortsOnClientKeyField,
   withoutBlankClientSecret,
   withoutClientKeys,
 } from "../../helpers/client-key-fields";
@@ -233,7 +234,10 @@ const getRoot = defineRoute({
     // Filtering or sorting on a write-only field would reveal its value
     // without returning it, so it needs the same scope as reading it.
     const readKeys = canReadClientKeys(ctx.var.user);
-    if (!readKeys && (namesClientKeyField(q) || namesClientKeyField(sort))) {
+    if (
+      !readKeys &&
+      (filtersOnClientKeyField(q) || sortsOnClientKeyField(sort))
+    ) {
       throw managementError(
         400,
         "Query validation error: 'Filtering or sorting on client_secret, encryption_key, signing_keys or client_authentication_methods requires the read:client_keys scope'.",
