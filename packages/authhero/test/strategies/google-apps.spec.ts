@@ -449,6 +449,41 @@ describe("google-apps connections", () => {
         await data.scimExternalIds?.getByUserId(TENANT, CONNECTION, userId),
       ).toBeNull();
     });
+
+    it("keeps an old claim whose user is created right then", async () => {
+      const server = await setup();
+      const data = server.env.data;
+      const externalIds = data.scimExternalIds;
+      if (!externalIds) throw new Error("no scimExternalIds");
+      await externalIds.create(TENANT, {
+        connection_id: CONNECTION,
+        external_id: "first",
+        user_id: userId,
+      });
+      const later = Date.now() + 6 * 60 * 1000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      // The first identity's creation finishes after the claim was read.
+      const getByUserId = externalIds.getByUserId.bind(externalIds);
+      vi.spyOn(externalIds, "getByUserId").mockImplementation(
+        async (...args) => {
+          const claim = await getByUserId(...args);
+          await data.users.create(TENANT, {
+            user_id: userId,
+            email: "anna@acme.example",
+            email_verified: true,
+            provider: "google-apps",
+            connection: "acme",
+            is_social: false,
+          });
+          return claim;
+        },
+      );
+      await findFederatedUser(data, identity("second"));
+      vi.restoreAllMocks();
+      expect(
+        await externalIds.getByUserId(TENANT, CONNECTION, userId),
+      ).toMatchObject({ external_id: "first" });
+    });
   });
 
   describe("automatic linking of a provisioned user", () => {

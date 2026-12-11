@@ -64,9 +64,16 @@ export async function findFederatedUser(
     // The user was removed, and the id may since have gone to a user of
     // another connection, which the conflict check below then refuses. A
     // claim of this identity for the id it gets is kept: that is a creation
-    // in progress, maybe by a concurrent sign-in or sync.
-    if (mapped || mapping.user_id !== user_id) {
+    // in progress, maybe by a concurrent sign-in or sync. A mapping to no
+    // user is only removed while that user still doesn't exist.
+    if (mapped) {
       await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
+    } else if (mapping.user_id !== user_id) {
+      await scimExternalIds?.removeOrphaned(
+        tenant_id,
+        connection.id,
+        mapping.user_id,
+      );
     }
   }
 
@@ -85,7 +92,8 @@ export async function findFederatedUser(
       if (Date.now() - Date.parse(claimed.created_at) < PENDING_CLAIM_MS) {
         throw new IdentityConflictError(user_id);
       }
-      await scimExternalIds?.remove(tenant_id, connection.id, user_id);
+      // Unless the other identity's user was created meanwhile.
+      await scimExternalIds?.removeOrphaned(tenant_id, connection.id, user_id);
     }
     return null;
   }
