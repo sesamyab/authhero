@@ -1,6 +1,12 @@
-import { useWrappedSource } from "ra-core";
+import { useSimpleFormIteratorItem, useWrappedSource } from "ra-core";
 import { useWatch } from "react-hook-form";
-import { ArrayInput, SimpleFormIterator, TextInput } from "@/components/admin";
+import {
+  AddItemButton,
+  ArrayInput,
+  RemoveItemButton,
+  SimpleFormIterator,
+  TextInput,
+} from "@/components/admin";
 import { Badge } from "@/components/ui/badge";
 import { readCertificateInfo } from "./certificate-info";
 
@@ -57,10 +63,12 @@ export function CertificateStatus({
 function CertificateInput({
   source,
   label,
+  ariaLabel,
   helperText,
 }: {
   source: string;
   label: string | false;
+  ariaLabel?: string;
   helperText?: string;
 }) {
   const name = useWrappedSource(source);
@@ -70,6 +78,7 @@ function CertificateInput({
       <TextInput
         source={source}
         label={label}
+        aria-label={ariaLabel}
         multiline
         rows={4}
         helperText={helperText}
@@ -77,6 +86,27 @@ function CertificateInput({
       />
       <CertificateStatus value={value} />
     </div>
+  );
+}
+
+/** One row of the additional certificates, named by its position. */
+function AdditionalCertificateInput() {
+  const { index } = useSimpleFormIteratorItem();
+  return (
+    <CertificateInput
+      source=""
+      label={false}
+      ariaLabel={`Additional signing certificate ${index + 1}`}
+    />
+  );
+}
+
+function RemoveCertificateButton() {
+  const { index } = useSimpleFormIteratorItem();
+  return (
+    <RemoveItemButton
+      aria-label={`Remove additional signing certificate ${index + 1}`}
+    />
   );
 }
 
@@ -98,8 +128,13 @@ export function SigningCertificatesInput() {
         label="Additional Signing Certificates"
         helperText="Optional. Further trusted certificates, e.g. the IdP's next certificate during a rotation; remove the old one when the rotation is done. When IdP metadata is set and read on save (because it changed, or the sign-in URL or signing certificate is empty), the certificates in the metadata replace both fields."
       >
-        <SimpleFormIterator disableReordering>
-          <CertificateInput source="" label={false} />
+        <SimpleFormIterator
+          disableReordering
+          disableClear
+          addButton={<AddItemButton aria-label="Add a signing certificate" />}
+          removeButton={<RemoveCertificateButton />}
+        >
+          <AdditionalCertificateInput />
         </SimpleFormIterator>
       </ArrayInput>
     </div>

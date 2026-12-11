@@ -255,4 +255,28 @@ describe("SigningCertificatesInput", () => {
       signingCerts: [CERT_PEM],
     });
   });
+
+  it("shows the expiry of a newly added certificate and submits it", async () => {
+    const onSubmit = renderForm(
+      { signingCert: CERT_PEM },
+      <SigningCertificatesInput />,
+    );
+    expect(await screen.findAllByTestId("certificate-status")).toHaveLength(1);
+
+    fireEvent.click(screen.getByLabelText("Add a signing certificate"));
+    fireEvent.change(
+      await screen.findByLabelText("Additional signing certificate 1"),
+      { target: { value: CERT_PEM } },
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("certificate-status")).toHaveLength(2),
+    );
+    expect(
+      screen.getByLabelText("Remove additional signing certificate 1"),
+    ).toBeTruthy();
+    expect(await submittedOptions(onSubmit)).toEqual({
+      signingCert: CERT_PEM,
+      signingCerts: [CERT_PEM],
+    });
+  });
 });

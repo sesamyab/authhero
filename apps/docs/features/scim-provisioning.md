@@ -177,6 +177,19 @@ Setting `active: false` (via `PUT` or `PATCH`) **blocks** the AuthHero user and 
 
 `DELETE /Users/{id}` is different and irreversible: it revokes the user's sessions and then removes the user record and its `externalId` mapping outright. There is no reactivation after a delete; deactivate with `active: false` if the user may come back.
 
+## Setting up SCIM in the admin UI
+
+SAML, OIDC, Okta Workforce and Entra connections have a **Provisioning** tab that does the same as the routes above.
+
+- **Turn on SCIM** creates the configuration with the server's defaults. **Turn off** deletes the configuration and all of its tokens, after a confirmation. Users and groups the IdP already provisioned stay, with their roles: they are not deleted or blocked and can still sign in. From then on, people the IdP removes or deactivates keep their access until you block or delete them here. Turning SCIM on again starts from the defaults and needs a new token.
+- **SCIM endpoint** shows the base URL to give the IdP, with a copy button. A ready custom domain is listed first, since it is what the tenant's users already see; otherwise the tenant's own host. An IdP can't send the `tenant-id` header, so the URL has to name the tenant by its host. When the admin reaches the tenant only through a shared API host on a server with several tenants, the tab says so instead of offering a URL that would not reach the tenant.
+- **Tokens** are created with a lifetime (30 days to 1 year, a date, or no expiry) and either all operations or a chosen set of scopes. The secret is shown once, in the dialog, with a copy button; it is never stored in the admin's cache, the URL or a notification, and closing the dialog drops it. The list shows each token's operations, creation, last use and expiry. **Revoke** asks for confirmation; the IdP's next request with that token gets a `401`.
+- **Settings** edits `user_id_attribute` and the stored `mapping`, with **Reset to default** filling in the server's default mapping (read from `/default-mapping`, so the admin never assumes a default of its own). Changing `user_id_attribute` after users have been provisioned does not change their existing ids, so the IdP's next update may not find them. On a SAML connection, the attribute must carry the same value as the one the login uses as the user id (the connection's `user_id_attribute`, else `fieldsMap.user_id`, else the `NameID`), or a login creates a second user.
+
+A connection inherited from a parent tenant shows its provisioning read-only when the parent allows no changes. SCIM settings and tokens are not synced from the parent; each tenant has its own.
+
+Without the `read:scim_config` (or `read:scim_token`) scope the tab names the missing scope, and on a server without SCIM it says SCIM is not available.
+
 ## Configuring your IdP
 
 - **Microsoft Entra ID** — in the enterprise application's _Provisioning_ settings, set the Tenant URL to the SCIM base URL above and the Secret Token to a minted SCIM token. Validate with the [Entra SCIM Validator](https://scimvalidator.microsoft.com/).

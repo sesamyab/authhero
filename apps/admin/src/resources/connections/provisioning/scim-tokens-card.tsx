@@ -116,14 +116,17 @@ function CreateTokenDialog({
   const validUntil = validUntilFor(lifetime, customDate);
   const scopesMissing = !allScopes && scopes.length === 0;
 
-  const close = () => {
+  // Reset once the exit animation has finished (onCloseAutoFocus), so the
+  // dialog doesn't flip back to the create form while it fades out. The
+  // content, secret included, is unmounted at the same moment.
+  const reset = () => {
     setSecret(null);
     setLifetime("365");
     setCustomDate("");
     setAllScopes(true);
     setScopes([]);
-    onClose();
   };
+  const close = onClose;
 
   const toggleScope = (scope: string, checked: boolean) =>
     setScopes((current) =>
@@ -151,7 +154,7 @@ function CreateTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={reset}>
         <DialogHeader>
           <DialogTitle>
             {secret ? "SCIM token created" : "Create SCIM token"}
