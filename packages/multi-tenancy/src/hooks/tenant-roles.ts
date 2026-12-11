@@ -1,8 +1,15 @@
-import { MANAGEMENT_API_AUDIENCE, MANAGEMENT_API_SCOPES } from "authhero";
-import type { DataAdapters, Role } from "authhero";
+import {
+  DEFAULT_ADMIN_ROLE_NAME,
+  ensureRoleManagementScopes,
+  findRoleByName,
+  getOrCreateAdminRole,
+  MANAGEMENT_API_AUDIENCE,
+  MANAGEMENT_API_SCOPES,
+  syncManagementApi,
+} from "authhero";
+import type { DataAdapters } from "authhero";
 
-/** Default name of the role an operator who creates a tenant gets in it. */
-export const DEFAULT_ADMIN_ROLE_NAME = "Tenant Admin";
+export { DEFAULT_ADMIN_ROLE_NAME };
 
 /** Default name of the role a self-service creator gets in their tenant. */
 export const DEFAULT_OWNER_ROLE_NAME = "Tenant Owner";
@@ -96,28 +103,6 @@ export function tenantOwnerScopes(): string[] {
 }
 
 /**
- * Finds a role by name across every page of roles (adapters default to 50 a
- * page). With duplicates the lowest id wins, so concurrent callers agree.
- */
-export async function findRoleByName(
-  data: DataAdapters,
-  tenantId: string,
-  name: string,
-): Promise<Role | undefined> {
-  const perPage = 100;
-  const matches: Role[] = [];
-  for (let page = 0; ; page++) {
-    const { roles } = await data.roles.list(tenantId, {
-      page,
-      per_page: perPage,
-    });
-    matches.push(...roles.filter((role) => role.name === name));
-    if (roles.length < perPage) break;
-  }
-  return matches.sort((a, b) => a.id.localeCompare(b.id))[0];
-}
-
-/**
  * Gets or creates a role and makes sure it carries every scope in `scopes` on
  * the Management API. Permissions already on the role, including ones an
  * operator added, are never removed, so a role created before a scope existed
@@ -134,28 +119,22 @@ export async function ensureRoleWithScopes(
       name: role.name,
       description: role.description,
     }));
-
-  const granted = await data.rolePermissions.list(tenantId, existing.id, {
-    per_page: 1000,
-  });
-  const missing = role.scopes.filter(
-    (scope) =>
-      !granted.some(
-        (permission) =>
-          permission.permission_name === scope &&
-          permission.resource_server_identifier === MANAGEMENT_API_AUDIENCE,
-      ),
-  );
-  if (missing.length) {
-    await data.rolePermissions.assign(
-      tenantId,
-      existing.id,
-      missing.map((scope) => ({
-        role_id: existing.id,
-        resource_server_identifier: MANAGEMENT_API_AUDIENCE,
-        permission_name: scope,
-      })),
-    );
-  }
+  await ensureRoleManagementScopes(data, tenantId, existing.id, role.scopes);
   return existing.id;
+}
+
+/**
+ * Gets or creates the admin role. A new one carries every management scope. An
+ * existing one is synced like on a deploy: it gets scopes that are new to the
+ * Management API, but not the sensitive ones and not ones an operator may have
+ * removed. Returns the role id.
+ */
+export async function ensureAdminRole(
+  data: DataAdapters,
+  tenantId: string,
+  details: { name: string; description: string },
+): Promise<string> {
+  const { role } = await getOrCreateAdminRole(data, tenantId, details);
+  await syncManagementApi(data, { tenantId, adminRoleName: details.name });
+  return role.id;
 }

@@ -69,6 +69,13 @@ export async function getItem<T>(
   return (result.Item as T) || null;
 }
 
+/** A write was refused because its condition did not hold. */
+export function isConditionFailure(error: unknown): boolean {
+  return (
+    error instanceof Error && error.name === "ConditionalCheckFailedException"
+  );
+}
+
 /**
  * Generic put operation for DynamoDB
  * @param dynamoItem - The DynamoDB item with PK, SK, etc.

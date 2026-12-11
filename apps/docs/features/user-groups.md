@@ -145,6 +145,16 @@ As with `groups`, AuthHero's `roles` value replaces a custom claim of the same n
 
 Token issuance resolves permissions, including nested groups, in a single SQL statement. A benchmark on 100,000 users, 1,000 groups and nesting depth 5 (SQLite through the drizzle adapter, in memory) measured p50 0.90 ms and p95 1.23 ms per resolution, against 4.24 ms and 5.12 ms for resolving role by role. The `groups` claim adds about 0.7 ms (p50). That is fast enough that AuthHero does not cache resolved permissions: a change to a group, a membership or a role applies to the next token. See [`packages/drizzle/bench`](https://github.com/sesamyab/authhero/tree/main/packages/drizzle/bench) for the setup and full results.
 
+## Upgrading an existing installation
+
+The groups endpoints have their own scopes (`read:groups`, `create:group_members` and so on). A new installation has them. One that existed before groups did does not, and answers `Insufficient scope, expected any of: read:groups`. Add them right after the database migrations:
+
+```typescript
+await syncManagementApi(adapters, { tenantId: "control_plane" });
+```
+
+Then log out and in again: a token keeps the permissions it was issued with. See [Sync the Management API](/database/migration#after-an-upgrade-sync-the-management-api).
+
 ## Management API
 
 | Method   | Path                                                 | Scope                                     | Notes                                                                                          |

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Kysely } from "kysely";
 import createAdapters, { Database } from "@authhero/kysely-adapter";
-import { MANAGEMENT_API_AUDIENCE } from "authhero";
+import { MANAGEMENT_API_AUDIENCE, MANAGEMENT_API_SCOPES } from "authhero";
 import {
   chainSelfServiceHooks,
   createSelfServiceSignupHooks,
@@ -236,13 +236,14 @@ describe("self-service sign-up hooks", () => {
     ).toEqual([existing.id]);
   });
 
-  it("adds the role's scopes to the Management API resource server without dropping others", async () => {
+  it("syncs the Management API, so that it defines the role's scopes, without dropping others", async () => {
+    const admin = await data.roles.create(CP, { name: "Tenant Admin" });
     const server = await data.resourceServers.create(CP, {
       name: "Authhero Management API",
       identifier: MANAGEMENT_API_AUDIENCE,
       scopes: [
         { value: "create:tenants", description: "Create Tenants" },
-        { value: "read:logs", description: "Read logs" },
+        { value: "custom:scope", description: "Custom" },
       ],
     });
     const userId = await createUser(CP, "social", true);
@@ -253,12 +254,19 @@ describe("self-service sign-up hooks", () => {
 
     const updated = await data.resourceServers.get(CP, server.id!);
     const values = (updated!.scopes ?? []).map((scope) => scope.value);
-    expect(values.sort()).toEqual([
-      "create:tenants",
-      "read:logs",
-      "read:tenant_operations",
-      "retry:tenant_provisioning",
-    ]);
+    expect(values.sort()).toEqual(
+      [...MANAGEMENT_API_SCOPES.map((s) => s.value), "custom:scope"].sort(),
+    );
+    // The admin role gets its share now: a later sync would find these scopes
+    // defined and take them for removed ones.
+    const granted = await data.rolePermissions.list(CP, admin.id, {
+      per_page: 1000,
+    });
+    const names = granted.map((permission) => permission.permission_name);
+    expect(names).toContain("read:groups");
+    expect(names).not.toContain("access:all_organizations");
+    // It was defined, so the role not having it may be a decision.
+    expect(names).not.toContain("create:tenants");
   });
 
   it("uses a custom role name", async () => {
