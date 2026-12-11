@@ -1413,8 +1413,7 @@ export function createScimApi(config: AuthHeroConfig) {
       }
     }
 
-    // Ids are unique in the tenant, not per connection: two OIDC connections
-    // share the `oidc|` prefix, so a user of another connection conflicts too.
+    // Ids are unique in the whole tenant.
     if (await s.data.users.get(s.tenant_id, user_id)) {
       throw userExistsConflict();
     }
@@ -1437,7 +1436,7 @@ export function createScimApi(config: AuthHeroConfig) {
       user = await s.data.users.create(s.tenant_id, insert);
     } catch (err) {
       // A concurrent request created the user, or the email or username is
-      // taken by a user of another connection with the same strategy.
+      // taken by another user with the same strategy.
       if (isUniqueConstraintError(err)) throw userExistsConflict();
       throw err;
     }

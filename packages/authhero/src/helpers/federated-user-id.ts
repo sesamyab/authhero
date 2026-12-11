@@ -3,10 +3,9 @@ import { getProviderFromConnection } from "../strategies";
 import { providerUserId } from "../utils/user-id";
 
 /**
- * The part of a federated user's id after `{provider}|`. SAML subjects are
- * only unique per identity provider and every SAML connection shares the
- * `samlp` provider, so the connection name is part of it, as in Auth0. Other
- * strategies use the identity provider's value as is.
+ * The part of a federated user's id after `{provider}|`. For SAML it contains
+ * the connection name, as in Auth0. Other strategies use the identity
+ * provider's value as is.
  */
 export function buildFederatedSubject(
   connection: Connection,

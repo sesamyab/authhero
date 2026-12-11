@@ -87,7 +87,7 @@ The attribute must carry the same value the identity provider sends at login: th
 `user_id_attribute` can be a top-level attribute (`userName`, `externalId`), a dotted path (`name.givenName`) or a filtered value (`emails[primary eq true].value`).
 
 - **The value is required.** A `POST /Users` without it, or with an empty or non-string value, is answered `400` with `scimType: invalidValue`. The same goes for a value that makes the id longer than 191 characters, the most that roles and permissions can refer to on MySQL.
-- **The id is unique in the tenant.** When a user with that id exists, in this connection or another one, the answer is `409` with `scimType: uniqueness`. Two `oidc` connections share the `oidc|` prefix, so their identity providers must not issue the same `sub`.
+- **The id is unique in the tenant.** When a user with that id already exists, the answer is `409` with `scimType: uniqueness`.
 - **The id never changes.** It is set when the user is created. A later `PUT` or `PATCH` can change `userName` or `externalId`, but the `user_id` stays. If the change also changes what the identity provider sends at login, delete the user and provision them again.
 - **URL-encode it.** The id contains `|` and often `@` or `/`. `meta.location` and the `Location` header are encoded, and a client that builds the URL itself must encode the id too: `/Users/samlp%7Ccorp%7Calice%40example.com`.
 
@@ -97,7 +97,7 @@ When the connection takes the user id from an assertion attribute instead of the
 
 ### Users provisioned by earlier versions
 
-Earlier versions gave provisioned users a random id. Those users keep it, and on SAML connections a login still doesn't match them. To get matching ids, delete the users and let the identity provider provision them again. That also removes their groups, roles and metadata.
+Earlier versions gave provisioned users a random id. Those users keep it, and on SAML connections a login still doesn't match them. Run the upgrade while no identity provider is provisioning, so that no more of them are created. To get matching ids, delete the users and let the identity provider provision them again. That also removes their groups, roles and metadata.
 
 Earlier versions also stored `externalId` as the `user_id_attribute` of every configuration. The upgrade changes it to `userName` for SAML connections, but only in tenants that have no SAML users at all. If you chose `externalId` on purpose and it was changed, set it back before the identity provider provisions anyone, since users keep the id they were created with:
 
