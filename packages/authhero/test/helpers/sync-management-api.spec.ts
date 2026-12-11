@@ -373,7 +373,7 @@ describe.each([
     expect(await held()).not.toContain("delete:users");
   });
 
-  it("grants the scopes to a new admin role when the adapter picks its own id", async () => {
+  it("refuses an adapter that does not use the given role id, and leaves nothing behind", async () => {
     await data.roles.remove(TENANT, (await adminRole()).id);
     let given: string | undefined;
     const ownIds: DataAdapters = {
@@ -386,46 +386,16 @@ describe.each([
         },
       },
     };
-    await getOrCreateAdminRole(ownIds, TENANT, {
-      name: "Tenant Admin",
-      description: "Admins",
-    });
-    expect(sorted(await held())).toEqual(sorted(ALL));
-    expect(given).toBeDefined();
-    expect(await data.rolePermissions.list(TENANT, given!)).toEqual([]);
-  });
-
-  it("removes the new role again when it has its own id and cannot get the scopes", async () => {
-    await data.roles.remove(TENANT, (await adminRole()).id);
-    const granted: string[] = [];
-    const failing: DataAdapters = {
-      ...data,
-      roles: {
-        ...data.roles,
-        create: (tenantId, { id: _, ...role }) =>
-          data.roles.create(tenantId, role),
-      },
-      rolePermissions: {
-        ...data.rolePermissions,
-        // The second grant, to the id the adapter picked, stops halfway.
-        assign: async (tenantId, roleId, scopes) => {
-          granted.push(roleId);
-          const part = granted.length > 1 ? scopes.slice(0, 10) : scopes;
-          await data.rolePermissions.assign(tenantId, roleId, part);
-          return granted.length === 1;
-        },
-      },
-    };
-    const details = { name: "Tenant Admin", description: "Admins" };
     await expect(
-      getOrCreateAdminRole(failing, TENANT, details),
-    ).rejects.toThrow(/role/);
+      getOrCreateAdminRole(ownIds, TENANT, {
+        name: "Tenant Admin",
+        description: "Admins",
+      }),
+    ).rejects.toThrow(/must use the id it is given/);
 
     expect(await adminRole()).toBeUndefined();
-    expect(granted).toHaveLength(2);
-    for (const roleId of granted) {
-      expect(await data.rolePermissions.list(TENANT, roleId)).toEqual([]);
-    }
+    expect(given).toBeDefined();
+    expect(await data.rolePermissions.list(TENANT, given!)).toEqual([]);
   });
 
   it("does not update the resource server when the grant fails", async () => {

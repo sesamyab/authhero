@@ -223,33 +223,27 @@ export async function getOrCreateAdminRole(
   // not complete it. This way there is no role yet, and a retry starts over.
   const id = nanoid();
   const scopes = MANAGEMENT_API_SCOPES.map((scope) => scope.value);
-  const dropGrant = (roleId: string) =>
-    adapters.rolePermissions.remove(
-      tenantId,
-      roleId,
-      managementPermissions(roleId, scopes),
-    );
-
   let role: Role | undefined;
   try {
     await assignScopes(adapters, tenantId, id, scopes);
     role = await adapters.roles.create(tenantId, { id, name, description });
     if (role.id !== id) {
-      // An adapter that picked its own id: move the permissions over.
-      await assignScopes(adapters, tenantId, role.id, scopes);
-      await dropGrant(id);
+      throw new Error(
+        `The adapter created role "${name}" with id "${role.id}" instead of the given "${id}". \`roles.create\` must use the id it is given.`,
+      );
     }
     return { role, created: true };
   } catch (error) {
     try {
-      if (role) {
-        await adapters.roles.remove(tenantId, role.id);
-        await dropGrant(role.id);
-        await dropGrant(id);
-      } else if (!(await adapters.roles.get(tenantId, id))) {
-        // Checked, because an insert can report an error and still have
-        // stored the role.
-        await dropGrant(id);
+      if (role) await adapters.roles.remove(tenantId, role.id);
+      // Looked up, because an insert can report an error and still have stored
+      // the role.
+      if (!(await adapters.roles.get(tenantId, id))) {
+        await adapters.rolePermissions.remove(
+          tenantId,
+          id,
+          managementPermissions(id, scopes),
+        );
       }
     } catch {
       // Best effort. The first error is the one to report.
