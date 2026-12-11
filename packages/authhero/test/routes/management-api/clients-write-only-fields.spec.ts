@@ -417,7 +417,9 @@ describe("clients: write-only fields", () => {
       const response = await request(
         server,
         "/clients/keyed-client",
-        await getAdminToken(),
+        await createToken({
+          permissions: ["read:clients", "read:client_keys", "update:clients"],
+        }),
         {
           method: "PATCH",
           body: JSON.stringify({
@@ -436,6 +438,11 @@ describe("clients: write-only fields", () => {
       );
       expect(stored?.name).toBe("Saved");
       expect(stored?.client_secret).toBe(SECRET);
+      expect(stored?.encryption_key).toEqual(loaded.encryption_key);
+      expect(stored?.signing_keys).toEqual(loaded.signing_keys);
+      expect(stored?.client_authentication_methods).toEqual(
+        loaded.client_authentication_methods,
+      );
     });
 
     it("answers 404 for a missing client before checking key scopes", async () => {
