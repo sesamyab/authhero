@@ -9,7 +9,10 @@ import { ScimError } from "./responses";
  * they are checked here: every adapter then answers the same 400 instead of a
  * database error on MySQL only.
  */
-export const MAX_USER_ID_LENGTH = 255;
+// `users.user_id` holds 255, but the tables that give a user roles and
+// permissions hold 191. A longer id could be provisioned and then never be
+// assigned a role.
+export const MAX_USER_ID_LENGTH = 191;
 const MAX_EMAIL_LENGTH = 255;
 const MAX_USERNAME_LENGTH = 128;
 const MAX_EXTERNAL_ID_LENGTH = 255;

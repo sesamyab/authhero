@@ -86,7 +86,7 @@ The attribute must carry the same value the identity provider sends at login: th
 
 `user_id_attribute` can be a top-level attribute (`userName`, `externalId`), a dotted path (`name.givenName`) or a filtered value (`emails[primary eq true].value`).
 
-- **The value is required.** A `POST /Users` without it, or with an empty or non-string value, is answered `400` with `scimType: invalidValue`. The same goes for a value that makes the id longer than 255 characters.
+- **The value is required.** A `POST /Users` without it, or with an empty or non-string value, is answered `400` with `scimType: invalidValue`. The same goes for a value that makes the id longer than 191 characters, the most that roles and permissions can refer to on MySQL.
 - **The id is unique in the tenant.** When a user with that id exists, in this connection or another one, the answer is `409` with `scimType: uniqueness`. Two `oidc` connections share the `oidc|` prefix, so their identity providers must not issue the same `sub`.
 - **The id never changes.** It is set when the user is created. A later `PUT` or `PATCH` can change `userName` or `externalId`, but the `user_id` stays. If the change also changes what the identity provider sends at login, delete the user and provision them again.
 - **URL-encode it.** The id contains `|` and often `@` or `/`. `meta.location` and the `Location` header are encoded, and a client that builds the URL itself must encode the id too: `/Users/samlp%7Ccorp%7Calice%40example.com`.

@@ -1462,7 +1462,17 @@ export function createScimApi(config: AuthHeroConfig) {
     }
 
     try {
-      await upsertExternalId(s, user_id, mapped.externalId);
+      if (mapped.externalId) {
+        await upsertExternalId(s, user_id, mapped.externalId);
+      } else {
+        // The id may have belonged to a user deleted outside SCIM. Don't let
+        // the new user inherit that user's externalId.
+        await s.data.scimExternalIds.remove(
+          s.tenant_id,
+          s.connection_id,
+          user_id,
+        );
+      }
     } catch (err) {
       await discardCreatedUser(s, user_id);
       throw err;

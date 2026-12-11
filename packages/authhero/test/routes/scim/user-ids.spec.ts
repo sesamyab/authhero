@@ -259,8 +259,8 @@ describe("SCIM user ids", () => {
       name: "corp-oidc",
       strategy: "oidc",
     });
-    // `oidc|` plus 250 characters fills the 255 characters of user_id.
-    const longest = "x".repeat(250);
+    // `oidc|` plus 186 characters is the 191 that roles can refer to.
+    const longest = "x".repeat(186);
     for (const body of [
       { userName: "a@example.com", externalId: `${longest}x` },
       { userName: "u".repeat(129), externalId: "ext-1" },
@@ -427,6 +427,21 @@ describe("SCIM create when the externalId mapping fails", () => {
         "ext-1",
       ),
     ).toMatchObject({ user_id: "samlp|corp-saml|alice@example.com" });
+  });
+
+  it("doesn't pass on the externalId of a deleted user with the same id", async () => {
+    const server = await getTestServer();
+    const { connection, request } = await setupScim(server);
+    await server.env.data.scimExternalIds!.create(TENANT, {
+      connection_id: connection.id,
+      external_id: "ext-1",
+      user_id: "samlp|corp-saml|alice@example.com",
+    });
+    const response = await request("POST", "/Users", {
+      userName: "alice@example.com",
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).not.toHaveProperty("externalId");
   });
 });
 
