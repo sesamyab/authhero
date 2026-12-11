@@ -21,6 +21,19 @@ describe("SCIM filter parser", () => {
     });
   });
 
+  it("keeps non-ASCII values and decodes JSON \\u escapes", () => {
+    const value = (filter: string) =>
+      asSingleEquality(parseScimFilter(filter))?.value;
+    expect(value('displayName eq "Säljare 営業 🚀"')).toBe("Säljare 営業 🚀");
+    expect(value('displayName eq "S\\u00e4ljare"')).toBe("Säljare");
+    expect(value('displayName eq "S\\u00E4ljare"')).toBe("Säljare");
+    // An escaped surrogate pair joins into one character.
+    expect(value('displayName eq "\\ud83d\\ude80"')).toBe("🚀");
+    // An incomplete \u escape keeps the escaped character, as before.
+    expect(value('displayName eq "\\u00g"')).toBe("u00g");
+    expect(value('displayName eq "a\\"b"')).toBe('a"b');
+  });
+
   it("parses externalId eq", () => {
     const ast = parseScimFilter('externalId eq "ext-123"');
     expect(asSingleEquality(ast)?.value).toBe("ext-123");

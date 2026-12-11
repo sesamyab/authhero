@@ -182,6 +182,98 @@ describe("groups management API", () => {
     );
   });
 
+  it("accepts printable Unicode names and returns them as sent", async () => {
+    const server = await setup();
+    const { token } = server;
+
+    const names = [
+      "Säljare åäö ÅÄÖ",
+      "営業チーム",
+      "🚀 Launch 👩\u200D💻",
+      "🚀".repeat(128),
+      "Sa\u0308ljare",
+    ];
+    const created: Record<string, string> = {};
+    for (const name of names) {
+      const response = await call(server, token, "POST", "/groups", { name });
+      expect(response.status).toBe(201);
+      const body = await json(response);
+      expect(body.name).toBe(name);
+      created[name] = String(body.id);
+
+      const byName = await jsonArray(
+        await call(
+          server,
+          token,
+          "GET",
+          `/groups?name=${encodeURIComponent(name)}`,
+        ),
+      );
+      expect(ids(byName)).toEqual([created[name]]);
+    }
+
+    // The composed spelling is a different name from the decomposed one.
+    const composed = await call(server, token, "POST", "/groups", {
+      name: "Säljare",
+    });
+    expect(composed.status).toBe(201);
+    const duplicate = await call(server, token, "POST", "/groups", {
+      name: "営業チーム",
+    });
+    expect(duplicate.status).toBe(409);
+
+    const id = created["営業チーム"];
+    const renamed = await call(server, token, "PATCH", `/groups/${id}`, {
+      name: "営業 東京 🗼",
+    });
+    expect(renamed.status).toBe(200);
+    expect((await json(renamed)).name).toBe("営業 東京 🗼");
+    const fetched = await json(
+      await call(server, token, "GET", `/groups/${id}`),
+    );
+    expect(fetched.name).toBe("営業 東京 🗼");
+
+    const searched = await jsonArray(
+      await call(
+        server,
+        token,
+        "GET",
+        `/groups?search=${encodeURIComponent("東京")}`,
+      ),
+    );
+    expect(ids(searched)).toEqual([id]);
+  });
+
+  it("rejects group names outside the Unicode rule", async () => {
+    const server = await setup();
+    const { token } = server;
+    const id = await createGroup(server, token, "Valid");
+
+    for (const name of [
+      "",
+      "a".repeat(129),
+      "🚀".repeat(129),
+      "line\nbreak",
+      "tab\there",
+      "nul\u0000",
+      "sep\u2028arator",
+      "bidi\u202Eoverride",
+      "zero\u200Bwidth",
+      "lone\uD83Dsurrogate",
+    ]) {
+      const create = await call(server, token, "POST", "/groups", { name });
+      expect(create.status, JSON.stringify(name)).toBe(400);
+      const update = await call(server, token, "PATCH", `/groups/${id}`, {
+        name,
+      });
+      expect(update.status, JSON.stringify(name)).toBe(400);
+    }
+    const fetched = await json(
+      await call(server, token, "GET", `/groups/${id}`),
+    );
+    expect(fetched.name).toBe("Valid");
+  });
+
   it("validates the take parameter", async () => {
     const server = await setup();
     const response = await call(

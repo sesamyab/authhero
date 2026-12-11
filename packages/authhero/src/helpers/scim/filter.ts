@@ -60,6 +60,14 @@ function tokenize(input: string): Token[] {
           // Unknown escapes keep the escaped character verbatim rather than
           // rejecting a filter a real IdP might send.
           i++;
+          // `\uXXXX` is one UTF-16 unit; an escaped surrogate pair is two
+          // escapes, which join back into one character here.
+          const hex = input.slice(i + 1, i + 5);
+          if (input.charAt(i) === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) {
+            str += String.fromCharCode(parseInt(hex, 16));
+            i += 5;
+            continue;
+          }
           str += ESCAPES[input.charAt(i)] ?? input.charAt(i);
           i++;
           continue;

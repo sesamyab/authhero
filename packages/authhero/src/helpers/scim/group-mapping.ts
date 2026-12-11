@@ -1,4 +1,4 @@
-import { Group } from "@authhero/adapter-interfaces";
+import { Group, groupNameError } from "@authhero/adapter-interfaces";
 import { ScimError } from "./responses";
 
 export const SCIM_GROUP_SCHEMA_URN =
@@ -82,16 +82,18 @@ export function scimAttr(
   return key === undefined ? undefined : resource[key];
 }
 
-// Auth0 group names: 1–128 printable ASCII characters.
-const DISPLAY_NAME = /^[\x20-\x7E]{1,128}$/;
-
+/**
+ * A SCIM `displayName`, checked with the shared group-name rule and returned
+ * exactly as sent: never trimmed or normalized, since the client compares the
+ * value it reads back with the one it sent.
+ */
 export function parseDisplayName(value: unknown): string {
-  if (typeof value !== "string" || !DISPLAY_NAME.test(value)) {
-    throw new ScimError(
-      400,
-      "displayName must be 1–128 printable ASCII characters",
-      "invalidValue",
-    );
+  if (typeof value !== "string") {
+    throw new ScimError(400, "displayName must be a string", "invalidValue");
+  }
+  const error = groupNameError(value);
+  if (error) {
+    throw new ScimError(400, `displayName ${error}`, "invalidValue");
   }
   return value;
 }
