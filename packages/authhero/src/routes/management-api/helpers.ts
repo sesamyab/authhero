@@ -109,3 +109,41 @@ export async function findInPagedList<T>(
     if (items.length < per_page) return undefined;
   }
 }
+
+/**
+ * Keeps only the fields of a validated body that the caller sent.
+ *
+ * PATCH bodies are `.partial()` versions of insert schemas, and zod 4 fills a
+ * field's `.default()` even when the field is optional, so a validated body
+ * carries the create-time defaults of every field the caller left out.
+ * Writing those would reset the stored values. Nested values are taken as
+ * validated: an object the caller sends replaces the stored one.
+ */
+export function pickProvidedFields<T extends object>(
+  parsed: T,
+  raw: unknown,
+): Partial<T> {
+  const provided: Partial<T> = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return provided;
+  }
+  for (const key in parsed) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) {
+      provided[key] = parsed[key];
+    }
+  }
+  return provided;
+}
+
+/**
+ * The validated JSON body of a PATCH, without the defaults zod filled into
+ * fields the request left out. See `pickProvidedFields`.
+ */
+export async function providedFields<T extends object>(
+  ctx: { req: { json: () => Promise<unknown> } },
+  parsed: T,
+): Promise<Partial<T>> {
+  // The validator already read the body; hono serves the cached parse.
+  const raw: unknown = await ctx.req.json().catch(() => undefined);
+  return pickProvidedFields(parsed, raw);
+}

@@ -16,7 +16,7 @@ import {
 } from "../../helpers/prompt-partials";
 import { getAllLocaleDefaults } from "../../i18n";
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["prompts"],
@@ -87,7 +87,7 @@ const patchRoot = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const promptSettings = ctx.req.valid("json");
+    const promptSettings = await providedFields(ctx, ctx.req.valid("json"));
 
     const existing = await ctx.env.data.promptSettings.get(tenantId);
 

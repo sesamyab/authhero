@@ -28,7 +28,12 @@ import { userIdIncludesConnection } from "../../helpers/federated-user-id";
 import { nanoid } from "nanoid";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals, listResponse } from "./helpers";
+import {
+  requireTenantId,
+  withTotals,
+  listResponse,
+  providedFields,
+} from "./helpers";
 import {
   keepStoredSecrets,
   normalizeSecretWrites,
@@ -271,7 +276,7 @@ const patchById = defineRoute({
   }),
   handler: async (ctx) => {
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
     const tenantId = requireTenantId(ctx);
 
     const connectionBefore = await ctx.env.data.connections.get(tenantId, id);

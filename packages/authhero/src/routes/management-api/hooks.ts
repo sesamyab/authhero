@@ -21,7 +21,13 @@ import { generateHookId } from "../../utils/entity-id";
 import { invokeWebHook } from "../../hooks/webhooks";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals, withNext, listResponse } from "./helpers";
+import {
+  requireTenantId,
+  withTotals,
+  withNext,
+  listResponse,
+  providedFields,
+} from "./helpers";
 
 /**
  * `metadata.screens` on a `pre-screen` hook must name known screens: a typo
@@ -216,9 +222,10 @@ const patchByHook_id = defineRoute({
     // to `unknown` when the members are produced via a runtime `.map`; the
     // validator at the route boundary already enforces the schema, so the
     // shape matches `Partial<HookInsert>` at runtime.
-    const hook = ctx.req.valid("json") as Parameters<
-      typeof ctx.env.data.hooks.update
-    >[2];
+    const hook = await providedFields(
+      ctx,
+      ctx.req.valid("json") as Parameters<typeof ctx.env.data.hooks.update>[2],
+    );
 
     // The body schema is a union of *partial* variant schemas, so a patch that
     // carries only `trigger_id` validates against whichever member has no

@@ -13,7 +13,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { defineRoute } from "../../utils/define-route";
 import { enqueueControlPlaneSyncEvent } from "../../helpers/control-plane-sync-events";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
 import {
   mergeProxyRouteHandlers,
   ProxyRouteHandlersMergeResult,
@@ -193,7 +193,7 @@ const patchById = defineRoute({
     const tenantId = requireTenantId(ctx);
     const proxyRoutes = requireProxyRoutes(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
     let patch = body;
     if (body.handlers) {
       const existing = await proxyRoutes.get(tenantId, id);

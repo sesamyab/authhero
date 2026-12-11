@@ -14,7 +14,13 @@ import { logMessage } from "../../helpers/logging";
 import { parseSort } from "../../utils/sort";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals, withNext, listResponse } from "./helpers";
+import {
+  requireTenantId,
+  withTotals,
+  withNext,
+  listResponse,
+  providedFields,
+} from "./helpers";
 const flowsWithTotalsSchema = withTotals({
   flows: z.array(flowSchema),
 });
@@ -213,7 +219,7 @@ const patchById = defineRoute({
   handler: async (ctx) => {
     const tenant_id = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
 
     const existing = await ctx.env.data.flows.get(tenant_id, id);
     const flow = await ctx.env.data.flows.update(tenant_id, id, body);

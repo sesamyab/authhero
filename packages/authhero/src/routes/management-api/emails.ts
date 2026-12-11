@@ -13,7 +13,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
 import {
   mergeEmailProviderCredentials,
   normalizeEmailProviderCredentialWrites,
@@ -183,7 +183,7 @@ const patchRoot = defineRoute({
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
 
     const existing = await ctx.env.data.emailProviders.get(tenantId);
     if (!existing) {

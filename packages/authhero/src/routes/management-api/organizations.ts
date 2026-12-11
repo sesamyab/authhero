@@ -45,6 +45,7 @@ import {
   withTotals,
   listResponse,
   findInPagedList,
+  providedFields,
 } from "./helpers";
 import {
   checkpointOnlyQuerySchema,
@@ -449,7 +450,7 @@ const patchById = defineRoute({
   handler: async (ctx) => {
     const tenant_id = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
 
     const beforeOrg = await ctx.env.data.organizations.get(tenant_id, id);
 
@@ -1851,7 +1852,7 @@ const patchByIdEnabledConnectionsByConnection_id = defineRoute({
   handler: async (ctx) => {
     const tenant_id = requireTenantId(ctx);
     const { id: organization_id, connection_id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
 
     const organization = await ctx.env.data.organizations.get(
       tenant_id,

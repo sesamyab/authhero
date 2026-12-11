@@ -24,7 +24,7 @@ import { isTryConnectionClientId } from "../../constants";
 import { isSystemClient } from "../../helpers/system-clients";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals } from "./helpers";
+import { pickProvidedFields, requireTenantId, withTotals } from "./helpers";
 import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
 import {
@@ -67,19 +67,6 @@ function mergeSessionTransfer(
 ): SessionTransfer | undefined {
   if (!update || Object.keys(update).length === 0) return undefined;
   return { ...SESSION_TRANSFER_DEFAULTS, ...stored, ...update };
-}
-
-// The fields of a validated body that the caller actually sent, so the
-// schema's defaults never overwrite stored values on a partial update.
-function pickProvided<T extends object>(parsed: T, raw: unknown): Partial<T> {
-  const provided: Partial<T> = {};
-  if (typeof raw !== "object" || raw === null) return provided;
-  for (const key in parsed) {
-    if (Object.prototype.hasOwnProperty.call(raw, key)) {
-      provided[key] = parsed[key];
-    }
-  }
-  return provided;
 }
 
 // External callers must not be able to forge the CIMD marker via
@@ -429,7 +416,7 @@ const patchById = defineRoute({
     // secret). Only the fields present in the request are written.
     const rawBody: unknown = await ctx.req.json().catch(() => ({}));
     const clientUpdate = withoutBlankClientSecret(
-      stripCimdMetadata(pickProvided(body, rawBody)),
+      stripCimdMetadata(pickProvidedFields(body, rawBody)),
     );
 
     const clientBefore = await ctx.env.data.clients.get(tenant_id, id);
@@ -545,7 +532,7 @@ const postRoot = defineRoute({
     // secret needs nothing extra.
     const missingKeyScopes = missingClientKeyWriteScopes(
       ctx.var.user,
-      pickProvided(body, rawBody),
+      pickProvidedFields(body, rawBody),
       undefined,
       "create",
     );
