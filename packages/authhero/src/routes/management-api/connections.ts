@@ -37,6 +37,7 @@ import {
   stripConnectionSecrets,
 } from "../../helpers/connection-secrets";
 import { resolveSamlConnectionOptions } from "../../helpers/saml-connection-options";
+import { isSystemClient } from "../../helpers/system-clients";
 
 const connectionsWithTotalsSchema = withTotals({
   connections: z.array(connectionSchema),
@@ -571,8 +572,10 @@ const patchByIdClients = defineRoute({
           tenantId,
           clientUpdate.client_id,
         );
-        if (!client) {
-          continue; // Skip non-existent clients
+        // Skip non-existent clients, and platform-managed ones, which the
+        // management API treats as non-existent (as the client endpoints do).
+        if (!client || isSystemClient(client)) {
+          continue;
         }
         const before = client.connections || [];
         state = { before, after: before };

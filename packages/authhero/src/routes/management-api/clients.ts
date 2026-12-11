@@ -21,6 +21,7 @@ import { querySchema } from "../../types/auth0/Query";
 import { parseSort } from "../../utils/sort";
 import { isCimdClientId } from "../../helpers/cimd";
 import { isTryConnectionClientId } from "../../constants";
+import { isSystemClient } from "../../helpers/system-clients";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId, withTotals } from "./helpers";
@@ -38,21 +39,6 @@ import {
 // Auth0 serves a client to `read:clients` and to `read:client_keys`; its
 // write-only fields (see CLIENT_KEY_FIELDS) only to the latter.
 const READ_CLIENT_SCOPES = ["read:clients", "read:client_keys"];
-
-// Platform-managed clients with no business meaning to admins (e.g. the
-// per-tenant "AuthHero Try Connection" stub created by ensureTryConnectionClient).
-// Hide from the listing and block destructive writes — the row is recreated
-// on demand and admins can't usefully manage it.
-function isSystemClient(
-  client: {
-    client_id?: string;
-    client_metadata?: Record<string, string> | null;
-  } | null,
-): boolean {
-  if (!client?.client_id) return false;
-  if (client.client_metadata?.system_purpose === "try_connection") return true;
-  return isTryConnectionClientId(client.client_id);
-}
 
 // CIMD clients are managed via their metadata document URL, not the management
 // API. Any locally-stored fields the document controls (name, callbacks,
