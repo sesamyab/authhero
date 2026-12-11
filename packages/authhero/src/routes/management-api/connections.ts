@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -27,14 +28,21 @@ import { userIdIncludesConnection } from "../../helpers/federated-user-id";
 import { nanoid } from "nanoid";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals, listResponse } from "./helpers";
 import {
-  SECRET_OPTION_FIELDS,
+  requireTenantId,
+  withTotals,
+  listResponse,
+  providedFields,
+} from "./helpers";
+import {
+  keepStoredSecrets,
   normalizeSecretWrites,
+  secretDestinationChanges,
   redactSecretOptions,
   stripConnectionSecrets,
 } from "../../helpers/connection-secrets";
 import { resolveSamlConnectionOptions } from "../../helpers/saml-connection-options";
+import { isSystemClient } from "../../helpers/system-clients";
 
 const connectionsWithTotalsSchema = withTotals({
   connections: z.array(connectionSchema),
@@ -260,11 +268,15 @@ const patchById = defineRoute({
         },
         description: "The updated connection",
       },
+      400: {
+        description:
+          "A secret must be provided again because a field that decides where it is sent changed",
+      },
     },
   }),
   handler: async (ctx) => {
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
     const tenantId = requireTenantId(ctx);
 
     const connectionBefore = await ctx.env.data.connections.get(tenantId, id);
@@ -296,31 +308,37 @@ const patchById = defineRoute({
     // Build a separate patch payload so the original `body` stays free of
     // backfilled secrets for audit logging.
     let patchBody = body;
-    if (body.options) {
-      const mergedOptions = normalizeSecretWrites(body.options);
+    // A write that changes the strategy without sending options keeps every
+    // stored secret, so the same rule applies to it.
+    const options =
+      body.options ??
+      (connectionBefore?.options &&
+      body.strategy !== undefined &&
+      body.strategy !== connectionBefore.strategy
+        ? redactSecretOptions(connectionBefore.options)
+        : undefined);
+    if (options) {
+      const { options: mergedOptions, kept } = keepStoredSecrets(
+        normalizeSecretWrites(options),
+        connectionBefore?.options,
+      );
 
-      if (connectionBefore?.options) {
-        for (const { secret } of SECRET_OPTION_FIELDS) {
-          if (
-            mergedOptions[secret] === undefined &&
-            connectionBefore.options[secret] !== undefined
-          ) {
-            mergedOptions[secret] = connectionBefore.options[secret];
-          }
-        }
-
-        // Same "missing = keep" rule for the nested upstream migration secret.
-        const previousConfigSecret =
-          connectionBefore.options.configuration?.client_secret;
-        if (
-          mergedOptions.configuration &&
-          mergedOptions.configuration.client_secret === undefined &&
-          previousConfigSecret !== undefined
-        ) {
-          mergedOptions.configuration = {
-            ...mergedOptions.configuration,
-            client_secret: previousConfigSecret,
-          };
+      // A kept secret must be sent again when the write changes where it is
+      // sent (an endpoint, issuer, domain, tenant or account).
+      if (connectionBefore) {
+        const destination = secretDestinationChanges({
+          strategyBefore: connectionBefore.strategy,
+          strategyAfter: body.strategy ?? connectionBefore.strategy,
+          before: connectionBefore.options ?? {},
+          after: mergedOptions,
+          kept,
+        });
+        if (destination) {
+          throw managementError(
+            400,
+            `${destination.missing.join(", ")} must be provided when ${destination.changed.join(", ")} changes`,
+            "invalid_body",
+          );
         }
       }
 
@@ -559,8 +577,10 @@ const patchByIdClients = defineRoute({
           tenantId,
           clientUpdate.client_id,
         );
-        if (!client) {
-          continue; // Skip non-existent clients
+        // Skip non-existent clients, and platform-managed ones, which the
+        // management API treats as non-existent (as the client endpoints do).
+        if (!client || isSystemClient(client)) {
+          continue;
         }
         const before = client.connections || [];
         state = { before, after: before };

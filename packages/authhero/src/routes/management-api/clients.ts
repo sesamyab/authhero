@@ -21,9 +21,10 @@ import { querySchema } from "../../types/auth0/Query";
 import { parseSort } from "../../utils/sort";
 import { isCimdClientId } from "../../helpers/cimd";
 import { isTryConnectionClientId } from "../../constants";
+import { isSystemClient } from "../../helpers/system-clients";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId, withTotals } from "./helpers";
+import { pickProvidedFields, requireTenantId, withTotals } from "./helpers";
 import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
 import {
@@ -38,21 +39,6 @@ import {
 // Auth0 serves a client to `read:clients` and to `read:client_keys`; its
 // write-only fields (see CLIENT_KEY_FIELDS) only to the latter.
 const READ_CLIENT_SCOPES = ["read:clients", "read:client_keys"];
-
-// Platform-managed clients with no business meaning to admins (e.g. the
-// per-tenant "AuthHero Try Connection" stub created by ensureTryConnectionClient).
-// Hide from the listing and block destructive writes — the row is recreated
-// on demand and admins can't usefully manage it.
-function isSystemClient(
-  client: {
-    client_id?: string;
-    client_metadata?: Record<string, string> | null;
-  } | null,
-): boolean {
-  if (!client?.client_id) return false;
-  if (client.client_metadata?.system_purpose === "try_connection") return true;
-  return isTryConnectionClientId(client.client_id);
-}
 
 // CIMD clients are managed via their metadata document URL, not the management
 // API. Any locally-stored fields the document controls (name, callbacks,
@@ -81,19 +67,6 @@ function mergeSessionTransfer(
 ): SessionTransfer | undefined {
   if (!update || Object.keys(update).length === 0) return undefined;
   return { ...SESSION_TRANSFER_DEFAULTS, ...stored, ...update };
-}
-
-// The fields of a validated body that the caller actually sent, so the
-// schema's defaults never overwrite stored values on a partial update.
-function pickProvided<T extends object>(parsed: T, raw: unknown): Partial<T> {
-  const provided: Partial<T> = {};
-  if (typeof raw !== "object" || raw === null) return provided;
-  for (const key in parsed) {
-    if (Object.prototype.hasOwnProperty.call(raw, key)) {
-      provided[key] = parsed[key];
-    }
-  }
-  return provided;
 }
 
 // External callers must not be able to forge the CIMD marker via
@@ -443,7 +416,7 @@ const patchById = defineRoute({
     // secret). Only the fields present in the request are written.
     const rawBody: unknown = await ctx.req.json().catch(() => ({}));
     const clientUpdate = withoutBlankClientSecret(
-      stripCimdMetadata(pickProvided(body, rawBody)),
+      stripCimdMetadata(pickProvidedFields(body, rawBody)),
     );
 
     const clientBefore = await ctx.env.data.clients.get(tenant_id, id);
@@ -559,7 +532,7 @@ const postRoot = defineRoute({
     // secret needs nothing extra.
     const missingKeyScopes = missingClientKeyWriteScopes(
       ctx.var.user,
-      pickProvided(body, rawBody),
+      pickProvidedFields(body, rawBody),
       undefined,
       "create",
     );

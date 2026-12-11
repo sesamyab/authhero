@@ -12,6 +12,7 @@ import {
 } from "./resources/email-templates/template-names";
 import { resolveOrganizationMemberDeletion } from "./utils/organizationMembers";
 import { httpStatusOf } from "./utils/httpStatus";
+import { withSecretFieldErrors } from "./utils/secretDestinationErrors";
 import type { ScimMappingEntry } from "@authhero/adapter-interfaces";
 
 function isNotFoundError(err: unknown): boolean {
@@ -2921,10 +2922,9 @@ export default (
       }
 
       if (resource === "connections") {
-        const result = await managementClient.connections.update(
-          params.id as string,
-          cleanParams.data,
-        );
+        const result = await managementClient.connections
+          .update(params.id as string, cleanParams.data)
+          .catch(withSecretFieldErrors);
         return {
           data: {
             id: result.id,
