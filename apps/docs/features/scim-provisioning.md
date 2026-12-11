@@ -263,6 +263,8 @@ Differences from Auth0: AuthHero lets several SCIM attributes fill one field (it
 
 Setting `active: false` (via `PUT` or `PATCH`) **blocks** the AuthHero user and **revokes their sessions and refresh tokens**, matching Auth0. A blocked user cannot log in or refresh tokens. Setting `active: true` again unblocks them — provisioning never hard-deletes on deactivation, so the reactivation path Entra expects is preserved.
 
+A user linked to another account signs in as that account, so the sessions and refresh tokens of those sign-ins belong to it. Deactivating or deleting the linked identity also ends the sign-ins made with it: the account's sessions and refresh tokens that came through the identity's connection are revoked, while its sign-ins through other connections stay.
+
 `DELETE /Users/{id}` is different and irreversible: it revokes the user's sessions and then removes the user record and its `externalId` mapping outright. There is no reactivation after a delete; deactivate with `active: false` if the user may come back.
 
 ## Setting up SCIM in the admin UI
