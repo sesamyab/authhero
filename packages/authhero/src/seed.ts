@@ -12,8 +12,8 @@ import { provisionDefaultClients } from "./helpers/provision-tenant-clients";
 import {
   DEFAULT_ADMIN_ROLE_NAME,
   findManagementApi,
-  findRoleByName,
   formatSyncManagementApiResult,
+  getOrCreateAdminRole,
   syncManagementApi,
 } from "./helpers/sync-management-api";
 import { MANAGEMENT_API_SCOPES } from "./management-api-scopes";
@@ -397,37 +397,20 @@ export async function seed(
 
   // Create admin role granted every management API permission
   const adminRoleName = DEFAULT_ADMIN_ROLE_NAME;
-  let adminRole = await findRoleByName(adapters, tenantId, adminRoleName);
-
-  if (!adminRole) {
-    if (debug) {
-      console.log(`Creating admin role "${adminRoleName}"...`);
-    }
-    adminRole = await adapters.roles.create(tenantId, {
+  const { role: adminRole, created: roleCreated } = await getOrCreateAdminRole(
+    adapters,
+    tenantId,
+    {
       name: adminRoleName,
       description: "Full access to tenant management operations",
-    });
-
-    // Assign all management API permissions to the admin role
-    // Use urn:authhero:management as the identifier to match the resource server
-    const adminPermissions = MANAGEMENT_API_SCOPES.map((scope) => ({
-      role_id: adminRole!.id,
-      resource_server_identifier: managementApiIdentifier,
-      permission_name: scope.value,
-    }));
-    await adapters.rolePermissions.assign(
-      tenantId,
-      adminRole.id,
-      adminPermissions,
+    },
+  );
+  if (debug) {
+    console.log(
+      roleCreated
+        ? `✅ Admin role created with ${MANAGEMENT_API_SCOPES.length} permissions`
+        : `Admin role "${adminRoleName}" already exists`,
     );
-
-    if (debug) {
-      console.log(
-        `✅ Admin role created with ${MANAGEMENT_API_SCOPES.length} permissions`,
-      );
-    }
-  } else if (debug) {
-    console.log(`Admin role "${adminRoleName}" already exists`);
   }
 
   // An API that already existed may lack scopes added since. After the role,
@@ -474,7 +457,7 @@ export async function seed(
     undefined,
     organization.id,
   );
-  const hasAdminRole = existingUserRoles.some((r) => r.id === adminRole!.id);
+  const hasAdminRole = existingUserRoles.some((r) => r.id === adminRole.id);
 
   if (!hasAdminRole) {
     if (debug) {
@@ -505,7 +488,7 @@ export async function seed(
     "", // Empty string = global role (no organization)
   );
   const hasGlobalAdminRole = existingGlobalUserRoles.some(
-    (r) => r.id === adminRole!.id,
+    (r) => r.id === adminRole.id,
   );
 
   if (!hasGlobalAdminRole) {

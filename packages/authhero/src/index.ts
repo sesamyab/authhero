@@ -238,9 +238,9 @@ export type { SeedOptions, SeedResult } from "./seed";
 export {
   syncManagementApi,
   formatSyncManagementApiResult,
-  ensureManagementApiScopes,
   ensureRoleManagementScopes,
   findRoleByName,
+  getOrCreateAdminRole,
   DEFAULT_ADMIN_ROLE_NAME,
   SENSITIVE_MANAGEMENT_SCOPES,
 } from "./helpers/sync-management-api";

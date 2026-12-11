@@ -13,8 +13,8 @@ import {
   syncManagementApi,
 } from "../../src";
 import {
-  ensureManagementApiScopes,
   formatSyncManagementApiResult,
+  getOrCreateAdminRole,
   SENSITIVE_MANAGEMENT_SCOPES,
 } from "../../src/helpers/sync-management-api";
 import { getTestServer } from "../../../drizzle/test/helpers/test-server";
@@ -233,23 +233,49 @@ describe.each([
     expect(await held()).toContain("read:tenant_data_credentials");
   });
 
-  it("grants scopes that runtime code added to the resource server on its own", async () => {
-    await ensureManagementApiScopes(data, TENANT, [
-      "read:groups",
-      "read:users",
+  it("keeps scopes that were added while it granted the role", async () => {
+    // Another writer gets in between the sync's first read and its write.
+    const meanwhile: DataAdapters = {
+      ...data,
+      rolePermissions: {
+        ...data.rolePermissions,
+        assign: async (...args) => {
+          const { id, scopes } = await server();
+          await data.resourceServers.update(TENANT, id!, {
+            scopes: [
+              ...scopes!,
+              { value: "read:groups", description: "Mine" },
+              { value: "custom:scope", description: "Mine too" },
+            ],
+          });
+          return data.rolePermissions.assign(...args);
+        },
+      },
+    };
+    await syncManagementApi(meanwhile, { tenantId: TENANT });
+
+    const { scopes } = await server();
+    expect(scopes!.filter((scope) => scope.value === "read:groups")).toEqual([
+      { value: "read:groups", description: "Mine" },
     ]);
-    expect(await definedScopes()).toContain("read:groups");
-    expect(await definedScopes()).not.toContain("update:groups");
-    expect(await held()).not.toContain("read:groups");
+    expect(await definedScopes()).toEqual(
+      expect.arrayContaining([...ALL, "custom:scope"]),
+    );
+  });
 
-    const result = await syncManagementApi(data, { tenantId: TENANT });
+  it("gives the same result when two syncs overlap", async () => {
+    // The second one starts from what the first one read, and writes last.
+    const stale = await data.resourceServers.list(TENANT, { per_page: 500 });
+    const overlapping: DataAdapters = {
+      ...data,
+      resourceServers: { ...data.resourceServers, list: async () => stale },
+    };
+    await syncManagementApi(data, { tenantId: TENANT });
+    const after = { defined: await definedScopes(), held: await held() };
+    await syncManagementApi(overlapping, { tenantId: TENANT });
 
-    expect(result.adminRole.granted).toContain("read:groups");
-    expect(result.adminRole.notGranted).toEqual([]);
-    // Once offered, removing it is respected like any other permission.
-    await revoke("read:groups");
-    const again = await syncManagementApi(data, { tenantId: TENANT });
-    expect(again.adminRole.notGranted).toEqual(["read:groups"]);
+    expect(sorted(await definedScopes())).toEqual(sorted(after.defined));
+    expect(sorted(await held())).toEqual(sorted(after.held));
   });
 
   it("reports permissions the role already held but that only now take effect", async () => {
@@ -269,7 +295,7 @@ describe.each([
     expect(result.adminRole.withheld).toEqual(["access:all_organizations"]);
   });
 
-  it("grants nothing without the role, and still offers the scopes once it is there", async () => {
+  it("grants nothing without the role, and reports what to grant once it is there", async () => {
     const typo = await syncManagementApi(data, {
       tenantId: TENANT,
       adminRoleName: "Admins",
@@ -277,15 +303,20 @@ describe.each([
 
     expect(typo.adminRole).toMatchObject({ found: false, granted: [] });
     expect(sorted(typo.resourceServer.added)).toEqual(sorted(NEW_SCOPES));
+    expect(sorted(typo.adminRole.notGranted)).toEqual(sorted(NEW_GRANTED));
+    expect(sorted(typo.adminRole.withheld)).toEqual(sorted(NEW_SENSITIVE));
+    expect(formatSyncManagementApiResult(typo)).toContain("not found");
     expect(
       (await data.roles.list(TENANT, {})).roles.map((role) => role.name),
     ).not.toContain("Admins");
 
     await revoke("delete:users");
-    const result = await syncManagementApi(data, { tenantId: TENANT });
+    const result = await syncManagementApi(data, {
+      tenantId: TENANT,
+      grantScopes: typo.adminRole.notGranted,
+    });
     expect(sorted(result.adminRole.granted)).toEqual(sorted(NEW_GRANTED));
     expect(result.adminRole.notGranted).toEqual(["delete:users"]);
-    expect((await server()).metadata ?? {}).toEqual({});
   });
 
   it("recovers when the resource server could not be updated after the role", async () => {
@@ -303,6 +334,56 @@ describe.each([
     expect(sorted(result.resourceServer.added)).toEqual(sorted(NEW_SCOPES));
     expect(result.adminRole.notGranted).toEqual([]);
     expect(await held()).toContain("read:groups");
+  });
+
+  it("leaves no admin role behind when its first grant fails, so a retry completes it", async () => {
+    await data.roles.remove(TENANT, (await adminRole()).id);
+    const details = { name: "Tenant Admin", description: "Admins" };
+    const failing: DataAdapters = {
+      ...data,
+      rolePermissions: {
+        ...data.rolePermissions,
+        assign: async (tenantId, roleId, scopes) => {
+          await data.rolePermissions.assign(
+            tenantId,
+            roleId,
+            scopes.slice(0, 10),
+          );
+          return false;
+        },
+      },
+    };
+    await expect(
+      getOrCreateAdminRole(failing, TENANT, details),
+    ).rejects.toThrow(/role/);
+    expect(await adminRole()).toBeUndefined();
+
+    const retried = await getOrCreateAdminRole(data, TENANT, details);
+    expect(retried.created).toBe(true);
+    expect(sorted(await held())).toEqual(sorted(ALL));
+
+    // From then on a permission that is missing stays off.
+    await revoke("delete:users");
+    const again = await getOrCreateAdminRole(data, TENANT, details);
+    expect(again.created).toBe(false);
+    expect(await held()).not.toContain("delete:users");
+  });
+
+  it("grants the scopes to a new admin role when the adapter picks its own id", async () => {
+    await data.roles.remove(TENANT, (await adminRole()).id);
+    const ownIds: DataAdapters = {
+      ...data,
+      roles: {
+        ...data.roles,
+        create: (tenantId, { id: _, ...role }) =>
+          data.roles.create(tenantId, role),
+      },
+    };
+    await getOrCreateAdminRole(ownIds, TENANT, {
+      name: "Tenant Admin",
+      description: "Admins",
+    });
+    expect(sorted(await held())).toEqual(sorted(ALL));
   });
 
   it("does not update the resource server when the grant fails", async () => {

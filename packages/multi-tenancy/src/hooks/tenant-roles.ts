@@ -2,6 +2,7 @@ import {
   DEFAULT_ADMIN_ROLE_NAME,
   ensureRoleManagementScopes,
   findRoleByName,
+  getOrCreateAdminRole,
   MANAGEMENT_API_AUDIENCE,
   MANAGEMENT_API_SCOPES,
   syncManagementApi,
@@ -131,14 +132,9 @@ export async function ensureRoleWithScopes(
 export async function ensureAdminRole(
   data: DataAdapters,
   tenantId: string,
-  role: { name: string; description: string },
+  details: { name: string; description: string },
 ): Promise<string> {
-  const id =
-    (await findRoleByName(data, tenantId, role.name))?.id ??
-    (await ensureRoleWithScopes(data, tenantId, {
-      ...role,
-      scopes: MANAGEMENT_API_SCOPES.map((scope) => scope.value),
-    }));
-  await syncManagementApi(data, { tenantId, adminRoleName: role.name });
-  return id;
+  const { role } = await getOrCreateAdminRole(data, tenantId, details);
+  await syncManagementApi(data, { tenantId, adminRoleName: details.name });
+  return role.id;
 }

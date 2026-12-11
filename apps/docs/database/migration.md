@@ -61,6 +61,26 @@ console.log(formatSyncManagementApiResult(result));
 
 Pass the adapters of the database itself, not ones wrapped with the [runtime fallback](/customization/multi-tenancy/runtime-fallback). In a scaffolded project the `local` template's `npm run migrate` includes the sync. The Cloudflare templates apply migrations with Wrangler, which cannot run code, so there it is a command of its own: `npm run sync:local` or `npm run sync:remote` after the migrations.
 
+Upgrading the packages does not change files in a project you scaffolded earlier, so there you add the sync yourself. For `local`, call it in `src/migrate.ts` as above. For Cloudflare, add this to `src/seed.ts` before the call to `seed()`:
+
+```typescript
+if (url.pathname === "/sync") {
+  const result = await syncManagementApi(adapters, {
+    tenantId: "control_plane",
+  });
+  return Response.json({ success: true, result });
+}
+```
+
+Then start that worker and call the route:
+
+```bash
+npx wrangler dev src/seed.ts   # remote: add --remote --config wrangler.local.toml
+curl http://localhost:8787/sync
+```
+
+Use `curl`, not a browser. Every other path runs the seed, also the `/favicon.ico` a browser asks for, and the seed creates its admin user if there is none with that name.
+
 ::: warning Log in again
 A token keeps the permissions it was issued with. Log out of the admin UI and in again to get the new ones. A server that runs with a cache can keep issuing tokens without the new scopes for up to 15 minutes after the sync. Machine-to-machine clients are not changed: add the scopes you want to their client grants yourself.
 :::
@@ -78,23 +98,23 @@ A token keeps the permissions it was issued with. Log out of the admin UI and in
 
 Nothing is ever removed or rewritten: custom scopes, edited descriptions and extra permissions stay as they are. The result says what happened:
 
-| Field                      | Meaning                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `upToDate`                 | There was nothing to add or to grant                                                                   |
-| `resourceServer.found`     | `false`: the tenant has no Management API, so nothing was done. [`seed()`](/first-login) creates it    |
-| `resourceServer.added`     | Scopes added to the resource server                                                                    |
-| `adminRole.found`          | `false`: there is no role with that name. The scopes are offered to it on the first sync that finds it |
-| `adminRole.granted`        | Scopes granted to the role                                                                             |
-| `adminRole.withheld`       | Sensitive scopes the role lacks. Not granted, see below                                                |
-| `adminRole.notGranted`     | Scopes the role lacks although the resource server already had them. Not granted, see below            |
-| `adminRole.activated`      | Scopes the role already held, which only take effect now that the resource server defines them         |
-| `resourceServer.inherited` | The tenant has a synced copy that reads its scopes from the control plane. Nothing to do               |
+| Field                      | Meaning                                                                                             |
+| -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `upToDate`                 | There was nothing to add or to grant                                                                |
+| `resourceServer.found`     | `false`: the tenant has no Management API, so nothing was done. [`seed()`](/first-login) creates it |
+| `resourceServer.added`     | Scopes added to the resource server                                                                 |
+| `adminRole.found`          | `false`: there is no role with that name. `notGranted` and `withheld` list what it did not get      |
+| `adminRole.granted`        | Scopes granted to the role                                                                          |
+| `adminRole.withheld`       | Sensitive scopes the role lacks. Not granted, see below                                             |
+| `adminRole.notGranted`     | Scopes the role lacks although the resource server already had them. Not granted, see below         |
+| `adminRole.activated`      | Scopes the role already held, which only take effect now that the resource server defines them      |
+| `resourceServer.inherited` | The tenant has a synced copy that reads its scopes from the control plane. Nothing to do            |
 
 **Sensitive scopes are withheld.** Many people may hold the admin role, so scopes that reach other tenants or organizations, export credentials or overwrite a whole tenant are reported instead of granted: `access:all_organizations`, `admin:organizations`, `delete:tenants`, `create:tenant_operations`, `read:rollouts`, `create:rollouts`, `update:rollouts`, `read:tenant_data_credentials` and `create:tenant_data`. The list is exported as `SENSITIVE_MANAGEMENT_SCOPES`. A role that already has one keeps it.
 
 **A permission you removed does not come back.** The role only gets scopes that are new to the resource server. If the resource server already had a scope and the role does not, you may have removed it on purpose, so it is reported as `notGranted`.
 
-The second case has a side effect the first time you run the sync: if somebody already added the new scopes to the resource server by hand, they look the same as removed ones. Grant them to the role in the admin UI, or once with `grantScopes`:
+That has a side effect when the new scopes reached the resource server without the role getting them: somebody added them by hand before the first sync, or the sync ran without finding the role. They look the same as removed ones. Grant them to the role in the admin UI, or once with `grantScopes`:
 
 ```typescript
 await syncManagementApi(adapters, {

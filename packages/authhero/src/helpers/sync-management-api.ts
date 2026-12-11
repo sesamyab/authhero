@@ -4,6 +4,7 @@ import {
   Role,
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
+import { nanoid } from "nanoid";
 import { MANAGEMENT_API_SCOPES } from "../management-api-scopes";
 import { MANAGEMENT_API_AUDIENCE } from "../middlewares/authentication";
 
@@ -38,16 +39,6 @@ export const SENSITIVE_MANAGEMENT_SCOPES: readonly string[] = [
   // Writes a whole tenant from a file: users, roles and their permissions.
   "create:tenant_data",
 ];
-
-/**
- * Key in the resource server's `metadata` listing scopes that were added to it
- * while there was no admin role to offer them to. It tells the next sync that
- * a role without them never had them, as opposed to having lost them.
- */
-const PENDING_KEY = "management_scopes_pending";
-
-/** `resource_servers.metadata` is a `varchar(4096)` on MySQL. */
-const MAX_METADATA_LENGTH = 4096;
 
 const PAGE_SIZE = 100;
 const PERMISSIONS_PAGE_SIZE = 1000;
@@ -98,7 +89,8 @@ export interface SyncManagementApiResult {
     withheld: string[];
     /**
      * Scopes the role lacks although the resource server already had them. An
-     * operator may have removed them, so they are left alone.
+     * operator may have removed them, so they are left alone. Without a role:
+     * the scopes it would have been granted.
      */
     notGranted: string[];
     /**
@@ -209,11 +201,29 @@ export async function ensureRoleManagementScopes(
   return missing;
 }
 
-function pendingScopes(server: ResourceServer): string[] {
-  const pending: unknown = server.metadata?.[PENDING_KEY];
-  return Array.isArray(pending)
-    ? pending.filter((scope): scope is string => typeof scope === "string")
-    : [];
+/**
+ * Gets or creates the admin role. A new one is granted every Management API
+ * scope, the sensitive ones included. An existing one is returned as it is:
+ * bringing that up to date is up to `syncManagementApi`.
+ */
+export async function getOrCreateAdminRole(
+  adapters: DataAdapters,
+  tenantId: string,
+  { name, description }: { name: string; description: string },
+): Promise<{ role: Role; created: boolean }> {
+  const existing = await findRoleByName(adapters, tenantId, name);
+  if (existing) return { role: existing, created: false };
+
+  // The grant first, the role last. A role whose grant failed would look the
+  // same as one an operator took the permissions away from, so a retry could
+  // not complete it. This way there is no role yet, and a retry starts over.
+  const id = nanoid();
+  const scopes = MANAGEMENT_API_SCOPES.map((scope) => scope.value);
+  await assignScopes(adapters, tenantId, id, scopes);
+  const role = await adapters.roles.create(tenantId, { id, name, description });
+  // For an adapter that does not take the id. Writes nothing otherwise.
+  await ensureRoleManagementScopes(adapters, tenantId, role.id, scopes);
+  return { role, created: true };
 }
 
 function undefinedScopes(server: ResourceServer) {
@@ -221,60 +231,29 @@ function undefinedScopes(server: ResourceServer) {
   return MANAGEMENT_API_SCOPES.filter((scope) => !defined.has(scope.value));
 }
 
-/** Appends `missing` to the resource server and records what is pending. */
-async function updateManagementApi(
+/**
+ * Adds every scope the resource server lacks. Adapters replace the whole list,
+ * so it is read again right before the write: granting the role takes a while,
+ * and what was added in the meantime must not be lost. Two syncs at the same
+ * time add the same scopes, so it does not matter which one writes last.
+ */
+async function addMissingScopes(
   adapters: DataAdapters,
   tenantId: string,
-  server: ResourceServer,
-  missing: { value: string; description: string }[],
-  pending: string[],
 ): Promise<void> {
-  const before = pendingScopes(server);
-  const pendingChanged =
-    before.length !== pending.length ||
-    before.some((scope) => !pending.includes(scope));
-  if (!missing.length && !pendingChanged) return;
-
-  const { [PENDING_KEY]: _, ...metadata } = server.metadata ?? {};
-  const withPending = { ...metadata, [PENDING_KEY]: pending };
-  const fits = JSON.stringify(withPending).length <= MAX_METADATA_LENGTH;
-
-  const updated = await adapters.resourceServers.update(tenantId, server.id!, {
-    ...(missing.length
-      ? { scopes: [...(server.scopes ?? []), ...missing] }
-      : {}),
-    // Without the marker the next sync reports these as `notGranted` instead
-    // of granting them, so dropping it when it does not fit is safe.
-    ...(pendingChanged
-      ? { metadata: pending.length && fits ? withPending : metadata }
-      : {}),
-  });
+  const server = await findManagementApi(adapters, tenantId);
+  const missing = server ? undefinedScopes(server) : [];
+  if (server && !missing.length) return;
+  const updated =
+    server?.id &&
+    (await adapters.resourceServers.update(tenantId, server.id, {
+      scopes: [...(server.scopes ?? []), ...missing],
+    }));
   if (!updated) {
     throw new Error(
       `Could not update the Management API resource server of tenant "${tenantId}"`,
     );
   }
-}
-
-/**
- * Makes sure the Management API defines `scopes`, for code that needs a few of
- * them at runtime. Does nothing to the admin role, and remembers that, so the
- * next `syncManagementApi` still offers them to it.
- */
-export async function ensureManagementApiScopes(
-  adapters: DataAdapters,
-  tenantId: string,
-  scopes: readonly string[],
-): Promise<void> {
-  const server = await findManagementApi(adapters, tenantId);
-  if (!server) return;
-  const missing = undefinedScopes(server).filter((scope) =>
-    scopes.includes(scope.value),
-  );
-  await updateManagementApi(adapters, tenantId, server, missing, [
-    ...pendingScopes(server),
-    ...missing.map((scope) => scope.value),
-  ]);
 }
 
 /**
@@ -344,28 +323,26 @@ export async function syncManagementApi(
   if (!server) return result;
   if (result.resourceServer.inherited) return { ...result, upToDate: true };
 
-  const missing = undefinedScopes(server);
-  const added = missing.map((scope) => scope.value);
+  const added = undefinedScopes(server).map((scope) => scope.value);
   result.resourceServer.added = added;
 
-  // What the role has not been offered yet. Everything else it lacks was
-  // within reach before, so its absence may be a decision.
-  const unoffered = new Set([...added, ...pendingScopes(server)]);
-
-  if (role) {
-    const held = await heldManagementScopes(adapters, tenantId, role.id);
-    for (const scope of known) {
-      if (held.has(scope)) {
-        if (added.includes(scope)) result.adminRole.activated.push(scope);
-      } else if (grantScopes.includes(scope)) {
-        result.adminRole.granted.push(scope);
-      } else if (SENSITIVE_MANAGEMENT_SCOPES.includes(scope)) {
-        result.adminRole.withheld.push(scope);
-      } else if (unoffered.has(scope)) {
-        result.adminRole.granted.push(scope);
-      } else {
-        result.adminRole.notGranted.push(scope);
-      }
+  const held = role
+    ? await heldManagementScopes(adapters, tenantId, role.id)
+    : new Set<string>();
+  // Without a role, only what this run adds is worth reporting.
+  for (const scope of role ? known : added) {
+    const isNew = added.includes(scope);
+    if (held.has(scope)) {
+      if (isNew) result.adminRole.activated.push(scope);
+    } else if (role && grantScopes.includes(scope)) {
+      result.adminRole.granted.push(scope);
+    } else if (SENSITIVE_MANAGEMENT_SCOPES.includes(scope)) {
+      result.adminRole.withheld.push(scope);
+    } else if (role && isNew) {
+      result.adminRole.granted.push(scope);
+    } else {
+      // The resource server already had it, so its absence may be a decision.
+      result.adminRole.notGranted.push(scope);
     }
   }
   result.upToDate = !added.length && !result.adminRole.granted.length;
@@ -376,13 +353,7 @@ export async function syncManagementApi(
     if (role) {
       await assignScopes(adapters, tenantId, role.id, result.adminRole.granted);
     }
-    await updateManagementApi(
-      adapters,
-      tenantId,
-      server,
-      missing,
-      role ? [] : [...unoffered],
-    );
+    if (added.length) await addMissingScopes(adapters, tenantId);
   }
 
   return result;
@@ -414,7 +385,9 @@ export function formatSyncManagementApiResult(
     adminRole.withheld,
   );
   add(
-    `missing on ${role} but not new (removed by an operator, or never granted; grant with grantScopes)`,
+    adminRole.found
+      ? `missing on ${role} but not new (removed by an operator, or never granted; grant with grantScopes)`
+      : `not granted (grant with grantScopes once ${role} exists)`,
     adminRole.notGranted,
   );
   return lines.join("\n");

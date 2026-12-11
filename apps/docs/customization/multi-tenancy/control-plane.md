@@ -502,7 +502,7 @@ initMultiTenant({
 });
 ```
 
-Once a user's email is **verified**, they get a global role (default name `Tenant Creator`) on the control plane. The role carries three permissions on the Management API and nothing else: `create:tenants`, `read:tenant_operations` and `retry:tenant_provisioning`. Not `read:tenants`, `delete:tenants` or `admin:organizations`. The role is created the first time it is needed, and any of the three that are missing are added to it, and to the Management API resource server's scopes if it does not define them yet. Permissions an operator adds to the role are never removed.
+Once a user's email is **verified**, they get a global role (default name `Tenant Creator`) on the control plane. The role carries three permissions on the Management API and nothing else: `create:tenants`, `read:tenant_operations` and `retry:tenant_provisioning`. Not `read:tenants`, `delete:tenants` or `admin:organizations`. The role is created the first time it is needed, and any of the three that are missing are added to it. Granting it also runs the [Management API sync](/database/migration#after-an-upgrade-sync-the-management-api), so that the resource server defines them. Permissions an operator adds to the role are never removed.
 
 - Users who arrive with a verified email (social, passwordless) get the role at registration. Password sign-ups get it when they verify their email.
 - Only sign-ups on the control plane get it. Sign-ups on child tenants never do.

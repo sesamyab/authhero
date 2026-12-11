@@ -279,6 +279,22 @@ describe("the role a tenant's creator gets, through initMultiTenant", () => {
     expect(roles).toHaveLength(1);
   });
 
+  it("completes the Tenant Admin role when its first grant failed and the creation is retried", async () => {
+    await makeOperator("auth2|operator");
+    vi.spyOn(data.rolePermissions, "assign").mockResolvedValueOnce(false);
+    const failed = await createTenant("auth2|operator", "acme");
+    expect(failed.status).toBe(500);
+    expect((await data.roles.list(CP, {})).roles.map((r) => r.name)).toEqual([
+      "ops-auth2|operator",
+    ]);
+
+    const retried = await createTenant("auth2|operator", "acme");
+    expect(retried.status).toBe(201);
+    expect(await permissionsOf("Tenant Admin")).toEqual(
+      MANAGEMENT_API_SCOPES.map((scope) => scope.value).sort(),
+    );
+  });
+
   it("gives a tenant in the shared database its own copy of the Management API, which needs its own sync", async () => {
     await makeOperator("auth2|operator");
     await createManagementApi(CP, ["read:users"]);

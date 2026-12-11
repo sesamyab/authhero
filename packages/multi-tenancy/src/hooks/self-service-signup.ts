@@ -1,7 +1,7 @@
 import {
-  ensureManagementApiScopes,
   ensureRoleManagementScopes,
   findRoleByName,
+  syncManagementApi,
 } from "authhero";
 import type { DataAdapters, Hooks } from "authhero";
 
@@ -34,6 +34,11 @@ export interface SelfServiceSignupConfig {
    * @default "Tenant Creator"
    */
   roleName?: string;
+  /**
+   * Name of the admin role, when the installation uses another one.
+   * @default "Tenant Admin"
+   */
+  adminRoleName?: string;
 }
 
 type SelfServiceHooks = Pick<
@@ -50,6 +55,7 @@ async function ensureSelfServiceRole(
   data: DataAdapters,
   controlPlaneTenantId: string,
   roleName: string,
+  adminRoleName: string | undefined,
 ): Promise<string> {
   const find = () => findRoleByName(data, controlPlaneTenantId, roleName);
 
@@ -83,11 +89,12 @@ async function ensureSelfServiceRole(
   );
   // A resource server seeded before one of these scopes existed does not
   // define it, and a permission it does not define is left out of the token.
-  await ensureManagementApiScopes(
-    data,
-    controlPlaneTenantId,
-    SELF_SERVICE_PERMISSIONS,
-  );
+  // The whole sync, not only these scopes: a later sync cannot tell a scope
+  // that was added without the admin role from one an operator removed.
+  await syncManagementApi(data, {
+    tenantId: controlPlaneTenantId,
+    adminRoleName,
+  });
 
   return role.id;
 }
@@ -126,6 +133,7 @@ export function createSelfServiceSignupHooks(
         data,
         controlPlaneTenantId,
         roleName,
+        config.adminRoleName,
       );
       // "" selects the global (tenant-level) roles.
       const held = await data.userRoles.list(
