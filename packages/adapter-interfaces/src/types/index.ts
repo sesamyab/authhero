@@ -94,6 +94,7 @@ export * from "./SsoAccessTicket";
 export * from "./ScimConfiguration";
 export * from "./ScimToken";
 export * from "./ScimExternalId";
+export * from "./DirectoryProvisioning";
 export * from "./EmailProvider";
 export * from "./EmailTemplate";
 export * from "./RefreshTokens";

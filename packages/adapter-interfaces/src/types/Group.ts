@@ -71,6 +71,10 @@ export type GroupInsert = z.infer<typeof groupInsertSchema>;
 
 export const groupSchema = groupInsertSchema.extend({
   id: z.string().openapi({ description: "Unique identifier of the group" }),
+  name: z.string().openapi({
+    description:
+      "Name of the group. Unique per connection (or among tenant groups). A group from a directory sync can have up to 150 characters.",
+  }),
   type: groupTypeSchema,
   parent_id: z.string().optional().openapi({
     description:

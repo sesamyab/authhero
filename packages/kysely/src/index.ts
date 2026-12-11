@@ -66,6 +66,7 @@ import {
   createScimTokensAdapter,
   createScimExternalIdsAdapter,
 } from "./scim";
+import { createDirectoryProvisioningsAdapter } from "./directory-provisionings";
 import { createUserActivityAdapter } from "./userActivity";
 import { createTenantOperationsAdapter } from "./tenantOperations";
 import { createTenantOperationEventsAdapter } from "./tenantOperationEvents";
@@ -123,6 +124,10 @@ export default function createAdapters(
     scimConfigurations: createScimConfigurationsAdapter(db),
     scimTokens: createScimTokensAdapter(db),
     scimExternalIds: createScimExternalIdsAdapter(db),
+    directoryProvisionings: createDirectoryProvisioningsAdapter(
+      db,
+      databaseOptions,
+    ),
     refreshTokens: createRefreshTokensAdapter(db),
     resourceServers: createResourceServersAdapter(db),
     rolePermissions: rolePermissions(db),

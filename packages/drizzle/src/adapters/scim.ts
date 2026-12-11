@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import type {
   ScimConfiguration,
   ScimConfigurationInsert,
@@ -11,13 +11,19 @@ import type {
   ScimExternalIdsAdapter,
   ScimMappingEntry,
 } from "@authhero/adapter-interfaces";
-import { scimMappingEntrySchema } from "@authhero/adapter-interfaces";
+import {
+  scimExternalIdSchema,
+  scimMappingEntrySchema,
+} from "@authhero/adapter-interfaces";
 import {
   scimConfigurations as scimConfigurationsTable,
   scimTokens as scimTokensTable,
   scimExternalIds as scimExternalIdsTable,
 } from "../schema/sqlite";
 import type { DrizzleDb } from "./types";
+
+// Ids per lookup. D1 allows at most 100 bound parameters per statement.
+const EXTERNAL_ID_CHUNK = 90;
 
 function parseMapping(raw: string | null | undefined): ScimMappingEntry[] {
   if (!raw) return [];
@@ -313,10 +319,12 @@ export function createScimTokensAdapter(db: DrizzleDb): ScimTokensAdapter {
 function rowToExternalId(
   row: typeof scimExternalIdsTable.$inferSelect,
 ): ScimExternalId {
+  const status = scimExternalIdSchema.shape.status.safeParse(row.status);
   return {
     connection_id: row.connection_id,
     external_id: row.external_id,
     user_id: row.user_id,
+    ...(status.success && status.data ? { status: status.data } : {}),
     created_at: row.created_at,
   };
 }
@@ -334,6 +342,7 @@ export function createScimExternalIdsAdapter(
         connection_id: input.connection_id,
         external_id: input.external_id,
         user_id: input.user_id,
+        ...(input.status ? { status: input.status } : {}),
         created_at: now,
       };
 
@@ -342,6 +351,7 @@ export function createScimExternalIdsAdapter(
         connection_id: record.connection_id,
         external_id: record.external_id,
         user_id: record.user_id,
+        status: record.status ?? null,
         created_at: now,
       });
 
@@ -414,6 +424,75 @@ export function createScimExternalIdsAdapter(
           ),
         );
       return true;
+    },
+
+    async listByExternalIds(
+      tenant_id: string,
+      connection_id: string,
+      external_ids: string[],
+    ): Promise<ScimExternalId[]> {
+      const found: ScimExternalId[] = [];
+      for (let i = 0; i < external_ids.length; i += EXTERNAL_ID_CHUNK) {
+        const rows = await db
+          .select()
+          .from(scimExternalIdsTable)
+          .where(
+            and(
+              eq(scimExternalIdsTable.tenant_id, tenant_id),
+              eq(scimExternalIdsTable.connection_id, connection_id),
+              inArray(
+                scimExternalIdsTable.external_id,
+                external_ids.slice(i, i + EXTERNAL_ID_CHUNK),
+              ),
+            ),
+          );
+        found.push(...rows.map(rowToExternalId));
+      }
+      return found;
+    },
+
+    async listByConnection(tenant_id, connection_id, { after_user_id, take }) {
+      const rows = await db
+        .select()
+        .from(scimExternalIdsTable)
+        .where(
+          and(
+            eq(scimExternalIdsTable.tenant_id, tenant_id),
+            eq(scimExternalIdsTable.connection_id, connection_id),
+            after_user_id !== undefined
+              ? gt(scimExternalIdsTable.user_id, after_user_id)
+              : undefined,
+          ),
+        )
+        .orderBy(asc(scimExternalIdsTable.user_id))
+        .limit(take);
+      return rows.map(rowToExternalId);
+    },
+
+    async setStatus(tenant_id, connection_id, user_id, status) {
+      const updated = await db
+        .update(scimExternalIdsTable)
+        .set({ status })
+        .where(
+          and(
+            eq(scimExternalIdsTable.tenant_id, tenant_id),
+            eq(scimExternalIdsTable.connection_id, connection_id),
+            eq(scimExternalIdsTable.user_id, user_id),
+          ),
+        )
+        .returning({ user_id: scimExternalIdsTable.user_id });
+      return updated.length > 0;
+    },
+
+    async removeByConnection(tenant_id, connection_id) {
+      await db
+        .delete(scimExternalIdsTable)
+        .where(
+          and(
+            eq(scimExternalIdsTable.tenant_id, tenant_id),
+            eq(scimExternalIdsTable.connection_id, connection_id),
+          ),
+        );
     },
   };
 }

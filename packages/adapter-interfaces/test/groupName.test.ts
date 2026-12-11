@@ -4,6 +4,7 @@ import {
   GROUP_NAME_LENGTH_MESSAGE,
   groupInsertSchema,
   groupNameError,
+  SYNCED_GROUP_NAME_MAX_LENGTH,
   groupNameLength,
   groupUpdateSchema,
 } from "../src";
@@ -86,5 +87,17 @@ describe("group names", () => {
     // Not normalized: the decomposed spelling comes back as sent.
     const decomposed = groupInsertSchema.safeParse({ name: "Sa\u0308ljare" });
     expect(decomposed.success && decomposed.data.name).toBe("Sa\u0308ljare");
+  });
+
+  it("allows a longer name for synced groups, with the same characters", () => {
+    const name = "å".repeat(SYNCED_GROUP_NAME_MAX_LENGTH);
+    expect(groupNameError(name)).toBeDefined();
+    expect(groupNameError(name, SYNCED_GROUP_NAME_MAX_LENGTH)).toBeUndefined();
+    expect(groupNameError(`${name}å`, SYNCED_GROUP_NAME_MAX_LENGTH)).toBe(
+      "must be 1–150 characters",
+    );
+    expect(groupNameError("a\u202Eb", SYNCED_GROUP_NAME_MAX_LENGTH)).toBe(
+      groupNameError("a\u202Eb"),
+    );
   });
 });

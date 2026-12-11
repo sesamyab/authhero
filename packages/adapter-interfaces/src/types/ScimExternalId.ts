@@ -11,7 +11,12 @@ export const scimExternalIdInsertSchema = z.object({
   connection_id: z.string(),
   external_id: z.string(),
   user_id: z.string(),
+  // How directory sync last saw the user in the directory. Absent for users
+  // provisioned through SCIM, and until the first sync sees the user.
+  status: z.enum(["active", "suspended", "deleted"]).optional(),
 });
+
+export type ExternalIdStatus = NonNullable<ScimExternalIdInsert["status"]>;
 
 export type ScimExternalIdInsert = z.infer<typeof scimExternalIdInsertSchema>;
 
