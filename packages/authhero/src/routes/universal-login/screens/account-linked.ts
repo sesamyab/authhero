@@ -9,6 +9,7 @@ import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { resolveAccountUser } from "./account-helpers";
 import { escapeHtml } from "../sanitization-utils";
 import { createTranslation } from "../../../i18n";
+import { userIdParse } from "../../../utils/user-id";
 
 const PROVIDER_LABELS: Record<string, string> = {
   "google-oauth2": "Google",
@@ -45,7 +46,7 @@ export async function accountLinkedScreen(
       (identity) =>
         !(
           identity.provider === user.provider &&
-          identity.user_id === user.user_id.split("|")[1]
+          identity.user_id === userIdParse(user.user_id)
         ),
     ) || [];
 

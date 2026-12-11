@@ -435,6 +435,32 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     });
     // Only the first login produced a session.
     expect(sessions.sessions).toHaveLength(1);
+    // The refusal is a normal login error the administrator can act on.
+    expect(location).toContain("error=access_denied");
+    expect(await lastFailureDescription(server)).toContain(
+      `user samlp|${CONNECTION}|jane@example.com of connection ${CONNECTION}`,
+    );
+  });
+
+  it("requires a user id from the identity provider", async () => {
+    const server = await setup();
+    const { relayState, request } = await redirectLogin(server);
+
+    const response = await postAcs(server, {
+      SAMLResponse: await signedResponse(idpKey, {
+        inResponseTo: request["@_ID"],
+        nameId: "  ",
+      }),
+      RelayState: relayState,
+    });
+
+    // A blank NameID reaches the mapping empty and is refused there.
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toContain("error=");
+    const { users } = await server.env.data.users.list("tenantId", {
+      q: "provider:samlp",
+    });
+    expect(users).toHaveLength(0);
   });
 
   it("uses an auto-submitting form for the HTTP-POST binding", async () => {

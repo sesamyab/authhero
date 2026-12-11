@@ -4,6 +4,7 @@ import {
   Connection,
   LoginSession,
   LogTypes,
+  Strategy,
   StrategyType,
   trimCredentialFields,
 } from "@authhero/adapter-interfaces";
@@ -26,6 +27,10 @@ import { getEnrichedClient } from "../helpers/client";
 import { prefetchClientBundle } from "../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../helpers/cimd";
 import { getOrCreateUserByProvider } from "../helpers/users";
+import {
+  buildFederatedSubject,
+  userIdIncludesConnection,
+} from "../helpers/federated-user-id";
 import { finalizeAuthenticatedSession } from "./common";
 import { isDeviceLoginSession } from "../helpers/device-flow";
 import { isConnectLoginSession } from "../helpers/dcr/connect-state";
@@ -368,6 +373,29 @@ export async function connectionCallback(
 
   ctx.set("username", email);
 
+  // User ids of these strategies are `{strategy}|{connection}|{subject}`: they
+  // require a subject from the identity provider. An empty one would give
+  // every such user the same id.
+  if (userIdIncludesConnection(connection.strategy)) {
+    const subject =
+      connection.strategy === Strategy.SAMLP &&
+      sub.startsWith(`${connection.name}|`)
+        ? sub.slice(connection.name.length + 1)
+        : sub;
+    if (!subject.trim()) {
+      logMessage(ctx, client.tenant.id, {
+        type: LogTypes.FAILED_LOGIN,
+        description: `The identity provider of connection ${connection.name} sent no user id`,
+        connection: connection.name,
+        strategy: connection.strategy,
+      });
+      throw new JSONHTTPException(400, {
+        error: "access_denied",
+        error_description: "The identity provider did not send a user id",
+      });
+    }
+  }
+
   const isEnterprise = ENTERPRISE_STRATEGIES.has(connection.strategy);
   const strategy_type = isEnterprise ? "enterprise" : StrategyType.SOCIAL;
   const isSocial = !isEnterprise;
@@ -377,7 +405,11 @@ export async function connectionCallback(
     username: email,
     provider: getProviderFromConnection(connection),
     connection: connection.name,
-    userId: sub,
+    // The samlp strategy already returns `{connection}|{user id}`.
+    userId:
+      connection.strategy === Strategy.SAMLP
+        ? sub
+        : buildFederatedSubject(connection, sub),
     profileData,
     isSocial,
     ip: ctx.var.ip,

@@ -5,10 +5,15 @@ import {
   notFound,
 } from "../../errors/management-api-error";
 import {
+  providerUserId,
   stripProviderPrefix,
   userIdGenerate,
   userIdParse,
 } from "../../utils/user-id";
+import {
+  buildFederatedUserId,
+  userIdIncludesConnection,
+} from "../../helpers/federated-user-id";
 import { Bindings, Variables } from "../../types";
 import {
   getAllUsersByEmail,
@@ -521,6 +526,10 @@ const postRoot = defineRoute({
           "application/json": {
             schema: userInsertSchema.extend({
               password: z.string().optional(),
+              user_id: z.string().optional().openapi({
+                description:
+                  "The id of the new user, without the provider prefix. On oidc, okta, oauth2 and samlp connections it is stored as `{provider}|{connection}|{id}`, the id a login through the connection gives. An id that already starts with `{connection}|` is taken as that full form and is not prefixed again.",
+              }),
             }),
           },
         },
@@ -601,12 +610,20 @@ const postRoot = defineRoute({
         ? getProviderFromConnection(connectionRecord)
         : providedProvider || connection;
 
-    // A database user is identified within its connection (#1705), so it
-    // stores the connection's name, as Auth0 does, even when the caller
-    // passed the id. Other connections keep the value as passed: passwordless
-    // and social rows are matched on those literals elsewhere.
+    // Users of database connections and of connections whose user ids
+    // include the connection (oidc, okta, oauth2, samlp) are identified within
+    // their connection, so they store the connection's name, as Auth0 does,
+    // even when the caller passed the id. Other connections keep the value as
+    // passed: passwordless and social rows are matched on those literals
+    // elsewhere.
+    const idIncludesConnection =
+      !isDatabaseUser &&
+      !!connectionRecord &&
+      userIdIncludesConnection(connectionRecord.strategy);
     const userConnection =
-      isDatabaseUser && connectionRecord ? connectionRecord.name : connection;
+      (isDatabaseUser || idIncludesConnection) && connectionRecord
+        ? connectionRecord.name
+        : connection;
 
     // Only database connections carry an Auth0-style username; elsewhere the
     // field is IdP profile data and is forwarded verbatim.
@@ -623,11 +640,21 @@ const postRoot = defineRoute({
     // Avoid double-prefixing if the client sends a provider-prefixed id. Only
     // a leading `provider|` is removed — a bare enterprise id carries pipes of
     // its own, and splitting on those would store a different id than asked for.
+    //
+    // For oidc, okta, oauth2 and samlp the id is the one a login on the
+    // connection gives: `{provider}|{connection}|{id}`. An id that already
+    // starts with `{connection}|` is taken as that full form and is not
+    // prefixed again (see the user_id description on this route).
     const rawUserId = body["user_id"];
     const idPart = rawUserId
       ? stripProviderPrefix(rawUserId, provider)
       : userIdGenerate();
-    const user_id = `${provider}|${idPart}`;
+    const user_id =
+      idIncludesConnection &&
+      connectionRecord &&
+      !idPart.startsWith(`${connectionRecord.name}|`)
+        ? buildFederatedUserId(connectionRecord, idPart)
+        : providerUserId(provider, idPart);
 
     // Database users are unique by email and by username within their
     // connection, as in Auth0. Every database connection shares the

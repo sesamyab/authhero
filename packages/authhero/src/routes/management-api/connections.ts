@@ -23,6 +23,7 @@ import { getTenantCustomDomain } from "../../helpers/custom-domain";
 import { getAuthUrl } from "../../variables";
 import { passwordGrant } from "../../authentication-flows/password";
 import { isDatabaseConnectionStrategy } from "../../utils/username-password-provider";
+import { userIdIncludesConnection } from "../../helpers/federated-user-id";
 import { nanoid } from "nanoid";
 
 import { defineRoute } from "../../utils/define-route";
@@ -268,14 +269,24 @@ const patchById = defineRoute({
 
     const connectionBefore = await ctx.env.data.connections.get(tenantId, id);
 
-    // User identities retain this name for the self-service domain trust check.
-    if (
-      connectionBefore?.self_service &&
+    const renamed =
+      !!connectionBefore &&
       body.name !== undefined &&
-      body.name !== connectionBefore.name
-    ) {
+      body.name !== connectionBefore.name;
+
+    // User identities retain this name for the self-service domain trust check.
+    if (renamed && connectionBefore.self_service) {
       throw new HTTPException(400, {
         message: "Self-service connections cannot be renamed",
+      });
+    }
+
+    // Users of these connections store the connection's name, and their user
+    // ids include it (`oidc|{connection}|{sub}`), as in Auth0, where a
+    // connection's name cannot be changed.
+    if (renamed && userIdIncludesConnection(connectionBefore.strategy)) {
+      throw new HTTPException(400, {
+        message: `The name of a ${connectionBefore.strategy} connection cannot be changed`,
       });
     }
 

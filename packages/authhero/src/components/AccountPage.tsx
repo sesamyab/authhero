@@ -5,6 +5,7 @@ import { EnrichedClient } from "../helpers/client";
 import i18next from "i18next";
 import ErrorMessage from "./ErrorMessage";
 import PenIcon from "./IconPen";
+import { userIdParse } from "../utils/user-id";
 
 type Props = {
   theme: Theme | null;
@@ -28,7 +29,7 @@ const AccountPage: FC<Props> = (params) => {
       (identity) =>
         !(
           identity.provider === user.provider &&
-          identity.user_id === user.user_id.split("|")[1]
+          identity.user_id === userIdParse(user.user_id)
         ),
     ) || [];
 

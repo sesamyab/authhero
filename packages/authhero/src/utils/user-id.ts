@@ -11,6 +11,11 @@ export function userIdGenerate() {
   return hexId;
 }
 
+/** `{provider}|{subject}`: the id of a user who signs in through a provider. */
+export function providerUserId(provider: string, subject: string): string {
+  return `${provider}|${subject}`;
+}
+
 /**
  * The bare id inside an Auth0-style `provider|id` identifier — everything after
  * the *first* pipe, which is how Auth0 reports `identities[].user_id`.

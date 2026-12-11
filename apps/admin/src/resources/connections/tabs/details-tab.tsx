@@ -213,7 +213,10 @@ export function DetailsTab() {
   return (
     <>
       <TextInput source="id" readOnly />
-      <TextInput source="name" />
+      <TextInput
+        source="name"
+        readOnly={["samlp", "oidc", "okta", "oauth2"].includes(strategy ?? "")}
+      />
       <TextInput source="strategy" readOnly />
       <TextInput
         source="display_name"
