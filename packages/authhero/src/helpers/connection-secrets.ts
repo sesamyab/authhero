@@ -30,6 +30,21 @@ function secretHint(value: unknown): string | undefined {
     : MASK;
 }
 
+// Written by the `google-apps` setup. Not even a hint is returned: they are
+// tokens nobody has ever typed in, and whether the setup is done shows from
+// `admin_access_token_expiresin`.
+const HIDDEN_OPTION_FIELDS = [
+  "admin_access_token",
+  "admin_refresh_token",
+] as const;
+
+/** Options that a write without them leaves as they are. */
+export const KEPT_OPTION_FIELDS = [
+  ...SECRET_OPTION_FIELDS.map(({ secret }) => secret),
+  ...HIDDEN_OPTION_FIELDS,
+  "admin_access_token_expiresin",
+] as const;
+
 // Replace every secret in an options object with its masked hint. Used for
 // responses and for audit-log payloads, which would otherwise persist the
 // plaintext secret in the logs table.
@@ -46,6 +61,10 @@ export function redactSecretOptions(
     } else {
       delete redacted[hint];
     }
+  }
+
+  for (const field of HIDDEN_OPTION_FIELDS) {
+    delete redacted[field];
   }
 
   // The upstream migration credentials live one level down.
@@ -80,6 +99,12 @@ export function normalizeSecretWrites(
     delete normalized[hint];
     if (isBlank(normalized[secret])) {
       delete normalized[secret];
+    }
+  }
+
+  for (const field of HIDDEN_OPTION_FIELDS) {
+    if (isBlank(normalized[field])) {
+      delete normalized[field];
     }
   }
 

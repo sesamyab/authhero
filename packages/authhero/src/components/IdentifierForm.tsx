@@ -7,6 +7,7 @@ import {
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
+import { getHrdDomains } from "../helpers/hrd";
 import i18next from "i18next";
 import cn from "classnames";
 import Card, {
@@ -76,8 +77,7 @@ const IdentifierForm: FC<Props> = ({
     .filter((connection) => {
       if (connection.show_as_button === false) return false;
       if (connection.show_as_button === true) return true;
-      const aliases = connection.options?.domain_aliases;
-      return !(aliases && aliases.length > 0);
+      return getHrdDomains(connection).length === 0;
     })
     .map((connection) => {
       const strategy = BUILTIN_STRATEGIES[connection.strategy];

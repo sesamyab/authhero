@@ -14,7 +14,14 @@ export const connectionOptionsSchema = z.object({
   client_id: z.string().optional(),
   client_secret: credentialString().optional(),
   app_secret: credentialString().optional(),
-  scope: z.string().optional(),
+  // A space-separated list. Auth0 returns an array for some strategies
+  // (`google-apps`), so one is accepted on write.
+  scope: z
+    .preprocess(
+      (value) => (Array.isArray(value) ? value.join(" ") : value),
+      z.string().optional(),
+    )
+    .openapi({ type: "string" }),
   // Response-only masked previews of the secret fields above. The management
   // API strips the secrets themselves and returns a hint (e.g. "3a9f••••••••")
   // so a UI can show that a secret is set without ever exposing it. They are
@@ -258,6 +265,33 @@ export const connectionOptionsSchema = z.object({
   // SP entity ID (the assertion audience). Defaults to
   // `urn:auth0:{tenant_id}:{connection_name}`, as in Auth0.
   entityId: z.string().optional(),
+  // Google Workspace (`google-apps`) enterprise connections, with Auth0's
+  // option names. Only accounts of these domains and `domain_aliases` can
+  // sign in or be synced.
+  domain: z.string().optional(),
+  tenant_domain: z.string().optional(),
+  // Ask for read access to the directory's users (and groups) when an
+  // administrator goes through the setup. Groups need users.
+  api_enable_users: z.boolean().optional(),
+  api_enable_groups: z.boolean().optional(),
+  // Build the user id from the stable Google id instead of the email. Can
+  // only be set when the connection is created.
+  map_user_id_to_id: z.boolean().optional(),
+  // The administrator's grant, written by the setup. Never returned by the
+  // management API; accepted on write so a connection can be migrated.
+  admin_access_token: credentialString().optional(),
+  admin_access_token_expiresin: z.string().optional(),
+  admin_refresh_token: credentialString().optional(),
+  // Auth0 options that are kept but have no effect.
+  email: z.boolean().optional(),
+  profile: z.boolean().optional(),
+  ext_agreed_terms: z.boolean().optional(),
+  ext_groups: z.boolean().optional(),
+  ext_groups_extended: z.boolean().optional(),
+  ext_is_admin: z.boolean().optional(),
+  ext_is_suspended: z.boolean().optional(),
+  ext_profile: z.boolean().optional(),
+  handle_login_from_social: z.boolean().optional(),
 });
 
 // terraform's auth0 provider serializes unset connection-options fields as
@@ -298,6 +332,10 @@ export const connectionInsertSchema = z.object({
   show_as_button: z.boolean().optional(),
   metadata: z.record(z.string(), z.any()).optional(),
   is_system: z.boolean().optional(),
+  // Response only, `google-apps` connections: the link an administrator of
+  // the customer's Google Workspace opens to grant access to the directory.
+  // Ignored on write.
+  provisioning_ticket_url: z.string().optional(),
   ...configInheritanceShape,
 });
 export type ConnectionInsert = z.infer<typeof connectionInsertSchema>;

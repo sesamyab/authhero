@@ -30,6 +30,10 @@ import {
 } from "./helpers/action-users";
 import { preUserSignupHook } from "./validate-signup";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
+import {
+  SYNCED_USER_MUST_BE_PRIMARY,
+  isDirectoryProvisioned,
+} from "../helpers/directory-sync/provisioned-user";
 import { withNormalizedEmail } from "../utils/email";
 import { SignupValidationError } from "../errors/signup-validation-error";
 import { getExecutorData } from "../helpers/request-data";
@@ -308,8 +312,23 @@ export function createUserHooks(
     // commit transaction. Per-client `user_linking_mode` overrides the
     // service-level `userLinkingMode`. With "off", linking only happens via
     // the `account-linking` template hook below.
+    const synced = await isDirectoryProvisioned(data, tenant_id, user);
+    if (synced && user.linked_to) {
+      logMessage(ctx, tenant_id, {
+        type: LogTypes.FAILED_HOOK,
+        description: `${SYNCED_USER_MUST_BE_PRIMARY}: ${user.user_id} was not linked to ${user.linked_to}`,
+        userId: user.user_id,
+        details: {
+          trigger_id: "pre-user-registration",
+          reason: "directory_synced",
+          primary_user_id: user.linked_to,
+        },
+      });
+      delete user.linked_to;
+    }
     const resolveEmailLinkedPrimary =
       !hookLinkFellBack &&
+      !synced &&
       (await builtInUserLinkingEnabled(ctx, tenant_id, ctx.var.client_id));
 
     // Build the post-user-registration outbox event up front (with a fixed id)

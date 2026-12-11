@@ -20,6 +20,11 @@ import { JSONHTTPException } from "../errors/json-http-exception";
 import { logMessage } from "./logging";
 import { normalizeEmail } from "../utils/email";
 import {
+  IdentityConflictError,
+  findFederatedUser,
+  rememberFederatedUser,
+} from "./provisioning/identity";
+import {
   DatabaseConnectionScope,
   compareByConnectionScope,
   isUserInConnectionScope,
@@ -964,6 +969,12 @@ interface GetOrCreateUserByProviderParams {
    */
   emailUntrusted?: boolean;
   userId?: string;
+  /**
+   * The identity provider's stable id of the user, when the user id is built
+   * from something that can change. The user is found by this id first, and
+   * a user id that belongs to another external id is refused.
+   */
+  externalIdentity?: { connection_id: string; external_id: string };
   profileData?: Record<string, unknown>;
   ip?: string;
   isSocial: boolean;
@@ -994,6 +1005,7 @@ export async function getOrCreateUserByProvider(
     selfService,
     matchByIdentifier = true,
     emailUntrusted = false,
+    externalIdentity,
   } = params;
 
   // Normalized once, before the lookup, because this function both reads and
@@ -1064,7 +1076,33 @@ export async function getOrCreateUserByProvider(
       : undefined;
   const isOwnConnection = (user: User | null): user is User =>
     !!user && (!withinConnection || user.connection === connection);
+  const federated =
+    externalIdentity && expectedUserId
+      ? {
+          tenant_id: client.tenant.id,
+          connection: { id: externalIdentity.connection_id, name: connection },
+          external_id: externalIdentity.external_id,
+          user_id: expectedUserId,
+        }
+      : undefined;
   const findExistingIdentity = async (): Promise<User | null> => {
+    if (federated) {
+      try {
+        return await findFederatedUser(ctx.env.data, federated);
+      } catch (err) {
+        if (!(err instanceof IdentityConflictError)) throw err;
+        logMessage(ctx, client.tenant.id, {
+          type: LogTypes.FAILED_LOGIN,
+          description: err.message,
+          connection,
+        });
+        throw new JSONHTTPException(400, {
+          error: "access_denied",
+          error_description: "This account cannot be used to sign in",
+          message: "This account cannot be used to sign in",
+        });
+      }
+    }
     if (expectedUserId) {
       const byId = await ctx.env.data.users.get(
         client.tenant.id,
@@ -1194,6 +1232,15 @@ export async function getOrCreateUserByProvider(
     }
 
     ctx.set("user_id", user.user_id);
+  }
+
+  if (federated) {
+    await rememberFederatedUser(
+      ctx.env.data,
+      federated,
+      // `create` returns the primary when the new user was linked.
+      identity?.user_id ?? federated.user_id,
+    );
   }
 
   const syncRootAttributes = effectiveMode === "on_each_login";

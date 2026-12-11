@@ -19,6 +19,7 @@ import { accountRoutes } from "./account";
 import { registerRoutes } from "./register";
 import { connectStartRoutes } from "./connect-start";
 import { avatarRoutes } from "./avatars";
+import { googleAppsSetupRoutes } from "./google-apps-setup";
 import { composeAuthData } from "../../helpers/compose-auth-data";
 import { createInMemoryCache } from "../../adapters/cache/in-memory";
 import { applyConfigMiddleware } from "../../middlewares/apply-config";
@@ -163,6 +164,7 @@ export default function create(config: AuthHeroConfig) {
     .route("/connect/start", connectStartRoutes)
     .route("/callback", callbackRoutes)
     .route("/login/callback", loginCallbackRoutes)
+    .route("/p/google-apps", googleAppsSetupRoutes)
     .route("/avatars", avatarRoutes);
 
   oauthApp.doc("/spec", {

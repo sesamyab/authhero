@@ -21,6 +21,7 @@ import {
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { BUILTIN_STRATEGIES } from "../../../strategies";
+import { getHrdDomains } from "../../../helpers/hrd";
 import { detectEmbeddedBrowser } from "../../../utils/embedded-browser";
 
 export function isFormConnection(connection: Connection): boolean {
@@ -38,7 +39,7 @@ export function isShownAsButton(
   if (connection.show_as_button === false) return false;
   if (
     options.hideHrdConnections !== false &&
-    connection.options?.domain_aliases?.length &&
+    getHrdDomains(connection).length > 0 &&
     connection.show_as_button !== true
   ) {
     return false;

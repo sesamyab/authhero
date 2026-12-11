@@ -97,6 +97,12 @@ async function mapConnectionOptions(
   if (typeof next.twilio_token === "string") {
     next.twilio_token = await transform(next.twilio_token);
   }
+  if (typeof next.admin_access_token === "string") {
+    next.admin_access_token = await transform(next.admin_access_token);
+  }
+  if (typeof next.admin_refresh_token === "string") {
+    next.admin_refresh_token = await transform(next.admin_refresh_token);
+  }
   if (
     next.configuration &&
     typeof next.configuration.client_secret === "string"

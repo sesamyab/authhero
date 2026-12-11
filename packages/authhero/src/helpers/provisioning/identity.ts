@@ -1,0 +1,111 @@
+import {
+  DataAdapters,
+  ScimExternalId,
+  User,
+} from "@authhero/adapter-interfaces";
+
+/**
+ * The computed user id is already taken by somebody else: another external
+ * identity, or a user of another connection.
+ */
+export class IdentityConflictError extends Error {
+  constructor(userId: string) {
+    super(
+      `The user id ${userId} belongs to another person in the directory. Remove that user to let this one in.`,
+    );
+    this.name = "IdentityConflictError";
+  }
+}
+
+export interface FederatedIdentity {
+  tenant_id: string;
+  connection: { id: string; name: string };
+  /** The stable id the identity provider has for the user. */
+  external_id: string;
+  /** The user id a new user with this identity gets. */
+  user_id: string;
+}
+
+/**
+ * The AuthHero user of an external identity whose computed user id can change
+ * (it is built from the email by default, and emails get renamed and reused):
+ *
+ * 1. the user the external id is mapped to;
+ * 2. the user with the computed id, unless that one is mapped to another
+ *    external id. This adopts users from before the mapping, e.g. migrated
+ *    ones.
+ *
+ * Null when the identity has no user yet. Throws {@link IdentityConflictError}
+ * when a user would otherwise be handed to another person. Mappings of users
+ * that no longer exist are removed on the way.
+ */
+export async function findFederatedUser(
+  data: Pick<DataAdapters, "users" | "scimExternalIds">,
+  identity: FederatedIdentity,
+): Promise<User | null> {
+  const { tenant_id, connection, external_id, user_id } = identity;
+  const { scimExternalIds } = data;
+
+  const mapping = await scimExternalIds?.getByExternalId(
+    tenant_id,
+    connection.id,
+    external_id,
+  );
+  if (mapping) {
+    const mapped = await data.users.get(tenant_id, mapping.user_id);
+    if (mapped) return mapped;
+    await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
+  }
+
+  const user = await data.users.get(tenant_id, user_id);
+  const claimed = await scimExternalIds?.getByUserId(
+    tenant_id,
+    connection.id,
+    user_id,
+  );
+  if (!user) {
+    if (claimed) {
+      await scimExternalIds?.remove(tenant_id, connection.id, user_id);
+    }
+    return null;
+  }
+  if (
+    user.connection !== connection.name ||
+    (claimed && claimed.external_id !== external_id)
+  ) {
+    throw new IdentityConflictError(user_id);
+  }
+  return user;
+}
+
+/** Map the external id to the user, once. */
+export async function rememberFederatedUser(
+  data: Pick<DataAdapters, "scimExternalIds">,
+  identity: Omit<FederatedIdentity, "user_id">,
+  user_id: string,
+  status?: ScimExternalId["status"],
+): Promise<void> {
+  const { scimExternalIds } = data;
+  if (!scimExternalIds) return;
+  const { tenant_id, connection, external_id } = identity;
+  const mapped = async () =>
+    (
+      await scimExternalIds.getByExternalId(
+        tenant_id,
+        connection.id,
+        external_id,
+      )
+    )?.user_id === user_id;
+  if (await mapped()) return;
+  try {
+    await scimExternalIds.create(tenant_id, {
+      connection_id: connection.id,
+      external_id,
+      user_id,
+      ...(status ? { status } : {}),
+    });
+  } catch (err) {
+    // A sign-in and a sync can do this at the same time.
+    if (!(await mapped())) throw err;
+  }
+}

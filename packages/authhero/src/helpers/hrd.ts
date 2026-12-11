@@ -1,5 +1,23 @@
-import { type Connection } from "@authhero/adapter-interfaces";
+import { Strategy, type Connection } from "@authhero/adapter-interfaces";
 import { BUILTIN_STRATEGIES, type StrategyHandler } from "../strategies";
+
+/**
+ * The email domains that home realm discovery routes to a connection. A Google
+ * Workspace connection is tied to its domains, so those count too.
+ */
+export function getHrdDomains(
+  connection: Pick<Connection, "strategy" | "options">,
+): string[] {
+  const { options } = connection;
+  return [
+    ...(options?.domain_aliases ?? []),
+    ...(connection.strategy === Strategy.GOOGLE_APPS
+      ? [options?.domain, options?.tenant_domain]
+      : []),
+  ]
+    .map((domain) => domain?.trim().toLowerCase())
+    .filter((domain): domain is string => !!domain);
+}
 
 export function findHrdConnection(
   email: string,
@@ -21,9 +39,7 @@ export function findHrdConnection(
       c.strategy in BUILTIN_STRATEGIES ||
       (envStrategies !== undefined && c.strategy in envStrategies);
     if (!isRegistered) return false;
-    const aliases = c.options?.domain_aliases;
-    if (!aliases?.length) return false;
-    return aliases.some((d) => d.trim().toLowerCase() === domain);
+    return getHrdDomains(c).includes(domain);
   });
 
   // If multiple connections claim the same domain, treat as ambiguous and

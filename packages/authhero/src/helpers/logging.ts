@@ -47,6 +47,8 @@ const SENSITIVE_FIELDS = new Set([
   "aws_secret_access_key",
   "awsSecretAccessKey",
   "session_transfer_token",
+  "admin_access_token",
+  "admin_refresh_token",
 ]);
 
 /**

@@ -15,9 +15,11 @@ import { logMessage } from "../../helpers/logging";
 import { JSONHTTPException } from "../../errors/json-http-exception";
 
 import { getEnrichedClient } from "../../helpers/client";
+import { isDirectorySetupState } from "../../helpers/directory-sync/google-setup";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { resolveLoginSessionTenant } from "../../helpers/login-session-tenant";
 import { getIssuer } from "../../variables";
+import { googleAppsSetupCallback } from "./google-apps-setup";
 import { SamlResponseError } from "@authhero/saml/core";
 
 function redirectToErrorPage(
@@ -182,6 +184,10 @@ async function handleCallback(
   },
 ) {
   const { state, code, error, error_description, error_code } = params;
+
+  if (isDirectorySetupState(state)) {
+    return googleAppsSetupCallback(ctx, { state, code, error });
+  }
 
   if (error) {
     return returnError(ctx, state, error, error_description, error_code);

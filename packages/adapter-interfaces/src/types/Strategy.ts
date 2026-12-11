@@ -3,6 +3,8 @@ export const Strategy = {
   SMS: "sms",
   USERNAME_PASSWORD: "Username-Password-Authentication",
   GOOGLE_OAUTH2: "google-oauth2",
+  /** Google Workspace enterprise connection, Auth0's name for it. */
+  GOOGLE_APPS: "google-apps",
   APPLE: "apple",
   FACEBOOK: "facebook",
   GITHUB: "github",
