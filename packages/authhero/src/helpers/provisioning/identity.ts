@@ -11,7 +11,7 @@ import {
 export class IdentityConflictError extends Error {
   constructor(userId: string) {
     super(
-      `The user id ${userId} belongs to another person in the directory. Remove that user to let this one in.`,
+      `The user id ${userId} belongs to another person in the directory or to another connection. Remove that user to let this one in.`,
     );
     this.name = "IdentityConflictError";
   }

@@ -1085,22 +1085,26 @@ export async function getOrCreateUserByProvider(
           user_id: expectedUserId,
         }
       : undefined;
+  const refuseLogin = (description: string) => {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_LOGIN,
+      description,
+      connection,
+      strategy: provider,
+    });
+    return new JSONHTTPException(400, {
+      error: "access_denied",
+      error_description:
+        "You cannot sign in with this account. Contact the administrator.",
+    });
+  };
   const findExistingIdentity = async (): Promise<User | null> => {
     if (federated) {
       try {
         return await findFederatedUser(ctx.env.data, federated);
       } catch (err) {
         if (!(err instanceof IdentityConflictError)) throw err;
-        logMessage(ctx, client.tenant.id, {
-          type: LogTypes.FAILED_LOGIN,
-          description: err.message,
-          connection,
-        });
-        throw new JSONHTTPException(400, {
-          error: "access_denied",
-          error_description: "This account cannot be used to sign in",
-          message: "This account cannot be used to sign in",
-        });
+        throw refuseLogin(err.message);
       }
     }
     if (expectedUserId) {
@@ -1188,7 +1192,8 @@ export async function getOrCreateUserByProvider(
       }
       identity = await findExistingIdentity();
       if (!identity) {
-        if (withinConnection || exactIdOnly) {
+        // google-apps users (`federated`) are only matched in their connection.
+        if (withinConnection || exactIdOnly || federated) {
           // The id, email or username is taken by a user of another
           // connection, which this login does not sign in to. Answer like
           // other refused logins (back to the login page) rather than with a

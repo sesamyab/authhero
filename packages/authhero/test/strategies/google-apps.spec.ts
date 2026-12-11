@@ -171,6 +171,56 @@ describe("google-apps connections", () => {
       expect(await listUsers(server, "provider:google-apps")).toHaveLength(1);
     });
 
+    it.each([
+      ["email as the user id", {}, "google-apps|anna@acme.example"],
+      [
+        "the Google id as the user id",
+        { map_user_id_to_id: true },
+        "google-apps|9009",
+      ],
+      [
+        "the same Google id as the user id",
+        { map_user_id_to_id: true },
+        "google-apps|1001",
+      ],
+    ])(
+      "never signs in as a user of another connection, with %s",
+      async (_name, options, user_id) => {
+        const server = await setup(options);
+        await server.env.data.connections.create(TENANT, {
+          id: "con_other",
+          name: "other",
+          strategy: "google-apps",
+          options: { ...OPTIONS, ...options },
+        });
+        const theirs = await server.env.data.users.create(TENANT, {
+          user_id,
+          email: "anna@acme.example",
+          email_verified: true,
+          name: "Theirs",
+          provider: "google-apps",
+          connection: "other",
+          is_social: false,
+        });
+
+        const location = await signIn(server, {});
+        expect(location.searchParams.get("error")).toBe("access_denied");
+        expect(await listUsers(server, "provider:google-apps")).toHaveLength(1);
+        expect(await server.env.data.users.get(TENANT, user_id)).toMatchObject({
+          name: "Theirs",
+          connection: "other",
+          login_count: theirs.login_count,
+        });
+        expect(
+          await server.env.data.scimExternalIds?.getByExternalId(
+            TENANT,
+            CONNECTION,
+            "1001",
+          ),
+        ).toBeNull();
+      },
+    );
+
     it("adopts a migrated user without a stored Google id", async () => {
       const server = await setup();
       await server.env.data.users.create(TENANT, {

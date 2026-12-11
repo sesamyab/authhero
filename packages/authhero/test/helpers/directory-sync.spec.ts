@@ -401,6 +401,78 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toMatchObject({ blocked: false });
     });
 
+    it.each([
+      ["email as the user id", {}, userId("anna")],
+      [
+        "the Google id as the user id",
+        { map_user_id_to_id: true },
+        "google-apps|9",
+      ],
+      [
+        "the same Google id as the user id",
+        { map_user_id_to_id: true },
+        "google-apps|1",
+      ],
+    ])(
+      "never touches users of another connection, with %s",
+      async (_name, options, user_id) => {
+        const server = await setup({}, options);
+        await server.env.data.connections.create(TENANT, {
+          id: "con_other",
+          name: "other",
+          strategy: "google-apps",
+          options: { domain: "acme.example" },
+        });
+        await server.env.data.users.create(TENANT, {
+          user_id,
+          email: "anna@acme.example",
+          email_verified: true,
+          name: "Theirs",
+          provider: "google-apps",
+          connection: "other",
+          is_social: false,
+        });
+        const before = await server.env.data.users.get(TENANT, user_id);
+        // The other connection knows the same person.
+        await server.env.data.scimExternalIds?.create(TENANT, {
+          connection_id: "con_other",
+          external_id: "1",
+          user_id,
+        });
+
+        // Present, then suspended, then deleted.
+        google.users = [person("1", "anna"), person("2", "bo")];
+        const result = await sync(server);
+        expect(result.last_synchronization_status).toBe("failed");
+        google.users = [person("1", "anna", { suspended: true })];
+        await sync(server);
+        google.users = [person("2", "bo")];
+        google.deletedUsers = [person("1", "anna")];
+        await sync(server);
+
+        expect(await server.env.data.users.get(TENANT, user_id)).toEqual(
+          before,
+        );
+        expect(
+          await server.env.data.scimExternalIds?.getByExternalId(
+            TENANT,
+            CONNECTION,
+            "1",
+          ),
+        ).toBeNull();
+        const everybody = await server.env.data.users.list(TENANT, {
+          page: 0,
+          per_page: 10,
+          include_totals: false,
+          q: "provider:google-apps",
+        });
+        expect(everybody.users.map((it) => it.connection).sort()).toEqual([
+          "acme",
+          "other",
+        ]);
+      },
+    );
+
     it("reports a user who is a secondary account, and still blocks them", async () => {
       google.users = [person("1", "anna", { suspended: true })];
       const server = await setup();
