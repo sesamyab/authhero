@@ -6,11 +6,13 @@ import {
   ListResourceServersResponse,
   ListParams,
   resourceServerSchema,
+  UpdateResourceServerOptions,
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { resourceServerKeys } from "../keys";
 import {
   getItem,
+  isConditionFailure,
   putItem,
   deleteItem,
   queryWithPagination,
@@ -141,6 +143,7 @@ export function createResourceServersAdapter(
       tenantId: string,
       id: string,
       resourceServer: Partial<ResourceServerInsert>,
+      options?: UpdateResourceServerOptions,
     ): Promise<boolean> {
       const updates: Record<string, unknown> = {
         ...resourceServer,
@@ -161,12 +164,21 @@ export function createResourceServersAdapter(
       // Remove id from updates
       delete updates.id;
 
-      return updateItem(
-        ctx,
-        resourceServerKeys.pk(tenantId),
-        resourceServerKeys.sk(id),
-        updates,
-      );
+      const pk = resourceServerKeys.pk(tenantId);
+      const sk = resourceServerKeys.sk(id);
+      if (!options?.expected_updated_at) {
+        return updateItem(ctx, pk, sk, updates);
+      }
+      try {
+        return await updateItem(ctx, pk, sk, updates, {
+          expression: "#updated_at = :expected_updated_at",
+          names: { "#updated_at": "updated_at" },
+          values: { ":expected_updated_at": options.expected_updated_at },
+        });
+      } catch (error) {
+        if (isConditionFailure(error)) return false;
+        throw error;
+      }
     },
 
     async remove(tenantId: string, id: string): Promise<boolean> {

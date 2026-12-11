@@ -16,13 +16,14 @@ import {
   type TenantMemberRequestsAdapter,
 } from "@authhero/adapter-interfaces";
 import type { DynamoDBContext } from "../types";
-import { removeNullProperties, stripDynamoDBFields } from "../utils";
+import {
+  isConditionFailure,
+  removeNullProperties,
+  stripDynamoDBFields,
+} from "../utils";
 
 /** How long a finished request stays before DynamoDB TTL removes it. */
 const FINISHED_RETENTION_SECONDS = 90 * 24 * 60 * 60;
-
-const isConditionFailure = (error: unknown) =>
-  error instanceof Error && error.name === "ConditionalCheckFailedException";
 
 export function createTenantMemberRequestsAdapter(
   ctx: DynamoDBContext,

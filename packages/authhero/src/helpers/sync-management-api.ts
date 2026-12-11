@@ -42,6 +42,7 @@ export const SENSITIVE_MANAGEMENT_SCOPES: readonly string[] = [
 
 const PAGE_SIZE = 100;
 const PERMISSIONS_PAGE_SIZE = 1000;
+const MAX_WRITE_ATTEMPTS = 5;
 
 export interface SyncManagementApiOptions {
   /** The tenant whose Management API is synced, usually the control plane. */
@@ -161,6 +162,14 @@ async function heldManagementScopes(
   }
 }
 
+function managementPermissions(roleId: string, scopes: readonly string[]) {
+  return scopes.map((scope) => ({
+    role_id: roleId,
+    resource_server_identifier: MANAGEMENT_API_AUDIENCE,
+    permission_name: scope,
+  }));
+}
+
 async function assignScopes(
   adapters: DataAdapters,
   tenantId: string,
@@ -171,11 +180,7 @@ async function assignScopes(
   const assigned = await adapters.rolePermissions.assign(
     tenantId,
     roleId,
-    scopes.map((scope) => ({
-      role_id: roleId,
-      resource_server_identifier: MANAGEMENT_API_AUDIENCE,
-      permission_name: scope,
-    })),
+    managementPermissions(roleId, scopes),
   );
   if (!assigned) {
     throw new Error(
@@ -219,10 +224,32 @@ export async function getOrCreateAdminRole(
   // not complete it. This way there is no role yet, and a retry starts over.
   const id = nanoid();
   const scopes = MANAGEMENT_API_SCOPES.map((scope) => scope.value);
-  await assignScopes(adapters, tenantId, id, scopes);
-  const role = await adapters.roles.create(tenantId, { id, name, description });
-  // For an adapter that does not take the id. Writes nothing otherwise.
-  await ensureRoleManagementScopes(adapters, tenantId, role.id, scopes);
+  const dropGrant = () =>
+    adapters.rolePermissions.remove(
+      tenantId,
+      id,
+      managementPermissions(id, scopes),
+    );
+
+  let role: Role;
+  try {
+    await assignScopes(adapters, tenantId, id, scopes);
+    role = await adapters.roles.create(tenantId, { id, name, description });
+  } catch (error) {
+    try {
+      // An insert can report an error and still have stored the role.
+      if (!(await adapters.roles.get(tenantId, id))) await dropGrant();
+    } catch {
+      // Permissions of a role that does not exist give nobody access, so the
+      // first error is the one to report.
+    }
+    throw error;
+  }
+  if (role.id !== id) {
+    // An adapter that picked its own id: move the permissions over.
+    await assignScopes(adapters, tenantId, role.id, scopes);
+    await dropGrant();
+  }
   return { role, created: true };
 }
 
@@ -232,28 +259,30 @@ function undefinedScopes(server: ResourceServer) {
 }
 
 /**
- * Adds every scope the resource server lacks. Adapters replace the whole list,
- * so it is read again right before the write: granting the role takes a while,
- * and what was added in the meantime must not be lost. Two syncs at the same
- * time add the same scopes, so it does not matter which one writes last.
+ * Adds every scope the resource server lacks. An update replaces the whole
+ * list, so it is read again here (granting the role takes a while) and written
+ * only if nobody changed the resource server in between.
  */
 async function addMissingScopes(
   adapters: DataAdapters,
   tenantId: string,
 ): Promise<void> {
-  const server = await findManagementApi(adapters, tenantId);
-  const missing = server ? undefinedScopes(server) : [];
-  if (server && !missing.length) return;
-  const updated =
-    server?.id &&
-    (await adapters.resourceServers.update(tenantId, server.id, {
-      scopes: [...(server.scopes ?? []), ...missing],
-    }));
-  if (!updated) {
-    throw new Error(
-      `Could not update the Management API resource server of tenant "${tenantId}"`,
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+    const server = await findManagementApi(adapters, tenantId);
+    if (!server?.id) break;
+    const missing = undefinedScopes(server);
+    if (!missing.length) return;
+    const updated = await adapters.resourceServers.update(
+      tenantId,
+      server.id,
+      { scopes: [...(server.scopes ?? []), ...missing] },
+      { expected_updated_at: server.updated_at },
     );
+    if (updated) return;
   }
+  throw new Error(
+    `Could not update the Management API resource server of tenant "${tenantId}"`,
+  );
 }
 
 /**

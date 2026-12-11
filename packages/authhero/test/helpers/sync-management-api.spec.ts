@@ -263,19 +263,47 @@ describe.each([
     );
   });
 
-  it("gives the same result when two syncs overlap", async () => {
-    // The second one starts from what the first one read, and writes last.
-    const stale = await data.resourceServers.list(TENANT, { per_page: 500 });
-    const overlapping: DataAdapters = {
+  it("keeps an edit made between its last read and its write", async () => {
+    let edits = 0;
+    const racing: DataAdapters = {
       ...data,
-      resourceServers: { ...data.resourceServers, list: async () => stale },
+      resourceServers: {
+        ...data.resourceServers,
+        update: async (tenantId, id, params, options) => {
+          if (edits++ === 0) {
+            const { scopes } = await server();
+            await data.resourceServers.update(tenantId, id, {
+              scopes: [
+                ...scopes!,
+                { value: "custom:scope", description: "Mine" },
+              ],
+            });
+          }
+          return data.resourceServers.update(tenantId, id, params, options);
+        },
+      },
     };
-    await syncManagementApi(data, { tenantId: TENANT });
-    const after = { defined: await definedScopes(), held: await held() };
-    await syncManagementApi(overlapping, { tenantId: TENANT });
+    await syncManagementApi(racing, { tenantId: TENANT });
 
-    expect(sorted(await definedScopes())).toEqual(sorted(after.defined));
-    expect(sorted(await held())).toEqual(sorted(after.held));
+    expect(edits).toBe(2);
+    expect(sorted(await definedScopes())).toEqual(
+      sorted([...ALL, "custom:scope"]),
+    );
+  });
+
+  it("updates a resource server only while it has the expected updated_at", async () => {
+    const { id, updated_at } = await server();
+    const update = (expected_updated_at?: string) =>
+      data.resourceServers.update(
+        TENANT,
+        id!,
+        { name: "Renamed" },
+        { expected_updated_at },
+      );
+    expect(await update("2000-01-01T00:00:00.000Z")).toBe(false);
+    expect((await server()).name).not.toBe("Renamed");
+    expect(await update(updated_at)).toBe(true);
+    expect((await server()).name).toBe("Renamed");
   });
 
   it("reports permissions the role already held but that only now take effect", async () => {
@@ -339,11 +367,13 @@ describe.each([
   it("leaves no admin role behind when its first grant fails, so a retry completes it", async () => {
     await data.roles.remove(TENANT, (await adminRole()).id);
     const details = { name: "Tenant Admin", description: "Admins" };
+    let given: string | undefined;
     const failing: DataAdapters = {
       ...data,
       rolePermissions: {
         ...data.rolePermissions,
         assign: async (tenantId, roleId, scopes) => {
+          given = roleId;
           await data.rolePermissions.assign(
             tenantId,
             roleId,
@@ -357,6 +387,8 @@ describe.each([
       getOrCreateAdminRole(failing, TENANT, details),
     ).rejects.toThrow(/role/);
     expect(await adminRole()).toBeUndefined();
+    expect(given).toBeDefined();
+    expect(await data.rolePermissions.list(TENANT, given!)).toEqual([]);
 
     const retried = await getOrCreateAdminRole(data, TENANT, details);
     expect(retried.created).toBe(true);
@@ -371,12 +403,15 @@ describe.each([
 
   it("grants the scopes to a new admin role when the adapter picks its own id", async () => {
     await data.roles.remove(TENANT, (await adminRole()).id);
+    let given: string | undefined;
     const ownIds: DataAdapters = {
       ...data,
       roles: {
         ...data.roles,
-        create: (tenantId, { id: _, ...role }) =>
-          data.roles.create(tenantId, role),
+        create: (tenantId, { id, ...role }) => {
+          given = id;
+          return data.roles.create(tenantId, role);
+        },
       },
     };
     await getOrCreateAdminRole(ownIds, TENANT, {
@@ -384,6 +419,8 @@ describe.each([
       description: "Admins",
     });
     expect(sorted(await held())).toEqual(sorted(ALL));
+    expect(given).toBeDefined();
+    expect(await data.rolePermissions.list(TENANT, given!)).toEqual([]);
   });
 
   it("does not update the resource server when the grant fails", async () => {

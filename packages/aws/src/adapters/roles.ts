@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception";
 import { nanoid } from "nanoid";
 import {
   RolesAdapter,
@@ -11,6 +12,7 @@ import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { roleKeys } from "../keys";
 import {
   getItem,
+  isConditionFailure,
   putItem,
   deleteItem,
   queryWithPagination,
@@ -59,7 +61,16 @@ export function createRolesAdapter(ctx: DynamoDBContext): RolesAdapter {
         updated_at: now,
       };
 
-      await putItem(ctx, item);
+      try {
+        await putItem(ctx, item, {
+          conditionExpression: "attribute_not_exists(PK)",
+        });
+      } catch (error) {
+        if (isConditionFailure(error)) {
+          throw new HTTPException(409, { message: "Role already exists" });
+        }
+        throw error;
+      }
 
       return toRole(item);
     },

@@ -224,6 +224,7 @@ function wrapEntityAdapter<
       tenantId: string,
       id: string,
       data: TUpdate,
+      ...rest: unknown[]
     ): Promise<TEntity | boolean> => {
       let processedData = data;
 
@@ -233,7 +234,9 @@ function wrapEntityAdapter<
       }
 
       // Perform the actual update
-      const result = await adapter.update(tenantId, id, processedData);
+      const result = await (
+        adapter.update as (...args: unknown[]) => Promise<TEntity | boolean>
+      )(tenantId, id, processedData, ...rest);
 
       // Call afterUpdate hook - need to fetch the entity if update returns boolean
       if (hooks.afterUpdate) {

@@ -141,8 +141,13 @@ export function addBundleWritePurge(
     },
     resourceServers: {
       ...data.resourceServers,
-      update: async (tenantId, id, params) => {
-        const result = await data.resourceServers.update(tenantId, id, params);
+      update: async (tenantId, id, params, options) => {
+        const result = await data.resourceServers.update(
+          tenantId,
+          id,
+          params,
+          options,
+        );
         await purgeTenant(tenantId);
         return result;
       },

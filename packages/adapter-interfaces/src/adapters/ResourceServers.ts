@@ -6,6 +6,15 @@ export interface ListResourceServersResponse extends Totals {
   resource_servers: ResourceServer[];
 }
 
+export interface UpdateResourceServerOptions {
+  /**
+   * Write only when the stored row still has this `updated_at`, and return
+   * `false` otherwise. For a change that is based on what was read, such as
+   * adding to `scopes`, which an update replaces as a whole.
+   */
+  expected_updated_at?: string;
+}
+
 export interface ResourceServersAdapter {
   create(
     tenant_id: string,
@@ -21,6 +30,7 @@ export interface ResourceServersAdapter {
     tenant_id: string,
     id: string,
     resourceServer: Partial<ResourceServerInsert>,
+    options?: UpdateResourceServerOptions,
   ): Promise<boolean>;
   remove(tenant_id: string, id: string): Promise<boolean>;
 }
