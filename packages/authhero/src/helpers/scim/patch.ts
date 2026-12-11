@@ -40,8 +40,44 @@ interface PathSegmentFiltered {
   // read from `rest[0]` in applyToTarget rather than stored here.
 }
 
-function parsePath(path: string): (PathSegmentPlain | PathSegmentFiltered)[] {
+const CORE_USER_URN = "urn:ietf:params:scim:schemas:core:2.0:User";
+const EXTENSION_URNS = [
+  "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
+];
+
+/**
+ * Split a schema URN off a fully qualified path (RFC 7644 §3.10). The URN
+ * contains dots ("2.0"), so it has to come off before the path is split on
+ * them. The core schema prefix is dropped; an extension URN becomes the first
+ * segment, matching how the extension sits in the resource as a nested object.
+ */
+function splitSchemaUrn(path: string): { urn?: string; rest: string } {
+  const lower = path.toLowerCase();
+  if (lower.startsWith(`${CORE_USER_URN.toLowerCase()}:`)) {
+    return { rest: path.slice(CORE_USER_URN.length + 1) };
+  }
+  for (const urn of EXTENSION_URNS) {
+    if (lower === urn.toLowerCase()) return { urn, rest: "" };
+    if (lower.startsWith(`${urn.toLowerCase()}:`)) {
+      return { urn, rest: path.slice(urn.length + 1) };
+    }
+  }
+  return { rest: path };
+}
+
+function isSchemaQualified(key: string): boolean {
+  const lower = key.toLowerCase();
+  return [CORE_USER_URN, ...EXTENSION_URNS].some((urn) =>
+    lower.startsWith(`${urn.toLowerCase()}:`),
+  );
+}
+
+function parsePath(
+  fullPath: string,
+): (PathSegmentPlain | PathSegmentFiltered)[] {
   const segments: (PathSegmentPlain | PathSegmentFiltered)[] = [];
+  const { urn, rest: path } = splitSchemaUrn(fullPath);
+  if (urn) segments.push({ kind: "plain", key: urn });
   // Split on dots that are not inside [...].
   const parts: string[] = [];
   let depth = 0;
@@ -169,6 +205,12 @@ export function applyScimPatch(
         );
       }
       for (const [k, v] of Object.entries(rawOp.value)) {
+        // `{"urn:…:enterprise:2.0:User:department": "…"}` addresses one
+        // attribute rather than naming a top-level key.
+        if (isSchemaQualified(k)) {
+          applyToTarget(result, parsePath(k), op, v);
+          continue;
+        }
         if (isObject(v) && isObject(result[k])) {
           result[k] = { ...(result[k] as Json), ...v };
         } else {

@@ -1,5 +1,12 @@
 import { User } from "@authhero/adapter-interfaces";
 import { ScimFilterValue } from "./filter";
+import {
+  CompiledScimMapping,
+  mappedFilterAttributes,
+  mappedSchemas,
+  mappedUserAttributes,
+  scimBoolean,
+} from "./mapping";
 
 export const SCIM_USER_SCHEMA_URN =
   "urn:ietf:params:scim:schemas:core:2.0:User";
@@ -25,6 +32,8 @@ export interface ScimUserResource {
     lastModified?: string;
     location: string;
   };
+  /** Attributes a custom mapping adds, e.g. the enterprise extension. */
+  [attribute: string]: unknown;
 }
 
 /**
@@ -58,7 +67,24 @@ export function userToScimResource(
   user: User,
   externalId: string | undefined,
   location: string,
+  mapping?: CompiledScimMapping | null,
 ): ScimUserResource {
+  if (mapping) {
+    const attributes = mappedUserAttributes(mapping, user, externalId);
+    return {
+      ...attributes,
+      schemas: mappedSchemas(attributes),
+      id: user.user_id,
+      active: !user.blocked,
+      meta: {
+        resourceType: "User",
+        created: user.created_at,
+        lastModified: user.updated_at,
+        location,
+      },
+    };
+  }
+
   const emails: ScimEmail[] | undefined = user.email
     ? [{ value: user.email, primary: true, type: "work" }]
     : undefined;
@@ -104,7 +130,7 @@ export function scimResourceToUserFields(resource: {
   name?: { givenName?: string; familyName?: string };
   displayName?: string;
   emails?: ScimEmail[];
-  active?: boolean;
+  active?: unknown;
 }): MappedUserFields {
   const userName = resource.userName;
   const isEmailUserName = !!userName && userName.includes("@");
@@ -119,7 +145,9 @@ export function scimResourceToUserFields(resource: {
   if (resource.name?.familyName !== undefined)
     fields.family_name = resource.name.familyName;
   if (resource.displayName !== undefined) fields.name = resource.displayName;
-  if (resource.active !== undefined) fields.blocked = !resource.active;
+  // Some IdPs send `"False"` as a string; `!"False"` would unblock the user.
+  const active = scimBoolean(resource.active);
+  if (active !== undefined) fields.blocked = !active;
   if (resource.externalId !== undefined)
     fields.externalId = resource.externalId;
   return fields;
@@ -132,7 +160,14 @@ export function scimResourceToUserFields(resource: {
 export function userToFilterAttributes(
   user: User,
   externalId: string | undefined,
+  mapping?: CompiledScimMapping | null,
 ): Record<string, ScimFilterValue | undefined> {
+  if (mapping) {
+    return mappedFilterAttributes(
+      mapping,
+      mappedUserAttributes(mapping, user, externalId),
+    );
+  }
   return {
     userName: user.email ?? user.username,
     externalId,
