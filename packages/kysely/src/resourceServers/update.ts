@@ -3,7 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import {
   isUniqueViolation,
   ResourceServer,
-  UpdateResourceServerOptions,
 } from "@authhero/adapter-interfaces";
 import { Database, sqlResourceServerSchema } from "../db";
 import { z } from "@hono/zod-openapi";
@@ -17,7 +16,6 @@ export function update(db: Kysely<Database>) {
     tenant_id: string,
     id: string,
     params: Partial<ResourceServer>,
-    updateOptions?: UpdateResourceServerOptions,
   ): Promise<boolean> => {
     const {
       verificationKey,
@@ -83,19 +81,12 @@ export function update(db: Kysely<Database>) {
 
     let result: UpdateResult;
     try {
-      let query = db
+      result = await db
         .updateTable("resource_servers")
         .set(updates)
         .where("tenant_id", "=", tenant_id)
-        .where("id", "=", id);
-      if (updateOptions?.expected_updated_at) {
-        query = query.where(
-          "updated_at",
-          "=",
-          updateOptions.expected_updated_at,
-        );
-      }
-      result = await query.executeTakeFirst();
+        .where("id", "=", id)
+        .executeTakeFirst();
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new HTTPException(409, {

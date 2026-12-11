@@ -263,47 +263,19 @@ describe.each([
     );
   });
 
-  it("keeps an edit made between its last read and its write", async () => {
-    let edits = 0;
-    const racing: DataAdapters = {
+  it("gives the same result when two syncs overlap", async () => {
+    // The second one starts from what the first one read, and writes last.
+    const stale = await data.resourceServers.list(TENANT, { per_page: 500 });
+    const overlapping: DataAdapters = {
       ...data,
-      resourceServers: {
-        ...data.resourceServers,
-        update: async (tenantId, id, params, options) => {
-          if (edits++ === 0) {
-            const { scopes } = await server();
-            await data.resourceServers.update(tenantId, id, {
-              scopes: [
-                ...scopes!,
-                { value: "custom:scope", description: "Mine" },
-              ],
-            });
-          }
-          return data.resourceServers.update(tenantId, id, params, options);
-        },
-      },
+      resourceServers: { ...data.resourceServers, list: async () => stale },
     };
-    await syncManagementApi(racing, { tenantId: TENANT });
+    await syncManagementApi(data, { tenantId: TENANT });
+    const after = { defined: await definedScopes(), held: await held() };
+    await syncManagementApi(overlapping, { tenantId: TENANT });
 
-    expect(edits).toBe(2);
-    expect(sorted(await definedScopes())).toEqual(
-      sorted([...ALL, "custom:scope"]),
-    );
-  });
-
-  it("updates a resource server only while it has the expected updated_at", async () => {
-    const { id, updated_at } = await server();
-    const update = (expected_updated_at?: string) =>
-      data.resourceServers.update(
-        TENANT,
-        id!,
-        { name: "Renamed" },
-        { expected_updated_at },
-      );
-    expect(await update("2000-01-01T00:00:00.000Z")).toBe(false);
-    expect((await server()).name).not.toBe("Renamed");
-    expect(await update(updated_at)).toBe(true);
-    expect((await server()).name).toBe("Renamed");
+    expect(sorted(await definedScopes())).toEqual(sorted(after.defined));
+    expect(sorted(await held())).toEqual(sorted(after.held));
   });
 
   it("reports permissions the role already held but that only now take effect", async () => {
@@ -421,6 +393,39 @@ describe.each([
     expect(sorted(await held())).toEqual(sorted(ALL));
     expect(given).toBeDefined();
     expect(await data.rolePermissions.list(TENANT, given!)).toEqual([]);
+  });
+
+  it("removes the new role again when it has its own id and cannot get the scopes", async () => {
+    await data.roles.remove(TENANT, (await adminRole()).id);
+    const granted: string[] = [];
+    const failing: DataAdapters = {
+      ...data,
+      roles: {
+        ...data.roles,
+        create: (tenantId, { id: _, ...role }) =>
+          data.roles.create(tenantId, role),
+      },
+      rolePermissions: {
+        ...data.rolePermissions,
+        // The second grant, to the id the adapter picked, stops halfway.
+        assign: async (tenantId, roleId, scopes) => {
+          granted.push(roleId);
+          const part = granted.length > 1 ? scopes.slice(0, 10) : scopes;
+          await data.rolePermissions.assign(tenantId, roleId, part);
+          return granted.length === 1;
+        },
+      },
+    };
+    const details = { name: "Tenant Admin", description: "Admins" };
+    await expect(
+      getOrCreateAdminRole(failing, TENANT, details),
+    ).rejects.toThrow(/role/);
+
+    expect(await adminRole()).toBeUndefined();
+    expect(granted).toHaveLength(2);
+    for (const roleId of granted) {
+      expect(await data.rolePermissions.list(TENANT, roleId)).toEqual([]);
+    }
   });
 
   it("does not update the resource server when the grant fails", async () => {

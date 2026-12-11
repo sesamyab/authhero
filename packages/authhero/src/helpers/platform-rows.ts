@@ -311,11 +311,11 @@ export function withPlatformRowsHidden(
         resource_servers: result.resource_servers.filter((r) => !isHidden(r)),
       };
     },
-    update: async (tid, id, params, options) => {
+    update: async (tid, id, params) => {
       if (isHidden((await data.resourceServers.get(tid, id)) as Idd | null)) {
         return false;
       }
-      return data.resourceServers.update(tid, id, params, options);
+      return data.resourceServers.update(tid, id, params);
     },
     remove: async (tid, id) => {
       if (isHidden((await data.resourceServers.get(tid, id)) as Idd | null)) {

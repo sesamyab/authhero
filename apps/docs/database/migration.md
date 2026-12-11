@@ -79,6 +79,8 @@ curl http://localhost:8787/sync
 
 Use `curl`, not a browser. Every other path runs the seed, also the `/favicon.ico` a browser asks for, and the seed creates its admin user if there is none with that name.
 
+Run it when nobody is editing the scopes of the Management API. They are stored as one list, so an edit made at the very moment the sync adds scopes can be lost. The sync only writes when scopes are missing, usually once per upgrade, and running it again is safe.
+
 ::: warning Log in again
 A token keeps the permissions it was issued with. Log out of the admin UI and in again to get the new ones. A server that runs with a cache can keep issuing tokens without the new scopes for up to 15 minutes after the sync. Machine-to-machine clients are not changed: add the scopes you want to their client grants yourself.
 :::

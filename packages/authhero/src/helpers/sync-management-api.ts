@@ -42,7 +42,6 @@ export const SENSITIVE_MANAGEMENT_SCOPES: readonly string[] = [
 
 const PAGE_SIZE = 100;
 const PERMISSIONS_PAGE_SIZE = 1000;
-const MAX_WRITE_ATTEMPTS = 5;
 
 export interface SyncManagementApiOptions {
   /** The tenant whose Management API is synced, usually the control plane. */
@@ -224,33 +223,39 @@ export async function getOrCreateAdminRole(
   // not complete it. This way there is no role yet, and a retry starts over.
   const id = nanoid();
   const scopes = MANAGEMENT_API_SCOPES.map((scope) => scope.value);
-  const dropGrant = () =>
+  const dropGrant = (roleId: string) =>
     adapters.rolePermissions.remove(
       tenantId,
-      id,
-      managementPermissions(id, scopes),
+      roleId,
+      managementPermissions(roleId, scopes),
     );
 
-  let role: Role;
+  let role: Role | undefined;
   try {
     await assignScopes(adapters, tenantId, id, scopes);
     role = await adapters.roles.create(tenantId, { id, name, description });
+    if (role.id !== id) {
+      // An adapter that picked its own id: move the permissions over.
+      await assignScopes(adapters, tenantId, role.id, scopes);
+      await dropGrant(id);
+    }
+    return { role, created: true };
   } catch (error) {
     try {
-      // An insert can report an error and still have stored the role.
-      if (!(await adapters.roles.get(tenantId, id))) await dropGrant();
+      if (role) {
+        await adapters.roles.remove(tenantId, role.id);
+        await dropGrant(role.id);
+        await dropGrant(id);
+      } else if (!(await adapters.roles.get(tenantId, id))) {
+        // Checked, because an insert can report an error and still have
+        // stored the role.
+        await dropGrant(id);
+      }
     } catch {
-      // Permissions of a role that does not exist give nobody access, so the
-      // first error is the one to report.
+      // Best effort. The first error is the one to report.
     }
     throw error;
   }
-  if (role.id !== id) {
-    // An adapter that picked its own id: move the permissions over.
-    await assignScopes(adapters, tenantId, role.id, scopes);
-    await dropGrant();
-  }
-  return { role, created: true };
 }
 
 function undefinedScopes(server: ResourceServer) {
@@ -260,29 +265,28 @@ function undefinedScopes(server: ResourceServer) {
 
 /**
  * Adds every scope the resource server lacks. An update replaces the whole
- * list, so it is read again here (granting the role takes a while) and written
- * only if nobody changed the resource server in between.
+ * list, so it is read again right before the write: granting the role takes a
+ * while, and an edit made in the meantime must not be lost. Two syncs at the
+ * same time add the same scopes, so it does not matter which one writes last.
+ * An edit between this read and the write is still overwritten.
  */
 async function addMissingScopes(
   adapters: DataAdapters,
   tenantId: string,
 ): Promise<void> {
-  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
-    const server = await findManagementApi(adapters, tenantId);
-    if (!server?.id) break;
-    const missing = undefinedScopes(server);
-    if (!missing.length) return;
-    const updated = await adapters.resourceServers.update(
-      tenantId,
-      server.id,
-      { scopes: [...(server.scopes ?? []), ...missing] },
-      { expected_updated_at: server.updated_at },
+  const server = await findManagementApi(adapters, tenantId);
+  const missing = server ? undefinedScopes(server) : [];
+  if (server && !missing.length) return;
+  const updated =
+    server?.id &&
+    (await adapters.resourceServers.update(tenantId, server.id, {
+      scopes: [...(server.scopes ?? []), ...missing],
+    }));
+  if (!updated) {
+    throw new Error(
+      `Could not update the Management API resource server of tenant "${tenantId}"`,
     );
-    if (updated) return;
   }
-  throw new Error(
-    `Could not update the Management API resource server of tenant "${tenantId}"`,
-  );
 }
 
 /**
@@ -297,6 +301,10 @@ async function addMissingScopes(
  *   server. A scope the resource server already had, but the role lacks, may
  *   have been removed on purpose: it is reported as `notGranted`.
  * - Sensitive scopes are reported as `withheld`, never granted on their own.
+ *
+ * Run it when nobody is editing the scopes of the Management API: they are
+ * stored as one list, so an edit at the very moment the sync adds scopes can be
+ * lost. It only writes when scopes are missing, usually once per upgrade.
  *
  * Pass the adapters of the database itself, not ones wrapped with control
  * plane inheritance.

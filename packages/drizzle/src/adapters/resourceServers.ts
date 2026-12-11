@@ -5,7 +5,6 @@ import {
   isUniqueViolation,
   type ResourceServer,
   type ListParams,
-  type UpdateResourceServerOptions,
 } from "@authhero/adapter-interfaces";
 import { resourceServers } from "../schema/sqlite";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
@@ -154,7 +153,6 @@ export function createResourceServersAdapter(db: DrizzleDb) {
       tenant_id: string,
       id: string,
       params: Partial<ResourceServer>,
-      options?: UpdateResourceServerOptions,
     ): Promise<boolean> {
       const updateData: any = {
         updated_at: new Date().toISOString(),
@@ -200,9 +198,6 @@ export function createResourceServersAdapter(db: DrizzleDb) {
             and(
               eq(resourceServers.tenant_id, tenant_id),
               eq(resourceServers.id, id),
-              options?.expected_updated_at
-                ? eq(resourceServers.updated_at, options.expected_updated_at)
-                : undefined,
             ),
           )
           .returning();
