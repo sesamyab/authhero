@@ -747,6 +747,38 @@ describe("directory sync", () => {
       expect(google.requests).toHaveLength(0);
     });
 
+    it("keeps one broken connection from stopping the others", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      const get = server.env.data.connections.get;
+      await server.env.data.connections.create(TENANT, {
+        id: "con_broken",
+        name: "broken",
+        strategy: "google-apps",
+        options: { domain: "broken.example" },
+      });
+      await store(server).create(TENANT, {
+        connection_id: "con_broken",
+        strategy: "google-apps",
+        mapping: [...GOOGLE_DEFAULT_MAPPING],
+        synchronize_automatically: true,
+        synchronize_groups: "off",
+        next_synchronization_at: "2019-01-01T00:00:00.000Z",
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(server.env.data.connections, "get").mockImplementation(
+        async (tenantId, id) => {
+          if (id === "con_broken") throw new Error("database is down");
+          return get(tenantId, id);
+        },
+      );
+      const { connections } = await run(server);
+      expect(connections).toEqual([
+        { tenant_id: TENANT, connection_id: "con_broken", result: "error" },
+        { tenant_id: TENANT, connection_id: CONNECTION, result: "finished" },
+      ]);
+    });
+
     it("doesn't start by itself when automatic sync is off", async () => {
       const server = await setup({ synchronize_automatically: false });
       expect((await run(server)).connections).toEqual([]);

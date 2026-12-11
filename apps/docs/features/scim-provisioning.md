@@ -195,7 +195,7 @@ Without the `read:scim_config` (or `read:scim_token`) scope the tab names the mi
 - **Microsoft Entra ID** — in the enterprise application's _Provisioning_ settings, set the Tenant URL to the SCIM base URL above and the Secret Token to a minted SCIM token. Validate with the [Entra SCIM Validator](https://scimvalidator.microsoft.com/).
 - **Okta** — enable provisioning on the app integration, set the SCIM connector base URL and the OAuth bearer token, and run Okta's SCIM spec tests.
 
-SCIM can only be enabled on enterprise-strategy connections (SAML, OIDC, Okta Workforce, Entra) — the same set Auth0 gates SCIM to.
+SCIM can only be enabled on enterprise-strategy connections (SAML, OIDC, Okta Workforce, Entra) — the same set Auth0 gates SCIM to. For Google Workspace, use [directory sync](./directory-sync.md): Google can't push groups over SCIM.
 
 ## Audit logging
 

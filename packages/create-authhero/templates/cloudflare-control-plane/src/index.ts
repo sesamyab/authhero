@@ -13,6 +13,7 @@ import {
   createEncryptedDataAdapterWithKeyRing,
   createLocalTenantMembersBackend,
   loadEncryptionKey,
+  runDirectorySync,
   runRetention,
   type KeyRing,
 } from "authhero";
@@ -135,33 +136,49 @@ export default {
   // ────────────────────────────────────────────────────────────────────────
   // Retention sweep (this Worker's own D1)
   // ────────────────────────────────────────────────────────────────────────
-  // Two jobs share this handler, dispatched on which cron fired:
+  // Three jobs share this handler, dispatched on which cron fired:
   //
   //   */5 * * * *  custom domain sync — reconciles every hostname in the
   //                Cloudflare zone against the stored rows. Without it a
   //                domain that finishes validation at the edge stays `pending`
   //                here until somebody opens its detail page, because `list`
   //                and the routing path deliberately never call Cloudflare.
+  //   */5 * * * *  directory sync — brings users and groups from customers'
+  //                Google Workspace into connections that have directory
+  //                provisioning. Needs ISSUER.
   //   0 3 * * *    retention — prunes expired `codes`, processed
   //                `outbox_events` and expired sessions in the control plane's
   //                own database, which otherwise grows without bound.
   //
-  // NOTE: this sweeps only AUTH_DB (the control_plane tenant). Each WFP tenant
+  // NOTE: these work only on AUTH_DB (the control_plane tenant). Each WFP tenant
   // has its OWN D1 and its tenant Worker cannot carry a cron (dispatch-namespace
   // Workers don't receive scheduled events), so tenant shards must be swept
-  // centrally — call `runRetention({ dataAdapter, tenantId })` against each
-  // tenant's own database. That cross-tenant driver is not wired here yet; see
-  // https://authhero.net/deployment/data-retention.
-  async scheduled(event: ScheduledEvent, env: Env): Promise<void> {
+  // and synced centrally — call `runRetention({ dataAdapter, tenantId })` and
+  // `runDirectorySync({ config, env, tenantId })` against each tenant's own
+  // database. That cross-tenant driver is not wired here yet; see
+  // https://authhero.net/deployment/data-retention and
+  // https://authhero.net/features/directory-sync.
+  async scheduled(
+    event: ScheduledEvent,
+    env: Env,
+    executionCtx: ExecutionContext,
+  ): Promise<void> {
     const { dataAdapter } = await buildDataAdapter(env);
 
     // An unrecognised cron runs everything, so a hand-triggered
     // `wrangler dev --test-scheduled` (which reports the first cron) still
-    // exercises both jobs.
+    // exercises every job.
     const recognised =
-      event.cron === CUSTOM_DOMAIN_SYNC_CRON || event.cron === RETENTION_CRON;
+      event.cron === FREQUENT_CRON || event.cron === RETENTION_CRON;
 
-    if (event.cron === CUSTOM_DOMAIN_SYNC_CRON || !recognised) {
+    if (event.cron === FREQUENT_CRON || !recognised) {
+      if (env.ISSUER) {
+        await runDirectorySync({
+          config: { dataAdapter },
+          env: { ...env, ISSUER: env.ISSUER },
+          executionCtx,
+        });
+      }
       const cloudflareConfig = buildCloudflareConfig(env, dataAdapter);
       if (cloudflareConfig) {
         console.log(
@@ -183,7 +200,7 @@ export default {
  * unrecognised cron falls through to running every job, which is safe but
  * makes the daily retention pass run on the five-minute schedule.
  */
-const CUSTOM_DOMAIN_SYNC_CRON = "*/5 * * * *";
+const FREQUENT_CRON = "*/5 * * * *";
 const RETENTION_CRON = "0 3 * * *";
 
 /**

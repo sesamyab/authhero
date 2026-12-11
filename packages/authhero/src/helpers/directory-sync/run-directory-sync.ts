@@ -36,7 +36,8 @@ export interface RunDirectorySyncResult {
   connections: {
     tenant_id: string;
     connection_id: string;
-    result: SyncRunResult;
+    /** `error`: something in AuthHero failed. It is tried again later. */
+    result: SyncRunResult | "error";
   }[];
   /** There is more to do: call again, now or with the next cron event. */
   pending: boolean;
@@ -69,7 +70,16 @@ export async function runDirectorySync(
     if (budget.writes <= 0 || Date.now() >= budget.deadline) break;
     connections.push({
       ...connection,
-      result: await runOneSync({ ...options, ...connection, budget }),
+      // One broken connection must not keep the others from being synced.
+      result: await runOneSync({ ...options, ...connection, budget }).catch(
+        (err: unknown) => {
+          console.error(
+            `Directory sync of connection ${connection.connection_id} failed:`,
+            err,
+          );
+          return "error" as const;
+        },
+      ),
     });
   }
   return {

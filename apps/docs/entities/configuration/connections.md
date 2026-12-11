@@ -60,7 +60,7 @@ Third-party identity providers. The built-in strategies are `google-oauth2`, `ap
 
 ### Enterprise Connections
 
-Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC), `waad` (Microsoft Entra ID) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
+Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC), `waad` (Microsoft Entra ID), `google-apps` (Google Workspace, see [Directory Sync](/features/directory-sync)) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
 
 ```typescript
 {

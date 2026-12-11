@@ -1,7 +1,7 @@
 # Design: Google Workspace Directory Sync
 
-- **Status:** Design. Phase 1 is the Auth0-compatible core, Phase 2 the AuthHero
-  extensions (§10). Where this document and the shipped behaviour differ, the
+- **Status:** Phase 1, the Auth0-compatible core, is implemented. Phase 2 is the
+  AuthHero extensions (§10). Where this document and the shipped behaviour differ, the
   user-facing reference is `apps/docs/features/directory-sync.md`.
 - **Created:** 2026-12-11
 - **Related:** [SCIM inbound provisioning](./scim-inbound-provisioning.md), user
@@ -35,19 +35,19 @@ as soon as somebody assigns a role to it.
 
 Checked 2026-12-11. The source decides where a doc page and the source disagree.
 
-| Fact                                                                                                                  | Source                                                                     |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Paths, bodies, scopes, status codes, error texts                                                                      | Management API OpenAPI file in `auth0/docs-v2`; `node-auth0` (d420b85)     |
-| Default mapping (51 pairs, incl. `suspended → blocked`)                                                               | Recorded response in `terraform-provider-auth0`                            |
-| `POST` with `{}` gives the default mapping, `synchronize_automatically: false`, `synchronize_groups: "off"`           | Same recordings                                                            |
-| `last_synchronization_*` are left out until the first sync; status is `completed` or `failed`                         | Recordings; My Organization OpenAPI file                                   |
-| `provisioning_ticket_url` is a top-level field, `https://{domain}/p/google-apps/{ticket}`                             | Recordings                                                                 |
-| Log events `directory_sync_started`, `directory_sync_completed`, `directory_sync_failed` and their `details`          | `tenant-logs/logs-schema.json` in `auth0/docs-v2`                          |
-| Auto sync 30 min after the previous one finished; manual sync within 30 min gives 400                                 | Docs, _Use Directory Sync_                                                 |
-| Duplicate names (case-insensitive) do not sync and the sync is marked failed                                          | Docs, _Limits_                                                             |
-| Google reports a deletion for 20 days only; a deleted group is removed from the selection                             | Docs, _Limits_                                                             |
-| A linked synced user must be the primary account                                                                      | Docs, _Limits_                                                             |
-| `user_id` is `google-apps\|<email>`; with `map_user_id_to_id`, `google-apps\|<Google id>`. The option is create-only  | Docs, _Google Workspace_; literal ids in community thread 93311            |
+| Fact                                                                                                                 | Source                                                                 |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Paths, bodies, scopes, status codes, error texts                                                                     | Management API OpenAPI file in `auth0/docs-v2`; `node-auth0` (d420b85) |
+| Default mapping (51 pairs, incl. `suspended → blocked`)                                                              | Recorded response in `terraform-provider-auth0`                        |
+| `POST` with `{}` gives the default mapping, `synchronize_automatically: false`, `synchronize_groups: "off"`          | Same recordings                                                        |
+| `last_synchronization_*` are left out until the first sync; status is `completed` or `failed`                        | Recordings; My Organization OpenAPI file                               |
+| `provisioning_ticket_url` is a top-level field, `https://{domain}/p/google-apps/{ticket}`                            | Recordings                                                             |
+| Log events `directory_sync_started`, `directory_sync_completed`, `directory_sync_failed` and their `details`         | `tenant-logs/logs-schema.json` in `auth0/docs-v2`                      |
+| Auto sync 30 min after the previous one finished; manual sync within 30 min gives 400                                | Docs, _Use Directory Sync_                                             |
+| Duplicate names (case-insensitive) do not sync and the sync is marked failed                                         | Docs, _Limits_                                                         |
+| Google reports a deletion for 20 days only; a deleted group is removed from the selection                            | Docs, _Limits_                                                         |
+| A linked synced user must be the primary account                                                                     | Docs, _Limits_                                                         |
+| `user_id` is `google-apps\|<email>`; with `map_user_id_to_id`, `google-apps\|<Google id>`. The option is create-only | Docs, _Google Workspace_; literal ids in community thread 93311        |
 
 A staff reply in another community thread (182837) says that enterprise ids also
 contain the connection name. The literal `google-apps` ids that people have
@@ -55,14 +55,14 @@ published do not, so AuthHero follows the literal ids.
 
 ### 2.1 Not possible to verify
 
-| Question                                                                       | What AuthHero does until we know                                                                                  |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Is the Auth0 user deleted or blocked when the Google user is deleted?          | Blocks the user and ends the sessions. It can be undone. One function (`deprovisionUser`) decides (§7.3).         |
-| Is a member of a nested group a member of the outer group in Auth0?            | Yes (`flatten`), as the spec for this work asks.                                                                  |
-| Which `status` does the manual sync response hold?                             | `pending`.                                                                                                        |
-| How does Auth0 treat group names that are not ASCII?                           | Keeps the name as it is (§8).                                                                                     |
-| What happens to a group that is removed from the selection but exists in Google? | The group is removed from AuthHero, so no stale membership keeps giving a role (§7.4).                          |
-| Does switching `synchronize_groups` to `off` remove groups?                    | No. The groups stay, but are no longer updated.                                                                   |
+| Question                                                                         | What AuthHero does until we know                                                                          |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Is the Auth0 user deleted or blocked when the Google user is deleted?            | Blocks the user and ends the sessions. It can be undone. One function (`deprovisionUser`) decides (§7.3). |
+| Is a member of a nested group a member of the outer group in Auth0?              | Yes (`flatten`), as the spec for this work asks.                                                          |
+| Which `status` does the manual sync response hold?                               | `pending`.                                                                                                |
+| How does Auth0 treat group names that are not ASCII?                             | Keeps the name as it is (§8).                                                                             |
+| What happens to a group that is removed from the selection but exists in Google? | The group is removed from AuthHero, so no stale membership keeps giving a role (§7.4).                    |
+| Does switching `synchronize_groups` to `off` remove groups?                      | No. The groups stay, but are no longer updated.                                                           |
 
 ## 3. The `google-apps` strategy
 
@@ -82,16 +82,16 @@ differences:
 
 ### 3.1 Options
 
-| Option                                                                  | Default                        | Notes                                                                                 |
-| ----------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `domain`, `tenant_domain`, `domain_aliases`                             | –                              | Allowed domains. `domain` is required when the connection is created.                 |
-| `client_id`, `client_secret`                                            | –                              | The customer's or the tenant's Google OAuth client.                                   |
-| `api_enable_users`                                                      | `false` (Auth0 docs: `true`)   | Asks for the user scope in the setup flow.                                            |
-| `api_enable_groups`                                                     | `false`                        | Needs `api_enable_users`.                                                             |
-| `map_user_id_to_id`                                                     | `false`                        | Can only be set on create. Docs and admin UI recommend `true` for new connections.    |
-| `set_user_root_attributes`                                              | as for other strategies        | `never_on_login` is recommended together with directory sync (§5.3).                  |
-| `admin_access_token`, `admin_access_token_expiresin`, `admin_refresh_token` | –                          | Written by the setup flow. Accepted on write, never returned (§4.3).                  |
-| `ext_groups`, `ext_is_suspended`, `ext_profile`, `handle_login_from_social` | –                          | Accepted and kept, so a migration does not fail. They have no effect.                 |
+| Option                                                                      | Default                      | Notes                                                                              |
+| --------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| `domain`, `tenant_domain`, `domain_aliases`                                 | –                            | Allowed domains. `domain` is required when the connection is created.              |
+| `client_id`, `client_secret`                                                | –                            | The customer's or the tenant's Google OAuth client.                                |
+| `api_enable_users`                                                          | `false` (Auth0 docs: `true`) | Asks for the user scope in the setup flow.                                         |
+| `api_enable_groups`                                                         | `false`                      | Needs `api_enable_users`.                                                          |
+| `map_user_id_to_id`                                                         | `false`                      | Can only be set on create. Docs and admin UI recommend `true` for new connections. |
+| `set_user_root_attributes`                                                  | as for other strategies      | `never_on_login` is recommended together with directory sync (§5.3).               |
+| `admin_access_token`, `admin_access_token_expiresin`, `admin_refresh_token` | –                            | Written by the setup flow. Accepted on write, never returned (§4.3).               |
+| `ext_groups`, `ext_is_suspended`, `ext_profile`, `handle_login_from_social` | –                            | Accepted and kept, so a migration does not fail. They have no effect.              |
 
 `api_enable_users` defaults to off in AuthHero: a `provisioning_ticket_url` that
 asks for directory access should be something the tenant chose.
@@ -177,6 +177,12 @@ Auth0 on reads: the tokens are **never returned** by the Management API. They ar
 also in the log redaction list, and tenant export drops connection options
 completely.
 
+They are never inherited from a control plane or a parent tenant either, and
+neither are the connection's domains: directory access belongs to one tenant.
+
+Access tokens that the sync renews are kept in memory only. Writing them back
+would race with an administrator who goes through the setup at the same time.
+
 A `PATCH` that leaves the tokens out keeps them, as with `client_secret`. A
 `PATCH` that changes `client_id` or the domains removes them, because the consent
 was given for other values. The setup is then incomplete until an administrator
@@ -186,17 +192,17 @@ opens the link again.
 
 Same paths, bodies, scopes and status codes as Auth0.
 
-| Method and path (under `/api/v2`)                                         | Scope                               | Success |
-| ------------------------------------------------------------------------- | ----------------------------------- | ------- |
-| `POST /connections/{id}/directory-provisioning`                           | `create:directory_provisionings`    | 201     |
-| `GET /connections/{id}/directory-provisioning`                            | `read:directory_provisionings`      | 200     |
-| `PATCH /connections/{id}/directory-provisioning`                          | `update:directory_provisionings`    | 200     |
-| `DELETE /connections/{id}/directory-provisioning`                         | `delete:directory_provisionings`    | 204     |
-| `GET /connections/{id}/directory-provisioning/default-mapping`            | `read:directory_provisionings`      | 200     |
-| `POST /connections/{id}/directory-provisioning/synchronizations`          | `create:directory_provisionings`    | 201     |
-| `GET /connections/{id}/directory-provisioning/synchronized-groups`        | `read:directory_provisionings`      | 200     |
-| `POST`, `PUT`, `DELETE` `…/synchronized-groups`                           | `update:directory_provisionings`    | 204     |
-| `GET /connections-directory-provisionings`                                | `read:directory_provisionings`      | 200     |
+| Method and path (under `/api/v2`)                                  | Scope                            | Success |
+| ------------------------------------------------------------------ | -------------------------------- | ------- |
+| `POST /connections/{id}/directory-provisioning`                    | `create:directory_provisionings` | 201     |
+| `GET /connections/{id}/directory-provisioning`                     | `read:directory_provisionings`   | 200     |
+| `PATCH /connections/{id}/directory-provisioning`                   | `update:directory_provisionings` | 200     |
+| `DELETE /connections/{id}/directory-provisioning`                  | `delete:directory_provisionings` | 204     |
+| `GET /connections/{id}/directory-provisioning/default-mapping`     | `read:directory_provisionings`   | 200     |
+| `POST /connections/{id}/directory-provisioning/synchronizations`   | `create:directory_provisionings` | 201     |
+| `GET /connections/{id}/directory-provisioning/synchronized-groups` | `read:directory_provisionings`   | 200     |
+| `POST`, `PUT`, `DELETE` `…/synchronized-groups`                    | `update:directory_provisionings` | 204     |
+| `GET /connections-directory-provisionings`                         | `read:directory_provisionings`   | 200     |
 
 - `PUT` replaces the selection, `POST` adds to it (and updates the metadata of a
   group that is already selected), `DELETE` takes groups out of it.
@@ -205,27 +211,38 @@ Same paths, bodies, scopes and status codes as Auth0.
   (prefix, case-insensitive).
 - A configuration can be created, and groups selected, before the administrator
   has consented. Auth0's recordings do this. Only `synchronize_automatically:
-  true` and a manual sync need a complete setup.
+true` and a manual sync need a complete setup.
 
 ### 5.1 Errors
 
-| Situation                                                  | Status | Message                                                                                                                                              |
-| ---------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Strategy is not `google-apps`                              | 400    | The connection strategy does not support inbound directory provisioning                                                                              |
-| `api_enable_users` is off                                  | 400    | The Google Workspace Users API is not enabled on the connection. Select the Enable Users API option and go through the setup again.                  |
-| `synchronize_groups` is not `off`, `api_enable_groups` is off | 400 | The Google Workspace Groups API is not enabled on the connection. Select the Enable Groups API option and go through the setup again.                |
-| No consent                                                 | 400    | The connection cannot be synchronized because setup is incomplete. Please complete the Google Workspace connection administrator setup and try again. |
-| Manual sync less than 30 min after the last one finished   | 400    | Connection has been synchronized in the last 30 minutes. Please wait before synchronizing it again.                                                  |
-| Manual sync while one is waiting or running                | 409    | A synchronization has already been requested or is in progress for the connection                                                                    |
-| Configuration exists                                       | 409    | Directory provisioning is already enabled on the specified connection                                                                                |
-| No configuration                                           | 404    | Directory provisioning configuration not found                                                                                                       |
+| Situation                                                     | Status | Message                                                                                                                                               |
+| ------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Strategy is not `google-apps`                                 | 400    | The connection strategy does not support inbound directory provisioning                                                                               |
+| `api_enable_users` is off                                     | 400    | The Google Workspace Users API is not enabled on the connection. Select the Enable Users API option and go through the setup again.                   |
+| `synchronize_groups` is not `off`, `api_enable_groups` is off | 400    | The Google Workspace Groups API is not enabled on the connection. Select the Enable Groups API option and go through the setup again.                 |
+| No consent                                                    | 400    | The connection cannot be synchronized because setup is incomplete. Please complete the Google Workspace connection administrator setup and try again. |
+| Manual sync less than 30 min after the last one finished      | 400    | Connection has been synchronized in the last 30 minutes. Please wait before synchronizing it again.                                                   |
+| Manual sync while one is waiting or running                   | 409    | A synchronization has already been requested or is in progress for the connection                                                                     |
+| Configuration exists                                          | 409    | Directory provisioning is already enabled on the specified connection                                                                                 |
+| No configuration                                              | 404    | Directory provisioning configuration not found                                                                                                        |
 
 ### 5.2 Effects on the connection endpoints
 
 While a configuration exists, `PATCH /connections/{id}` refuses (400) to turn off
 `api_enable_users`, and refuses to turn off `api_enable_groups` while groups are
-synced. `map_user_id_to_id` can never be changed. Deleting a connection deletes
+synced. For `google-apps`, `map_user_id_to_id`, `name` and `strategy` can never be
+changed, because user ids and the link between users and connection depend on
+them, and at least one domain is required. Turning off `api_enable_users` removes
+the stored consent. Deleting a connection deletes
 its configuration, its selected groups and its id mappings.
+
+A connection has either SCIM or directory provisioning. Creating one while the
+other exists gives 409, because both keep one external id per user.
+
+A mapping is refused (400, "Invalid mapping provided") if it writes to something
+that identifies a user or belongs to AuthHero (`user_id`, `identities`,
+`provider`, …), or if it takes `email` from anything but `primaryEmail`, the only
+address that Google vouches for.
 
 ### 5.3 The `set_user_root_attributes` warning
 
@@ -282,12 +299,14 @@ AuthHero has no scheduler. Hosts already call `runRetention` and the outbox rela
 from their own cron, and directory sync works the same way:
 
 ```ts
-await runDirectorySync({ config /* same as init() */, tenantId? });
+await runDirectorySync({ config /* same as init() */, env, executionCtx?, tenantId? });
 ```
 
 A host should call it **every 5 minutes**. A run takes the connections that are
-due, works until its time budget is used (25 s by default), saves its position
-and returns. The next call continues from there. Calling it more often, or twice
+due, works until its time budget (25 s by default) or its write budget (40 by
+default) is used, saves its position and returns. Creating a user takes about 18
+queries, so 40 writes stay below D1's limit of 1,000 queries per invocation. A
+sync without changes takes about one query per 5 users. The next call continues from there. Calling it more often, or twice
 at the same time, is safe.
 
 - A Worker in a dispatch namespace gets no `scheduled` events. The control plane
@@ -325,7 +344,7 @@ Creation, update, blocking and session revocation go through the functions that
 the SCIM route uses. They are moved out of `routes/scim/index.ts` in a separate
 commit without a change in behaviour.
 
-**Suspended** users get `blocked: true` and their sessions are ended. This also
+**Suspended** and archived users get `blocked: true` and their sessions are ended. This also
 applies when a custom mapping leaves out `suspended → blocked`.
 
 **Unblocking** happens only if the sync was the one that blocked
@@ -355,9 +374,12 @@ the time. They are stored, but a change in only these does not cause a write.
 1. List all groups (`customer=my_customer`, 200 per page) and keep the wanted
    ones.
 2. Find names that occur more than once, ignoring case. None of those groups is
-   created or updated, and the sync is marked failed with the names in the error.
-   Groups that were synced earlier keep their last state.
-3. Remove groups whose Google group is gone or no longer selected. A group that
+   created or renamed, and the sync is marked failed with the names in the error.
+   Groups that were synced earlier still get their memberships updated: otherwise
+   somebody could keep a role because of another group's name.
+3. Remove groups whose Google group is gone or no longer selected. "Gone" means
+   that Google answers 404 for the group itself, not only that it is missing from
+   the list, because removing a group also removes its role assignments. A group that
    Google has deleted is also taken out of the selection.
 4. Create or rename the rest: `type: "connection"`, `connection_id`,
    `external_id` = the Google group id.
@@ -389,31 +411,33 @@ saves its position and the next cron call continues.
 
 ## 8. Group names
 
-`Group.name` accepts 1–128 printable ASCII characters, which is Auth0's rule for
-`POST /groups`. Google names can contain any character, and Auth0's own selection
-endpoint allows 150 characters. In a Swedish company "Försäljning" is a normal
-group name.
+Auth0's `POST /groups` accepts 1–128 printable ASCII characters. AuthHero accepts
+printable Unicode from every client, with one rule in adapter-interfaces
+(`utils/group-name.ts`). Google names can be longer: Auth0's own selection
+endpoint allows 150 characters.
 
 **Decision:** a synced group keeps its Google name, up to 150 characters.
 
-- The ASCII and 128-character rule stays where a client writes a name: `POST` and
-  `PATCH /groups`, and SCIM. Reads and storage accept 150 characters of Unicode.
+- The sync uses the shared character rule with its own length,
+  `SYNCED_GROUP_NAME_MAX_LENGTH`. `POST` and `PATCH /groups` and SCIM keep 128.
+  Reads and storage accept 150.
 - Names are never transliterated or shortened. Two different names could become
   the same one, and role mappings by name (§10.4) would be hard to understand.
-- A name longer than 150 characters, or an empty one, is reported in the sync
-  error and the group is not synced.
+- An empty name, a name longer than 150 characters, and a name with control or
+  invisible characters are reported in the sync error. The group is not synced.
 
 ## 9. Differences from Auth0
 
-| Difference                                                                        | Why                                                                                   |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Admin tokens are never returned by the Management API                             | A read scope should not give access to a customer's directory                         |
-| `api_enable_users` defaults to `false`                                            | Directory access is opt-in                                                            |
-| An email that was given to another Google user is refused                         | Prevents account takeover with email-based ids                                        |
-| The sync does not undo a block set by an AuthHero administrator                   | See §7.3                                                                              |
-| Extra checks in the setup flow (admin test call, granted scopes)                  | See §4.2                                                                              |
-| `Warning` header; `details.summary` in logs; Phase 2 options and endpoints        | Additions. Clients that do not know them are not affected                             |
-| My Organization API is missing                                                    | See §10.9                                                                             |
+| Difference                                                                 | Why                                                           |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Admin tokens are never returned by the Management API                      | A read scope should not give access to a customer's directory |
+| `api_enable_users` defaults to `false`                                     | Directory access is opt-in                                    |
+| An email that was given to another Google user is refused                  | Prevents account takeover with email-based ids                |
+| The sync does not undo a block set by an AuthHero administrator            | See §7.3                                                      |
+| Extra checks in the setup flow (admin test call, granted scopes)           | See §4.2                                                      |
+| SCIM and directory provisioning exclude each other; mapping restrictions   | See §5.2                                                      |
+| `Warning` header; `details.summary` in logs; Phase 2 options and endpoints | Additions. Clients that do not know them are not affected     |
+| My Organization API is missing                                             | See §10.9                                                     |
 
 ## 10. Phase 2 extensions
 
@@ -422,7 +446,7 @@ stored in `settings`, except the credentials in §10.1, which belong to the
 connection.
 
 1. **Service account.** Connection options `auth_method: "admin_consent" |
-   "service_account"`, `service_account_key` (encrypted, never returned) and
+"service_account"`, `service_account_key` (encrypted, never returned) and
    `service_account_subject` (the administrator to act as). The sync does not
    break when the person who consented leaves.
 2. **`nested_groups: "flatten" | "preserve"`.** `preserve` stores direct members
@@ -436,7 +460,7 @@ connection.
    expressions: they come from customers, and JavaScript cannot bound their run
    time.
 4. **`group_role_mapping`.** `{ google_group_id | name_pattern, role_id,
-   organization_id? }`. Roles are assigned when the group is created.
+organization_id? }`. Roles are assigned when the group is created.
 5. **Dry run.** A manual sync with `mode: "dry_run"` computes the difference and
    writes only the result. `GET …/synchronizations/latest` returns it.
 6. **`interval_minutes`** (5 or more, default 30). With a shorter interval, the

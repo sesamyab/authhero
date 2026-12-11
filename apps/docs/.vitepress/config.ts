@@ -384,6 +384,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
               text: "SCIM Provisioning",
               link: "/features/scim-provisioning",
             },
+            {
+              text: "Google Workspace Directory Sync",
+              link: "/features/directory-sync",
+            },
             { text: "Forms", link: "/features/forms" },
             { text: "Flows", link: "/features/flows" },
             {
