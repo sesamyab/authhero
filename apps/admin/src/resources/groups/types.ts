@@ -21,7 +21,7 @@ export interface GroupRecord {
 }
 
 export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
-  connection: "Connection (SCIM)",
+  connection: "Connection",
   organization: "Organization",
   tenant: "Tenant",
 };
