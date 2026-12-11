@@ -19,7 +19,16 @@ AuthHero follows Auth0's Groups Management API. Groups belong to the tenant; a r
 
 Connection groups are provisioned over [SCIM](./scim-provisioning.md) on an enterprise connection. Their name, external id and members belong to the identity provider: the Management API refuses to change them (`400`), and the admin UI shows them read-only. Their roles and description are managed in AuthHero, since SCIM has no notion of roles.
 
-Group names are 1–128 printable ASCII characters, unique among the groups of a connection (or among tenant groups). Names and external ids compare exactly on every database: `Eng` and `eng` are two different groups, and the `name` and `external_id` filters match exactly. `search` is case-insensitive.
+Group names are 1–128 printable Unicode characters, unique among the groups of a connection (or among tenant groups). Names and external ids compare exactly on every database: `Eng` and `eng` are two different groups, and the `name` and `external_id` filters match exactly. `search` is case-insensitive for ASCII letters on every database; on SQLite and D1 a non-ASCII letter matches only its own case.
+
+### Group names
+
+_Differs from Auth0._ Auth0 allows only printable ASCII in group names. AuthHero accepts any printable Unicode, so `Säljare`, `営業` and `🚀 Launch` are valid names, through SCIM and the Management API alike. Such a group cannot be moved to Auth0 as it is: rename it to ASCII first. Every name Auth0 accepts is accepted here.
+
+- **Length** is 1–128 characters, counted in Unicode code points: an emoji or a Japanese character counts as one, as in the database column. A flag or a family emoji is several code points.
+- **Rejected** with `400`: control characters (including tab and line breaks), the Unicode line and paragraph separators, unpaired surrogates, and invisible format characters. These include the bidi overrides and isolates (U+202A–U+202E, U+2066–U+2069), which make a name display in a different order than it is stored, and the zero-width space, soft hyphen and byte-order mark, which make two names look the same.
+- **Allowed** among the format characters: the zero-width joiner and non-joiner (U+200D, U+200C), which emoji sequences and scripts such as Persian and Hindi need, and the tag characters of subdivision flag emoji.
+- **Stored exactly as sent.** AuthHero doesn't trim, case-fold or normalize a name, and returns it byte for byte, because a SCIM client compares the `displayName` it reads back with the one it sent. Uniqueness compares the stored spelling, so `ä` written as one character (U+00E4) and as `a` plus a combining diaeresis (U+0308) are two different names that look the same. Identity providers send the composed form, so this rarely matters; spaces and look-alike letters from other scripts are not checked either.
 
 ## Nested groups
 

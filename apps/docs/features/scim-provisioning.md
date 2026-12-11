@@ -116,11 +116,11 @@ A filter answer is always evaluated over the connection's **complete** user set:
 
 ## Groups
 
-A SCIM group is stored as an AuthHero group with `type: "connection"` and the connection's id. The group's `displayName` is its `name`, unique within the connection (1–128 printable ASCII characters), and `externalId` is stored on the group. Groups created through the Management API (`type: "tenant"`) and groups of other connections are invisible to a connection's SCIM endpoint. Roles are not part of SCIM: assign them to the group through the Management API or the admin UI, and they reach the members' tokens.
+A SCIM group is stored as an AuthHero group with `type: "connection"` and the connection's id. The group's `displayName` is its `name`, unique within the connection, and `externalId` is stored on the group. A `displayName` is 1–128 printable Unicode characters, so `Säljare` or `営業` is provisioned as sent, and it is returned exactly as sent, never trimmed or normalized. Control characters, line breaks, bidi controls, invisible format characters and unpaired surrogates are rejected with `400` and `scimType: invalidValue`; see [group names](./user-groups.md#group-names) for the full rule. Auth0 accepts only printable ASCII, so a group with another name cannot be moved to Auth0 as it is. Groups created through the Management API (`type: "tenant"`) and groups of other connections are invisible to a connection's SCIM endpoint. Roles are not part of SCIM: assign them to the group through the Management API or the admin UI, and they reach the members' tokens.
 
 Only **user members** are supported, and only users of the same connection: a member of any other `type` (a nested group) or a user of another connection is rejected with `400` and `scimType: invalidValue`.
 
-The `filter` on `/Groups` supports `displayName eq "..."` and `externalId eq "..."` as targeted lookups; other filters are evaluated in memory over at most 1,000 groups, as for users.
+The `filter` on `/Groups` supports `displayName eq "..."` and `externalId eq "..."` as targeted lookups, matching the exact spelling (non-ASCII characters may be sent as UTF-8 or as JSON `\uXXXX` escapes); other filters are evaluated in memory over at most 1,000 groups, as for users, but compare group values exactly, as the targeted lookups do.
 
 ### Membership changes
 

@@ -15,7 +15,7 @@ export function GroupCreate() {
         <TextInput
           source="name"
           required
-          helperText="1–128 printable ASCII characters, unique among tenant groups"
+          helperText="1–128 characters, any language or emoji, unique among tenant groups"
         />
         <TextInput source="description" multiline />
       </SimpleForm>

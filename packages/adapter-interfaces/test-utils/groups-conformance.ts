@@ -694,6 +694,53 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(await found("quipe")).toEqual([group.id]);
     });
 
+    it("stores Unicode names exactly and finds them by their spelling", async () => {
+      const { groups, tenantId } = await init();
+      const connection = { type: "connection" as const, connection_id: "c1" };
+      const names = [
+        "Säljare åäö ÅÄÖ",
+        "営業チーム",
+        "🚀 Launch 👩\u200D💻",
+        // 128 emoji: 128 code points, 256 UTF-16 units, 512 UTF-8 bytes.
+        "🚀".repeat(128),
+      ];
+      for (const name of names) {
+        const created = await groups.create(tenantId, { name, ...connection });
+        expect(created.name).toBe(name);
+        expect((await groups.get(tenantId, created.id))?.name).toBe(name);
+        const byName = await groups.list(tenantId, { ...connection, name });
+        expect(byName.groups.map((g) => g.id)).toEqual([created.id]);
+      }
+      await expectStatus(
+        groups.create(tenantId, { name: "営業チーム", ...connection }),
+        409,
+      );
+
+      // Composed and decomposed "ä" are two names, each kept as sent.
+      const composed = await groups.create(tenantId, {
+        name: "Säljare",
+      });
+      const decomposed = await groups.create(tenantId, {
+        name: "Sa\u0308ljare",
+      });
+      expect(decomposed.id).not.toBe(composed.id);
+      expect((await groups.get(tenantId, decomposed.id))?.name).toBe(
+        "Sa\u0308ljare",
+      );
+      const byComposed = await groups.list(tenantId, {
+        type: "tenant",
+        name: "Säljare",
+      });
+      expect(byComposed.groups.map((g) => g.id)).toEqual([composed.id]);
+
+      await groups.update(tenantId, composed.id, { name: "Försäljning 🇸🇪" });
+      expect((await groups.get(tenantId, composed.id))?.name).toBe(
+        "Försäljning 🇸🇪",
+      );
+      const found = await groups.list(tenantId, { search: "säljning" });
+      expect(found.groups.map((g) => g.id)).toEqual([composed.id]);
+    });
+
     it("removes a tenant's groups, members and role assignments with it", async () => {
       const { data, groups, userGroups, groupRoles, tenantId } = await init();
       await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });
