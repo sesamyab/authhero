@@ -44,8 +44,6 @@ export async function syncUsers(
   const conflicts: DirectoryUser[] = [];
   const syncOne = async (user: DirectoryUser, isRetry: boolean) => {
     const mapping = mappings.get(user.id);
-    // Before the writes, see `heartbeat`.
-    await run.heartbeat();
     try {
       if (user.in_scope) {
         await syncUser(
@@ -150,6 +148,7 @@ async function syncUser(
   if (!current) {
     // Claimed first, with its block, so that a user that is created is never
     // without them, and another identity can't take it meanwhile.
+    await run.heartbeat();
     await rememberFederatedUser(
       s.data,
       identity,
@@ -157,6 +156,7 @@ async function syncUser(
       mapped.blocked ? "suspended" : "active",
     );
     try {
+      await run.heartbeat();
       await createProvisionedUser(
         s,
         newUserFields(identity.user_id, user, mapped),
@@ -178,6 +178,7 @@ async function syncUser(
   if (!known) {
     // A user from a sign-in or a migration, seen by the sync for the first
     // time.
+    await run.heartbeat();
     await rememberFederatedUser(s.data, identity, current.user_id);
   }
   const { blocked, status } = blockChange(
@@ -199,6 +200,7 @@ async function syncUser(
   // failed write then leaves a state the next sync can finish.
   if (blocked === true) {
     await record(status);
+    await run.heartbeat();
     await updateProvisionedUser(
       run.ctx,
       s,
@@ -209,6 +211,7 @@ async function syncUser(
     run.wrote();
     state.summary.users_blocked++;
   } else if (blocked === false) {
+    await run.heartbeat();
     await updateProvisionedUser(
       run.ctx,
       s,
@@ -223,6 +226,7 @@ async function syncUser(
 
   const changes = changedFields(current, user, mapped);
   if (Object.keys(changes).length > 0) {
+    await run.heartbeat();
     await updateProvisionedUser(run.ctx, s, current, changes, undefined);
     run.wrote();
     state.summary.users_updated++;
@@ -274,6 +278,7 @@ async function deprovisionUser(
     await setStatus(run, user.user_id, "deleted");
   }
   if (!user.blocked) {
+    await run.heartbeat();
     await updateProvisionedUser(
       run.ctx,
       run.s,
@@ -292,6 +297,7 @@ async function setStatus(
   status: ExternalIdStatus,
 ): Promise<void> {
   const { data, tenant_id, connection_id } = run.s;
+  await run.heartbeat();
   await data.scimExternalIds.setStatus?.(
     tenant_id,
     connection_id,

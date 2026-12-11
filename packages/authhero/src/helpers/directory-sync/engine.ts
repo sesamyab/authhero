@@ -151,6 +151,9 @@ export async function runConnectionSync(
       state,
       token,
       budget,
+      // Not now: reading the connection took time, and the first heartbeat
+      // must not trust a lease that may have expired meanwhile.
+      claimedAt: now,
     });
     if (!state.started_at) {
       state.started_at = new Date(now).toISOString();

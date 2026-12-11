@@ -1251,6 +1251,72 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toBeNull();
     });
 
+    it("writes nothing when the lease is taken over while a resumed run starts", async () => {
+      google.users = [person("1", "anna"), person("2", "bo")];
+      const server = await setup();
+      // The first run stops after one user.
+      expect((await run(server, { maxWrites: 1 })).pending).toBe(true);
+      expect(await user(server, "anna")).toBeTruthy();
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const connections = server.env.data.connections;
+      const get = connections.get.bind(connections);
+      let tookOver = false;
+      vi.spyOn(connections, "get").mockImplementation(async (...args) => {
+        if (!tookOver) {
+          // Reading the connection is so slow that the lease expires, and
+          // another run takes over.
+          tookOver = true;
+          vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+          const claimed = await store(server).claim(TENANT, CONNECTION, {
+            token: "other-run",
+            now: new Date(Date.now()).toISOString(),
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+          });
+          expect(claimed).toBeTruthy();
+        }
+        return get(...args);
+      });
+      await run(server, { budgetMs: 10 * 60 * 1000 });
+      expect(tookOver).toBe(true);
+      expect(await user(server, "bo")).toBeNull();
+    });
+
+    it("writes nothing when the lease is taken over between two writes of a user", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      await sync(server);
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds?.setStatus) throw new Error("no setStatus");
+      const setStatus = externalIds.setStatus.bind(externalIds);
+      let tookOver = false;
+      vi.spyOn(externalIds, "setStatus").mockImplementation(async (...args) => {
+        const result = await setStatus(...args);
+        if (!tookOver) {
+          // The block is recorded; then the run is paused, and another
+          // run takes over before the block itself is written.
+          tookOver = true;
+          vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+          const claimed = await store(server).claim(TENANT, CONNECTION, {
+            token: "other-run",
+            now: new Date(Date.now()).toISOString(),
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+          });
+          expect(claimed).toBeTruthy();
+        }
+        return result;
+      });
+      google.users = [person("1", "anna", { suspended: true })];
+      await store(server).update(TENANT, CONNECTION, {
+        next_synchronization_at: "2020-01-01T00:00:00.000Z",
+      });
+      await run(server, { budgetMs: 10 * 60 * 1000 });
+      expect(tookOver).toBe(true);
+      expect(await user(server, "anna")).toMatchObject({ blocked: false });
+    });
+
     it("changes no members after another run has taken over the lease", async () => {
       google.users = [person("1", "anna"), person("2", "bo")];
       google.groups = [

@@ -22,7 +22,8 @@ export interface SyncBudget {
 
 /** One run of a sync: what the steps need, and how they save progress. */
 export class SyncRun {
-  private savedAt = Date.now();
+  /** When the lease was last confirmed. */
+  private savedAt: number;
   readonly ctx: ProvisioningCtx;
   readonly s: ProvisioningContext;
   readonly provisionings: NonNullable<DataAdapters["directoryProvisionings"]>;
@@ -43,7 +44,10 @@ export class SyncRun {
     state: SyncState;
     token: string;
     budget: SyncBudget;
+    /** When the lease was claimed (epoch ms). */
+    claimedAt: number;
   }) {
+    this.savedAt = params.claimedAt;
     this.ctx = params.ctx;
     this.s = params.s;
     this.provisionings = params.provisionings;
