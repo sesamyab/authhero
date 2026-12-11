@@ -27,7 +27,7 @@ function createClient(
   const tenant =
     connection.strategy === Strategy.WINDOWSLIVE
       ? "consumers"
-      : options.realms || defaultTenant;
+      : options.realms?.trim() || defaultTenant;
   return new MicrosoftEntraId(
     tenant,
     options.client_id,
