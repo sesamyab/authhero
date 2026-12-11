@@ -216,13 +216,19 @@ describe("google-apps connections", () => {
           connection: "other",
           login_count: theirs.login_count,
         });
-        expect(
-          await server.env.data.scimExternalIds?.getByExternalId(
-            TENANT,
-            CONNECTION,
-            "1001",
-          ),
-        ).toBeNull();
+        // At most the person's claim of their own, unused id is left. It is
+        // shared with the sync, so a failed create doesn't remove it.
+        const claim = await server.env.data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "1001",
+        );
+        if (claim) {
+          expect(claim.user_id).not.toBe(user_id);
+          expect(
+            await server.env.data.users.get(TENANT, claim.user_id),
+          ).toBeNull();
+        }
       },
     );
 

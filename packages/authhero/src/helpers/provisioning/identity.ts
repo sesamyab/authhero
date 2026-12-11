@@ -62,8 +62,12 @@ export async function findFederatedUser(
     const mapped = await data.users.get(tenant_id, mapping.user_id);
     if (mapped?.connection === connection.name) return mapped;
     // The user was removed, and the id may since have gone to a user of
-    // another connection, which the conflict check below then refuses.
-    await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
+    // another connection, which the conflict check below then refuses. A
+    // claim of this identity for the id it gets is kept: that is a creation
+    // in progress, maybe by a concurrent sign-in or sync.
+    if (mapped || mapping.user_id !== user_id) {
+      await scimExternalIds?.remove(tenant_id, connection.id, mapping.user_id);
+    }
   }
 
   const user = await data.users.get(tenant_id, user_id);
@@ -73,14 +77,12 @@ export async function findFederatedUser(
     user_id,
   );
   if (!user) {
-    if (claimed) {
-      // A new user is claimed before it is created, so a recent claim of
-      // another identity is a creation in progress. An old one is left by a
-      // user that was removed, or by a creation that failed.
-      if (
-        claimed.external_id !== external_id &&
-        Date.now() - Date.parse(claimed.created_at) < PENDING_CLAIM_MS
-      ) {
+    // A new user is claimed before it is created, so a recent claim of
+    // another identity is a creation in progress. An old one is left by a
+    // user that was removed, or by a creation that failed. This identity's
+    // own claim is kept for the creation that comes next.
+    if (claimed && claimed.external_id !== external_id) {
+      if (Date.now() - Date.parse(claimed.created_at) < PENDING_CLAIM_MS) {
         throw new IdentityConflictError(user_id);
       }
       await scimExternalIds?.remove(tenant_id, connection.id, user_id);

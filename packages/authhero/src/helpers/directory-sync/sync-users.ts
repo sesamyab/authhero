@@ -7,6 +7,7 @@ import {
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import {
+  FederatedIdentity,
   IdentityConflictError,
   findFederatedUser,
   rememberFederatedUser,
@@ -129,6 +130,39 @@ async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
   return { mappings, existing };
 }
 
+/**
+ * The user that a concurrent sign-in created with the claim this sync made
+ * too, after the sync's own create failed. The claim is shared, so it is
+ * only removed when the id belongs to a user of another connection, where it
+ * can never be used. Otherwise it stays: it reserves only this identity's own
+ * id, and the next creation takes it over. Throws `err` when there is no such
+ * user.
+ */
+async function claimWinner(
+  run: SyncRun,
+  identity: FederatedIdentity,
+  err: unknown,
+): Promise<User> {
+  const { s } = run;
+  const holder = await s.data.users.get(s.tenant_id, identity.user_id);
+  if (holder?.connection === s.connection.name) {
+    const claim = await s.data.scimExternalIds.getByUserId(
+      s.tenant_id,
+      s.connection_id,
+      identity.user_id,
+    );
+    if (claim?.external_id === identity.external_id) return holder;
+  } else if (holder) {
+    await run.heartbeat();
+    await s.data.scimExternalIds.remove(
+      s.tenant_id,
+      s.connection_id,
+      identity.user_id,
+    );
+  }
+  throw err;
+}
+
 async function syncUser(
   run: SyncRun,
   user: DirectoryUser,
@@ -143,7 +177,7 @@ async function syncUser(
     user_id: `${s.connection.strategy}|${user.subject}`,
   };
   const mapped = mapDirectoryUser(run.provisioning.mapping, user);
-  const current = known ?? (await findFederatedUser(s.data, identity));
+  let current = known ?? (await findFederatedUser(s.data, identity));
 
   if (!current) {
     // Claimed first, with its block, so that a user that is created is never
@@ -162,17 +196,12 @@ async function syncUser(
         newUserFields(identity.user_id, user, mapped),
         undefined,
       );
+      run.wrote();
+      state.summary.users_created++;
+      return;
     } catch (err) {
-      await s.data.scimExternalIds.remove(
-        s.tenant_id,
-        s.connection_id,
-        identity.user_id,
-      );
-      throw err;
+      current = await claimWinner(run, identity, err);
     }
-    run.wrote();
-    state.summary.users_created++;
-    return;
   }
 
   if (!known) {

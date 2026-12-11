@@ -526,6 +526,52 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toMatchObject({ blocked: false });
     });
 
+    it("keeps the shared claim when a sign-in creates the user first", async () => {
+      const server = await setup();
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds) throw new Error("no scimExternalIds");
+      const create = externalIds.create.bind(externalIds);
+      let signedIn = false;
+      // A sign-in of the same person makes the same claim and creates the
+      // user right after the sync's claim, so the sync's create fails on the
+      // id.
+      vi.spyOn(externalIds, "create").mockImplementation(
+        async (tenant_id, insert) => {
+          const claim = await create(tenant_id, insert);
+          if (!signedIn) {
+            signedIn = true;
+            await server.env.data.users.create(tenant_id, {
+              user_id: insert.user_id,
+              email: "anna@acme.example",
+              email_verified: true,
+              provider: "google-apps",
+              connection: "acme",
+              is_social: false,
+            });
+          }
+          return claim;
+        },
+      );
+      // Not even for a moment: a sign-in meanwhile would find no mapping.
+      const remove = vi.spyOn(externalIds, "remove");
+      google.users = [person("1", "anna", { suspended: true })];
+      const result = await sync(server);
+      expect(signedIn).toBe(true);
+      expect(remove).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+
+      expect(result.last_synchronization_status).not.toBe("failed");
+      expect(
+        await server.env.data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "1",
+        ),
+      ).toMatchObject({ user_id: userId("anna") });
+      // The sync goes on with the user the sign-in created, and blocks it.
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+    });
+
     it("blocks deleted and moved users, but not those that are only missing", async () => {
       const everybody = ["anna", "bo", "cia"].map((name, i) =>
         person(`${i + 1}`, name),
@@ -603,13 +649,19 @@ describe("directory sync", () => {
         expect(await server.env.data.users.get(TENANT, user_id)).toEqual(
           before,
         );
-        expect(
-          await server.env.data.scimExternalIds?.getByExternalId(
-            TENANT,
-            CONNECTION,
-            "1",
-          ),
-        ).toBeNull();
+        // At most the person's claim of their own, unused id is left. It is
+        // shared with sign-ins, so a failed create doesn't remove it.
+        const claim = await server.env.data.scimExternalIds?.getByExternalId(
+          TENANT,
+          CONNECTION,
+          "1",
+        );
+        if (claim) {
+          expect(claim.user_id).not.toBe(user_id);
+          expect(
+            await server.env.data.users.get(TENANT, claim.user_id),
+          ).toBeNull();
+        }
         const everybody = await server.env.data.users.list(TENANT, {
           page: 0,
           per_page: 10,
