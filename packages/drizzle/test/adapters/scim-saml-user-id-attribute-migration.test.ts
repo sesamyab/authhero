@@ -92,27 +92,19 @@ function setup() {
 }
 
 describe("0033_scim_saml_user_id_attribute migration", () => {
-  it("moves only SAML configurations without users to userName", () => {
+  it("moves SAML configurations to userName in a tenant without SAML users", () => {
     const db = setup();
     db.connection("empty");
     db.connection("oidc-empty", { strategy: "oidc" });
     db.connection("explicit", { attribute: "emails[primary eq true].value" });
-    // Provisioned without an externalId, so scim_external_ids has no row.
-    db.connection("provisioned");
-    db.user("samlp|5f7c8ec7c33c6c004bbafe82", "provisioned");
-    db.connection("logged-in");
-    db.user("samlp|logged-in|alice@example.com", "logged-in");
-    // Renamed, and its old name is used by another connection now.
-    db.connection("renamed", { name: "new-name" });
-    db.user("samlp|5f7c8ec7c33c6c004bbafe83", "logged-in");
-    db.mapping("renamed", "samlp|5f7c8ec7c33c6c004bbafe83");
     // The only provisioned user was deleted outside SCIM.
     db.connection("user-deleted");
     db.mapping("user-deleted", "samlp|5f7c8ec7c33c6c004bbafe84");
-    // Same connection name in another tenant, and another strategy's user.
+    // Same connection name in another tenant, and another strategy's users.
     db.connection("neighbour");
     db.user("samlp|neighbour|bob", "neighbour", "t2");
     db.user("auth2|1", "Username-Password-Authentication");
+    db.user("oidc|1", "oidc-empty");
 
     apply(db.sqlite, TARGET);
     const expected = {
@@ -121,9 +113,6 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
       neighbour: "userName",
       "oidc-empty": "externalId",
       explicit: "emails[primary eq true].value",
-      provisioned: "externalId",
-      "logged-in": "externalId",
-      renamed: "externalId",
     };
     expect(db.rows()).toEqual(expected);
 
@@ -147,13 +136,20 @@ describe("0033_scim_saml_user_id_attribute migration", () => {
     expect(db.rows()).toEqual(expected);
   });
 
-  it("skips a tenant with a SAML user it can't attribute", () => {
+  it.each([
+    // Provisioned without an externalId, so scim_external_ids has no row.
+    ["provisioned", "samlp|5f7c8ec7c33c6c004bbafe82", "corp"],
+    ["created by a login", "samlp|corp|alice@example.com", "corp"],
+    // The connection could have been renamed since.
+    ["of a connection that no longer exists", "samlp|5f7c", "old-name"],
+    ["of another connection, which may use the old name now", "samlp|1", "two"],
+  ])("leaves a tenant with a SAML user alone: %s", (_, id, connection) => {
     const db = setup();
-    // Renamed after provisioning a user without an externalId.
-    db.connection("renamed", { name: "new-name" });
-    db.user("samlp|5f7c8ec7c33c6c004bbafe83", "old-name");
+    db.connection("corp");
+    db.connection("two");
+    db.user(id, connection);
     apply(db.sqlite, TARGET);
-    expect(db.rows()).toEqual({ renamed: "externalId" });
+    expect(db.rows()).toEqual({ corp: "externalId", two: "externalId" });
   });
 
   it("does nothing without SCIM configurations", () => {

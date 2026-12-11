@@ -18,8 +18,8 @@ type Dialect = "sqlite" | "mysql";
 
 /**
  * A migrated SQLite database. `migrationDb` is what the migration runs on: for
- * "mysql" it compiles for MySQL, which selects the MySQL code path. SQLite
- * accepts those queries too, so the rule itself is tested on both paths.
+ * "mysql" it compiles for MySQL, which selects the MySQL statement. SQLite
+ * accepts that one too, so the rule itself is tested with both.
  */
 async function setup(dialect: Dialect = "sqlite") {
   const database = new SQLite(":memory:");
@@ -38,7 +38,7 @@ async function setup(dialect: Dialect = "sqlite") {
           },
         });
   const server = { db, migrationDb, data: createAdapters(db) };
-  for (const id of ["t1", "t2", "t3"]) {
+  for (const id of ["t1", "t2"]) {
     await server.data.tenants.create({
       id,
       friendly_name: id,
@@ -58,18 +58,15 @@ async function connection(
   options: {
     strategy?: string;
     attribute?: string;
-    name?: string;
-    tenant?: string;
   } = {},
 ) {
-  const tenant = options.tenant ?? "t1";
-  await data.connections.create(tenant, {
+  await data.connections.create("t1", {
     id,
-    name: options.name ?? id,
+    name: id,
     strategy: options.strategy ?? "samlp",
     options: {},
   });
-  await data.scimConfigurations!.create(tenant, {
+  await data.scimConfigurations!.create("t1", {
     connection_id: id,
     user_id_attribute: options.attribute ?? "externalId",
     mapping: [],
@@ -123,24 +120,11 @@ async function capture(dialect: Dialect): Promise<string[]> {
 describe.each(["sqlite", "mysql"] as const)(
   "scim_saml_user_id_attribute migration (%s path)",
   (dialect) => {
-    it("moves only SAML configurations without users to userName", async () => {
+    it("moves SAML configurations to userName in a tenant without SAML users", async () => {
       const server = await setup(dialect);
       await connection(server, "empty");
       await connection(server, "oidc-empty", { strategy: "oidc" });
       await connection(server, "explicit", { attribute: "name.givenName" });
-      // Provisioned without an externalId, so scim_external_ids has no row.
-      await connection(server, "provisioned");
-      await user(server, "samlp|5f7c8ec7c33c6c004bbafe82", "provisioned");
-      await connection(server, "logged-in");
-      await user(server, "samlp|logged-in|alice@example.com", "logged-in");
-      // Renamed, and its old name is used by another connection now.
-      await connection(server, "renamed", { name: "new-name" });
-      await user(server, "samlp|5f7c8ec7c33c6c004bbafe83", "logged-in");
-      await server.data.scimExternalIds!.create("t1", {
-        connection_id: "renamed",
-        external_id: "ext",
-        user_id: "samlp|5f7c8ec7c33c6c004bbafe83",
-      });
       // The only provisioned user was deleted outside SCIM.
       await connection(server, "user-deleted");
       await server.data.scimExternalIds!.create("t1", {
@@ -148,9 +132,10 @@ describe.each(["sqlite", "mysql"] as const)(
         external_id: "ext",
         user_id: "samlp|5f7c8ec7c33c6c004bbafe84",
       });
-      // Same connection name in another tenant.
+      // Same connection name in another tenant, and another strategy's user.
       await connection(server, "neighbour");
       await user(server, "samlp|neighbour|bob", "neighbour", "t2");
+      await user(server, "oidc|1", "oidc-empty");
 
       const expected = {
         empty: "userName",
@@ -158,49 +143,57 @@ describe.each(["sqlite", "mysql"] as const)(
         neighbour: "userName",
         "oidc-empty": "externalId",
         explicit: "name.givenName",
-        provisioned: "externalId",
-        "logged-in": "externalId",
-        renamed: "externalId",
       };
       await up(server.migrationDb);
       expect(await attributes(server)).toEqual(expected);
+      for (const { updated_at } of await server.db
+        .selectFrom("scim_configurations")
+        .select("updated_at")
+        .execute()) {
+        expect(new Date(updated_at).toISOString()).toBe(updated_at);
+      }
 
       // Safe to run again.
       await up(server.migrationDb);
       expect(await attributes(server)).toEqual(expected);
     });
 
-    it("skips a tenant with a SAML user it can't attribute", async () => {
+    it.each([
+      // Provisioned without an externalId, so scim_external_ids has no row.
+      ["provisioned", "samlp|5f7c8ec7c33c6c004bbafe82", "corp"],
+      ["created by a login", "samlp|corp|alice@example.com", "corp"],
+      // The connection could have been renamed since.
+      ["of a connection that no longer exists", "samlp|5f7c", "old-name"],
+      [
+        "of another connection, which may use the old name now",
+        "samlp|1",
+        "two",
+      ],
+    ])("leaves a tenant with a SAML user alone: %s", async (_, id, name) => {
       const server = await setup(dialect);
-      // Renamed after provisioning a user without an externalId.
-      await connection(server, "renamed", { name: "new-name" });
-      await user(server, "samlp|5f7c8ec7c33c6c004bbafe83", "old-name");
-      await connection(server, "other-tenant", { tenant: "t2" });
-
+      await connection(server, "corp");
+      await connection(server, "two");
+      await user(server, id, name);
       await up(server.migrationDb);
       expect(await attributes(server)).toEqual({
-        renamed: "externalId",
-        "other-tenant": "userName",
+        corp: "externalId",
+        two: "externalId",
       });
+    });
+
+    it("is one statement without parameters, so the SQL export contains it", async () => {
+      const queries = await capture(dialect);
+      expect(queries).toHaveLength(1);
+      expect(queries[0]).toMatch(/^\s*UPDATE scim_configurations/);
+      expect(queries[0]).not.toContain("?");
+      // SQLite can't answer a LIKE from the index, and MySQL's collation
+      // doesn't sort `|` and `}` next to each other.
+      expect(queries[0]).toContain(
+        dialect === "mysql" ? "LIKE 'samlp|%'" : "< 'samlp}'",
+      );
     });
   },
 );
-
-describe("scim_saml_user_id_attribute migration statements", () => {
-  it("never reads the users table on MySQL without a SAML SCIM configuration", async () => {
-    const queries = await capture("mysql");
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain("from `scim_configurations`");
-    expect(queries[0]).not.toContain("`users`");
-  });
-
-  it("puts the whole update in the SQL export, which answers no rows", async () => {
-    const queries = await capture("sqlite");
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toMatch(/^\s*UPDATE scim_configurations/);
-    expect(queries[0]).not.toContain("?");
-  });
-});
 
 describe("users.create conflicts", () => {
   it("answers 409 for an existing user_id", async () => {

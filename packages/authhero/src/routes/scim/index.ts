@@ -490,33 +490,14 @@ async function upsertExternalId(
       );
     }
     // Left behind by a user that was deleted outside SCIM. Without this, the
-    // identity provider could never provision that person again.
-    await s.data.scimExternalIds.remove(
+    // identity provider could never provision that person again. If the user
+    // was provisioned again since the check above, nothing is removed and the
+    // unique index answers the conflict below.
+    await s.data.scimExternalIds.removeOrphaned(
       s.tenant_id,
       s.connection_id,
       claimed.user_id,
     );
-    // That user may have been provisioned again since the check above. A create
-    // looks for its mapping after writing the user, so either the user is
-    // visible here and gets the mapping back, or that create finds the mapping
-    // gone and the unique index decides between the two.
-    if (await s.data.users.get(s.tenant_id, claimed.user_id)) {
-      await s.data.scimExternalIds
-        .create(s.tenant_id, {
-          connection_id: s.connection_id,
-          external_id: externalId,
-          user_id: claimed.user_id,
-        })
-        .catch((err) => {
-          // The other request already wrote it.
-          if (!isUniqueViolation(err)) throw err;
-        });
-      throw new ScimError(
-        409,
-        "A user with this externalId already exists",
-        "uniqueness",
-      );
-    }
   }
 
   if (existing) {

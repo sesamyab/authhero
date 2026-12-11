@@ -445,7 +445,7 @@ describe("SCIM create when the externalId mapping fails", () => {
   });
 });
 
-it("gives the mapping back to a user provisioned again while it is reclaimed", async () => {
+it("keeps the mapping of a user provisioned again while it is reclaimed", async () => {
   const stale = "samlp|corp-saml|alice";
   let reads = 0;
   const server = await getTestServer({
