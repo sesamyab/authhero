@@ -199,21 +199,28 @@ export function parseScimFilter(input: string): ScimFilterNode {
  * schema, and the targeted `userName` lookup is case-insensitive too, so an
  * exact comparison here would make the same filter behave differently
  * depending on which path served it.
+ *
+ * `caseExact` compares string values exactly instead, for resources whose
+ * targeted lookups are exact: group `displayName`, `externalId` and `id`.
+ * Lowercasing there would let a compound filter match a group the same
+ * equality alone does not (Kelvin sign "\u212A" and "K" both lowercase to
+ * "k"), so adding a clause would change which groups a clause matches.
  */
 export function evaluateScimFilter(
   node: ScimFilterNode,
   attributes: Record<string, ScimFilterValue | undefined>,
+  options: { caseExact?: boolean } = {},
 ): boolean {
   switch (node.type) {
     case "and":
       return (
-        evaluateScimFilter(node.left, attributes) &&
-        evaluateScimFilter(node.right, attributes)
+        evaluateScimFilter(node.left, attributes, options) &&
+        evaluateScimFilter(node.right, attributes, options)
       );
     case "or":
       return (
-        evaluateScimFilter(node.left, attributes) ||
-        evaluateScimFilter(node.right, attributes)
+        evaluateScimFilter(node.left, attributes, options) ||
+        evaluateScimFilter(node.right, attributes, options)
       );
     case "eq": {
       const key = Object.keys(attributes).find(
@@ -222,7 +229,11 @@ export function evaluateScimFilter(
       if (key === undefined) return false;
       const actual = attributes[key];
       if (actual === undefined) return false;
-      if (typeof node.value === "string" && typeof actual === "string") {
+      if (
+        !options.caseExact &&
+        typeof node.value === "string" &&
+        typeof actual === "string"
+      ) {
         return actual.toLowerCase() === node.value.toLowerCase();
       }
       return actual === node.value;

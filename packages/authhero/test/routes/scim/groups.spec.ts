@@ -314,6 +314,52 @@ describe("SCIM /Groups endpoints", () => {
     expect(duplicate.status).toBe(409);
   });
 
+  it("matches displayName exactly in compound filters too", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env);
+    const base = `/scim/v2/connections/${connection.id}`;
+    const h = headers(token);
+    const kelvin = String.fromCodePoint(0x212a); // lowercases to "k"
+
+    const ids: Record<string, string> = {};
+    for (const displayName of [kelvin, "K", "Other"]) {
+      const res = await app.request(
+        `${base}/Groups`,
+        {
+          method: "POST",
+          headers: h,
+          body: JSON.stringify({ schemas: [GROUP_URN], displayName }),
+        },
+        env,
+      );
+      expect(res.status).toBe(201);
+      ids[displayName] = (await res.json()).id;
+    }
+    const lookup = async (filter: string): Promise<string[]> => {
+      const res = await app.request(
+        `${base}/Groups?filter=${encodeURIComponent(filter)}`,
+        { headers: h },
+        env,
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      return body.Resources.map((r: { id: string }) => r.id).sort();
+    };
+
+    // Targeted lookup and in-memory scan agree on what each clause matches.
+    expect(await lookup('displayName eq "K"')).toEqual([ids["K"]]);
+    expect(
+      await lookup('displayName eq "K" or displayName eq "Other"'),
+    ).toEqual([ids["K"], ids["Other"]].sort());
+    expect(await lookup('displayName eq "k"')).toEqual([]);
+    expect(
+      await lookup('displayName eq "k" or displayName eq "Other"'),
+    ).toEqual([ids["Other"]]);
+    expect(
+      await lookup(`displayName eq "${kelvin}" or displayName eq "Other"`),
+    ).toEqual([ids[kelvin], ids["Other"]].sort());
+  });
+
   it("rejects displayNames outside the group-name rule", async () => {
     const { app, env } = await getTestServer();
     const { connection, token } = await setupScim(env);

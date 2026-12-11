@@ -1085,8 +1085,12 @@ async function queryGroups(
         "tooMany",
       );
     }
+    // Exact, like the targeted displayName / externalId / id lookups above,
+    // so a clause matches the same groups alone and inside a compound filter.
     const matched = scan.groups.filter((group) =>
-      evaluateScimFilter(ast, groupToFilterAttributes(group)),
+      evaluateScimFilter(ast, groupToFilterAttributes(group), {
+        caseExact: true,
+      }),
     );
     return {
       groups: matched.slice(startIndex - 1, startIndex - 1 + count),

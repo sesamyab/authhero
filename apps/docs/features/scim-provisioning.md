@@ -120,7 +120,7 @@ A SCIM group is stored as an AuthHero group with `type: "connection"` and the co
 
 Only **user members** are supported, and only users of the same connection: a member of any other `type` (a nested group) or a user of another connection is rejected with `400` and `scimType: invalidValue`.
 
-The `filter` on `/Groups` supports `displayName eq "..."` and `externalId eq "..."` as targeted lookups, matching the exact spelling (non-ASCII characters may be sent as UTF-8 or as JSON `\uXXXX` escapes); other filters are evaluated in memory over at most 1,000 groups, as for users.
+The `filter` on `/Groups` supports `displayName eq "..."` and `externalId eq "..."` as targeted lookups, matching the exact spelling (non-ASCII characters may be sent as UTF-8 or as JSON `\uXXXX` escapes); other filters are evaluated in memory over at most 1,000 groups, as for users, but compare group values exactly, as the targeted lookups do.
 
 ### Membership changes
 
