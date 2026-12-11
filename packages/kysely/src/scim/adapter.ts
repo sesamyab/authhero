@@ -399,5 +399,29 @@ export function createScimExternalIdsAdapter(
         .where("connection_id", "=", connection_id)
         .execute();
     },
+
+    async removeOrphaned(
+      tenant_id: string,
+      connection_id: string,
+      user_id: string,
+    ): Promise<boolean> {
+      const result = await db
+        .deleteFrom("scim_external_ids")
+        .where("tenant_id", "=", tenant_id)
+        .where("connection_id", "=", connection_id)
+        .where("user_id", "=", user_id)
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("users")
+                .select("users.user_id")
+                .where("users.tenant_id", "=", tenant_id)
+                .where("users.user_id", "=", user_id),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+      return Number(result.numDeletedRows) > 0;
+    },
   };
 }

@@ -349,12 +349,70 @@ async function enforceConnectionSettingsLock(
 }
 
 /**
+ * Writes below an entity that change it as a whole: which permissions a role
+ * grants, and which version of an action runs. They follow the entity's lock:
+ * a system role (`is_system`) and an action synced from a parent with
+ * `override: "none"` refuse them.
+ *
+ * A connection's enabled clients are not listed: the clients belong to the
+ * tenant, which enables them on its inherited connections too.
+ */
+const LOCKED_SUBRESOURCE_WRITES: {
+  pattern: RegExp;
+  methods: string[];
+  type: "role" | "action";
+  what: string;
+}[] = [
+  {
+    pattern: /\/api\/v2\/roles\/([^/]+)\/permissions$/,
+    methods: ["POST", "DELETE"],
+    type: "role",
+    what: "its permissions cannot be changed",
+  },
+  {
+    pattern:
+      /\/api\/v2\/actions\/actions\/([^/]+)\/(?:versions\/[^/]+\/)?deploy$/,
+    methods: ["POST"],
+    type: "action",
+    what: "it cannot be deployed",
+  },
+];
+
+async function enforceSubresourceLock(
+  ctx: Parameters<typeof getRequestData>[0],
+  tenantId: string,
+  type: "role" | "action",
+  id: string,
+  what: string,
+): Promise<void> {
+  // Read errors propagate: a lock that cannot be checked refuses the write.
+  const data = getRequestData(ctx);
+  if (type === "role") {
+    const role = await data.roles.get(tenantId, id);
+    if (role?.is_system === true) {
+      throw new HTTPException(403, {
+        message: `This ${getEntityTypeName(type)} is a system resource, so ${what}. Make changes in the control plane instead.`,
+      });
+    }
+    return;
+  }
+  if (!isSyncedRowId(id)) return;
+  const action = await data.actions.get(tenantId, id);
+  // A missing action is the route's 404 to give.
+  if (!action) return;
+  if ((action.override ?? "fields") === "none") {
+    throw forbidden({ type, id }, `allows no changes, so ${what}`);
+  }
+}
+
+/**
  * Creates middleware to protect system resources from modification.
  *
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
  * error if modification is attempted. Writes to a connection's SCIM settings
  * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
+ * Changes to a role's permissions and an action's deployed version follow the lock of the role or action (see LOCKED_SUBRESOURCE_WRITES).
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.
@@ -385,6 +443,19 @@ export function createProtectSyncedMiddleware(): MiddlewareHandler<{
         ctx.req.header("tenant-id");
       if (tenantId) {
         await enforceConnectionSettingsLock(ctx, tenantId, settings[1]);
+      }
+      return next();
+    }
+
+    for (const write of LOCKED_SUBRESOURCE_WRITES) {
+      const id = ctx.req.path.match(write.pattern)?.[1];
+      if (!id || !write.methods.includes(ctx.req.method)) continue;
+      const tenantId =
+        ctx.var.tenant_id ||
+        ctx.req.header("x-tenant-id") ||
+        ctx.req.header("tenant-id");
+      if (tenantId) {
+        await enforceSubresourceLock(ctx, tenantId, write.type, id, write.what);
       }
       return next();
     }

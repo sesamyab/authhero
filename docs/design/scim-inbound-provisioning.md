@@ -178,8 +178,10 @@ The abandoned wso2-incubator suite was evaluated and rejected (dead since 2021).
 
 ## 9. Open questions
 
-- `user_id_attribute` default: Auth0 uses `externalId` for most strategies but
-  `userName` for some — confirm per-strategy defaults we want to honor.
+- ~~`user_id_attribute` default: Auth0 uses `externalId` for most strategies but
+  `userName` for some — confirm per-strategy defaults we want to honor.~~ Resolved
+  (#1919): `userName` for `samlp`, `externalId` otherwise. The attribute's raw value
+  becomes the `user_id`, in the format a login on the connection produces.
 - ~~Should SCIM-created users require the connection to have signup enabled, or does
   provisioning bypass `disable_signup`?~~ Resolved: provisioning bypasses it, as an
   admin-plane write.

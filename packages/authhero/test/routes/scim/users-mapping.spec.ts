@@ -179,6 +179,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     await call("POST", "/Users", ALICE);
     const bob = await call("POST", "/Users", {
       userName: "bob",
+      externalId: "ext-bob",
       emails: [{ value: "alice-alias@work.example", type: "work" }],
     });
     expect(bob.status).toBe(201);
@@ -224,12 +225,14 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     ]);
     const first = await call("POST", "/Users", {
       userName: "A.Login",
+      externalId: "ext-a",
       emails: [{ value: "a@example.com", primary: true }],
     });
     expect(first.status).toBe(201);
 
     const duplicate = await call("POST", "/Users", {
       userName: "a.login",
+      externalId: "ext-a2",
       emails: [{ value: "other@example.com", primary: true }],
     });
     expect(duplicate.status).toBe(409);
@@ -247,6 +250,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     ]);
     const first = await call("POST", "/Users", {
       userName: "taken",
+      externalId: "ext-taken",
       emails: [{ value: "a@example.com", primary: true }],
     });
     expect(first.status).toBe(201);
@@ -254,6 +258,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     // A later entry writes the same metadata path, so "taken" is stored.
     const duplicate = await call("POST", "/Users", {
       userName: "fresh",
+      externalId: "ext-fresh",
       displayName: "taken",
       emails: [{ value: "b@example.com", primary: true }],
     });
@@ -261,6 +266,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
 
     const empty = await call("POST", "/Users", {
       userName: "other",
+      externalId: "ext-other",
       displayName: "",
       emails: [{ value: "c@example.com", primary: true }],
     });
@@ -295,11 +301,13 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     ]);
     await call("POST", "/Users", {
       userName: "alice",
+      externalId: "ext-alice",
       emails: [{ value: "a@example.com", primary: true }],
     });
     const bob = await (
       await call("POST", "/Users", {
         userName: "bob",
+        externalId: "ext-bob",
         emails: [{ value: "b@example.com", primary: true }],
       })
     ).json();
@@ -385,6 +393,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
       const { id } = await (
         await call("POST", "/Users", {
           userName,
+          externalId: "ext-carol",
           emails: [{ value: "carol@example.com", type: "work", primary: true }],
         })
       ).json();
@@ -412,6 +421,7 @@ describe("SCIM /Users with a custom attribute mapping", () => {
     const created = await (
       await call("POST", "/Users", {
         userName: "dave",
+        externalId: "ext-dave",
         emails: [{ value: "dave@example.com", type: "work" }],
         title: "ignored by the default mapping",
       })

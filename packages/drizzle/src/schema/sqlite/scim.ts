@@ -16,6 +16,9 @@ export const scimConfigurations = sqliteTable(
   {
     connection_id: text("connection_id", { length: 255 }).notNull(),
     tenant_id: text("tenant_id", { length: 255 }).notNull(),
+    // The adapter always writes a value: the default depends on the
+    // connection's strategy. The column default is never used and only stays
+    // because SQLite can't drop it without rebuilding the table.
     user_id_attribute: text("user_id_attribute", { length: 255 })
       .notNull()
       .default("externalId"),

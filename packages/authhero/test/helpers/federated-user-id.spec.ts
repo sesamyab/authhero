@@ -6,6 +6,7 @@ import { getTestServer } from "./test-server";
 import {
   buildFederatedSubject,
   buildFederatedUserId,
+  legacyFederatedUserId,
   userIdIncludesConnection,
 } from "../../src/helpers/federated-user-id";
 import { getOrCreateUserByProvider } from "../../src/helpers/users";
@@ -59,6 +60,121 @@ describe("federated user ids", () => {
     const connection = { name: "partner", strategy };
     expect(userIdIncludesConnection(strategy)).toBe(false);
     expect(buildFederatedUserId(connection, "abc")).toBe(`${strategy}|abc`);
+  });
+});
+
+describe("legacyFederatedUserId", () => {
+  it.each(["oidc", "okta", "oauth2"])(
+    "gives %s the id without the connection",
+    (strategy) => {
+      expect(
+        legacyFederatedUserId({ name: "partner", strategy }, "sub-1"),
+      ).toBe(`${strategy}|sub-1`);
+    },
+  );
+
+  it.each(["samlp", "waad", "google-oauth2"])(
+    "has no older id for %s",
+    (strategy) => {
+      expect(
+        legacyFederatedUserId({ name: "partner", strategy }, "sub-1"),
+      ).toBeUndefined();
+    },
+  );
+
+  it("has no older id for a value that starts with the connection name", () => {
+    expect(
+      legacyFederatedUserId(
+        { name: "partner", strategy: "oidc" },
+        "partner|sub-1",
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("getOrCreateUserByProvider with a deactivated identity", () => {
+  const social = {
+    username: "jane@example.com",
+    provider: "google-oauth2",
+    connection: "google-oauth2",
+    userId: "1234",
+    isSocial: true,
+  };
+
+  async function createPrimaryAndIdentity(env: TestEnv, blocked: boolean) {
+    await env.data.users.create("tenantId", {
+      user_id: "auth2|primary",
+      email: "jane@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+    await env.data.users.create("tenantId", {
+      user_id: "google-oauth2|1234",
+      email: "jane@example.com",
+      email_verified: true,
+      provider: "google-oauth2",
+      connection: "google-oauth2",
+      is_social: true,
+      linked_to: "auth2|primary",
+      blocked,
+    });
+  }
+
+  it("refuses a blocked identity that is linked to an active user", async () => {
+    const { env } = await getTestServer();
+    const client = await getEnrichedClient(env, "clientId", "tenantId");
+    await createPrimaryAndIdentity(env, true);
+
+    const error = await getOrCreateUserByProvider(createCtx(env), {
+      client,
+      ...social,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(HTTPException);
+    expect(error).toMatchObject({ status: 400 });
+    expect(JSON.parse(error instanceof Error ? error.message : "")).toEqual({
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
+  });
+
+  it("signs an active linked identity in as the primary", async () => {
+    const { env } = await getTestServer();
+    const client = await getEnrichedClient(env, "clientId", "tenantId");
+    await createPrimaryAndIdentity(env, false);
+
+    const user = await getOrCreateUserByProvider(createCtx(env), {
+      client,
+      ...social,
+    });
+
+    expect(user.user_id).toBe("auth2|primary");
+  });
+
+  it("leaves a blocked user without links to the checks at token issuance", async () => {
+    const { env } = await getTestServer();
+    const client = await getEnrichedClient(env, "clientId", "tenantId");
+    await env.data.users.create("tenantId", {
+      user_id: "google-oauth2|1234",
+      email: "jane@example.com",
+      email_verified: true,
+      provider: "google-oauth2",
+      connection: "google-oauth2",
+      is_social: true,
+      blocked: true,
+    });
+
+    const user = await getOrCreateUserByProvider(createCtx(env), {
+      client,
+      ...social,
+    });
+
+    expect(user).toMatchObject({
+      user_id: "google-oauth2|1234",
+      blocked: true,
+    });
   });
 });
 

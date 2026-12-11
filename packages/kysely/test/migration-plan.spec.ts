@@ -79,6 +79,7 @@ describe("planMigrations", () => {
       "2026-12-10T12:00:00_branding_powered_by_logo_link",
       "2026-12-11T12:00:00_groups",
       "2026-12-12T12:00:00_group_closure",
+      "2026-12-13T12:00:00_scim_saml_user_id_attribute",
       "2026-12-14T12:00:00_directory_provisionings",
     ] as const;
     for (const name of [...pending].reverse()) {

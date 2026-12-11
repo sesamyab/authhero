@@ -51,6 +51,52 @@ async function startPasswordless(
 }
 
 describe("passwordless OTP grant at /oauth/token", () => {
+  it("refuses a code for a blocked identity linked to an active user", async () => {
+    const server = await getTestServer({ testTenantLanguage: "en" });
+    const { oauthApp, env } = server;
+    const oauthClient = testClient(oauthApp, env);
+    await env.data.users.create("tenantId", {
+      user_id: "auth2|primary",
+      email: "linked@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+    await env.data.users.create("tenantId", {
+      user_id: "email|linked",
+      email: "linked@example.com",
+      email_verified: true,
+      provider: "email",
+      connection: "email",
+      is_social: false,
+      linked_to: "auth2|primary",
+      blocked: true,
+    });
+
+    const code = await startPasswordless(server, {
+      email: "linked@example.com",
+    });
+    const response = await oauthClient.oauth.token.$post(
+      {
+        form: {
+          grant_type: "http://auth0.com/oauth/grant-type/passwordless/otp",
+          otp: code,
+          client_id: "clientId",
+          realm: "email",
+          username: "linked@example.com",
+        },
+      },
+      { headers: { "tenant-id": "tenantId" } },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
+  });
+
   it("issues a refresh token when offline_access was requested at /passwordless/start", async () => {
     const server = await getTestServer({ testTenantLanguage: "en" });
     const { oauthApp, env } = server;

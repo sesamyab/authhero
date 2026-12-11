@@ -54,4 +54,15 @@ export interface ScimExternalIdsAdapter {
     tenant_id: string,
     connection_id: string,
   ) => Promise<void>;
+  /**
+   * Remove the mapping of a user that no longer exists. Answers false, and
+   * removes nothing, while `user_id` exists in the tenant. The check and the
+   * removal must be one atomic operation: a user created concurrently must
+   * never lose its mapping.
+   */
+  removeOrphaned: (
+    tenant_id: string,
+    connection_id: string,
+    user_id: string,
+  ) => Promise<boolean>;
 }

@@ -14,7 +14,7 @@ import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
 const REDACTED = "***";
 
 const migrationSourceResponseSchema = migrationSourceSchema.extend({
@@ -171,7 +171,7 @@ const patchById = defineRoute({
     const tenantId = requireTenantId(ctx);
     const adapter = getAdapter(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
     const existing = await adapter.get(tenantId, id);
     const ok = await adapter.update(tenantId, id, body);
     if (!ok) {

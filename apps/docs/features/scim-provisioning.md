@@ -38,21 +38,21 @@ POST /api/v2/connections/{connection_id}/scim-configuration
 Content-Type: application/json
 
 {
-  "user_id_attribute": "externalId",
+  "user_id_attribute": "userName",
   "mapping": []
 }
 ```
 
-Both fields are optional; omitting `mapping` applies the default mapping (below). A `mapping` that the SCIM endpoint could not apply safely is refused with a `400` (see [Custom mappings](#custom-mappings)).
+Both fields are optional. Omitting `mapping` applies the default mapping (below), and omitting `user_id_attribute` applies the default for the connection's strategy (see [User ids](#user-ids)). A `mapping` that the SCIM endpoint could not apply safely is refused with a `400` (see [Custom mappings](#custom-mappings)).
 
 Other configuration routes:
 
-| Method   | Path                                                          | Description                            |
-| -------- | ------------------------------------------------------------- | -------------------------------------- |
-| `GET`    | `/api/v2/connections/{id}/scim-configuration`                 | Read the configuration                 |
-| `PATCH`  | `/api/v2/connections/{id}/scim-configuration`                 | Update `user_id_attribute` / `mapping` |
-| `DELETE` | `/api/v2/connections/{id}/scim-configuration`                 | Remove SCIM (also deletes its tokens)  |
-| `GET`    | `/api/v2/connections/{id}/scim-configuration/default-mapping` | The default attribute mapping          |
+| Method   | Path                                                          | Description                                                    |
+| -------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| `GET`    | `/api/v2/connections/{id}/scim-configuration`                 | Read the configuration                                         |
+| `PATCH`  | `/api/v2/connections/{id}/scim-configuration`                 | Update `user_id_attribute` / `mapping`                         |
+| `DELETE` | `/api/v2/connections/{id}/scim-configuration`                 | Remove SCIM (also deletes its tokens)                          |
+| `GET`    | `/api/v2/connections/{id}/scim-configuration/default-mapping` | The default mapping and `user_id_attribute` for the connection |
 
 ### 2. Mint a SCIM token
 
@@ -73,25 +73,66 @@ The response contains the raw `token` **once** — it is stored only as a hash a
 | `POST`   | `/scim-configuration/tokens`            | Mint a token (raw value returned once) |
 | `DELETE` | `/scim-configuration/tokens/{token_id}` | Revoke a token                         |
 
+## User ids
+
+A provisioned user gets the `user_id` that a login on the same connection would give them, so their first login finds the provisioned user along with their groups, roles and blocked state. The id is built from the SCIM attribute named by `user_id_attribute`:
+
+| Strategy                    | `user_id`                                | Default `user_id_attribute` |
+| --------------------------- | ---------------------------------------- | --------------------------- |
+| `samlp`                     | `samlp\|{connection name}\|{value}`      | `userName`                  |
+| `oidc`, `okta`, `oauth2`    | `{strategy}\|{connection name}\|{value}` | `externalId`                |
+| Others (`waad`)             | `{strategy}\|{value}`                    | `externalId`                |
+
+These are the ids logins create, as in Auth0 (see [User ID formats](/entities/identity/users#user-id-formats)). A value that itself starts with `{connection name}|` is still prefixed, as at login.
+
+The attribute must carry the same value the identity provider sends at login: the NameID for SAML, the `sub` claim for OIDC. The value is used exactly as it was sent. `Alice@Example.com` keeps its case in the id, while the stored email is lowercased, so the identity provider must use the same spelling in SCIM and at login.
+
+`user_id_attribute` can be a top-level attribute (`userName`, `externalId`), a dotted path (`name.givenName`) or a filtered value (`emails[primary eq true].value`).
+
+- **The value is required.** A `POST /Users` without it, or with an empty or non-string value, is answered `400` with `scimType: invalidValue`. The same goes for a value that makes the id longer than 191 characters, the most that roles and permissions can refer to on MySQL.
+- **The id is unique in the tenant.** When a user with that id already exists, the answer is `409` with `scimType: uniqueness`.
+- **Users from before the connection was part of the id count too.** On `oidc`, `okta` and `oauth2` connections, users created before their ids included the connection keep `{strategy}|{value}`, and logins still find them by it. When a user of the same connection has that id, `POST /Users` is answered `409` with `scimType: uniqueness` instead of creating a second user.
+- **The id never changes.** It is set when the user is created. A later `PUT` or `PATCH` can change `userName` or `externalId`, but the `user_id` stays. If the change also changes what the identity provider sends at login, delete the user and provision them again.
+- **URL-encode it.** The id contains `|` and often `@` or `/`. `meta.location` and the `Location` header are encoded, and a client that builds the URL itself must encode the id too: `/Users/samlp%7Ccorp%7Calice%40example.com`.
+
+### SAML connections with a custom id attribute
+
+When the connection takes the user id from an assertion attribute instead of the NameID, through `options.user_id_attribute` or `options.fieldsMap.user_id`, the SCIM `user_id_attribute` must name the SCIM attribute that holds the same value. For example, if logins use an employee number, map it to `externalId` in the identity provider and set the SCIM `user_id_attribute` to `externalId`. AuthHero doesn't check this: with a mismatch, users are provisioned but their login creates a second user.
+
+### Users provisioned by earlier versions
+
+Earlier versions gave provisioned users a random id. Those users keep it, and on SAML connections a login still doesn't match them. Run the upgrade while no identity provider is provisioning, so that no more of them are created. To get matching ids, delete the users and let the identity provider provision them again. That also removes their groups, roles and metadata.
+
+Earlier versions also stored `externalId` as the `user_id_attribute` of every configuration. The upgrade changes it to `userName` for SAML connections, but only in tenants that have no SAML users at all. If you chose `externalId` on purpose and it was changed, set it back before the identity provider provisions anyone, since users keep the id they were created with:
+
+```http
+PATCH /api/v2/connections/{connection_id}/scim-configuration
+Content-Type: application/json
+
+{ "user_id_attribute": "externalId" }
+```
+
+In a tenant that has SAML users, nothing is changed, because a connection can have users that no longer carry its name. Check there which value matches the NameID, and change the attribute yourself if needed. It only affects users provisioned from then on.
+
 ## Supported SCIM operations
 
-| Method   | Path                                                   | Notes                                                                                                         |
-| -------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/Users`                                               | List; supports `filter`, `startIndex` (1-based), `count` (clamped to 200, the advertised `filter.maxResults`) |
-| `POST`   | `/Users`                                               | Create (`409` with `scimType: uniqueness` on duplicate)                                                       |
-| `POST`   | `/Users/.search`                                       | Filter-based search (filter in the request body)                                                              |
-| `GET`    | `/Users/{id}`                                          | `{id}` is the AuthHero `user_id`                                                                              |
-| `PUT`    | `/Users/{id}`                                          | Full replace                                                                                                  |
-| `PATCH`  | `/Users/{id}`                                          | Partial update (RFC 7644 PatchOp)                                                                             |
-| `DELETE` | `/Users/{id}`                                          | Hard delete (see below)                                                                                       |
-| `GET`    | `/Groups`                                              | List; supports `filter`, `startIndex`, `count` and `excludedAttributes=members`                               |
-| `POST`   | `/Groups`                                              | Create (`409` with `scimType: uniqueness` on a duplicate `displayName` or `externalId`)                       |
-| `POST`   | `/Groups/.search`                                      | Filter-based search (filter in the request body)                                                              |
-| `GET`    | `/Groups/{id}`                                         | `{id}` is the AuthHero group id (`grp_…`)                                                                     |
-| `PUT`    | `/Groups/{id}`                                         | Replace the name, externalId and member set                                                                   |
-| `PATCH`  | `/Groups/{id}`                                         | Rename and add/remove members (RFC 7644 PatchOp); answers `204`                                               |
-| `DELETE` | `/Groups/{id}`                                         | Delete the group, its memberships and its role assignments                                                    |
-| `GET`    | `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Discovery documents                                                                                           |
+| Method   | Path                                                   | Notes                                                                                                             |
+| -------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/Users`                                               | List; supports `filter`, `startIndex` (1-based), `count` (clamped to 200, the advertised `filter.maxResults`)     |
+| `POST`   | `/Users`                                               | Create (`400` without the [`user_id_attribute`](#user-ids) value, `409` with `scimType: uniqueness` on duplicate) |
+| `POST`   | `/Users/.search`                                       | Filter-based search (filter in the request body)                                                                  |
+| `GET`    | `/Users/{id}`                                          | `{id}` is the AuthHero `user_id`, URL-encoded                                                                     |
+| `PUT`    | `/Users/{id}`                                          | Full replace                                                                                                      |
+| `PATCH`  | `/Users/{id}`                                          | Partial update (RFC 7644 PatchOp)                                                                                 |
+| `DELETE` | `/Users/{id}`                                          | Hard delete (see below)                                                                                           |
+| `GET`    | `/Groups`                                              | List; supports `filter`, `startIndex`, `count` and `excludedAttributes=members`                                   |
+| `POST`   | `/Groups`                                              | Create (`409` with `scimType: uniqueness` on a duplicate `displayName` or `externalId`)                           |
+| `POST`   | `/Groups/.search`                                      | Filter-based search (filter in the request body)                                                                  |
+| `GET`    | `/Groups/{id}`                                         | `{id}` is the AuthHero group id (`grp_…`)                                                                         |
+| `PUT`    | `/Groups/{id}`                                         | Replace the name, externalId and member set                                                                       |
+| `PATCH`  | `/Groups/{id}`                                         | Rename and add/remove members (RFC 7644 PatchOp); answers `204`                                                   |
+| `DELETE` | `/Groups/{id}`                                         | Delete the group, its memberships and its role assignments                                                        |
+| `GET`    | `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Discovery documents                                                                                               |
 
 ### Filtering
 
@@ -159,7 +200,7 @@ export default {
 
 ## Attribute mapping
 
-The SCIM resource `id` is always the AuthHero `user_id`. The IdP-assigned `externalId` is stored per connection and is used for lookups. The default mapping mirrors Auth0's:
+The SCIM resource `id` is always the AuthHero `user_id` (see [User ids](#user-ids)). The IdP-assigned `externalId` is stored per connection and is used for lookups. The default mapping mirrors Auth0's:
 
 | SCIM attribute                  | AuthHero field                                   |
 | ------------------------------- | ------------------------------------------------ |
@@ -222,6 +263,8 @@ Differences from Auth0: AuthHero lets several SCIM attributes fill one field (it
 
 Setting `active: false` (via `PUT` or `PATCH`) **blocks** the AuthHero user and **revokes their sessions and refresh tokens**, matching Auth0. A blocked user cannot log in or refresh tokens. Setting `active: true` again unblocks them — provisioning never hard-deletes on deactivation, so the reactivation path Entra expects is preserved.
 
+A user linked to another account signs in as that account, so the sessions and refresh tokens of those sign-ins belong to it. Deactivating or deleting the linked identity also ends the sign-ins made with it: the account's sessions and refresh tokens that came through the identity's connection are revoked, while its sign-ins through other connections stay.
+
 `DELETE /Users/{id}` is different and irreversible: it revokes the user's sessions and then removes the user record and its `externalId` mapping outright. There is no reactivation after a delete; deactivate with `active: false` if the user may come back.
 
 ## Setting up SCIM in the admin UI
@@ -250,6 +293,8 @@ Every successful SCIM operation writes a `Successful SCIM Operation` (`sscim`) a
 
 ## Limitations
 
+- **Entra ID (`waad`) ids usually don't match a login.** AuthHero builds the login id from the ID token's `sub`, which Entra makes unique per application, while Entra's SCIM client normally sends the user's object id as `externalId`. The provisioned user is then `waad|{object id}` and the login looks for `waad|{sub}`. The two are only connected through the email, and only when the connection's Realms names one directory (see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id)): the login then finds the provisioned user when both carry the same address. Otherwise, or when the addresses differ, the login creates a second user.
+- **User ids that differ only in case or accents are the same id on MySQL.** The `user_id` column uses MySQL's default case- and accent-insensitive collation, so `samlp|corp|Alice` and `samlp|corp|alice` can't both exist there, and the second one is answered `409`. SQLite and D1 compare ids exactly.
 - **SCIM groups hold users only.** SCIM can't nest groups. A connection group can still be nested in a tenant group through the Management API, see [Nested groups](./user-groups.md#nested-groups).
 - **A `PUT /Groups/{id}` without `members` leaves the members unchanged** instead of clearing them, so a client that renames a group cannot empty it by accident. Send `"members": []` to clear it. `externalId` cannot be removed from a group, only replaced.
 - **Staged membership changes are eventually consistent.** Until a staged change has been applied, `GET /Groups/{id}` shows the members as they currently are.

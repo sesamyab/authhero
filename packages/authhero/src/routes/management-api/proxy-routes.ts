@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -12,7 +13,25 @@ import {
 } from "@authhero/adapter-interfaces";
 import { defineRoute } from "../../utils/define-route";
 import { enqueueControlPlaneSyncEvent } from "../../helpers/control-plane-sync-events";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
+import {
+  mergeProxyRouteHandlers,
+  ProxyRouteHandlersMergeResult,
+  redactProxyRoute,
+} from "../../helpers/proxy-route-secrets";
+
+// Kept write-only values must be sent again when the write changes where the
+// request goes, in the same style as the email provider credentials.
+function resolveHandlers(merged: ProxyRouteHandlersMergeResult) {
+  if ("missing" in merged) {
+    throw managementError(
+      400,
+      `${merged.missing.join(", ")} must be provided when ${merged.changed.join(", ")} changes`,
+      "invalid_body",
+    );
+  }
+  return merged.handlers;
+}
 
 const listResponseSchema = z.object({
   proxy_routes: z.array(proxyRouteSchema),
@@ -66,7 +85,10 @@ const listRoutes = defineRoute({
       per_page: q.per_page,
       custom_domain_id: q.custom_domain_id,
     });
-    return ctx.json(result);
+    return ctx.json({
+      ...result,
+      proxy_routes: result.proxy_routes.map(redactProxyRoute),
+    });
   },
 });
 
@@ -93,7 +115,7 @@ const getById = defineRoute({
     const { id } = ctx.req.valid("param");
     const route = await proxyRoutes.get(tenantId, id);
     if (!route) throw notFound.proxyRoute();
-    return ctx.json(route);
+    return ctx.json(redactProxyRoute(route));
   },
 });
 
@@ -124,7 +146,10 @@ const postRoot = defineRoute({
     const tenantId = requireTenantId(ctx);
     const proxyRoutes = requireProxyRoutes(ctx);
     const body = ctx.req.valid("json");
-    const route = await proxyRoutes.create(tenantId, body);
+    const route = await proxyRoutes.create(tenantId, {
+      ...body,
+      handlers: resolveHandlers(mergeProxyRouteHandlers(body.handlers)),
+    });
     enqueueControlPlaneSyncEvent(ctx, {
       tenantId,
       entity: "proxy_route",
@@ -132,7 +157,7 @@ const postRoot = defineRoute({
       aggregateId: route.id,
       payload: route,
     });
-    return ctx.json(route, { status: 201 });
+    return ctx.json(redactProxyRoute(route), { status: 201 });
   },
 });
 
@@ -158,14 +183,29 @@ const patchById = defineRoute({
         content: { "application/json": { schema: proxyRouteSchema } },
         description: "Updated proxy route",
       },
+      400: {
+        description:
+          "A write-only value must be provided again because the write changes where it is sent",
+      },
     },
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
     const proxyRoutes = requireProxyRoutes(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
-    const ok = await proxyRoutes.update(tenantId, id, body);
+    const body = await providedFields(ctx, ctx.req.valid("json"));
+    let patch = body;
+    if (body.handlers) {
+      const existing = await proxyRoutes.get(tenantId, id);
+      if (!existing) throw notFound.proxyRoute();
+      patch = {
+        ...body,
+        handlers: resolveHandlers(
+          mergeProxyRouteHandlers(body.handlers, existing.handlers),
+        ),
+      };
+    }
+    const ok = await proxyRoutes.update(tenantId, id, patch);
     if (!ok) throw notFound.proxyRoute();
     const updated = await proxyRoutes.get(tenantId, id);
     if (!updated) throw notFound.proxyRoute();
@@ -176,7 +216,7 @@ const patchById = defineRoute({
       aggregateId: id,
       payload: updated,
     });
-    return ctx.json(updated);
+    return ctx.json(redactProxyRoute(updated));
   },
 });
 

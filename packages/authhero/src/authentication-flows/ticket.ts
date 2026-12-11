@@ -1,10 +1,12 @@
 import {
   AuthParams,
+  LogTypes,
   Strategy,
   StrategyType,
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { JSONHTTPException } from "../errors/json-http-exception";
+import { logMessage } from "../helpers/logging";
 import { Context } from "hono";
 import { Bindings, Variables } from "../types";
 import { resolvePrimaryUser } from "../helpers/users";
@@ -158,6 +160,19 @@ export async function ticketAuth(
     : null;
   if (!verifiedUser) {
     throw new JSONHTTPException(403, { message: "Invalid ticket" });
+  }
+  // A deactivated identity can't sign in, whether or not it is linked to
+  // another user.
+  if (verifiedUser.blocked) {
+    logMessage(ctx, tenant_id, {
+      type: LogTypes.FAILED_LOGIN,
+      description: "User is blocked",
+      userId: verifiedUser.user_id,
+    });
+    throw new JSONHTTPException(403, {
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
   }
   const user = await resolvePrimaryUser(
     env.data.users,

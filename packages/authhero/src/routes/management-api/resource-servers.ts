@@ -26,6 +26,7 @@ import {
   withTotals,
   listResponse,
   findInPagedList,
+  providedFields,
 } from "./helpers";
 const resourceServersWithTotalsSchema = withTotals({
   resource_servers: z.array(resourceServerSchema),
@@ -298,7 +299,7 @@ const patchById = defineRoute({
   handler: async (ctx) => {
     const tenant_id = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
-    const body = ctx.req.valid("json");
+    const body = await providedFields(ctx, ctx.req.valid("json"));
 
     const existingResourceServer = await resolveResourceServer(
       ctx,

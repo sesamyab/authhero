@@ -1,4 +1,8 @@
-import { User, UserInsert } from "@authhero/adapter-interfaces";
+import {
+  User,
+  UserInsert,
+  isUniqueViolation,
+} from "@authhero/adapter-interfaces";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
 import { revokeUserSessions } from "../revoke-user-sessions";
 import { getAllUsersByEmail } from "../users";
@@ -32,10 +36,21 @@ export async function upsertExternalId(
     externalId,
   );
   if (claimed && claimed.user_id !== user_id) {
-    throw new ScimError(
-      409,
-      "A user with this externalId already exists",
-      "uniqueness",
+    if (await s.data.users.get(s.tenant_id, claimed.user_id)) {
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
+    // Left behind by a user that was deleted outside SCIM. Without this, the
+    // identity provider could never provision that person again. If the user
+    // was provisioned again since the check above, nothing is removed and the
+    // unique index answers the conflict below.
+    await s.data.scimExternalIds.removeOrphaned(
+      s.tenant_id,
+      s.connection_id,
+      claimed.user_id,
     );
   }
 
@@ -50,8 +65,9 @@ export async function upsertExternalId(
       user_id,
     });
   } catch (err) {
-    // Lost a race on the unique index. Put the previous mapping back so the
-    // user doesn't end up with no externalId at all, then report the conflict.
+    // Put the previous mapping back so the user doesn't end up with no
+    // externalId at all, then report a lost race on the unique index as a
+    // conflict.
     if (existing) {
       await s.data.scimExternalIds
         .create(s.tenant_id, {
@@ -61,7 +77,7 @@ export async function upsertExternalId(
         })
         .catch(() => undefined);
     }
-    console.error("SCIM externalId mapping failed:", err);
+    if (!isUniqueViolation(err)) throw err;
     throw new ScimError(
       409,
       "A user with this externalId already exists",

@@ -17,7 +17,7 @@ import { getDefaultTemplate } from "../../emails/defaults";
 import { sendTestEmail } from "../../emails";
 
 import { defineRoute } from "../../utils/define-route";
-import { requireTenantId } from "./helpers";
+import { requireTenantId, providedFields } from "./helpers";
 const headers = z.object({ "tenant-id": z.string().optional() });
 
 const templateNameParam = z.object({
@@ -251,7 +251,7 @@ const patchByTemplateName = defineRoute({
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
     const { templateName } = ctx.req.valid("param");
-    const patch = ctx.req.valid("json");
+    const patch = await providedFields(ctx, ctx.req.valid("json"));
 
     const existing = await ctx.env.data.emailTemplates.get(
       tenantId,
