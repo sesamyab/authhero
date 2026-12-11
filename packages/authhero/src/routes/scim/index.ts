@@ -1,18 +1,12 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../errors/json-http-exception";
 import {
   LogTypes,
-  Connection,
   Group,
-  GroupInsert,
   GroupUpdate,
-  GroupWriteCondition,
   ScimConfiguration,
   User,
-  DataAdapters,
-  TenantOperation,
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
@@ -35,8 +29,6 @@ import { scimAuthMiddleware } from "../../middlewares/scim-auth";
 import { logMessage } from "../../helpers/logging";
 import { userIdGenerate } from "../../utils/user-id";
 import { normalizeEmail } from "../../utils/email";
-import { revokeUserSessions } from "../../helpers/revoke-user-sessions";
-import { prepareUserDeletion } from "../../hooks/user-deletion";
 import {
   ScimError,
   SCIM_CONTENT_TYPE,
@@ -74,21 +66,33 @@ import {
 import { parseGroupPatch, MemberStep } from "../../helpers/scim/group-patch";
 import {
   INLINE_MEMBER_CHANGES,
-  MembershipChange,
-  MembershipPlan,
-  cancelGroupOperations,
-  drainGroupOperations,
   listAllMemberIds,
-  stageMembershipChanges,
-  releaseMembershipChanges,
-  abandonMembershipChanges,
-  releasePublishedOperations,
-  type GroupAttributes,
   supportsStaging,
-  unfinishedGroupOperations,
-  usersOutsideConnection,
 } from "../../helpers/scim/group-members";
-import { waitUntil } from "../../helpers/wait-until";
+import {
+  ProvisioningContext,
+  ProvisioningCtx as Ctx,
+} from "../../helpers/provisioning/context";
+import {
+  createProvisionedUser,
+  deleteProvisionedUser,
+  updateProvisionedUser,
+} from "../../helpers/provisioning/users";
+import {
+  MemberWrite,
+  ProvisioningGroupAdapters,
+  addedUserIds,
+  assertGroupAttributesFree,
+  assertMembersInConnection,
+  createGroupWithMembers,
+  loadGroupInConnection,
+  planChanges,
+  planMemberSteps,
+  releaseBeforeRename,
+  removeConnectionGroup,
+  requireGroups,
+  updateGroupWithMembers,
+} from "../../helpers/provisioning/groups";
 
 const MAX_LIST_SCAN = 1000;
 const DEFAULT_COUNT = 100;
@@ -100,18 +104,12 @@ const EXTERNAL_ID_BATCH = 50;
 // meaning, so it takes the in-memory path instead.
 const Q_SAFE_VALUE = /^[^\s"]+$/;
 
-type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
-
-interface ScimContext {
-  tenant_id: string;
-  connection_id: string;
-  connection: Connection;
+interface ScimContext extends ProvisioningContext {
   configuration: ScimConfiguration;
-  data: DataAdapters & {
-    scimExternalIds: NonNullable<DataAdapters["scimExternalIds"]>;
-  };
   baseUrl: string;
 }
+
+type ScimGroupContext = ScimContext & ProvisioningGroupAdapters;
 
 async function resolveScim(ctx: Ctx): Promise<ScimContext> {
   const tenant_id = ctx.var.tenant_id!;
@@ -453,100 +451,9 @@ async function queryUsers(
 // Create / replace / patch shared write helpers
 // ---------------------------------------------------------------------------
 
-async function upsertExternalId(
-  s: ScimContext,
-  user_id: string,
-  externalId: string | undefined,
-): Promise<void> {
-  if (!externalId) return;
-  const existing = await s.data.scimExternalIds.getByUserId(
-    s.tenant_id,
-    s.connection_id,
-    user_id,
-  );
-  if (existing && existing.external_id === externalId) return;
-
-  // externalId is unique per connection, so a value already claimed by another
-  // user is a SCIM uniqueness conflict, not a 500 out of the unique index.
-  const claimed = await s.data.scimExternalIds.getByExternalId(
-    s.tenant_id,
-    s.connection_id,
-    externalId,
-  );
-  if (claimed && claimed.user_id !== user_id) {
-    throw new ScimError(
-      409,
-      "A user with this externalId already exists",
-      "uniqueness",
-    );
-  }
-
-  if (existing) {
-    // externalId is immutable in practice; replace by remove+create.
-    await s.data.scimExternalIds.remove(s.tenant_id, s.connection_id, user_id);
-  }
-  try {
-    await s.data.scimExternalIds.create(s.tenant_id, {
-      connection_id: s.connection_id,
-      external_id: externalId,
-      user_id,
-    });
-  } catch (err) {
-    // Lost a race on the unique index. Put the previous mapping back so the
-    // user doesn't end up with no externalId at all, then report the conflict.
-    if (existing) {
-      await s.data.scimExternalIds
-        .create(s.tenant_id, {
-          connection_id: s.connection_id,
-          external_id: existing.external_id,
-          user_id,
-        })
-        .catch(() => undefined);
-    }
-    console.error("SCIM externalId mapping failed:", err);
-    throw new ScimError(
-      409,
-      "A user with this externalId already exists",
-      "uniqueness",
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Groups (#1883): SCIM groups are `connection` groups of this connection.
 // ---------------------------------------------------------------------------
-
-// How long the accepting request keeps working off staged membership changes
-// in the background before leaving the rest to the resume sweep.
-const GROUP_MEMBERS_KICK_MS = 10_000;
-
-interface ScimGroupContext extends ScimContext {
-  groups: NonNullable<DataAdapters["groups"]>;
-  userGroups: NonNullable<DataAdapters["userGroups"]>;
-}
-
-function requireGroups(s: ScimContext): ScimGroupContext {
-  const { groups, userGroups } = s.data;
-  if (!groups || !userGroups) {
-    throw new ScimError(501, "Groups are not supported by this deployment");
-  }
-  return { ...s, groups, userGroups };
-}
-
-async function loadGroupInConnection(
-  s: ScimGroupContext,
-  groupId: string,
-): Promise<Group> {
-  const group = await s.groups.get(s.tenant_id, groupId);
-  if (
-    !group ||
-    group.type !== "connection" ||
-    group.connection_id !== s.connection_id
-  ) {
-    throw new ScimError(404, "Group not found");
-  }
-  return group;
-}
 
 /** True unless `excludedAttributes` names `members`. */
 function includesMembers(excludedAttributes: string | undefined): boolean {
@@ -565,432 +472,6 @@ async function toGroupResource(
     ? await listAllMemberIds(s.data, s.tenant_id, group.id)
     : undefined;
   return groupToScimResource(group, s.baseUrl, members);
-}
-
-function groupConflict(): ScimError {
-  return new ScimError(
-    409,
-    "A group with this displayName or externalId already exists",
-    "uniqueness",
-  );
-}
-
-function isConflict(err: unknown): boolean {
-  return err instanceof HTTPException && err.status === 409;
-}
-
-async function createConnectionGroup(
-  s: ScimGroupContext,
-  insert: GroupInsert,
-): Promise<Group> {
-  try {
-    return await s.groups.create(s.tenant_id, insert);
-  } catch (err) {
-    if (isConflict(err)) throw groupConflict();
-    throw err;
-  }
-}
-
-async function assertMembersInConnection(
-  s: ScimGroupContext,
-  userIds: string[],
-): Promise<void> {
-  const outside = await usersOutsideConnection(
-    s.data,
-    s.tenant_id,
-    s.connection.name,
-    userIds,
-  );
-  const [first] = outside;
-  if (first !== undefined) {
-    throw new ScimError(
-      400,
-      `Member "${first}" is not a user of this connection`,
-      "invalidValue",
-    );
-  }
-}
-
-/** Collapse membership steps into one change per user. */
-function planChanges(
-  steps: MemberStep[],
-  current: string[] | undefined,
-): MembershipChange[] {
-  const plan = new MembershipPlan();
-  for (const step of steps) {
-    switch (step.kind) {
-      case "add":
-        plan.add(step.ids);
-        break;
-      case "remove":
-        plan.remove(step.ids);
-        break;
-      case "replace":
-        plan.replaceAll(current ?? [], step.ids);
-        break;
-      case "removeAll":
-        plan.removeAll(current ?? []);
-        break;
-    }
-  }
-  return plan.resolve(current ? new Set(current) : undefined);
-}
-
-function addedUserIds(changes: MembershipChange[]): string[] {
-  return changes.filter((c) => c.op === "add").map((c) => c.user_id);
-}
-
-/**
- * Cancel a group's queued membership changes and wait until none of them is
- * mid-write. Answers 503 when that does not happen in time, so the client
- * retries rather than racing a write it superseded.
- */
-async function cancelQueuedChanges(
-  s: ScimGroupContext,
-  queued: TenantOperation[],
-): Promise<void> {
-  if (!(await cancelGroupOperations(s.data, queued))) {
-    throw new ScimError(
-      503,
-      "Earlier membership changes to this group are still being applied; retry the request",
-    );
-  }
-}
-
-/** How a planned membership change is written. */
-type MemberWrite =
-  | { mode: "inline"; changes: MembershipChange[] }
-  | { mode: "staged"; changes: MembershipChange[] };
-
-/**
- * Decide how membership steps are written, before anything is written. Steps
- * are collapsed into one change per user, so the write is idempotent. Small
- * change sets are applied in the request and are validated here (an unknown
- * user is a 400); large ones, or any change while the group still has queued
- * changes, are staged as a durable tenant operation and worked off in the
- * background, where an unknown user is recorded as a failed row instead.
- *
- * A full replacement cancels the group's queued changes here too (a 503 when
- * they cannot be fenced), so every way the request can be rejected happens
- * before the caller writes the group's attributes. Resolves null when the
- * membership does not change.
- */
-async function planMemberSteps(
-  s: ScimGroupContext,
-  group: Group,
-  steps: MemberStep[],
-): Promise<MemberWrite | null> {
-  if (steps.length === 0) return null;
-  const staging = supportsStaging(s.data);
-  let queued = staging
-    ? await unfinishedGroupOperations(s.data, s.tenant_id, group.id)
-    : [];
-
-  let current: string[] | undefined;
-  let validated = false;
-  let mustStage = false;
-  if (steps.some((st) => st.kind === "replace" || st.kind === "removeAll")) {
-    current = await listAllMemberIds(s.data, s.tenant_id, group.id);
-    // A full replacement defines the whole member set, so it supersedes any
-    // changes still queued for the group.
-    if (queued.length > 0) {
-      // A replacement that will be rejected must not cancel accepted work,
-      // so the request is decided on this preview, before cancelling: an
-      // inline-sized change set is validated now, a larger one is staged
-      // (unknown users become failed rows) even if the cancelled work
-      // shrinks it to inline size.
-      const preview = planChanges(steps, current);
-      if (preview.length > INLINE_MEMBER_CHANGES) {
-        mustStage = true;
-      } else {
-        await assertMembersInConnection(s, addedUserIds(preview));
-      }
-      // Adds that appear only after the re-read below were members when
-      // the preview was taken, so they need no second check.
-      validated = true;
-      await cancelQueuedChanges(s, queued);
-      queued = [];
-      // Read again: the cancelled operations may have committed a chunk
-      // before they stopped.
-      current = await listAllMemberIds(s.data, s.tenant_id, group.id);
-    }
-  }
-
-  const changes = planChanges(steps, current);
-  if (changes.length === 0) return null;
-
-  if (
-    !staging ||
-    (!mustStage &&
-      queued.length === 0 &&
-      changes.length <= INLINE_MEMBER_CHANGES)
-  ) {
-    if (!validated) {
-      await assertMembersInConnection(s, addedUserIds(changes));
-    }
-    return { mode: "inline", changes };
-  }
-  return { mode: "staged", changes };
-}
-
-function userIdsFor(
-  changes: MembershipChange[],
-  op: MembershipChange["op"],
-): string[] {
-  return changes.filter((c) => c.op === op).map((c) => c.user_id);
-}
-
-async function mapGroupConflict<T>(write: () => Promise<T>): Promise<T> {
-  try {
-    return await write();
-  } catch (err) {
-    if (isConflict(err)) throw groupConflict();
-    throw err;
-  }
-}
-
-/**
- * Create a group with a planned membership change. Inline members are written
- * in the same atomic write as the group (one batch on D1). Staged members are
- * queued once the group exists; when queueing fails the new group is removed
- * again, so a retry of the same request creates it rather than hitting a 409.
- */
-async function createGroupWithMembers(
-  ctx: Ctx,
-  s: ScimGroupContext,
-  insert: GroupInsert,
-  write: MemberWrite | null,
-): Promise<Group> {
-  if (write?.mode === "inline") {
-    return mapGroupConflict(() =>
-      s.groups.createWithMembers(
-        s.tenant_id,
-        insert,
-        userIdsFor(write.changes, "add"),
-      ),
-    );
-  }
-  const group = await createConnectionGroup(s, insert);
-  if (write?.mode === "staged") {
-    try {
-      await stageMemberWrite(ctx, s, group, write.changes);
-    } catch (err) {
-      await s.groups.remove(s.tenant_id, group.id).catch((error) => {
-        console.warn(
-          `Removing SCIM group ${group.id} after failed staging failed:`,
-          error instanceof Error ? error.message : error,
-        );
-      });
-      throw err;
-    }
-  }
-  return group;
-}
-
-/** How often a compare-and-set attribute write is tried before a 503. */
-const ATTRIBUTE_WRITE_ATTEMPTS = 3;
-
-function conditionOf(group: Group): GroupWriteCondition {
-  return {
-    name: group.name,
-    ...(group.external_id !== undefined
-      ? { external_id: group.external_id }
-      : {}),
-  };
-}
-
-/**
- * Write a group's attributes as a compare-and-set on the name and external id
- * last seen. A held membership job is released once the group has the
- * attributes its request wrote, so no rename may overwrite those before the
- * job is released: when the group changed since it was read, it is read
- * again, held jobs whose attributes it now has are released, and the write is
- * retried (503 after {@link ATTRIBUTE_WRITE_ATTEMPTS}).
- */
-async function writeAttributes(
-  s: ScimGroupContext,
-  group: Group,
-  updates: GroupUpdate,
-  write: (condition: GroupWriteCondition | undefined) => Promise<boolean>,
-): Promise<void> {
-  if (Object.keys(updates).length === 0) {
-    if (!(await mapGroupConflict(() => write(undefined)))) {
-      throw new ScimError(404, "Group not found");
-    }
-    return;
-  }
-  let current = group;
-  for (let attempt = 1; ; attempt++) {
-    if (await mapGroupConflict(() => write(conditionOf(current)))) return;
-    // 404 when the group is gone; otherwise it was renamed meanwhile.
-    current = await loadGroupInConnection(s, group.id);
-    if (attempt >= ATTRIBUTE_WRITE_ATTEMPTS) {
-      throw new ScimError(
-        503,
-        "The group changed while it was being written; retry the request",
-      );
-    }
-    await releasePublishedOperations(s.data, s.tenant_id, group.id);
-  }
-}
-
-/**
- * Update a group's attributes with a planned membership change. Inline
- * changes are written in the same atomic write as the attributes (one batch
- * on D1). Staged ones are queued held, the attributes are written, and only
- * then is the job released. Attribute writes are compare-and-set (see
- * {@link writeAttributes}).
- */
-async function updateGroupWithMembers(
-  ctx: Ctx,
-  s: ScimGroupContext,
-  group: Group,
-  updates: GroupUpdate,
-  write: MemberWrite | null,
-): Promise<void> {
-  const updateOnly = (condition: GroupWriteCondition | undefined) =>
-    s.groups.update(s.tenant_id, group.id, updates, condition);
-  if (write?.mode === "inline") {
-    const members = {
-      add: userIdsFor(write.changes, "add"),
-      remove: userIdsFor(write.changes, "remove"),
-    };
-    await writeAttributes(s, group, updates, (condition) =>
-      s.groups.updateWithMembers(
-        s.tenant_id,
-        group.id,
-        updates,
-        members,
-        condition,
-      ),
-    );
-    return;
-  }
-  if (write?.mode === "staged") {
-    const attributes = {
-      ...(updates.name !== undefined ? { name: updates.name } : {}),
-      ...(updates.external_id !== undefined
-        ? { external_id: updates.external_id }
-        : {}),
-    };
-    // The attributes are written while the staged job is held, so a failed
-    // staging leaves them unchanged and a failed attribute write leaves no
-    // job behind.
-    await stageMemberWrite(
-      ctx,
-      s,
-      group,
-      write.changes,
-      Object.keys(attributes).length > 0
-        ? {
-            attributes,
-            write: () => writeAttributes(s, group, updates, updateOnly),
-          }
-        : undefined,
-    );
-    return;
-  }
-  if (Object.keys(updates).length > 0) {
-    await writeAttributes(s, group, updates, updateOnly);
-  }
-}
-
-async function stageMemberWrite(
-  ctx: Ctx,
-  s: ScimGroupContext,
-  group: Group,
-  changes: MembershipChange[],
-  held?: { attributes: GroupAttributes; write: () => Promise<void> },
-): Promise<void> {
-  const operation = await stageMembershipChanges(s.data, {
-    tenantId: s.tenant_id,
-    groupId: group.id,
-    connectionId: s.connection_id,
-    connectionName: s.connection.name,
-    changes,
-    ...(held ? { hold: held.attributes } : {}),
-  });
-  if (held) {
-    try {
-      await held.write();
-    } catch (err) {
-      // Unreleased, it would only fail once STAGING_TIMEOUT_MS passes.
-      await abandonMembershipChanges(s.data, operation.id).catch((error) => {
-        console.warn(
-          `Abandoning scim_group_members ${operation.id} failed:`,
-          error instanceof Error ? error.message : error,
-        );
-      });
-      throw err;
-    }
-    // The attributes are committed, so the request succeeds either way: a
-    // pass that finds them on the group releases the job if this cannot.
-    await releaseMembershipChanges(s.data, operation.id, changes.length).catch(
-      (error) => {
-        console.warn(
-          `Releasing scim_group_members ${operation.id} failed; the next pass releases it:`,
-          error instanceof Error ? error.message : error,
-        );
-      },
-    );
-  }
-  logMessage(ctx, s.tenant_id, {
-    type: LogTypes.SUCCESSFUL_SCIM_OPERATION,
-    description: `SCIM group ${group.id}: ${changes.length} membership changes queued as ${operation.id}`,
-    connection: s.connection.name,
-    connection_id: s.connection_id,
-  });
-  waitUntil(
-    ctx,
-    drainGroupOperations(s.data, s.tenant_id, group.id, {
-      deadline: Date.now() + GROUP_MEMBERS_KICK_MS,
-    }).catch((error) => {
-      console.warn(
-        `Initial pass for scim_group_members ${operation.id} failed:`,
-        error instanceof Error ? error.message : error,
-      );
-    }),
-  );
-}
-
-/**
- * A held membership job is released once the group has the attributes its
- * request wrote. A rename would erase that evidence, so release such jobs
- * first; when that fails the request fails before it writes anything.
- */
-async function releaseBeforeRename(
-  s: ScimGroupContext,
-  groupId: string,
-  updates: GroupUpdate,
-): Promise<void> {
-  if (Object.keys(updates).length === 0) return;
-  await releasePublishedOperations(s.data, s.tenant_id, groupId);
-}
-
-/**
- * Reject a rename or external id change that would collide with another group
- * of the connection, before membership planning can cancel queued work. The
- * write itself still enforces uniqueness (a concurrent writer is a 409 too).
- */
-async function assertGroupAttributesFree(
-  s: ScimGroupContext,
-  groupId: string,
-  updates: GroupUpdate,
-): Promise<void> {
-  const taken = async (filter: { name?: string; external_id?: string }) => {
-    const { groups } = await s.groups.list(s.tenant_id, {
-      connection_id: s.connection_id,
-      ...filter,
-      per_page: 2,
-    });
-    return groups.some((g) => g.id !== groupId);
-  };
-  if (
-    (updates.name !== undefined && (await taken({ name: updates.name }))) ||
-    (updates.external_id && (await taken({ external_id: updates.external_id })))
-  ) {
-    throw groupConflict();
-  }
 }
 
 async function listConnectionGroups(
@@ -1365,22 +846,19 @@ export function createScimApi(config: AuthHeroConfig) {
       }
     }
 
-    const provider = s.connection.strategy;
-    const user = await s.data.users.create(s.tenant_id, {
-      user_id: `${provider}|${userIdGenerate()}`,
-      email: mapped.email,
-      username: mapped.username,
-      given_name: mapped.given_name,
-      family_name: mapped.family_name,
-      name: mapped.name,
-      blocked: mapped.blocked ?? false,
-      email_verified: true,
-      is_social: false,
-      provider,
-      connection: s.connection.name,
-    });
-
-    await upsertExternalId(s, user.user_id, mapped.externalId);
+    const user = await createProvisionedUser(
+      s,
+      {
+        user_id: `${s.connection.strategy}|${userIdGenerate()}`,
+        email: mapped.email,
+        username: mapped.username,
+        given_name: mapped.given_name,
+        family_name: mapped.family_name,
+        name: mapped.name,
+        blocked: mapped.blocked,
+      },
+      mapped.externalId,
+    );
     logScim(ctx, s, "SCIM user provisioned", user.user_id);
 
     return scimJson(
@@ -1402,10 +880,7 @@ export function createScimApi(config: AuthHeroConfig) {
     })) as Record<string, unknown>;
     const { externalId, ...userFields } = scimResourceToUserFields(body);
 
-    const willBlock = userFields.blocked === true && !user.blocked;
-    await s.data.users.update(s.tenant_id, user.user_id, userFields);
-    await upsertExternalId(s, user.user_id, externalId);
-    if (willBlock) await revokeUserSessions(ctx, s.tenant_id, user.user_id);
+    await updateProvisionedUser(ctx, s, user, userFields, externalId);
     logScim(ctx, s, "SCIM user replaced", user.user_id);
 
     const updated = await s.data.users.get(s.tenant_id, user.user_id);
@@ -1440,10 +915,7 @@ export function createScimApi(config: AuthHeroConfig) {
     // Absent attributes are omitted by the mapper, so a PATCH that only
     // touches `active` leaves the rest of the profile alone.
     const { externalId, ...userFields } = scimResourceToUserFields(patched);
-    const willBlock = userFields.blocked === true && !user.blocked;
-    await s.data.users.update(s.tenant_id, user.user_id, userFields);
-    await upsertExternalId(s, user.user_id, externalId);
-    if (willBlock) await revokeUserSessions(ctx, s.tenant_id, user.user_id);
+    await updateProvisionedUser(ctx, s, user, userFields, externalId);
     logScim(ctx, s, "SCIM user patched", user.user_id);
 
     const updated = await s.data.users.get(s.tenant_id, user.user_id);
@@ -1456,25 +928,7 @@ export function createScimApi(config: AuthHeroConfig) {
     const user = await loadUserInConnection(s, ctx.req.param("id"));
     if (!user) throw new ScimError(404, "User not found");
 
-    // Deprovisioning must end the user's access immediately, exactly as
-    // deactivation does — removing the row alone would leave live sessions and
-    // refresh tokens behind.
-    // Approve first, then clean up while the row still exists. A cleanup
-    // failure remains retryable: the next DELETE can still find this user.
-    const commitDeletion = await prepareUserDeletion(
-      ctx,
-      s.data,
-      s.tenant_id,
-      user.user_id,
-    );
-    if (!commitDeletion) throw new ScimError(404, "User not found");
-    await revokeUserSessions(ctx, s.tenant_id, user.user_id);
-    await s.data.scimExternalIds.remove(
-      s.tenant_id,
-      s.connection_id,
-      user.user_id,
-    );
-    await commitDeletion();
+    await deleteProvisionedUser(ctx, s, user.user_id);
     logScim(ctx, s, "SCIM user deleted", user.user_id);
 
     return ctx.body(null, 204);
@@ -1656,15 +1110,7 @@ export function createScimApi(config: AuthHeroConfig) {
   app.delete("/Groups/:id", async (ctx) => {
     const s = requireGroups(await resolveScim(ctx));
     const group = await loadGroupInConnection(s, ctx.req.param("id"));
-    if (supportsStaging(s.data)) {
-      await cancelQueuedChanges(
-        s,
-        await unfinishedGroupOperations(s.data, s.tenant_id, group.id),
-      );
-    }
-    if (!(await s.groups.remove(s.tenant_id, group.id))) {
-      throw new ScimError(404, "Group not found");
-    }
+    await removeConnectionGroup(s, group);
     logScimGroup(ctx, s, "SCIM group deleted", group.id);
     return ctx.body(null, 204);
   });
