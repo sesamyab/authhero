@@ -2,7 +2,21 @@ import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getAdminToken } from "../../helpers/token";
 import { getTestServer } from "../../helpers/test-server";
-import { Connection, Client } from "@authhero/adapter-interfaces";
+import { z } from "@hono/zod-openapi";
+import {
+  Connection,
+  Client,
+  connectionSchema,
+} from "@authhero/adapter-interfaces";
+
+const clientConnectionsBodySchema = z.object({
+  enabled_connections: z.array(
+    z.object({
+      connection_id: z.string(),
+      connection: connectionSchema.optional(),
+    }),
+  ),
+});
 
 describe("clients", () => {
   it("should support crud", async () => {
@@ -454,6 +468,94 @@ describe("clients", () => {
     expect(connectionsResult3.enabled_connections).toHaveLength(1);
     expect(connectionsResult3.enabled_connections[0].connection_id).toBe(
       conn2.id,
+    );
+  });
+
+  it("returns a client's connections in the same shape as the connections endpoints", async () => {
+    const { managementApp, env } = await getTestServer({ encryption: true });
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+    const init = { headers: { authorization: `Bearer ${token}` } };
+    const header = { "tenant-id": "tenantId" };
+
+    const values = {
+      client_secret: "client-value-0123456789",
+      app_secret: "app-value-0123456789",
+      twilio_token: "twilio-value-0123456789",
+      configuration: "upstream-value-0123456789",
+    };
+    const created = await env.data.connections.create("tenantId", {
+      name: "upstream-oidc",
+      strategy: "oidc",
+      options: {
+        client_id: "upstream-client-id",
+        client_secret: values.client_secret,
+        app_secret: values.app_secret,
+        twilio_token: values.twilio_token,
+        configuration: {
+          client_id: "configuration-client-id",
+          client_secret: values.configuration,
+        },
+      },
+    });
+    const connectionId = created.id ?? "";
+
+    const connectionResponse = await managementClient.connections[":id"].$get(
+      { param: { id: connectionId }, header },
+      init,
+    );
+    expect(connectionResponse.status).toBe(200);
+    const { options: expectedOptions } = connectionSchema.parse(
+      await connectionResponse.json(),
+    );
+    expect(expectedOptions).toMatchObject({
+      client_id: "upstream-client-id",
+      client_secret_hint: "clie••••••••",
+      app_secret_hint: "app-••••••••",
+      twilio_token_hint: "twil••••••••",
+      configuration: {
+        client_id: "configuration-client-id",
+        client_secret_hint: "upst••••••••",
+      },
+    });
+
+    const responses = [
+      // The client has no connections selected: all of the tenant's.
+      await managementClient.clients[":id"].connections.$get(
+        { param: { id: "clientId" }, header },
+        init,
+      ),
+      await managementClient.clients[":id"].connections.$patch(
+        { param: { id: "clientId" }, json: [connectionId], header },
+        init,
+      ),
+      // The client's selected connections.
+      await managementClient.clients[":id"].connections.$get(
+        { param: { id: "clientId" }, header },
+        init,
+      ),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      for (const value of Object.values(values)) {
+        expect(text).not.toContain(value);
+      }
+      const body = clientConnectionsBodySchema.parse(JSON.parse(text));
+      const entry = body.enabled_connections.find(
+        (enabled) => enabled.connection_id === connectionId,
+      );
+      expect(entry?.connection?.options).toEqual(expectedOptions);
+    }
+
+    // The stored values are untouched.
+    const stored = await env.data.connections.get("tenantId", connectionId);
+    expect(stored?.options?.client_secret).toBe(values.client_secret);
+    expect(stored?.options?.app_secret).toBe(values.app_secret);
+    expect(stored?.options?.twilio_token).toBe(values.twilio_token);
+    expect(stored?.options?.configuration?.client_secret).toBe(
+      values.configuration,
     );
   });
 
