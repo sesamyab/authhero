@@ -21,6 +21,7 @@ Also fixed:
 - A failed `externalId` mapping no longer leaves a half-created user behind.
 - A user deleted outside SCIM can be provisioned again with the same `externalId`.
 - When account linking attaches a provisioned user to an existing one, the SCIM response now describes the provisioned identity instead of the primary user.
+- A deactivated linked identity can no longer sign in.
 - Creating a user whose `user_id` exists is now a `409` instead of a `500` on SQLite with the kysely adapter, and on D1 with the drizzle adapter.
 
 In `@authhero/adapter-interfaces`, `scimConfigurationInsertSchema` no longer defaults `user_id_attribute`: the caller passes it, since the default depends on the connection's strategy. `ScimExternalIdsAdapter` has a new required method, `removeOrphaned`, which removes the mapping of a user that no longer exists. Custom adapters that support SCIM have to add it.

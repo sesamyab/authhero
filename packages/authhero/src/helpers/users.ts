@@ -1097,8 +1097,30 @@ export async function getOrCreateUserByProvider(
     });
   };
 
-  const resolveIdentity = (identity: User) =>
-    resolvePrimaryUser(ctx.env.data.users, client.tenant.id, identity);
+  // A deactivated (blocked) identity can't sign in, whether or not it is
+  // linked to another user. A blocked primary is refused when tokens are
+  // issued.
+  const resolveIdentity = async (identity: User): Promise<User> => {
+    const primary = await resolvePrimaryUser(
+      ctx.env.data.users,
+      client.tenant.id,
+      identity,
+    );
+    if (identity.blocked && primary.user_id !== identity.user_id) {
+      logMessage(ctx, client.tenant.id, {
+        type: LogTypes.FAILED_LOGIN,
+        description: "User is blocked",
+        userId: identity.user_id,
+        connection,
+        strategy: provider,
+      });
+      throw new JSONHTTPException(400, {
+        error: "access_denied",
+        error_description: "User is blocked",
+      });
+    }
+    return primary;
+  };
   let identity = await findExistingIdentity();
   let user = identity ? await resolveIdentity(identity) : null;
 
