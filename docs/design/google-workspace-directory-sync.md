@@ -58,7 +58,7 @@ published do not, so AuthHero follows the literal ids.
 | Question                                                                         | What AuthHero does until we know                                                                          |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Is the Auth0 user deleted or blocked when the Google user is deleted?            | Blocks the user and ends the sessions. It can be undone. One function (`deprovisionUser`) decides (§7.3). |
-| Is a member of a nested group a member of the outer group in Auth0?              | Yes (`flatten`), as the spec for this work asks.                                                          |
+| Is a member of a nested group a member of the outer group in Auth0?              | Yes (`flatten`).                                                                                          |
 | Which `status` does the manual sync response hold?                               | `pending`.                                                                                                |
 | How does Auth0 treat group names that are not ASCII?                             | Keeps the name as it is (§8).                                                                             |
 | What happens to a group that is removed from the selection but exists in Google? | The group is removed from AuthHero, so no stale membership keeps giving a role (§7.4).                    |
@@ -478,6 +478,6 @@ organization_id? }`. Roles are assigned when the group is created.
 ## 11. Tests
 
 The Directory API is a mock with invented people and domains. No test calls
-Google. The list in the task description is covered at three levels: adapters
+Google. The tests are at three levels: adapters
 (kysely and drizzle), the engine against the mocked API, and HTTP tests of the
 Management API, setup flow and sign-in.
