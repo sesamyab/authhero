@@ -124,6 +124,55 @@ export function userToScimResource(
  * therefore means "leave unchanged" — a partial PATCH never unblocks a user or
  * wipes their name.
  */
+const USER_ATTRIBUTES = [
+  "userName",
+  "externalId",
+  "name",
+  "displayName",
+  "emails",
+  "active",
+];
+const NAME_ATTRIBUTES = ["givenName", "familyName"];
+const EMAIL_ATTRIBUTES = ["value", "type", "primary"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function withCanonicalKeys(
+  record: Record<string, unknown>,
+  names: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    // Not a SCIM attribute; assigning it would replace out's prototype.
+    if (key === "__proto__") continue;
+    const lower = key.toLowerCase();
+    out[names.find((name) => name.toLowerCase() === lower) ?? key] = value;
+  }
+  return out;
+}
+
+/**
+ * The user attributes AuthHero reads, renamed to their canonical spelling.
+ * SCIM attribute names are case-insensitive (RFC 7643, section 2.1), so
+ * `EXTERNALID` is `externalId`. Values are left unchanged.
+ */
+export function canonicalizeScimUserResource(
+  resource: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = withCanonicalKeys(resource, USER_ATTRIBUTES);
+  if (isRecord(out.name)) {
+    out.name = withCanonicalKeys(out.name, NAME_ATTRIBUTES);
+  }
+  if (Array.isArray(out.emails)) {
+    out.emails = out.emails.map((email: unknown) =>
+      isRecord(email) ? withCanonicalKeys(email, EMAIL_ATTRIBUTES) : email,
+    );
+  }
+  return out;
+}
+
 export function scimResourceToUserFields(resource: {
   userName?: string;
   externalId?: string;

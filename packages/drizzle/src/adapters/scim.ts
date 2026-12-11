@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, notExists } from "drizzle-orm";
 import type {
   ScimConfiguration,
   ScimConfigurationInsert,
@@ -16,6 +16,7 @@ import {
   scimConfigurations as scimConfigurationsTable,
   scimTokens as scimTokensTable,
   scimExternalIds as scimExternalIdsTable,
+  users as usersTable,
 } from "../schema/sqlite";
 import type { DrizzleDb } from "./types";
 
@@ -414,6 +415,35 @@ export function createScimExternalIdsAdapter(
           ),
         );
       return true;
+    },
+
+    async removeOrphaned(
+      tenant_id: string,
+      connection_id: string,
+      user_id: string,
+    ): Promise<boolean> {
+      const removed = await db
+        .delete(scimExternalIdsTable)
+        .where(
+          and(
+            eq(scimExternalIdsTable.tenant_id, tenant_id),
+            eq(scimExternalIdsTable.connection_id, connection_id),
+            eq(scimExternalIdsTable.user_id, user_id),
+            notExists(
+              db
+                .select({ user_id: usersTable.user_id })
+                .from(usersTable)
+                .where(
+                  and(
+                    eq(usersTable.tenant_id, tenant_id),
+                    eq(usersTable.user_id, user_id),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .returning({ user_id: scimExternalIdsTable.user_id });
+      return removed.length > 0;
     },
   };
 }

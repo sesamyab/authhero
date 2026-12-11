@@ -307,8 +307,9 @@ export async function verifyLoginEmailCode(
   });
 
   // The block check in passwordGrant ran before the code was issued; an
-  // account blocked since then must not complete the login.
-  if (primaryUser.blocked) {
+  // account blocked since then, the identity or its primary, must not
+  // complete the login.
+  if (user.blocked || primaryUser.blocked) {
     return fail("User is blocked", primaryUser.user_id);
   }
   if (primaryUser.linked_to) {

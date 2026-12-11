@@ -17,7 +17,7 @@ import type {
   ListParams,
   WriteOptions,
 } from "@authhero/adapter-interfaces";
-import { parseUserId } from "@authhero/adapter-interfaces";
+import { isUniqueViolation, parseUserId } from "@authhero/adapter-interfaces";
 import {
   users,
   userActivity,
@@ -311,10 +311,7 @@ export function createUsersAdapter(db: DrizzleDb) {
         await db.insert(users).values(sqlData);
       }
     } catch (error: any) {
-      if (
-        error?.message?.includes("UNIQUE constraint") ||
-        error?.message?.includes("AlreadyExists")
-      ) {
+      if (isUniqueViolation(error)) {
         throw new HTTPException(409, { message: "User already exists" });
       }
       console.error("User upsert failed:", error?.code, error?.message);

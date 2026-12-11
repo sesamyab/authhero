@@ -12,6 +12,7 @@ import { LocalSamlVerifier } from "@authhero/saml/local-verifier";
 import { getTestServer } from "../helpers/test-server";
 import { getAdminToken } from "../helpers/token";
 import { findHrdConnection } from "../../src/helpers/hrd";
+import { mintScimToken } from "../../src/helpers/scim/mint-token";
 import { createX509Certificate } from "../../src/utils/encryption";
 import { mapSamlAssertion } from "../../src/strategies/samlp";
 import type { Connection } from "@authhero/adapter-interfaces";
@@ -242,6 +243,144 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     const profileData = JSON.parse(user!.profileData!);
     expect(profileData.groups).toEqual(["admins", "staff"]);
     expect(profileData.sessionIndex).toBe("_sess1");
+  });
+
+  it("logs a SCIM-provisioned user in without creating another one", async () => {
+    const server = await setup();
+    const { data } = server.env;
+    await data.scimConfigurations!.create("tenantId", {
+      connection_id: "saml-okta",
+      user_id_attribute: "userName",
+      mapping: [],
+    });
+    const minted = await mintScimToken();
+    await data.scimTokens!.create("tenantId", {
+      token_id: minted.token_id,
+      connection_id: "saml-okta",
+      token_hash: minted.token_hash,
+      scopes: [],
+    });
+    const provisioned = await server.app.request(
+      "/scim/v2/connections/saml-okta/Users",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${minted.token}`,
+          "tenant-id": "tenantId",
+          "content-type": "application/scim+json",
+        },
+        body: JSON.stringify({
+          userName: "Jane@Example.com",
+          externalId: "00u1",
+        }),
+      },
+      server.env,
+    );
+    expect(provisioned.status).toBe(201);
+    const { id } = await provisioned.json();
+
+    const { relayState, request } = await redirectLogin(server);
+    const response = await postAcs(server, {
+      SAMLResponse: await signedResponse(idpKey, {
+        inResponseTo: request["@_ID"],
+        nameId: "Jane@Example.com",
+      }),
+      RelayState: relayState,
+    });
+    expect(response.headers.get("location")).not.toContain("error");
+
+    const { users } = await data.users.list("tenantId", {
+      page: 0,
+      per_page: 10,
+      include_totals: false,
+      q: `connection:${CONNECTION}`,
+    });
+    expect(users.map((user) => user.user_id)).toEqual([id]);
+    const { sessions } = await data.sessions.list("tenantId", {
+      page: 0,
+      per_page: 10,
+      include_totals: false,
+    });
+    expect(sessions.map((session) => session.user_id)).toEqual([id]);
+  });
+
+  it("refuses a SCIM-deactivated identity that is linked to an active user", async () => {
+    const server = await setup();
+    const { data } = server.env;
+    // Email account linking attaches the provisioned identity to this user.
+    await data.users.create("tenantId", {
+      user_id: "auth2|existing",
+      email: "jane@example.com",
+      email_verified: true,
+      provider: "auth2",
+      connection: "Username-Password-Authentication",
+      is_social: false,
+    });
+    await data.scimConfigurations!.create("tenantId", {
+      connection_id: "saml-okta",
+      user_id_attribute: "userName",
+      mapping: [],
+    });
+    const minted = await mintScimToken();
+    await data.scimTokens!.create("tenantId", {
+      token_id: minted.token_id,
+      connection_id: "saml-okta",
+      token_hash: minted.token_hash,
+      scopes: [],
+    });
+    const scim = (method: string, path: string, body: unknown) =>
+      server.app.request(
+        `/scim/v2/connections/saml-okta/Users${path}`,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${minted.token}`,
+            "tenant-id": "tenantId",
+            "content-type": "application/scim+json",
+          },
+          body: JSON.stringify(body),
+        },
+        server.env,
+      );
+    const provisioned = await scim("POST", "", {
+      userName: "jane@example.com",
+      externalId: "00u1",
+    });
+    expect(provisioned.status).toBe(201);
+    const { id } = await provisioned.json();
+    expect((await data.users.get("tenantId", id))!.linked_to).toBe(
+      "auth2|existing",
+    );
+
+    const deactivated = await scim("PATCH", `/${encodeURIComponent(id)}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "replace", path: "active", value: false }],
+    });
+    expect(deactivated.status).toBe(200);
+    expect((await data.users.get("tenantId", id))!.blocked).toBe(true);
+    expect((await data.users.get("tenantId", "auth2|existing"))!.blocked).toBe(
+      false,
+    );
+
+    const { relayState, request } = await redirectLogin(server);
+    const response = await postAcs(server, {
+      SAMLResponse: await signedResponse(idpKey, {
+        inResponseTo: request["@_ID"],
+        nameId: "jane@example.com",
+      }),
+      RelayState: relayState,
+    });
+    const location = new URL(response.headers.get("location")!);
+    expect(location.searchParams.get("error")).toBe("access_denied");
+    expect(location.searchParams.get("error_description")).toBe(
+      "User is blocked",
+    );
+    const { sessions } = await data.sessions.list("tenantId", {
+      page: 0,
+      per_page: 10,
+      include_totals: false,
+    });
+    expect(sessions).toEqual([]);
   });
 
   it("refuses to replay a response", async () => {

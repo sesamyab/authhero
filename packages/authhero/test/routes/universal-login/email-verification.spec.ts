@@ -179,6 +179,37 @@ describe("u2 login email verification (code)", () => {
     expect(reused.redirect).toBeUndefined();
   });
 
+  it("does not complete the login of a linked identity blocked before the code is redeemed", async () => {
+    const { u2App, env, state, getSentEmails } = await setup();
+    await env.data.users.create("tenantId", {
+      user_id: "google-oauth2|primary",
+      email: EMAIL,
+      email_verified: true,
+      connection: "google-oauth2",
+      provider: "google-oauth2",
+      is_social: true,
+    });
+    await env.data.users.update("tenantId", USER_ID, {
+      linked_to: "google-oauth2|primary",
+    });
+
+    const result = await postScreen(u2App, env, "enter-password", state, {
+      password: PASSWORD,
+    });
+    expect(result.screen?.name).toBe("email-verification-code");
+    const code = getSentEmails()[0].data.code;
+
+    await env.data.users.update("tenantId", USER_ID, { blocked: true });
+    const redeemed = await postScreen(
+      u2App,
+      env,
+      "email-verification-code",
+      state,
+      { code },
+    );
+    expect(redeemed.redirect).toBeUndefined();
+  });
+
   it("rejects a code issued for another login session", async () => {
     const server = await setup();
     const { u2App, env, state, getSentEmails } = server;

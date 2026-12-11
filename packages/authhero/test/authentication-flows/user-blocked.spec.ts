@@ -78,4 +78,37 @@ describe("user blocked enforcement", () => {
     const res = await login(oauthClient);
     expect(res.status).toBe(403);
   });
+
+  it("refuses a blocked linked identity whose primary is active", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const oauthClient = testClient(oauthApp, env);
+    await seedPasswordUser(env);
+
+    const primaryId = "google-oauth2|primary";
+    await env.data.users.create("tenantId", {
+      email: "blocked@example.com",
+      email_verified: true,
+      connection: "google-oauth2",
+      provider: "google-oauth2",
+      is_social: true,
+      user_id: primaryId,
+    });
+    await env.data.users.update("tenantId", USER_ID, {
+      linked_to: primaryId,
+      blocked: true,
+    });
+
+    const res = await login(oauthClient);
+    expect(res.status).toBe(403);
+    const { logs } = await env.data.logs.list("tenantId", {
+      page: 0,
+      per_page: 100,
+      include_totals: false,
+    });
+    expect(
+      logs.some(
+        (log) => log.type === "f" && log.description === "User is blocked",
+      ),
+    ).toBe(true);
+  });
 });

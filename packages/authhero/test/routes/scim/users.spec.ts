@@ -175,7 +175,11 @@ describe("SCIM /Users endpoints", () => {
     const { connection, token } = await setupScim(env);
     const base = `/scim/v2/connections/${connection.id}`;
     const h = headers(token);
-    const body = JSON.stringify({ userName: "dupe@example.com", active: true });
+    const body = JSON.stringify({
+      userName: "dupe@example.com",
+      externalId: "ext-dupe",
+      active: true,
+    });
 
     const first = await app.request(
       `${base}/Users`,
@@ -238,7 +242,11 @@ describe("SCIM /Users endpoints", () => {
       {
         method: "POST",
         headers: h,
-        body: JSON.stringify({ userName: "scoped@example.com", active: true }),
+        body: JSON.stringify({
+          userName: "scoped@example.com",
+          externalId: "ext-scoped",
+          active: true,
+        }),
       },
       env,
     );
@@ -258,7 +266,11 @@ describe("SCIM /Users endpoints", () => {
       {
         method: "POST",
         headers: wh,
-        body: JSON.stringify({ userName: "scoped@example.com", active: true }),
+        body: JSON.stringify({
+          userName: "scoped@example.com",
+          externalId: "ext-scoped",
+          active: true,
+        }),
       },
       env,
     );
@@ -293,6 +305,7 @@ describe("SCIM /Users endpoints", () => {
         headers: headers(otherToken),
         body: JSON.stringify({
           userName: "neighbour@example.com",
+          externalId: "ext-neighbour",
           active: true,
         }),
       },
@@ -334,6 +347,7 @@ describe("SCIM /Users endpoints", () => {
           headers: h,
           body: JSON.stringify({
             userName: `${name}@example.com`,
+            externalId: `ext-${name}`,
             active: true,
           }),
         },
@@ -373,7 +387,11 @@ describe("SCIM /Users endpoints", () => {
       {
         method: "POST",
         headers: h,
-        body: JSON.stringify({ userName: "primary@example.com", active: true }),
+        body: JSON.stringify({
+          userName: "primary@example.com",
+          externalId: "ext-primary",
+          active: true,
+        }),
       },
       env,
     );
@@ -514,7 +532,11 @@ it("delivers SCIM post-update and post-deletion Actions through the outbox", asy
     {
       method: "POST",
       headers: h,
-      body: JSON.stringify({ userName: "post@example.com", active: true }),
+      body: JSON.stringify({
+        userName: "post@example.com",
+        externalId: "ext-post",
+        active: true,
+      }),
     },
     env,
   );

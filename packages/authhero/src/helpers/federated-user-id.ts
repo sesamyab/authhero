@@ -63,3 +63,27 @@ export function buildFederatedUserId(
     buildFederatedSubject(connection, externalValue),
   );
 }
+
+/**
+ * The id `{strategy}|{value}` that users of `oidc`, `okta` and `oauth2`
+ * connections got before the connection was part of their id. Logins on the
+ * connection still find a user by it when no user has the current id.
+ *
+ * Undefined for strategies that never had that form (`samlp` always included
+ * the connection, the others never do), and for a value that itself starts
+ * with `{connection}|`: `{strategy}|{value}` is then the current id of another
+ * subject.
+ */
+export function legacyFederatedUserId(
+  connection: Pick<Connection, "name" | "strategy">,
+  externalValue: string,
+): string | undefined {
+  if (
+    connection.strategy === Strategy.SAMLP ||
+    !userIdIncludesConnection(connection.strategy) ||
+    externalValue.startsWith(`${connection.name}|`)
+  ) {
+    return undefined;
+  }
+  return providerUserId(getProviderFromConnection(connection), externalValue);
+}

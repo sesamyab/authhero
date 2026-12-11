@@ -12,8 +12,8 @@ import { Context } from "hono";
 import { Bindings, Variables } from "../types";
 import { providerUserId, userIdGenerate } from "../utils/user-id";
 import {
+  legacyFederatedUserId,
   matchesWithinConnection,
-  userIdIncludesConnection,
 } from "./federated-user-id";
 import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 import { JSONHTTPException } from "../errors/json-http-exception";
@@ -1050,17 +1050,18 @@ export async function getOrCreateUserByProvider(
   // users belong to one connection as well, with `waad|{sub}` ids.
   const withinConnection =
     provider !== "samlp" && matchesWithinConnection(provider);
-  // A raw subject that itself starts with `{connection}|` has no older id of
-  // its own: `{provider}|{subject}` would be another subject's current id.
+  // SCIM provisioning checks the same older id (legacyFederatedUserId), so it
+  // never creates a second user for a subject that already signs in here.
   const rawSubject =
-    withinConnection &&
-    userIdIncludesConnection(provider) &&
-    userId?.startsWith(`${connection}|`)
+    withinConnection && userId?.startsWith(`${connection}|`)
       ? userId.slice(connection.length + 1)
       : undefined;
   const legacyUserId =
-    rawSubject !== undefined && !rawSubject.startsWith(`${connection}|`)
-      ? providerUserId(provider, rawSubject)
+    rawSubject !== undefined
+      ? legacyFederatedUserId(
+          { name: connection, strategy: provider },
+          rawSubject,
+        )
       : undefined;
   const isOwnConnection = (user: User | null): user is User =>
     !!user && (!withinConnection || user.connection === connection);
@@ -1096,8 +1097,30 @@ export async function getOrCreateUserByProvider(
     });
   };
 
-  const resolveIdentity = (identity: User) =>
-    resolvePrimaryUser(ctx.env.data.users, client.tenant.id, identity);
+  // A deactivated (blocked) identity can't sign in, whether or not it is
+  // linked to another user. A blocked primary is refused when tokens are
+  // issued.
+  const resolveIdentity = async (identity: User): Promise<User> => {
+    const primary = await resolvePrimaryUser(
+      ctx.env.data.users,
+      client.tenant.id,
+      identity,
+    );
+    if (identity.blocked && primary.user_id !== identity.user_id) {
+      logMessage(ctx, client.tenant.id, {
+        type: LogTypes.FAILED_LOGIN,
+        description: "User is blocked",
+        userId: identity.user_id,
+        connection,
+        strategy: provider,
+      });
+      throw new JSONHTTPException(400, {
+        error: "access_denied",
+        error_description: "User is blocked",
+      });
+    }
+    return primary;
+  };
   let identity = await findExistingIdentity();
   let user = identity ? await resolveIdentity(identity) : null;
 

@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../errors/json-http-exception";
+import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
 import {
   LogTypes,
   Connection,
@@ -14,6 +15,7 @@ import {
   DataAdapters,
   TenantOperation,
   escapeLuceneValue,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
 import { applyConfigMiddleware } from "../../middlewares/apply-config";
@@ -33,7 +35,6 @@ import { composeAuthData } from "../../helpers/compose-auth-data";
 import { createInMemoryCache } from "../../adapters/cache/in-memory";
 import { scimAuthMiddleware } from "../../middlewares/scim-auth";
 import { logMessage } from "../../helpers/logging";
-import { userIdGenerate } from "../../utils/user-id";
 import { normalizeEmail } from "../../utils/email";
 import { revokeUserSessions } from "../../helpers/revoke-user-sessions";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
@@ -53,9 +54,14 @@ import { applyScimPatch } from "../../helpers/scim/patch";
 import {
   userToScimResource,
   scimResourceToUserFields,
+  canonicalizeScimUserResource,
   userToFilterAttributes,
   ScimUserResource,
 } from "../../helpers/scim/user-mapping";
+import {
+  assertScimIdentifierLengths,
+  resolveScimUserId,
+} from "../../helpers/scim/user-id";
 import {
   CompiledScimMapping,
   assertMappedFilterSupported,
@@ -99,6 +105,7 @@ import {
   usersOutsideConnection,
 } from "../../helpers/scim/group-members";
 import { waitUntil } from "../../helpers/wait-until";
+import { getProviderFromConnection } from "../../strategies";
 
 const MAX_LIST_SCAN = 1000;
 const DEFAULT_COUNT = 100;
@@ -155,6 +162,28 @@ async function resolveScim(ctx: Ctx): Promise<ScimContext> {
   };
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// A User resource body must be a JSON object; `null`, arrays and scalars are
+// rejected before any attribute is read.
+async function readUserResourceBody(
+  ctx: Ctx,
+): Promise<Record<string, unknown>> {
+  const parsed: unknown = await ctx.req.json().catch(() => {
+    throw new ScimError(400, "Invalid JSON body");
+  });
+  if (!isJsonObject(parsed)) {
+    throw new ScimError(
+      400,
+      "Request body must be a JSON object",
+      "invalidSyntax",
+    );
+  }
+  return canonicalizeScimUserResource(parsed);
+}
+
 // ServiceProviderConfig advertises `filter.maxResults`, so honour it: a larger
 // requested count is clamped rather than served.
 function clampCount(requested: number): number {
@@ -206,6 +235,12 @@ async function externalIdsFor(
   return byUserId;
 }
 
+// User ids carry `|`, and whatever the identity provider put in the attribute
+// they are built from (`@`, `/`, spaces, ...).
+function userLocation(s: ScimContext, user_id: string): string {
+  return `${s.baseUrl}/Users/${encodeURIComponent(user_id)}`;
+}
+
 function toResourceWith(
   s: ScimContext,
   user: User,
@@ -214,7 +249,7 @@ function toResourceWith(
   return userToScimResource(
     user,
     externalId,
-    `${s.baseUrl}/Users/${user.user_id}`,
+    userLocation(s, user.user_id),
     s.mapping,
   );
 }
@@ -591,10 +626,21 @@ async function upsertExternalId(
     externalId,
   );
   if (claimed && claimed.user_id !== user_id) {
-    throw new ScimError(
-      409,
-      "A user with this externalId already exists",
-      "uniqueness",
+    if (await s.data.users.get(s.tenant_id, claimed.user_id)) {
+      throw new ScimError(
+        409,
+        "A user with this externalId already exists",
+        "uniqueness",
+      );
+    }
+    // Left behind by a user that was deleted outside SCIM. Without this, the
+    // identity provider could never provision that person again. If the user
+    // was provisioned again since the check above, nothing is removed and the
+    // unique index answers the conflict below.
+    await s.data.scimExternalIds.removeOrphaned(
+      s.tenant_id,
+      s.connection_id,
+      claimed.user_id,
     );
   }
 
@@ -609,8 +655,9 @@ async function upsertExternalId(
       user_id,
     });
   } catch (err) {
-    // Lost a race on the unique index. Put the previous mapping back so the
-    // user doesn't end up with no externalId at all, then report the conflict.
+    // Put the previous mapping back so the user doesn't end up with no
+    // externalId at all, then report a lost race on the unique index as a
+    // conflict.
     if (existing) {
       await s.data.scimExternalIds
         .create(s.tenant_id, {
@@ -620,13 +667,39 @@ async function upsertExternalId(
         })
         .catch(() => undefined);
     }
-    console.error("SCIM externalId mapping failed:", err);
+    if (!isUniqueViolation(err)) throw err;
     throw new ScimError(
       409,
       "A user with this externalId already exists",
       "uniqueness",
     );
   }
+}
+
+/**
+ * Remove a user this request created but can't finish provisioning, so the
+ * identity provider's retry starts clean instead of hitting a 409. The normal
+ * delete runs first, so receivers of the registration event also get a
+ * deletion event; a hook that refuses deletions doesn't keep the half-created
+ * user alive. Never throws: the caller reports the original failure.
+ */
+async function discardCreatedUser(
+  s: ScimContext,
+  user_id: string,
+): Promise<void> {
+  try {
+    await s.data.users.remove(s.tenant_id, user_id);
+  } catch {
+    try {
+      await s.data.transaction((trx) => trx.users.remove(s.tenant_id, user_id));
+    } catch (err) {
+      console.error(`Removing half-created SCIM user ${user_id} failed:`, err);
+    }
+  }
+}
+
+function userExistsConflict(): ScimError {
+  return new ScimError(409, "The user already exists", "uniqueness");
 }
 
 // ---------------------------------------------------------------------------
@@ -1448,14 +1521,26 @@ export function createScimApi(config: AuthHeroConfig) {
   // --- Create ---
   app.post("/Users", async (ctx) => {
     const s = await resolveScim(ctx);
-    const body = (await ctx.req.json().catch(() => {
-      throw new ScimError(400, "Invalid JSON body");
-    })) as Record<string, unknown>;
+    const body = await readUserResourceBody(ctx);
 
+    // Before the mapping, which expects the identifiers to be strings.
+    const { userId: user_id, legacyUserId } = resolveScimUserId(
+      s.connection,
+      s.configuration,
+      body,
+    );
+    if (body.userName !== undefined && typeof body.userName !== "string") {
+      throw new ScimError(400, "userName must be a string", "invalidValue");
+    }
     const { fields, externalId, userName } = writeFromResource(s, body);
     if (!userName) {
       throw new ScimError(400, "userName is required", "invalidValue");
     }
+    assertScimIdentifierLengths({
+      email: fields.email,
+      username: fields.username,
+      externalId,
+    });
 
     // Uniqueness: userName and externalId are unique within the connection.
     const existingUser = await findByUserName(s, userName);
@@ -1477,25 +1562,76 @@ export function createScimApi(config: AuthHeroConfig) {
       }
     }
 
-    const provider = s.connection.strategy;
-    const user = await s.data.users.create(s.tenant_id, {
-      user_id: `${provider}|${userIdGenerate()}`,
+    // Ids are unique in the whole tenant.
+    if (await s.data.users.get(s.tenant_id, user_id)) {
+      throw userExistsConflict();
+    }
+    // A user of this connection with the older `{strategy}|{value}` id is the
+    // same person: logins on the connection find them by that id as long as
+    // no user has the current one.
+    if (legacyUserId) {
+      const existing = await s.data.users.get(s.tenant_id, legacyUserId);
+      if (existing?.connection === s.connection.name) {
+        throw userExistsConflict();
+      }
+    }
+
+    const insert = {
       ...fields,
+      user_id,
       blocked: fields.blocked ?? false,
       email_verified: true,
       is_social: false,
-      provider,
+      provider: getProviderFromConnection(s.connection),
       connection: s.connection.name,
-    });
+    };
+    let user: User;
+    try {
+      user = await s.data.users.create(s.tenant_id, insert);
+    } catch (err) {
+      // A concurrent request created the user, or the email or username is
+      // taken by another user with the same strategy.
+      if (isUniqueConstraintError(err)) throw userExistsConflict();
+      throw err;
+    }
 
-    await upsertExternalId(s, user.user_id, externalId);
-    logScim(ctx, s, "SCIM user provisioned", user.user_id);
+    try {
+      if (externalId) {
+        await upsertExternalId(s, user_id, externalId);
+      } else {
+        // The id may have belonged to a user deleted outside SCIM. Don't let
+        // the new user inherit that user's externalId.
+        await s.data.scimExternalIds.remove(
+          s.tenant_id,
+          s.connection_id,
+          user_id,
+        );
+      }
+    } catch (err) {
+      await discardCreatedUser(s, user_id);
+      throw err;
+    }
+    logScim(ctx, s, "SCIM user provisioned", user_id);
 
+    // When account linking attached the new user to an existing one, `create`
+    // returns that primary. The SCIM resource is the identity provisioned
+    // here: the primary may belong to another connection, where this client
+    // can't address it.
+    if (user.user_id !== user_id) {
+      const provisioned = await s.data.users.get(s.tenant_id, user_id);
+      if (!provisioned) {
+        throw new ScimError(
+          500,
+          "The provisioned user could not be read back; retry the request",
+        );
+      }
+      user = provisioned;
+    }
     return scimJson(
       ctx,
       await toResource(s, user),
       201,
-      `${s.baseUrl}/Users/${user.user_id}`,
+      userLocation(s, user.user_id),
     );
   });
 
@@ -1505,9 +1641,7 @@ export function createScimApi(config: AuthHeroConfig) {
     const user = await loadUserInConnection(s, ctx.req.param("id"));
     if (!user) throw new ScimError(404, "User not found");
 
-    const body = (await ctx.req.json().catch(() => {
-      throw new ScimError(400, "Invalid JSON body");
-    })) as Record<string, unknown>;
+    const body = await readUserResourceBody(ctx);
     const write = writeFromResource(s, body, user);
     await assertReplaceIsUnique(s, user, write);
     const { externalId, fields: userFields } = write;

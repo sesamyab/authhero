@@ -156,6 +156,60 @@ describe("ticket", () => {
     expect(authCode?.user_id).toBe(`${USERNAME_PASSWORD_PROVIDER}|userId`);
   });
 
+  it("refuses a ticket of a linked identity that was blocked after the ticket was issued", async () => {
+    const server = await getTestServer();
+    const { oauthApp, env } = server;
+    const oauthClient = testClient(oauthApp, env);
+    await createPasswordUser(env);
+    await env.data.users.create("tenantId", {
+      user_id: "google-oauth2|primary",
+      email: "foo@example.com",
+      email_verified: true,
+      connection: "google-oauth2",
+      provider: "google-oauth2",
+      is_social: true,
+    });
+    await env.data.users.update(
+      "tenantId",
+      `${USERNAME_PASSWORD_PROVIDER}|userId`,
+      { linked_to: "google-oauth2|primary" },
+    );
+
+    const login_ticket = await loginForTicket(server);
+    await env.data.users.update(
+      "tenantId",
+      `${USERNAME_PASSWORD_PROVIDER}|userId`,
+      { blocked: true },
+    );
+
+    const response = await oauthClient.authorize.$get({
+      query: {
+        client_id: "clientId",
+        login_ticket,
+        realm: Strategy.USERNAME_PASSWORD,
+        response_type: AuthorizationResponseType.CODE,
+        redirect_uri: "https://example.com/callback",
+        state: "state",
+      },
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
+    const { logs } = await env.data.logs.list("tenantId", {
+      page: 0,
+      per_page: 100,
+      include_totals: false,
+    });
+    expect(
+      logs.some(
+        (log) => log.type === "f" && log.description === "User is blocked",
+      ),
+    ).toBe(true);
+  });
+
   it("rejects a ticket redeemed for the email realm when a passwordless user has the same email", async () => {
     const server = await getTestServer();
     const { oauthApp, env } = server;

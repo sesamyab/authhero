@@ -294,6 +294,57 @@ describe("SCIM adapters", () => {
         ),
       ).toBeNull();
     });
+
+    it("removes a mapping as orphaned only when its user is gone", async () => {
+      const adapter = data.scimExternalIds!;
+      for (const id of [tenantId, otherTenant]) {
+        await data.tenants.create({
+          id,
+          friendly_name: id,
+          audience: "https://example.com",
+          sender_email: "login@example.com",
+          sender_name: "Sender",
+        });
+      }
+      const user = {
+        user_id: "samlp|corp|alice",
+        provider: "samlp",
+        connection: "corp",
+        email_verified: true,
+        is_social: false,
+      };
+      await data.users.create(tenantId, user);
+      // The same id in another tenant, where the user is gone.
+      for (const id of [tenantId, otherTenant]) {
+        await adapter.create(id, {
+          connection_id: connectionId,
+          external_id: "ext-1",
+          user_id: user.user_id,
+        });
+      }
+
+      expect(
+        await adapter.removeOrphaned(tenantId, connectionId, user.user_id),
+      ).toBe(false);
+      expect(
+        await adapter.getByUserId(tenantId, connectionId, user.user_id),
+      ).toMatchObject({ external_id: "ext-1" });
+
+      expect(
+        await adapter.removeOrphaned(otherTenant, "con_other", user.user_id),
+      ).toBe(false);
+      expect(
+        await adapter.removeOrphaned(otherTenant, connectionId, user.user_id),
+      ).toBe(true);
+      expect(
+        await adapter.getByUserId(otherTenant, connectionId, user.user_id),
+      ).toBeNull();
+
+      await data.users.remove(tenantId, user.user_id);
+      expect(
+        await adapter.removeOrphaned(tenantId, connectionId, user.user_id),
+      ).toBe(true);
+    });
   });
 
   describe("custom attribute mapping storage", () => {
