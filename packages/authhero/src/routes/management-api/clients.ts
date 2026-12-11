@@ -22,7 +22,7 @@ import { isTryConnectionClientId } from "../../constants";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId, withTotals } from "./helpers";
-import { withoutSelfService } from "../../helpers/self-service-connections";
+import { stripConnectionSecrets } from "../../helpers/connection-secrets";
 import { orderFallbackDatabaseConnections } from "../../helpers/database-connection-scope";
 
 // Platform-managed clients with no business meaning to admins (e.g. the
@@ -579,7 +579,9 @@ const getByIdConnections = defineRoute({
           );
           return {
             connection_id: connectionId,
-            connection: connection ? withoutSelfService(connection) : undefined,
+            connection: connection
+              ? stripConnectionSecrets(connection)
+              : undefined,
           };
         }),
       );
@@ -592,7 +594,7 @@ const getByIdConnections = defineRoute({
         .filter((connection) => connection.id)
         .map((connection) => ({
           connection_id: connection.id!,
-          connection: withoutSelfService(connection),
+          connection: stripConnectionSecrets(connection),
         }));
     }
 
@@ -682,7 +684,9 @@ const patchByIdConnections = defineRoute({
         );
         return {
           connection_id: connectionId,
-          connection: connection ? withoutSelfService(connection) : undefined,
+          connection: connection
+            ? stripConnectionSecrets(connection)
+            : undefined,
         };
       }),
     );
