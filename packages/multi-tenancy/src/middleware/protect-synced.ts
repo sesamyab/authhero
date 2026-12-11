@@ -293,11 +293,68 @@ async function enforceSyncedLocks(
 }
 
 /**
+ * Settings stored below a connection that belong to the tenant but follow the
+ * connection's lock: the SCIM configuration and its tokens. Creating them is
+ * a POST, so these are matched for every write method.
+ */
+const CONNECTION_SETTINGS_PATH =
+  /\/api\/v2\/connections\/([^/]+)\/scim-configuration(?:\/.*)?$/;
+
+/**
+ * A connection that cannot be modified in the child also keeps its SCIM
+ * settings: a system connection (`is_system`), and a connection synced from a
+ * parent with `override: "none"` (the admin UI shows its settings read-only
+ * too). Synced connections that allow edits, and the tenant's own
+ * connections, are not affected.
+ */
+async function enforceConnectionSettingsLock(
+  ctx: Parameters<typeof getRequestData>[0] & {
+    var: { executorData?: DataAdapters };
+  },
+  tenantId: string,
+  connectionId: string,
+): Promise<void> {
+  // Read errors propagate: a lock that cannot be checked refuses the write.
+  const connection = await getRequestData(ctx).connections.get(
+    tenantId,
+    connectionId,
+  );
+  if (!connection) {
+    // A platform row hidden from this caller behaves as if it did not exist,
+    // so its settings are not found either. A connection that does not exist
+    // at all is the route's 404 to give.
+    const hidden = ctx.var.executorData
+      ? await ctx.var.executorData.connections.get(tenantId, connectionId)
+      : null;
+    if (hidden) {
+      throw new HTTPException(404, { message: "Connection not found" });
+    }
+    return;
+  }
+  if (connection.is_system === true) {
+    throw new HTTPException(403, {
+      message:
+        "This connection is a system resource, so its SCIM settings cannot be changed.",
+    });
+  }
+  if (
+    isSyncedRowId(connectionId) &&
+    (connection.override ?? "fields") === "none"
+  ) {
+    throw new HTTPException(403, {
+      message:
+        "This connection is synced from a parent tenant that allows no changes to it, so its SCIM settings cannot be changed.",
+    });
+  }
+}
+
+/**
  * Creates middleware to protect system resources from modification.
  *
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
- * error if modification is attempted.
+ * error if modification is attempted. Writes to a connection's SCIM settings
+ * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.
@@ -317,6 +374,21 @@ export function createProtectSyncedMiddleware(): MiddlewareHandler<{
   Variables: ProtectSystemVariables;
 }> {
   return async (ctx, next) => {
+    const settings = ctx.req.path.match(CONNECTION_SETTINGS_PATH);
+    if (
+      settings?.[1] &&
+      ["POST", "PATCH", "PUT", "DELETE"].includes(ctx.req.method)
+    ) {
+      const tenantId =
+        ctx.var.tenant_id ||
+        ctx.req.header("x-tenant-id") ||
+        ctx.req.header("tenant-id");
+      if (tenantId) {
+        await enforceConnectionSettingsLock(ctx, tenantId, settings[1]);
+      }
+      return next();
+    }
+
     // Only check write operations
     if (!["PATCH", "PUT", "DELETE"].includes(ctx.req.method)) {
       return next();
