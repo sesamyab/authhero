@@ -1,5 +1,100 @@
 # authhero
 
+## 9.48.0
+
+### Minor Changes
+
+- e1984fc: Align the client endpoints with Auth0's `read:client_keys` scope. `client_secret`, `encryption_key`, `signing_keys` and `client_authentication_methods` are now write-only fields for callers without `read:client_keys` (or `read:client_credentials`):
+  - `GET /api/v2/clients` (including `include_totals` and checkpoint paging), `GET /api/v2/clients/{id}` and the response of `PATCH /api/v2/clients/{id}` leave them out unless the token holds one of those scopes. A token with `read:client_keys` and without `read:clients` can now read clients too, as in Auth0.
+  - Filtering (`q`) or sorting on one of these fields needs the same scope; without it the request fails with `400 invalid_query_string`.
+  - `POST /api/v2/clients` still returns the new client with its `client_secret`.
+  - Writing these fields needs the matching key scope, as in Auth0. `PATCH /api/v2/clients/{id}` that changes `client_secret`, `encryption_key` or `signing_keys` needs `update:client_keys`, and one that changes `client_authentication_methods` needs `update:client_credentials` (or `update:client_keys`). `POST /api/v2/clients` with a chosen `client_secret`, `encryption_key` or `signing_keys` needs `create:client_keys` (or `update:client_keys`), and with `client_authentication_methods` `create:client_credentials` (or `create:client_keys`). Without the scope the request fails with `403 insufficient_scope`. Sending back the stored value, an empty value where none is stored, or a blank `client_secret` is not a change and needs no extra scope; a generated secret on create needs none either.
+  - `PATCH /api/v2/clients/{id}` writes only the fields in the request body. It no longer fills in the schema defaults for the fields left out, which reset them and generated a new `client_secret`. An empty `client_secret` keeps the stored one.
+  - Admin UI: when the secret is not returned, the client details show that it is hidden and saving the form keeps it. With client credentials, the admin asks for `read:client_keys` and falls back to its previous scopes when the client's grant does not include it.
+
+  **Upgrade note:** integrations that read `client_secret` (or the other fields above) from these endpoints need `read:client_keys`, and integrations that set them need the write scopes above. Grant them to their client grant or role before upgrading. The `Tenant Admin` and `Tenant Owner` roles created by `seed()` and the multi-tenancy package hold every Management API scope (apart from operator-only ones for owners), these included, so they are unaffected. `syncManagementApi` grants a scope to the admin role only when the Management API resource server did not define it yet; where the resource server has it and the role does not, the sync reports it as `notGranted`, and you can grant it with `grantScopes`, for example `grantScopes: ["read:client_keys", "update:client_keys"]`.
+
+- c3f0117: User ids of `oidc`, `okta` and `oauth2` connections now include the connection, as in Auth0: new users get `{strategy}|{connection name}|{sub}` (for example `oidc|corporate-oidc|248289761001`), like `samlp` users already do. A login matches users of its own connection only, both by id and by email.
+  - Existing users keep their `{strategy}|{sub}` id. A login still finds such a user when the user belongs to the connection the login comes through.
+  - `POST /api/v2/users` and Custom Token Exchange `setUserByConnection` on `oidc`, `okta`, `oauth2` and `samlp` connections build the same id a login does, and `POST /api/v2/users` stores the connection's name.
+  - The name of an `oidc`, `okta`, `oauth2` or `samlp` connection can no longer be changed (`PATCH /api/v2/connections/{id}` answers 400), as in Auth0. The admin UI shows the name of such a connection read-only.
+  - When a first login on an `oidc`, `okta`, `oauth2` or `samlp` connection cannot store its user because a user of another connection has the same id, email or username, the login returns to the login page with `access_denied` instead of answering with a bare 409.
+  - A login on an `oidc`, `okta`, `oauth2` or `samlp` connection requires a user id (subject) from the identity provider; an empty one returns to the login page with `access_denied`.
+  - The account pages compare identities on the full id after the provider, so ids with more than one `|` show correctly.
+
+  **Upgrade note:** someone who signs in through two `oidc`, `okta` or `oauth2` connections of the same strategy now has one user per connection, unless the users are linked. Email addresses are still unique per provider, so when the second connection asserts an email that a user of the first connection already has, the login through the second connection is refused: it returns to the login page with `access_denied`, and a failed-login log entry names the existing user and its connection. To let such a person keep signing in through both connections with one account, create the second connection's user without an email (`POST /api/v2/users` with that connection and the subject as `user_id`) and link it to the existing user (`POST /api/v2/users/{id}/identities`).
+
+- b7f5fff: Management API alignment with Auth0 for write-only fields and partial updates:
+  - Proxy routes return `password_hint` for a `basic_auth` handler's password and `request_hint` for a `headers` handler's request header values instead of the values, also in the failed-events listing. A write keeps a stored value it leaves out or sends blank, a write that changes the upstream must send kept request header values again (400 `invalid_body`), and so must a write whose handlers of a type no longer match the stored ones one-to-one.
+  - A connection PATCH that keeps a stored `client_secret`, `app_secret`, `twilio_token` or `configuration.client_secret` while changing a field that decides where it is sent (endpoints, issuer, domain, Microsoft tenant, Twilio account, strategy) must send the secret again (400 `invalid_body`). The admin connection form marks the secret field when this happens.
+  - PATCH routes for connections, the email provider, email templates, flows, hooks, migration sources, organizations and their enabled connections, prompts, proxy routes and resource servers only write the fields in the request, so schema defaults no longer reset stored values.
+  - `PATCH /connections/{id}/clients` skips platform-managed clients, as `PATCH /clients/{id}/connections` does.
+  - Multi-tenancy: a role's permissions and an action's deploys follow the lock of a system or synced entity. A tenant keeps enabling its own clients on inherited connections.
+
+- 8bd57e1: Apply a connection's SCIM attribute mapping. Inbound SCIM now writes and reads users through the stored `mapping` (Auth0's `{ scim, auth0 }` format): core and enterprise-extension attributes, filtered multi-valued paths, and root profile fields or `app_metadata` / `user_metadata` paths as targets. `userName` filters and uniqueness use the mapped field, filters on unmapped attributes answer `invalidFilter`, and a PATCH `remove` clears the mapped field. Mappings are validated when written: unknown SCIM paths, identity or internal user fields and unsafe metadata paths are refused with a `400`. An empty or default mapping keeps the existing behaviour. PATCH paths qualified with the enterprise schema URN are supported, and `active` sent as the string `"False"` now deactivates the user.
+- f9974be: Users provisioned through SCIM now get the same `user_id` as a login on the connection, instead of a random one. On a SAML connection, a provisioned user was never matched at login and a duplicate was created, without the provisioned user's groups, roles and blocked state.
+
+  The id is built from the SCIM attribute named by the configuration's `user_id_attribute`, with the same helper logins use: `{strategy}|{connection}|{value}` for SAML, OIDC, Okta and OAuth2 connections, and `{strategy}|{value}` for other strategies. Login ids don't change. On OIDC, Okta and OAuth2 connections, `POST /Users` answers `409` when a user of the connection already has the older `{strategy}|{value}` id, which logins still accept.
+
+  What to know when upgrading:
+  - **`POST /Users` requires the `user_id_attribute` value.** Without it the request is answered `400` with `scimType: invalidValue`. On OIDC, Okta and Entra ID connections that means the identity provider must send `externalId`, unless you configure another attribute.
+  - **The default `user_id_attribute` is now `userName` for SAML connections.** Other strategies keep `externalId`. A migration also changes stored SAML configurations from `externalId` to `userName`, but only in tenants that have no SAML users at all. In other tenants, check the attribute and change it yourself if needed. If you chose `externalId` on purpose and it was changed, set it back with `PATCH /api/v2/connections/{id}/scim-configuration` before the identity provider provisions anyone. Users provisioned before that keep a `userName` based id.
+  - **Existing SCIM users keep their random ids.** Only users provisioned after the upgrade get the new ids, so run the migrations and deploy while no identity provider is provisioning.
+
+  Also fixed:
+  - `meta.location` and the `Location` header of SCIM users are now URL-encoded.
+  - A failed `externalId` mapping no longer leaves a half-created user behind.
+  - A user deleted outside SCIM can be provisioned again with the same `externalId`.
+  - When account linking attaches a provisioned user to an existing one, the SCIM response now describes the provisioned identity instead of the primary user.
+  - A deactivated linked identity can no longer sign in.
+  - Deactivating or deleting a linked identity through SCIM also ends the sign-ins made with it. The sessions and refresh tokens of the linked account that came through the identity's connection are revoked; its other sign-ins stay.
+  - Creating a user whose `user_id` exists is now a `409` instead of a `500` on SQLite with the kysely adapter, and on D1 with the drizzle adapter.
+
+  In `@authhero/adapter-interfaces`, `scimConfigurationInsertSchema` no longer defaults `user_id_attribute`: the caller passes it, since the default depends on the connection's strategy. `ScimExternalIdsAdapter` has a new required method, `removeOrphaned`, which removes the mapping of a user that no longer exists. Custom adapters that support SCIM have to add it.
+
+- 0c40e39: Add `syncManagementApi`, which brings the Management API of an existing installation up to date after an upgrade.
+
+  New Management API scopes never reached installations that already existed: `seed()` skipped the resource server and the admin role when they were there, so new endpoints answered `Insufficient scope`. Call the sync right after the database migrations:
+
+  ```ts
+  await migrateToLatest(db);
+  await syncManagementApi(createAdapters(db), { tenantId: "control_plane" });
+  ```
+
+  It adds missing scopes to the `urn:authhero:management` resource server and grants the new ones to the `Tenant Admin` role. Nothing is removed, sensitive scopes are reported instead of granted, and a permission that was removed from the role is not granted again. Running it again changes nothing. Users have to log in again to get the new permissions.
+  - `seed()` runs the sync when the Management API already exists.
+  - Creating a tenant no longer gives an existing `Tenant Admin` role every management scope. It runs the same sync, so sensitive scopes and scopes you removed stay off the role. Granting the self-service `Tenant Creator` role runs the sync too, instead of adding only its own three scopes to the Management API.
+  - `create-authhero`: the `local` template's `migrate` script includes the sync, and the Cloudflare templates have `sync:local` and `sync:remote`. The seed helper waits for wrangler to report its URL before it seeds, and `seed:remote` uses `wrangler.local.toml`.
+
+- 9b234e2: Allow printable Unicode in group names, through SCIM `displayName` and the Management API alike. A name is 1–128 characters counted in code points, so `Säljare`, `営業チーム` and `🚀 Launch` are valid; control characters, line breaks, bidi controls, invisible format characters and unpaired surrogates are rejected with `400`. Names are stored and returned exactly as sent (no trimming or Unicode normalization) and compared exactly. Auth0 allows only printable ASCII, so such a group cannot be moved to Auth0 as it is; every name Auth0 accepts is still accepted. The rule is defined once as `groupNameError` in `@authhero/adapter-interfaces`. SCIM filters now also decode JSON `\uXXXX` escapes in string values. Compound SCIM `/Groups` filters now compare values exactly, like the targeted `displayName`/`externalId` lookups, instead of lowercasing them.
+- ce24906: Microsoft Entra ID (`waad`) logins now match users of their own connection only, and use the email from Microsoft only when the connection names one directory. User ids stay `waad|{sub}`.
+  - A login finds a user by id only when the user belongs to the connection the login comes through, also after a lost race on a first login. A user of another connection is never signed in, updated or linked; the login returns to the login page with `access_denied` and a failed-login log entry.
+  - When `options.realms` is a directory (tenant) id or a domain, a login whose subject is not known yet also finds a user of the connection by email or username, if the ID token was issued by that directory (`tid` and `iss`).
+  - When `options.realms` is unset, `common`, `organizations`, `consumers` or not a directory id or domain, logins match the subject only and the email is stored with `email_verified: false` (also for returning users), so it is not used for account linking. A linked primary's `email_verified` is left as it is. The same applies when the token has `xms_edov: false`. With a directory id or a domain, `email_verified` comes from the token as before.
+  - A login without a subject is refused.
+  - `POST /api/v2/users` on a `waad` connection stores the connection's name, also when the caller passes the connection's id, so the login finds the user. The id stays `waad|{user_id}`.
+  - `options.realms` is trimmed before it is sent to Microsoft.
+  - The admin UI calls the `waad` field "Realms" and explains it; the docs describe the matching rule and what to do when a sign-in is refused.
+
+  **Upgrade note:** someone whose `waad` user belongs to a different connection than the one they now sign in through, or who was created in advance and signs in through a connection without a directory in Realms, is refused until an administrator sets Realms to the directory, links the identity, or moves the user. Users who signed in before through the same connection are not affected.
+
+- 713a9fb: Align the email provider and hook code endpoints with Auth0's write-only fields.
+  - `GET`, `POST` and `PATCH /api/v2/emails/provider` return only the settings in `credentials` (such as `smtp_host`, `smtp_port`, `smtp_user`, `region`, `domain`, `accessKeyId`, `tenantId`, `clientId`). API keys, passwords, client secrets, connection strings and every field of a provider without a built-in definition are write-only, and are returned as a masked `<field>_hint` so the admin UI can show that a value is stored.
+  - A `PATCH` that leaves a write-only field out, or sends it blank, keeps the stored value, also when other credential fields change. Changing the provider `name` starts from the credentials sent with it. Changing a field that decides where a kept value is sent (for example `smtp_host` or `region`) requires the value to be sent again, and returns 400 otherwise.
+  - The hook code endpoints return `secrets` as a list of names (`[{ "name": "API_KEY" }]`), like Auth0 actions. Writes still accept the `{ "NAME": "value" }` map, which replaces the stored secrets, and now also the actions-style `[{ "name", "value" }]` list, where an entry without a value keeps the stored value and a name left out is removed. A write without `secrets` keeps every stored secret.
+  - Audit events treat `secrets` like `credentials`: a `{ NAME: value }` map is replaced by `[REDACTED]`, and a `[{ name, value }]` list keeps only the names.
+
+### Patch Changes
+
+- e51d2ec: `GET` and `PATCH /api/v2/clients/{id}/connections` now return each connection in the same shape as `/api/v2/connections`, with secret options replaced by their masked `<field>_hint` values. The connection response shaping moves to a shared `helpers/connection-secrets` module used by both routers.
+- Updated dependencies [0c40e39]
+- Updated dependencies [f9974be]
+- Updated dependencies [9b234e2]
+  - @authhero/adapter-interfaces@4.42.0
+  - @authhero/proxy@0.11.29
+  - @authhero/saml@0.7.5
+  - @authhero/widget@0.45.4
+
 ## 9.47.0
 
 ### Minor Changes

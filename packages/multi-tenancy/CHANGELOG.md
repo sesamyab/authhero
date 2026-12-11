@@ -1,5 +1,47 @@
 # @authhero/multi-tenancy
 
+## 15.16.0
+
+### Minor Changes
+
+- 0c40e39: Add `syncManagementApi`, which brings the Management API of an existing installation up to date after an upgrade.
+
+  New Management API scopes never reached installations that already existed: `seed()` skipped the resource server and the admin role when they were there, so new endpoints answered `Insufficient scope`. Call the sync right after the database migrations:
+
+  ```ts
+  await migrateToLatest(db);
+  await syncManagementApi(createAdapters(db), { tenantId: "control_plane" });
+  ```
+
+  It adds missing scopes to the `urn:authhero:management` resource server and grants the new ones to the `Tenant Admin` role. Nothing is removed, sensitive scopes are reported instead of granted, and a permission that was removed from the role is not granted again. Running it again changes nothing. Users have to log in again to get the new permissions.
+  - `seed()` runs the sync when the Management API already exists.
+  - Creating a tenant no longer gives an existing `Tenant Admin` role every management scope. It runs the same sync, so sensitive scopes and scopes you removed stay off the role. Granting the self-service `Tenant Creator` role runs the sync too, instead of adding only its own three scopes to the Management API.
+  - `create-authhero`: the `local` template's `migrate` script includes the sync, and the Cloudflare templates have `sync:local` and `sync:remote`. The seed helper waits for wrangler to report its URL before it seeds, and `seed:remote` uses `wrangler.local.toml`.
+
+### Patch Changes
+
+- b7f5fff: Management API alignment with Auth0 for write-only fields and partial updates:
+  - Proxy routes return `password_hint` for a `basic_auth` handler's password and `request_hint` for a `headers` handler's request header values instead of the values, also in the failed-events listing. A write keeps a stored value it leaves out or sends blank, a write that changes the upstream must send kept request header values again (400 `invalid_body`), and so must a write whose handlers of a type no longer match the stored ones one-to-one.
+  - A connection PATCH that keeps a stored `client_secret`, `app_secret`, `twilio_token` or `configuration.client_secret` while changing a field that decides where it is sent (endpoints, issuer, domain, Microsoft tenant, Twilio account, strategy) must send the secret again (400 `invalid_body`). The admin connection form marks the secret field when this happens.
+  - PATCH routes for connections, the email provider, email templates, flows, hooks, migration sources, organizations and their enabled connections, prompts, proxy routes and resource servers only write the fields in the request, so schema defaults no longer reset stored values.
+  - `PATCH /connections/{id}/clients` skips platform-managed clients, as `PATCH /clients/{id}/connections` does.
+  - Multi-tenancy: a role's permissions and an action's deploys follow the lock of a system or synced entity. A tenant keeps enabling its own clients on inherited connections.
+
+- 8bd57e1: Extend the protection of inherited connections to their SCIM settings: for a system connection, and for a connection whose parent tenant allows no changes, creating, updating or deleting its SCIM configuration and tokens is refused. Reading them is still allowed.
+- Updated dependencies [0c40e39]
+- Updated dependencies [e51d2ec]
+- Updated dependencies [e1984fc]
+- Updated dependencies [c3f0117]
+- Updated dependencies [b7f5fff]
+- Updated dependencies [8bd57e1]
+- Updated dependencies [f9974be]
+- Updated dependencies [0c40e39]
+- Updated dependencies [9b234e2]
+- Updated dependencies [ce24906]
+- Updated dependencies [713a9fb]
+  - @authhero/adapter-interfaces@4.42.0
+  - authhero@9.48.0
+
 ## 15.15.0
 
 ### Minor Changes
