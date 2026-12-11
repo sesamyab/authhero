@@ -4,6 +4,7 @@ import {
   Connection,
   LoginSession,
   LogTypes,
+  Strategy,
   StrategyType,
   trimCredentialFields,
 } from "@authhero/adapter-interfaces";
@@ -26,6 +27,7 @@ import { getEnrichedClient } from "../helpers/client";
 import { prefetchClientBundle } from "../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../helpers/cimd";
 import { getOrCreateUserByProvider } from "../helpers/users";
+import { buildFederatedSubject } from "../helpers/federated-user-id";
 import { finalizeAuthenticatedSession } from "./common";
 import { isDeviceLoginSession } from "../helpers/device-flow";
 import { isConnectLoginSession } from "../helpers/dcr/connect-state";
@@ -377,7 +379,11 @@ export async function connectionCallback(
     username: email,
     provider: getProviderFromConnection(connection),
     connection: connection.name,
-    userId: sub,
+    // The samlp strategy already returns `{connection}|{user id}`.
+    userId:
+      connection.strategy === Strategy.SAMLP
+        ? sub
+        : buildFederatedSubject(connection, sub),
     profileData,
     isSocial,
     ip: ctx.var.ip,

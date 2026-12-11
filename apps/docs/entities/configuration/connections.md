@@ -60,7 +60,7 @@ Third-party identity providers. The built-in strategies are `google-oauth2`, `ap
 
 ### Enterprise Connections
 
-Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC, with Auth0's `okta|<sub>` user ids), `waad` (Microsoft Entra ID) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
+Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. The built-in enterprise strategies are `oidc`, `oauth2`, `okta` (handled as OIDC), `waad` (Microsoft Entra ID) and `samlp` (any SAML 2.0 identity provider, see [SAML](#saml) below). The `oidc` strategy does not use discovery, so the endpoints are configured explicitly:
 
 ```typescript
 {
@@ -78,6 +78,8 @@ Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. 
 ```
 
 The upstream provider redirects back to `https://<your-auth-domain>/login/callback` unless the connection sets `options.callback_url`.
+
+Users of `oidc`, `okta` and `oauth2` connections get the id `{strategy}|{connection name}|{sub}`, as in Auth0, and a login matches users of its own connection only. See [User ID Formats](/entities/identity/users#user-id-formats).
 
 ## SAML
 

@@ -209,14 +209,27 @@ function SamlConfiguration() {
   );
 }
 
+// User ids of these connections include the connection's name, so the name
+// cannot be changed, as in Auth0.
+const FIXED_NAME_STRATEGIES = new Set(["samlp", "oidc", "okta", "oauth2"]);
+
 export function DetailsTab() {
   const strategy = useWatch({ name: "strategy" }) as string | undefined;
   const isDb = isDbConnection(strategy);
+  const nameFixed = !!strategy && FIXED_NAME_STRATEGIES.has(strategy);
 
   return (
     <>
       <TextInput source="id" readOnly />
-      <TextInput source="name" />
+      <TextInput
+        source="name"
+        readOnly={nameFixed}
+        helperText={
+          nameFixed
+            ? "User ids of this connection include its name, so it cannot be changed."
+            : undefined
+        }
+      />
       <TextInput source="strategy" readOnly />
       <TextInput
         source="display_name"

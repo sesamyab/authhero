@@ -186,6 +186,19 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
     // connection cannot store its own user with this email yet: the login is
     // refused rather than signed in as partner-a's user.
     expect(isSignedIn(response)).toBe(false);
+    expect(response.status).toBe(302);
+    const location = new URL(
+      response.headers.get("location") ?? "",
+      "http://localhost",
+    );
+    expect(location.pathname).toBe("/u/login/identifier");
+    expect(location.searchParams.get("error")).toBe("access_denied");
+    const { logs } = await server.env.data.logs.list("tenantId", {
+      q: "type:f",
+    });
+    expect(logs.map((log) => log.description)).toContainEqual(
+      expect.stringContaining("a user of another connection"),
+    );
     const { users } = await server.env.data.users.list("tenantId", {
       q: `provider:${strategy}`,
     });
