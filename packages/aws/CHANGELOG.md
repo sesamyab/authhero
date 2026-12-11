@@ -1,5 +1,16 @@
 # @authhero/aws-adapter
 
+## 1.18.2
+
+### Patch Changes
+
+- 0c40e39: `roles.create` uses the `id` it is given, like the other adapters, instead of always generating one. An id that is already taken is refused with a 409. The `RolesAdapter.create` contract now says so explicitly, and creating the admin role fails with a clear error on a custom adapter that picks its own id.
+- Updated dependencies [0c40e39]
+- Updated dependencies [f9974be]
+- Updated dependencies [9b234e2]
+  - @authhero/adapter-interfaces@4.42.0
+  - @authhero/proxy@0.11.29
+
 ## 1.18.1
 
 ### Patch Changes

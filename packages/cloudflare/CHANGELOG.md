@@ -1,5 +1,26 @@
 # @authhero/cloudflare-adapter
 
+## 4.3.13
+
+### Patch Changes
+
+- Updated dependencies [0c40e39]
+- Updated dependencies [e51d2ec]
+- Updated dependencies [e1984fc]
+- Updated dependencies [c3f0117]
+- Updated dependencies [b7f5fff]
+- Updated dependencies [8bd57e1]
+- Updated dependencies [f9974be]
+- Updated dependencies [8bd57e1]
+- Updated dependencies [0c40e39]
+- Updated dependencies [9b234e2]
+- Updated dependencies [ce24906]
+- Updated dependencies [713a9fb]
+  - @authhero/adapter-interfaces@4.42.0
+  - authhero@9.48.0
+  - @authhero/multi-tenancy@15.16.0
+  - @authhero/kysely-adapter@12.30.0
+
 ## 4.3.12
 
 ### Patch Changes
