@@ -17,6 +17,12 @@ import { CONTROL_PLANE_SYNC_EVENT_PREFIX } from "./control-plane-sync-events";
  * headers to add, and a header in it with a blank value keeps its stored
  * value.
  *
+ * A kept value comes from the stored handler at the same position among the
+ * handlers of its type. When the write has a different number of handlers of
+ * that type than are stored, or sends a hint that does not match that stored
+ * value, the value cannot be matched to a stored handler and must be provided
+ * again.
+ *
  * Kept request header values must be provided again when the write changes
  * where the request is sent: the options of any handler that is not one of
  * the middleware types below (`http`, `service_binding`, `dispatch_namespace`,
@@ -58,6 +64,20 @@ function keepsStored(value: unknown): boolean {
 
 function hint(value: unknown): string {
   return secretHint(value) ?? SECRET_MASK;
+}
+
+function isMasked(value: unknown): boolean {
+  return typeof value === "string" && value.includes(SECRET_MASK);
+}
+
+/**
+ * The stored value a kept write resolves to, or undefined when there is none.
+ * A hint that was sent must be the hint of that stored value.
+ */
+function resolveKept(sent: unknown, storedValue: unknown): unknown {
+  if (!hasValue(storedValue)) return undefined;
+  if (isMasked(sent) && sent !== hint(storedValue)) return undefined;
+  return storedValue;
 }
 
 export function redactProxyRouteHandler(handler: HandlerConfig): HandlerConfig {
@@ -102,16 +122,29 @@ function findHeader(
   return undefined;
 }
 
-/** Pairs the n-th incoming handler of a type with the n-th stored one. */
+/**
+ * Pairs the n-th incoming handler of a type with the n-th stored one. A type
+ * whose handler count differs from the stored count cannot be paired, so its
+ * handlers get no stored handler (`ambiguous`).
+ */
 function pairHandlers(
   incoming: HandlerConfig[],
   stored: HandlerConfig[],
-): (HandlerConfig | undefined)[] {
+): { before: HandlerConfig | undefined; ambiguous: boolean }[] {
+  const count = (handlers: HandlerConfig[], type: string) =>
+    handlers.filter((h) => h.type === type).length;
   const seen = new Map<string, number>();
   return incoming.map((handler) => {
     const n = seen.get(handler.type) ?? 0;
     seen.set(handler.type, n + 1);
-    return stored.filter((s) => s.type === handler.type)[n];
+    const storedCount = count(stored, handler.type);
+    if (storedCount > 0 && storedCount !== count(incoming, handler.type)) {
+      return { before: undefined, ambiguous: true };
+    }
+    return {
+      before: stored.filter((s) => s.type === handler.type)[n],
+      ambiguous: false,
+    };
   });
 }
 
@@ -173,28 +206,68 @@ export function mergeProxyRouteHandlers(
 ): ProxyRouteHandlersMergeResult {
   const paired = pairHandlers(incoming, stored);
   const kept: string[] = [];
+  // Kept values that cannot be matched to a stored handler.
+  const unresolved: string[] = [];
+  const storedHas = (
+    type: string,
+    check: (options: Record<string, unknown>) => boolean,
+  ) => stored.some((h) => h.type === type && check(h.options ?? {}));
+  const passwordStored = storedHas("basic_auth", (o) => hasValue(o[PASSWORD]));
+  const requestStored = storedHas(
+    "headers",
+    (o) => isRecord(o[REQUEST]) && Object.keys(o[REQUEST]).length > 0,
+  );
 
   const handlers = incoming.map((handler, index): HandlerConfig => {
-    const before = paired[index]?.options ?? {};
+    const { before: pair, ambiguous } = paired[index] ?? {
+      before: undefined,
+      ambiguous: false,
+    };
+    const before = pair?.options ?? {};
     const options = { ...(handler.options ?? {}) };
+    const path = `handlers[${index}].options`;
 
     if (handler.type === "basic_auth") {
+      const passwordHint = options[PASSWORD_HINT];
       delete options[PASSWORD_HINT];
-      if (keepsStored(options[PASSWORD])) {
+      const password = options[PASSWORD];
+      if (keepsStored(password)) {
         delete options[PASSWORD];
-        if (hasValue(before[PASSWORD])) options[PASSWORD] = before[PASSWORD];
+        // A hint sent back from a read identifies the stored value it stands for.
+        const sent = isMasked(password) ? password : passwordHint;
+        const storedPassword = resolveKept(sent, before[PASSWORD]);
+        if (storedPassword !== undefined) {
+          options[PASSWORD] = storedPassword;
+        } else if ((ambiguous && passwordStored) || isMasked(sent)) {
+          unresolved.push(`${path}.${PASSWORD}`);
+        }
       }
     }
 
     if (handler.type === "headers") {
+      const requestHint = options[REQUEST_HINT];
       delete options[REQUEST_HINT];
       const storedRequest = isRecord(before[REQUEST]) ? before[REQUEST] : {};
       const request = options[REQUEST];
       if (request === undefined) {
-        if (Object.keys(storedRequest).length > 0) {
+        // Hints sent back from a read must match the stored values they
+        // stand for.
+        const mismatched = Object.entries(
+          isRecord(requestHint) ? requestHint : {},
+        ).filter(
+          ([name, sent]) =>
+            resolveKept(sent, findHeader(storedRequest, name)) === undefined,
+        );
+        if (ambiguous && requestStored) {
+          unresolved.push(`${path}.${REQUEST}`);
+        } else if (mismatched.length > 0) {
+          for (const [name] of mismatched) {
+            unresolved.push(`${path}.${REQUEST}.${name}`);
+          }
+        } else if (Object.keys(storedRequest).length > 0) {
           options[REQUEST] = { ...storedRequest };
           for (const name of Object.keys(storedRequest)) {
-            kept.push(`handlers[${index}].options.request.${name}`);
+            kept.push(`${path}.${REQUEST}.${name}`);
           }
         }
       } else if (isRecord(request)) {
@@ -204,10 +277,15 @@ export function mergeProxyRouteHandlers(
             resolved[name] = value;
             continue;
           }
-          const storedValue = findHeader(storedRequest, name);
-          if (hasValue(storedValue)) {
+          const storedValue = resolveKept(
+            value,
+            findHeader(storedRequest, name),
+          );
+          if (storedValue !== undefined) {
             resolved[name] = storedValue;
-            kept.push(`handlers[${index}].options.request.${name}`);
+            kept.push(`${path}.${REQUEST}.${name}`);
+          } else if ((ambiguous && requestStored) || isMasked(value)) {
+            unresolved.push(`${path}.${REQUEST}.${name}`);
           }
         }
         options[REQUEST] = resolved;
@@ -216,6 +294,10 @@ export function mergeProxyRouteHandlers(
 
     return { ...handler, options };
   });
+
+  if (unresolved.length > 0) {
+    return { missing: unresolved, changed: ["handlers"] };
+  }
 
   if (kept.length > 0) {
     const changed = destinationChanges(handlers, stored);

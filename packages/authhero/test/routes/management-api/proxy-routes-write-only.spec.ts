@@ -286,4 +286,98 @@ describe("management-api proxy-routes write-only handler fields", () => {
       "X-Env": "prod",
     });
   });
+
+  describe("several handlers of the same type", () => {
+    const KEY_A = "aaaa-first-upstream-key-0123";
+    const KEY_B = "bbbb-second-upstream-key-0123";
+
+    async function createTwoHeaders(
+      request: Awaited<ReturnType<typeof setup>>["request"],
+    ) {
+      const response = await request("", {
+        method: "POST",
+        body: {
+          custom_domain_id: "cd_1",
+          match: { path: "/*" },
+          handlers: [
+            { type: "headers", options: { request: { "X-Api-Key": KEY_A } } },
+            { type: "headers", options: { request: { "X-Api-Key": KEY_B } } },
+            {
+              type: "http",
+              options: { upstream_url: "https://origin.example.com" },
+            },
+          ],
+        },
+      });
+      expect(response.status).toBe(201);
+      const route: ProxyRoute = await response.json();
+      return route;
+    }
+
+    it("requires kept values again when a handler of the type is removed", async () => {
+      const { request, stored } = await setup();
+      const route = await createTwoHeaders(request);
+
+      const [, second, upstream] = route.handlers;
+      const response = await request(`/${route.id}`, {
+        method: "PATCH",
+        body: { handlers: [second, upstream] },
+      });
+      expect(response.status).toBe(400);
+      const error: { message: string } = await response.json();
+      expect(error.message).toBe(
+        "handlers[0].options.request must be provided when handlers changes",
+      );
+      expect(
+        (await stored(route.id)).handlers.map((h) => h.options?.request),
+      ).toEqual([{ "X-Api-Key": KEY_A }, { "X-Api-Key": KEY_B }, undefined]);
+    });
+
+    it("refuses hints that do not match the stored handler they pair with", async () => {
+      const { request, stored } = await setup();
+      const route = await createTwoHeaders(request);
+
+      const [first, second, upstream] = route.handlers;
+      const response = await request(`/${route.id}`, {
+        method: "PATCH",
+        body: { handlers: [second, first, upstream] },
+      });
+      expect(response.status).toBe(400);
+
+      const viaValues = await request(`/${route.id}`, {
+        method: "PATCH",
+        body: {
+          handlers: [
+            {
+              type: "headers",
+              options: { request: second?.options?.request_hint },
+            },
+            {
+              type: "headers",
+              options: { request: first?.options?.request_hint },
+            },
+            upstream,
+          ],
+        },
+      });
+      expect(viaValues.status).toBe(400);
+      expect(
+        (await stored(route.id)).handlers.map((h) => h.options?.request),
+      ).toEqual([{ "X-Api-Key": KEY_A }, { "X-Api-Key": KEY_B }, undefined]);
+    });
+
+    it("keeps the values when the handlers are sent back in their stored order", async () => {
+      const { request, stored } = await setup();
+      const route = await createTwoHeaders(request);
+
+      const response = await request(`/${route.id}`, {
+        method: "PATCH",
+        body: { handlers: route.handlers },
+      });
+      expect(response.status).toBe(200);
+      expect(
+        (await stored(route.id)).handlers.map((h) => h.options?.request),
+      ).toEqual([{ "X-Api-Key": KEY_A }, { "X-Api-Key": KEY_B }, undefined]);
+    });
+  });
 });
