@@ -663,3 +663,29 @@ describe("a non-string userName the user already has", () => {
     ).toThrow(expect.objectContaining({ scimType: "invalidValue" }));
   });
 });
+
+describe("overlapping metadata paths in a PATCH", () => {
+  it("applies changes in mapping order", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "username" },
+      { scim: "title", auth0: "app_metadata.org.department" },
+      { scim: "name", auth0: "app_metadata.org" },
+    ]);
+    const current = user({
+      username: "alice",
+      app_metadata: { org: { department: "R&D", givenName: "Alice" } },
+    });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [
+      { op: "remove", path: "title" },
+      {
+        op: "replace",
+        path: "name",
+        value: { givenName: "Alice", department: "Sales" },
+      },
+    ]);
+    expect(
+      mappedPatchToUser(mapping, before, after, current).fields.app_metadata,
+    ).toEqual({ org: { givenName: "Alice", department: "Sales" } });
+  });
+});
