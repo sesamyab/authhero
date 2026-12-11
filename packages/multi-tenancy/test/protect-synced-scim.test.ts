@@ -41,8 +41,9 @@ async function signRs256(
 const sy = (prefix: string, tail = "0") => `${prefix}sy${tail.padEnd(15, "0")}`;
 
 /**
- * A connection synced from a parent with `override: "none"` is read-only in
- * the child, and so are its SCIM settings: the configuration and its tokens
+ * A system connection, and a connection synced from a parent with
+ * `override: "none"`, are read-only in the child, and so are their SCIM
+ * settings: the configuration and its tokens
  * can be read but not created, changed or removed. This goes through the app
  * initMultiTenant builds, so it also proves the guard is mounted in front of
  * these routes.
@@ -59,6 +60,7 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
   const LOCKED_UNCONFIGURED = sy("con_", "2");
   const EDITABLE = sy("con_", "3");
   const OWN = "con_own";
+  const SYSTEM = "con_system";
 
   beforeEach(async () => {
     const adapters = createAdapters(await createMigratedDb());
@@ -91,6 +93,25 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
     await conn(EDITABLE, "editable", { override: "fields" });
     // The tenant's own row, even with a restrictive flag, is not locked.
     await conn(OWN, "own", { override: "none" });
+    // A system connection: the middleware already refuses edits to it.
+    await adapters.connections.create(CHILD, {
+      id: SYSTEM,
+      name: "system",
+      strategy: "oidc",
+      options: {},
+      is_system: true,
+    });
+    await adapters.scimConfigurations!.create(CHILD, {
+      connection_id: SYSTEM,
+      user_id_attribute: "externalId",
+      mapping: [],
+    });
+    await adapters.scimTokens!.create(CHILD, {
+      token_id: "scim_tok_system",
+      connection_id: SYSTEM,
+      token_hash: "hash-system",
+      scopes: [],
+    });
 
     // The locked connection already has SCIM settings (set up before the
     // parent locked it), so updates and deletes can be tried too.
@@ -182,6 +203,27 @@ describe("protect-synced extends to a connection's SCIM settings", () => {
     const create = await request("POST", scim(LOCKED_UNCONFIGURED), {});
     expect(create.status).toBe(403);
     expect((await request("GET", scim(LOCKED_UNCONFIGURED))).status).toBe(404);
+  });
+
+  it("refuses every write to the SCIM settings of a system connection", async () => {
+    const writes: [string, string, unknown?][] = [
+      ["PATCH", scim(SYSTEM), { user_id_attribute: "userName" }],
+      ["DELETE", scim(SYSTEM)],
+      ["POST", scim(SYSTEM, "/tokens"), {}],
+      ["DELETE", scim(SYSTEM, "/tokens/scim_tok_system")],
+    ];
+    for (const [method, path, body] of writes) {
+      const response = await request(method, path, body);
+      expect(response.status, `${method} ${path}`).toBe(403);
+      expect(await response.text()).toMatch(/system resource/);
+    }
+
+    const config = await request("GET", scim(SYSTEM));
+    expect(config.status).toBe(200);
+    expect((await config.json()).user_id_attribute).toBe("externalId");
+    const tokens = await request("GET", scim(SYSTEM, "/tokens"));
+    expect(tokens.status).toBe(200);
+    expect(await tokens.json()).toHaveLength(1);
   });
 
   it("allows SCIM settings on connections that allow edits and on the tenant's own", async () => {

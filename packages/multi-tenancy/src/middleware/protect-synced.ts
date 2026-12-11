@@ -301,9 +301,10 @@ const CONNECTION_SETTINGS_PATH =
   /\/api\/v2\/connections\/([^/]+)\/scim-configuration(?:\/.*)?$/;
 
 /**
- * A connection synced from a parent with `override: "none"` allows no changes
- * in the child, and that extends to its SCIM settings (the admin UI shows
- * them read-only too). Connections that allow edits, and the tenant's own
+ * A connection that cannot be modified in the child also keeps its SCIM
+ * settings: a system connection (`is_system`), and a connection synced from a
+ * parent with `override: "none"` (the admin UI shows its settings read-only
+ * too). Synced connections that allow edits, and the tenant's own
  * connections, are not affected.
  */
 async function enforceConnectionSettingsLock(
@@ -311,6 +312,17 @@ async function enforceConnectionSettingsLock(
   tenantId: string,
   connectionId: string,
 ): Promise<void> {
+  if (
+    await isSystemEntity(getRequestData(ctx), tenantId, {
+      type: "connection",
+      id: connectionId,
+    })
+  ) {
+    throw new HTTPException(403, {
+      message:
+        "This connection is a system resource, so its SCIM settings cannot be changed.",
+    });
+  }
   if (!isSyncedRowId(connectionId)) return;
   const row = await readSyncedRow(getRequestData(ctx), tenantId, {
     type: "connection",
@@ -332,7 +344,7 @@ async function enforceConnectionSettingsLock(
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
  * error if modification is attempted. Writes to a connection's SCIM settings
- * (create, update and delete) follow the lock of a connection synced from a parent.
+ * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.
