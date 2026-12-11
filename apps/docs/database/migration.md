@@ -7,6 +7,10 @@ description: Migrate between databases using AuthHero's passthrough adapter. Run
 
 This guide demonstrates how to migrate from one database to another using AuthHero's passthrough adapter system. You'll run both databases in parallel, sync all writes to both systems, verify data integrity, and then switch over with zero downtime.
 
+::: tip Upgrading AuthHero?
+To move an existing installation to a new version, run the adapter's migrations (see [Database Integration](/database/integration#migrations)) and then [sync the Management API](#after-an-upgrade-sync-the-management-api).
+:::
+
 ## Overview
 
 AuthHero's database-agnostic design allows you to:
@@ -16,6 +20,99 @@ AuthHero's database-agnostic design allows you to:
 - **Read from the old database** while building up the new one
 - **Verify data integrity** before switching
 - **Switch databases** without downtime by changing configuration
+
+## After an Upgrade: Sync the Management API
+
+Migrations bring the schema up to date, not the data. A new version of AuthHero can add Management API scopes (the groups endpoints brought `read:groups` and others), and an installation that already exists has to get them in two places: on the Management API resource server (`urn:authhero:management`), or tokens leave them out, and on the admin role, or nobody holds them. Until then the new endpoints answer `403` and the admin UI shows `Insufficient scope, expected any of: read:groups`.
+
+`syncManagementApi` does both. Call it right after the migrations, on every deploy; when there is nothing new it writes nothing.
+
+**Kysely:**
+
+```typescript
+import createAdapters, { migrateToLatest } from "@authhero/kysely-adapter";
+import { formatSyncManagementApiResult, syncManagementApi } from "authhero";
+
+await migrateToLatest(db);
+
+const result = await syncManagementApi(createAdapters(db), {
+  tenantId: "control_plane",
+});
+console.log(formatSyncManagementApiResult(result));
+```
+
+**Drizzle:**
+
+```typescript
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import createAdapters from "@authhero/drizzle";
+import * as schema from "@authhero/drizzle/schema/sqlite";
+import { formatSyncManagementApiResult, syncManagementApi } from "authhero";
+
+const db = drizzle(sqlite, { schema });
+migrate(db, { migrationsFolder: "node_modules/@authhero/drizzle/drizzle" });
+
+const result = await syncManagementApi(createAdapters(db), {
+  tenantId: "control_plane",
+});
+console.log(formatSyncManagementApiResult(result));
+```
+
+Pass the adapters of the database itself, not ones wrapped with the [runtime fallback](/customization/multi-tenancy/runtime-fallback). In a scaffolded project the `local` template's `npm run migrate` includes the sync. The Cloudflare templates apply migrations with Wrangler, which cannot run code, so there it is a command of its own: `npm run sync:local` or `npm run sync:remote` after the migrations.
+
+::: warning Log in again
+A token keeps the permissions it was issued with. Log out of the admin UI and in again to get the new ones. A server that runs with a cache can keep issuing tokens without the new scopes for up to 15 minutes after the sync. Machine-to-machine clients are not changed: add the scopes you want to their client grants yourself.
+:::
+
+### Options
+
+| Option          | Default          | Description                                                                                              |
+| --------------- | ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `tenantId`      | required         | The tenant to sync: the control plane, or the only tenant of a single-tenant installation                |
+| `adminRoleName` | `"Tenant Admin"` | The role to top up. It is never created here                                                             |
+| `grantScopes`   | `[]`             | Scopes to grant although the sync would not: ones it reported as `withheld` or `notGranted`. For one run |
+| `dryRun`        | `false`          | Return what would change without writing                                                                 |
+
+### What it does and what it leaves to you
+
+Nothing is ever removed or rewritten: custom scopes, edited descriptions and extra permissions stay as they are. The result says what happened:
+
+| Field                      | Meaning                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `upToDate`                 | There was nothing to add or to grant                                                                   |
+| `resourceServer.found`     | `false`: the tenant has no Management API, so nothing was done. [`seed()`](/first-login) creates it    |
+| `resourceServer.added`     | Scopes added to the resource server                                                                    |
+| `adminRole.found`          | `false`: there is no role with that name. The scopes are offered to it on the first sync that finds it |
+| `adminRole.granted`        | Scopes granted to the role                                                                             |
+| `adminRole.withheld`       | Sensitive scopes the role lacks. Not granted, see below                                                |
+| `adminRole.notGranted`     | Scopes the role lacks although the resource server already had them. Not granted, see below            |
+| `adminRole.activated`      | Scopes the role already held, which only take effect now that the resource server defines them         |
+| `resourceServer.inherited` | The tenant has a synced copy that reads its scopes from the control plane. Nothing to do               |
+
+**Sensitive scopes are withheld.** Many people may hold the admin role, so scopes that reach other tenants or organizations, export credentials or overwrite a whole tenant are reported instead of granted: `access:all_organizations`, `admin:organizations`, `delete:tenants`, `create:tenant_operations`, `read:rollouts`, `create:rollouts`, `update:rollouts`, `read:tenant_data_credentials` and `create:tenant_data`. The list is exported as `SENSITIVE_MANAGEMENT_SCOPES`. A role that already has one keeps it.
+
+**A permission you removed does not come back.** The role only gets scopes that are new to the resource server. If the resource server already had a scope and the role does not, you may have removed it on purpose, so it is reported as `notGranted`.
+
+The second case has a side effect the first time you run the sync: if somebody already added the new scopes to the resource server by hand, they look the same as removed ones. Grant them to the role in the admin UI, or once with `grantScopes`:
+
+```typescript
+await syncManagementApi(adapters, {
+  tenantId: "control_plane",
+  grantScopes: ["read:groups", "create:groups"],
+});
+```
+
+Don't leave `grantScopes` in a deploy script: it would grant those scopes again after somebody removes them.
+
+### Several tenants
+
+Management tokens for a tenant are normally issued by the control plane, so syncing the control plane is enough for the admin UI. Run the sync for the other tenants only if you also use their own Management API, for example with their _API Explorer Application_:
+
+- **Tenants in the same database** that were created through `initMultiTenant` have their own copy of the Management API, with the scopes of the version that created them. It does not follow the control plane. Call `syncManagementApi` with each tenant's id; a copy that inherits its scopes is recognised and skipped.
+- **Tenants with their own database** (Workers for Platforms) that were set up with `seed()` have their own copy too. Call it with that database's adapters after you apply its migrations.
+
+`seed()` runs the same sync when it finds an existing Management API. Don't re-run the seed just for that, though: it also creates its admin user if there is none with the given name.
 
 ## Migration Strategy
 
@@ -193,7 +290,6 @@ export const dataAdapter = {
       },
     ],
   }),
-
 };
 
 // Export sync error stats for monitoring
@@ -236,7 +332,10 @@ export function listAllTenants(adapter: DataAdapters) {
 // A checkpoint walk (from/take, then follow `next`) returns every primary
 // user. Linked accounts — rows with `linked_to` set — are folded into their
 // primary user's identities and are not part of the walk.
-export async function listPrimaryUsers(adapter: DataAdapters, tenantId: string) {
+export async function listPrimaryUsers(
+  adapter: DataAdapters,
+  tenantId: string,
+) {
   const users: User[] = [];
   let from: string | undefined;
   do {
@@ -261,7 +360,9 @@ export async function listLinkedUsers(adapter: DataAdapters, tenantId: string) {
     q: "_exists_:linked_to",
   });
   if (users.length === LINKED_USERS_LIMIT) {
-    throw new Error(`Tenant ${tenantId} may have more linked accounts; raise LINKED_USERS_LIMIT`);
+    throw new Error(
+      `Tenant ${tenantId} may have more linked accounts; raise LINKED_USERS_LIMIT`,
+    );
   }
   return users;
 }
@@ -290,10 +391,16 @@ async function copyCurrentPassword(tenantId: string, userId: string) {
     return;
   }
 
-  await sqliteAdapter.passwords.update(tenantId, { ...password, is_current: true });
+  await sqliteAdapter.passwords.update(tenantId, {
+    ...password,
+    is_current: true,
+  });
   for (const copy of copies) {
     if (copy.id !== password.id && copy.is_current) {
-      await sqliteAdapter.passwords.update(tenantId, { ...copy, is_current: false });
+      await sqliteAdapter.passwords.update(tenantId, {
+        ...copy,
+        is_current: false,
+      });
     }
   }
 }
@@ -405,10 +512,14 @@ function compareRecords<T>(
   console.log(`  MySQL: ${mysqlRecords.length} records`);
   console.log(`  SQLite: ${sqliteRecords.length} records`);
 
-  const sqliteById = new Map(sqliteRecords.map((record) => [getId(record), record]));
+  const sqliteById = new Map(
+    sqliteRecords.map((record) => [getId(record), record]),
+  );
   const mysqlIds = new Set(mysqlRecords.map(getId));
   const missingInSQLite = [...mysqlIds].filter((id) => !sqliteById.has(id));
-  const extraInSQLite = [...sqliteById.keys()].filter((id) => !mysqlIds.has(id));
+  const extraInSQLite = [...sqliteById.keys()].filter(
+    (id) => !mysqlIds.has(id),
+  );
   const differing = mysqlRecords.filter((record) => {
     const other = sqliteById.get(getId(record));
     return (
@@ -473,10 +584,15 @@ async function main() {
     // SQLite shows up as an extra identity.
     const identityKey = (user: User) =>
       (user.identities ?? [])
-        .map((identity) => `${identity.connection}/${identity.provider}/${identity.user_id}`)
+        .map(
+          (identity) =>
+            `${identity.connection}/${identity.provider}/${identity.user_id}`,
+        )
         .sort()
         .join(",");
-    const sqliteUsersById = new Map(sqliteUsers.map((user) => [user.user_id, user]));
+    const sqliteUsersById = new Map(
+      sqliteUsers.map((user) => [user.user_id, user]),
+    );
     const identityMismatches = mysqlUsers.filter((user) => {
       const other = sqliteUsersById.get(user.user_id);
       return other !== undefined && identityKey(user) !== identityKey(other);
@@ -491,7 +607,9 @@ async function main() {
     // The Drizzle adapter doesn't list linked accounts; look each one up
     const linkedUsers = await listLinkedUsers(mysqlAdapter, tenant.id);
     const linkedInSQLite = await Promise.all(
-      linkedUsers.map((user) => sqliteAdapter.users.get(tenant.id, user.user_id)),
+      linkedUsers.map((user) =>
+        sqliteAdapter.users.get(tenant.id, user.user_id),
+      ),
     );
     results.push(
       compareRecords(
@@ -515,7 +633,9 @@ async function main() {
       }
     }
     if (passwordMismatches > 0) {
-      console.error(`  ✗ ${passwordMismatches} password hashes differ (${tenant.id})`);
+      console.error(
+        `  ✗ ${passwordMismatches} password hashes differ (${tenant.id})`,
+      );
     }
     results.push(passwordMismatches === 0);
   }

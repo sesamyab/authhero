@@ -108,7 +108,7 @@ Do not add or alter AuthHero's own tables. The schema is owned by the adapter pa
 
 ## Migrations
 
-Migrations are never run automatically at boot. Run them yourself before starting the server, and again after every dependency upgrade.
+Migrations are never run automatically at boot. Run them yourself before starting the server, and again after every dependency upgrade. After an upgrade, also [sync the Management API](/database/migration#after-an-upgrade-sync-the-management-api), so the admin role gets the scopes that are new in that version.
 
 ### Drizzle
 

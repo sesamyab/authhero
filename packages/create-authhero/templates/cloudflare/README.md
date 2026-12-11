@@ -105,6 +105,7 @@ The server will be available at `http://localhost:3000`.
 - `npm run db:migrate:remote` - Run migrations on remote database
 - `npm run seed` - Seed local database with admin user
 - `npm run seed:remote` - Seed remote database with admin user
+- `npm run sync:local` / `npm run sync:remote` - Add new Management API scopes to a seeded database (see Upgrading)
 - `npm run setup` - Create wrangler.local.toml and .dev.vars from templates
 
 ## Deployment
@@ -174,6 +175,18 @@ To apply migrations:
 - **Production**: `npm run db:migrate:remote`
 
 > ⚠️ **Note**: Do not run `drizzle-kit generate`. The `drizzle.config.ts` file is provided for reference only.
+
+## Upgrading
+
+After upgrading the `authhero` packages, apply the new migrations and then sync the Management API:
+
+```bash
+npm run db:migrate:remote
+npm run sync:remote
+npm run deploy
+```
+
+The sync adds scopes that are new in this version to the Management API and to the `Tenant Admin` role. It never removes anything, leaves sensitive scopes for you to grant (the output lists them), and changes nothing when run again. Log in to the admin UI again afterwards to get the new permissions. Don't re-run the seed for this: it creates its admin user if there is none with that name.
 
 ## API Documentation
 

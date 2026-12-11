@@ -1,5 +1,9 @@
-import { MANAGEMENT_API_AUDIENCE, MANAGEMENT_API_SCOPES } from "authhero";
-import type { DataAdapters, Hooks, Role } from "authhero";
+import {
+  ensureManagementApiScopes,
+  ensureRoleManagementScopes,
+  findRoleByName,
+} from "authhero";
+import type { DataAdapters, Hooks } from "authhero";
 
 /**
  * Name of the role that lets a user create tenants.
@@ -38,36 +42,6 @@ type SelfServiceHooks = Pick<
 >;
 
 /**
- * Makes sure the Management API resource server defines the scopes the role
- * carries. A resource server seeded before a scope existed (`retry:tenant_provisioning`)
- * does not, and a permission its resource server does not define can be left
- * out of the token. Scopes already there are kept.
- */
-async function ensureManagementScopes(
-  data: DataAdapters,
-  controlPlaneTenantId: string,
-): Promise<void> {
-  const { resource_servers } = await data.resourceServers.list(
-    controlPlaneTenantId,
-    { q: `identifier:${MANAGEMENT_API_AUDIENCE}`, per_page: 10 },
-  );
-  const server = resource_servers.find(
-    (rs) => rs.identifier === MANAGEMENT_API_AUDIENCE,
-  );
-  if (!server) return;
-  const defined = new Set((server.scopes ?? []).map((scope) => scope.value));
-  const missing = MANAGEMENT_API_SCOPES.filter(
-    (scope) =>
-      (SELF_SERVICE_PERMISSIONS as readonly string[]).includes(scope.value) &&
-      !defined.has(scope.value),
-  );
-  if (!missing.length) return;
-  await data.resourceServers.update(controlPlaneTenantId, server.id!, {
-    scopes: [...(server.scopes ?? []), ...missing],
-  });
-}
-
-/**
  * Gets or creates the self-service role and makes sure it carries
  * `create:tenants` on the Management API. Other permissions an operator added
  * to the role are left alone; the role is never narrowed.
@@ -77,21 +51,7 @@ async function ensureSelfServiceRole(
   controlPlaneTenantId: string,
   roleName: string,
 ): Promise<string> {
-  // Every role with the name, across all pages (adapters default to 50 a
-  // page). With duplicates, the lowest id wins so concurrent callers agree.
-  const find = async () => {
-    const perPage = 100;
-    const matches: Role[] = [];
-    for (let page = 0; ; page++) {
-      const { roles } = await data.roles.list(controlPlaneTenantId, {
-        page,
-        per_page: perPage,
-      });
-      matches.push(...roles.filter((role) => role.name === roleName));
-      if (roles.length < perPage) break;
-    }
-    return matches.sort((a, b) => a.id.localeCompare(b.id))[0];
-  };
+  const find = () => findRoleByName(data, controlPlaneTenantId, roleName);
 
   let role = await find();
   if (!role) {
@@ -115,31 +75,19 @@ async function ensureSelfServiceRole(
     throw new Error(`Could not find or create the "${roleName}" role`);
   }
 
-  const granted = await data.rolePermissions.list(
+  await ensureRoleManagementScopes(
+    data,
     controlPlaneTenantId,
     role.id,
-    { per_page: 1000 },
+    SELF_SERVICE_PERMISSIONS,
   );
-  const missing = SELF_SERVICE_PERMISSIONS.filter(
-    (name) =>
-      !granted.some(
-        (permission) =>
-          permission.permission_name === name &&
-          permission.resource_server_identifier === MANAGEMENT_API_AUDIENCE,
-      ),
+  // A resource server seeded before one of these scopes existed does not
+  // define it, and a permission it does not define is left out of the token.
+  await ensureManagementApiScopes(
+    data,
+    controlPlaneTenantId,
+    SELF_SERVICE_PERMISSIONS,
   );
-  if (missing.length) {
-    await data.rolePermissions.assign(
-      controlPlaneTenantId,
-      role.id,
-      missing.map((name) => ({
-        role_id: role.id,
-        resource_server_identifier: MANAGEMENT_API_AUDIENCE,
-        permission_name: name,
-      })),
-    );
-  }
-  await ensureManagementScopes(data, controlPlaneTenantId);
 
   return role.id;
 }

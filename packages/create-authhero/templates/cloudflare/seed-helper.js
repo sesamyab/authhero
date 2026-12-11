@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Helper script to seed the Cloudflare D1 database
+ * Helper script to seed the Cloudflare D1 database, or, with the action "sync",
+ * to add new Management API scopes to a database that is already seeded.
  * This script starts the seed worker, makes a request to it, and then stops it
+ *
+ * node seed-helper.js [username] [password] [local|remote] [seed|sync]
  */
 
 import { spawn } from "child_process";
@@ -11,12 +14,14 @@ import { setTimeout } from "timers/promises";
 const adminUsername = process.argv[2] || process.env.ADMIN_USERNAME || "admin";
 const adminPassword = process.argv[3] || process.env.ADMIN_PASSWORD || "admin";
 const mode = process.argv[4] || "local";
+const action = process.argv[5] || "seed";
 
 console.log(`Starting seed worker in ${mode} mode...`);
 
 const wranglerArgs = ["dev", "src/seed.ts"];
 if (mode === "remote") {
-  wranglerArgs.push("--remote");
+  // wrangler.local.toml holds the real database id.
+  wranglerArgs.push("--remote", "--config", "wrangler.local.toml");
 }
 
 const worker = spawn("wrangler", wranglerArgs, {
@@ -47,8 +52,8 @@ worker.stdout?.on("data", (data) => {
 async function waitForWorker(maxAttempts = 30, delayMs = 1000) {
   for (let i = 0; i < maxAttempts; i++) {
     try {
-      // Just check if the server responds (even with an error is fine)
-      const response = await fetch(workerUrl, {
+      // Not "/": that path runs the seed, with the default credentials.
+      const response = await fetch(`${workerUrl}/health`, {
         signal: AbortSignal.timeout(2000),
       });
       // Any response means the server is up
@@ -86,19 +91,24 @@ if (!isReady) {
   process.exit(1);
 }
 
-console.log(`\nMaking seed request to ${workerUrl}...`);
+console.log(`\nMaking ${action} request to ${workerUrl}...`);
 
 try {
-  const url = `${workerUrl}/?username=${encodeURIComponent(adminUsername)}&password=${encodeURIComponent(adminPassword)}`;
+  const url =
+    action === "sync"
+      ? `${workerUrl}/sync`
+      : `${workerUrl}/?username=${encodeURIComponent(adminUsername)}&password=${encodeURIComponent(adminPassword)}`;
 
   const response = await fetch(url);
   const result = await response.json();
 
   if (response.ok) {
-    console.log("\n✅ Seed completed successfully!");
+    console.log(
+      `\n✅ ${action === "sync" ? "Sync" : "Seed"} completed successfully!`,
+    );
     console.log(JSON.stringify(result, null, 2));
   } else {
-    console.error("\n❌ Seed failed:");
+    console.error(`\n❌ ${action === "sync" ? "Sync" : "Seed"} failed:`);
     console.error(JSON.stringify(result, null, 2));
     process.exit(1);
   }

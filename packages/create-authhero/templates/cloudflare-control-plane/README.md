@@ -115,6 +115,11 @@ npm run db:migrate:remote                 # core schema
 npm run db:migrate:control-plane:remote   # tenant operations + rollouts
 ```
 
+After upgrading the `authhero` packages, run both again and then
+`npm run sync:remote`. It adds Management API scopes that are new in this version
+to the control plane and its `Tenant Admin` role, and lists the sensitive ones it
+leaves for you to grant. Log in again to get the new permissions.
+
 The tenant-operation and rollout tables are a second migration set, tracked in
 its own table (`d1_migrations_control_plane`), so the two never re-apply each
 other. Without it, `POST /tenants/{id}/operations` fails.

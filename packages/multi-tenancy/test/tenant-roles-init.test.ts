@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import createAdapters from "@authhero/kysely-adapter";
 import { encodeBase64Url } from "@authhero/adapter-interfaces";
-import { init, MANAGEMENT_API_AUDIENCE, MANAGEMENT_API_SCOPES } from "authhero";
+import {
+  init,
+  MANAGEMENT_API_AUDIENCE,
+  MANAGEMENT_API_SCOPES,
+  SENSITIVE_MANAGEMENT_SCOPES,
+  syncManagementApi,
+} from "authhero";
 import { initMultiTenant } from "../src/init";
 import { createProvisioningHooks } from "../src/hooks/provisioning";
 import {
@@ -218,8 +224,25 @@ describe("the role a tenant's creator gets, through initMultiTenant", () => {
     );
   });
 
-  it("tops up an existing Tenant Admin role with scopes added since it was created", async () => {
+  /** A Management API from a version that knew only these scopes. */
+  const createManagementApi = (tenantId: string, scopes: string[]) =>
+    data.resourceServers.create(tenantId, {
+      name: "Management API",
+      identifier: MANAGEMENT_API_AUDIENCE,
+      scopes: scopes.map((value) => ({ value })),
+    });
+
+  const managementApiScopes = async (tenantId: string) =>
+    (
+      await data.resourceServers.list(tenantId, { per_page: 100 })
+    ).resource_servers
+      .find((rs) => rs.identifier === MANAGEMENT_API_AUDIENCE)!
+      .scopes!.map((scope) => scope.value);
+
+  it("tops up an existing Tenant Admin role with new scopes, but not with sensitive or removed ones", async () => {
     await makeOperator("auth2|operator");
+    // The role used to have delete:users, which an operator took away.
+    await createManagementApi(CP, ["read:users", "delete:users"]);
     const role = await data.roles.create(CP, { name: "Tenant Admin" });
     await data.rolePermissions.assign(CP, role.id, [
       {
@@ -237,17 +260,53 @@ describe("the role a tenant's creator gets, through initMultiTenant", () => {
     const response = await createTenant("auth2|operator", "acme");
     expect(response.status).toBe(201);
 
-    const permissions = await permissionsOf("Tenant Admin");
-    expect(permissions).toEqual(
+    const all = MANAGEMENT_API_SCOPES.map((scope) => scope.value);
+    expect(await permissionsOf("Tenant Admin")).toEqual(
       [
-        ...MANAGEMENT_API_SCOPES.map((scope) => scope.value),
+        ...all.filter(
+          (scope) =>
+            scope !== "delete:users" &&
+            !SENSITIVE_MANAGEMENT_SCOPES.includes(scope),
+        ),
         "custom:permission",
       ].sort(),
     );
+    // What the role was granted is also defined, or tokens would leave it out.
+    expect((await managementApiScopes(CP)).sort()).toEqual([...all].sort());
     const roles = (await data.roles.list(CP, {})).roles.filter(
       (r) => r.name === "Tenant Admin",
     );
     expect(roles).toHaveLength(1);
+  });
+
+  it("gives a tenant in the shared database its own copy of the Management API, which needs its own sync", async () => {
+    await makeOperator("auth2|operator");
+    await createManagementApi(CP, ["read:users"]);
+    expect((await createTenant("auth2|operator", "acme")).status).toBe(201);
+
+    // An installation from before read:groups existed, in both tenants.
+    for (const tenantId of [CP, "acme"]) {
+      const { resource_servers } = await data.resourceServers.list(tenantId, {
+        per_page: 100,
+      });
+      const api = resource_servers.find(
+        (rs) => rs.identifier === MANAGEMENT_API_AUDIENCE,
+      )!;
+      await data.resourceServers.update(tenantId, api.id!, {
+        scopes: api.scopes!.filter((scope) => scope.value !== "read:groups"),
+      });
+    }
+
+    await syncManagementApi(data, { tenantId: CP });
+    expect(await managementApiScopes(CP)).toContain("read:groups");
+    expect(await managementApiScopes("acme")).not.toContain("read:groups");
+
+    const result = await syncManagementApi(data, { tenantId: "acme" });
+    expect(result.resourceServer).toMatchObject({
+      found: true,
+      inherited: false,
+      added: ["read:groups"],
+    });
   });
 
   it("refuses an owner role named like the admin role", () => {

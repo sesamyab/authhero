@@ -1,7 +1,14 @@
 import { drizzle } from "drizzle-orm/d1";
 import createAdapters from "@authhero/drizzle";
 import * as schema from "@authhero/drizzle/schema/sqlite";
-import { seed, createEncryptedDataAdapter, loadEncryptionKey } from "authhero";
+import {
+  seed,
+  syncManagementApi,
+  createEncryptedDataAdapter,
+  loadEncryptionKey,
+} from "authhero";
+
+const TENANT_ID = "control_plane";
 
 interface Env {
   AUTH_DB: D1Database;
@@ -11,6 +18,9 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    // seed-helper.js polls this until the worker is up.
+    if (url.pathname === "/health") return new Response("ok");
+
     const adminUsername = url.searchParams.get("username") || "admin";
     const adminPassword = url.searchParams.get("password") || "admin";
     const issuer = `${url.protocol}//${url.host}/`;
@@ -24,11 +34,20 @@ export default {
         adapters = createEncryptedDataAdapter(adapters, encryptionKey);
       }
 
+      // `npm run sync:*`: after an upgrade, add new Management API scopes to the
+      // existing tenant and its admin role. Leaves users and clients alone.
+      if (url.pathname === "/sync") {
+        const result = await syncManagementApi(adapters, {
+          tenantId: TENANT_ID,
+        });
+        return Response.json({ success: true, result });
+      }
+
       const result = await seed(adapters, {
         adminUsername,
         adminPassword,
         issuer,
-        tenantId: "control_plane",
+        tenantId: TENANT_ID,
         tenantName: "Control Plane",
         isControlPlane: true,
         clientId: "default",
