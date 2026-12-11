@@ -5,6 +5,10 @@ import {
   ConnectionInsert,
 } from "@authhero/adapter-interfaces";
 import { findHrdConnection } from "../../src/helpers/hrd";
+import {
+  IdentityConflictError,
+  findFederatedUser,
+} from "../../src/helpers/provisioning/identity";
 import { DIRECTORY_SCOPES, MockGoogle } from "../helpers/mock-google";
 import { TestServer, getTestServer } from "../helpers/test-server";
 import { getAdminToken } from "../helpers/token";
@@ -25,6 +29,7 @@ describe("google-apps connections", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   async function setup(
@@ -373,6 +378,70 @@ describe("google-apps connections", () => {
       expect(await response.text()).toContain("must be the primary account");
       const user = await server.env.data.users.get(TENANT, userId);
       expect(user?.linked_to ?? null).toBeNull();
+    });
+  });
+
+  describe("claims", () => {
+    const userId = "google-apps|anna@acme.example";
+    const identity = (external_id: string) => ({
+      tenant_id: TENANT,
+      connection: { id: CONNECTION, name: "acme" },
+      external_id,
+      user_id: userId,
+    });
+
+    it("claims a new user before it is created", async () => {
+      const server = await setup();
+      const externalIds = server.env.data.scimExternalIds;
+      if (!externalIds) throw new Error("no scimExternalIds");
+      const create = externalIds.create.bind(externalIds);
+      const existed: boolean[] = [];
+      vi.spyOn(externalIds, "create").mockImplementation(
+        async (tenant_id, insert) => {
+          existed.push(
+            !!(await server.env.data.users.get(tenant_id, insert.user_id)),
+          );
+          return create(tenant_id, insert);
+        },
+      );
+      await signIn(server, {});
+      expect(existed).toEqual([false]);
+      expect(await server.env.data.users.get(TENANT, userId)).toBeTruthy();
+    });
+
+    it("keeps another identity out while a new user is created", async () => {
+      const server = await setup();
+      const data = server.env.data;
+      await data.scimExternalIds?.create(TENANT, {
+        connection_id: CONNECTION,
+        external_id: "first",
+        user_id: userId,
+      });
+      await expect(
+        findFederatedUser(data, identity("second")),
+      ).rejects.toBeInstanceOf(IdentityConflictError);
+      // The same identity goes on.
+      await expect(
+        findFederatedUser(data, identity("first")),
+      ).resolves.toBeNull();
+    });
+
+    it("removes the old claim of a user that was never created", async () => {
+      const server = await setup();
+      const data = server.env.data;
+      await data.scimExternalIds?.create(TENANT, {
+        connection_id: CONNECTION,
+        external_id: "first",
+        user_id: userId,
+      });
+      const later = Date.now() + 6 * 60 * 1000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      await expect(
+        findFederatedUser(data, identity("second")),
+      ).resolves.toBeNull();
+      expect(
+        await data.scimExternalIds?.getByUserId(TENANT, CONNECTION, userId),
+      ).toBeNull();
     });
   });
 

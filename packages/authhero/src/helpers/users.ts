@@ -1178,6 +1178,11 @@ export async function getOrCreateUserByProvider(
       profileData: JSON.stringify(profileData),
     };
 
+    if (federated) {
+      // Claimed before the user exists, so that another identity with the
+      // same user id can't adopt it while the registration hooks run.
+      await rememberFederatedUser(ctx.env.data, federated, federated.user_id);
+    }
     try {
       user = await ctx.env.data.users.create(client.tenant.id, userData);
       wasCreated = true;

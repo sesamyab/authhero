@@ -33,12 +33,21 @@ export async function isDirectoryProvisioned(
   tenantId: string,
   user: { provider?: string; connection?: string },
 ): Promise<boolean> {
+  return !!(await provisionedConnectionId(data, tenantId, user));
+}
+
+/** The id of the user's connection, when it has directory provisioning. */
+async function provisionedConnectionId(
+  data: Pick<DataAdapters, "connections" | "directoryProvisionings">,
+  tenantId: string,
+  user: { provider?: string; connection?: string },
+): Promise<string | undefined> {
   if (
     !data.directoryProvisionings ||
     !user.provider ||
     !DIRECTORY_STRATEGIES.has(user.provider)
   ) {
-    return false;
+    return undefined;
   }
   const perPage = 100;
   for (let page = 0; ; page++) {
@@ -48,9 +57,45 @@ export async function isDirectoryProvisioned(
     });
     const connection = connections.find((it) => it.name === user.connection);
     if (connection?.id) {
-      return !!(await data.directoryProvisionings.get(tenantId, connection.id));
+      const provisioning = await data.directoryProvisionings.get(
+        tenantId,
+        connection.id,
+      );
+      return provisioning ? connection.id : undefined;
     }
-    if (connections.length < perPage) return false;
+    if (connections.length < perPage) return undefined;
+  }
+}
+
+/**
+ * An administrator blocks the user: the block is theirs from now on, also
+ * when the sync had blocked the user before, so the sync no longer lifts it.
+ */
+export async function takeOverSyncBlock(
+  data: Pick<
+    DataAdapters,
+    "connections" | "directoryProvisionings" | "scimExternalIds"
+  >,
+  tenantId: string,
+  user: { user_id: string; provider?: string; connection?: string },
+): Promise<void> {
+  const { scimExternalIds } = data;
+  if (!scimExternalIds?.setStatus) return;
+  const connectionId = await provisionedConnectionId(data, tenantId, user);
+  if (!connectionId) return;
+  const mapping = await scimExternalIds.getByUserId(
+    tenantId,
+    connectionId,
+    user.user_id,
+  );
+  // `active`: the sync didn't block the user, and leaves the block alone.
+  if (mapping?.status === "suspended" || mapping?.status === "deleted") {
+    await scimExternalIds.setStatus(
+      tenantId,
+      connectionId,
+      user.user_id,
+      "active",
+    );
   }
 }
 

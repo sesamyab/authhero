@@ -17,6 +17,13 @@ export class IdentityConflictError extends Error {
   }
 }
 
+/**
+ * How long the claim of a user that is being created keeps other identities
+ * with the same user id out. Create the claim with {@link rememberFederatedUser}
+ * before the user.
+ */
+const PENDING_CLAIM_MS = 5 * 60 * 1000;
+
 export interface FederatedIdentity {
   tenant_id: string;
   connection: { id: string; name: string };
@@ -67,6 +74,15 @@ export async function findFederatedUser(
   );
   if (!user) {
     if (claimed) {
+      // A new user is claimed before it is created, so a recent claim of
+      // another identity is a creation in progress. An old one is left by a
+      // user that was removed, or by a creation that failed.
+      if (
+        claimed.external_id !== external_id &&
+        Date.now() - Date.parse(claimed.created_at) < PENDING_CLAIM_MS
+      ) {
+        throw new IdentityConflictError(user_id);
+      }
       await scimExternalIds?.remove(tenant_id, connection.id, user_id);
     }
     return null;
