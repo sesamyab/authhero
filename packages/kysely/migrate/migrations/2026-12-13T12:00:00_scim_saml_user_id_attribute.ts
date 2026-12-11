@@ -18,9 +18,9 @@ import { Database } from "../../src/db";
  * It is one statement, so a user created meanwhile can't slip in between the
  * check and the update, and the SQL export contains all of it. It is safe on a
  * large `users` table: the check reads only the `samlp|` range of the
- * (tenant_id, user_id) primary key and stops at the first row, which is also
- * the only row MySQL locks. The LIMIT in a scalar subquery guarantees that;
- * MySQL could turn a NOT EXISTS into a join that reads the whole range.
+ * (tenant_id, user_id) primary key and stops at the first row. It is a scalar
+ * subquery with a LIMIT because MySQL could turn a NOT EXISTS into a join that
+ * reads, and locks, the whole range.
  *
  * Idempotent: an updated configuration no longer matches.
  */

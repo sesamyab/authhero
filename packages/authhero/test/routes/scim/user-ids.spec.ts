@@ -494,6 +494,72 @@ it("keeps the mapping of a user provisioned again while it is reclaimed", async 
   ).toMatchObject({ user_id: stale });
 });
 
+it("keeps the mapping of a user provisioned between two other reclaims of it", async () => {
+  const gate = () => {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { opened, open };
+  };
+  const carolReached = gate();
+  const carolMayRemove = gate();
+  const bobRemoved = gate();
+  const bobMayCreate = gate();
+  let removals = 0;
+  const server = await getTestServer({
+    wrapDataAdapter: (data) => {
+      const externalIds = data.scimExternalIds!;
+      return {
+        ...data,
+        scimExternalIds: {
+          ...externalIds,
+          removeOrphaned: async (...args) => {
+            if (++removals === 1) {
+              // Carol's request decided to remove the mapping, but is slow.
+              carolReached.open();
+              await carolMayRemove.opened;
+              return externalIds.removeOrphaned(...args);
+            }
+            const removed = await externalIds.removeOrphaned(...args);
+            bobRemoved.open();
+            await bobMayCreate.opened;
+            return removed;
+          },
+        },
+      };
+    },
+  });
+  const { connection, request } = await setupScim(server);
+  const alice = "samlp|corp-saml|alice";
+  await server.env.data.scimExternalIds!.create(TENANT, {
+    connection_id: connection.id,
+    external_id: "ext-1",
+    user_id: alice,
+  });
+  const provision = (userName: string) =>
+    request("POST", "/Users", { userName, externalId: "ext-1" });
+
+  const carol = provision("carol");
+  await carolReached.opened;
+  const bob = provision("bob");
+  await bobRemoved.opened;
+  expect((await provision("alice")).status).toBe(201);
+  carolMayRemove.open();
+  expect((await carol).status).toBe(409);
+  bobMayCreate.open();
+  expect((await bob).status).toBe(409);
+
+  expect(await connectionUserIds(server, "corp-saml")).toEqual([alice]);
+  expect(
+    await server.env.data.scimExternalIds!.getByExternalId(
+      TENANT,
+      connection.id,
+      "ext-1",
+    ),
+  ).toMatchObject({ user_id: alice });
+});
+
 it("returns the provisioned identity when account linking attaches it to an existing user", async () => {
   const server = await getTestServer();
   const { env } = server;
