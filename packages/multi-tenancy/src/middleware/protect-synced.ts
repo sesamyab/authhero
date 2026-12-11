@@ -350,8 +350,9 @@ async function enforceConnectionSettingsLock(
 
 /**
  * Writes below an entity that change it as a whole: which permissions a role
- * grants. They follow the entity's lock: a system role (`is_system`) refuses
- * them.
+ * grants, and which version of an action runs. They follow the entity's lock:
+ * a system role (`is_system`) and an action synced from a parent with
+ * `override: "none"` refuse them.
  *
  * A connection's enabled clients are not listed: the clients belong to the
  * tenant, which enables them on its inherited connections too.
@@ -359,7 +360,7 @@ async function enforceConnectionSettingsLock(
 const LOCKED_SUBRESOURCE_WRITES: {
   pattern: RegExp;
   methods: string[];
-  type: "role";
+  type: "role" | "action";
   what: string;
 }[] = [
   {
@@ -368,19 +369,37 @@ const LOCKED_SUBRESOURCE_WRITES: {
     type: "role",
     what: "its permissions cannot be changed",
   },
+  {
+    pattern:
+      /\/api\/v2\/actions\/actions\/([^/]+)\/(?:versions\/[^/]+\/)?deploy$/,
+    methods: ["POST"],
+    type: "action",
+    what: "it cannot be deployed",
+  },
 ];
 
 async function enforceSubresourceLock(
   ctx: Parameters<typeof getRequestData>[0],
   tenantId: string,
-  type: "role",
+  type: "role" | "action",
   id: string,
   what: string,
 ): Promise<void> {
-  if (await isSystemEntity(getRequestData(ctx), tenantId, { type, id })) {
-    throw new HTTPException(403, {
-      message: `This ${getEntityTypeName(type)} is a system resource, so ${what}. Make changes in the control plane instead.`,
-    });
+  if (type === "role") {
+    if (await isSystemEntity(getRequestData(ctx), tenantId, { type, id })) {
+      throw new HTTPException(403, {
+        message: `This ${getEntityTypeName(type)} is a system resource, so ${what}. Make changes in the control plane instead.`,
+      });
+    }
+    return;
+  }
+  if (!isSyncedRowId(id)) return;
+  const info: SyncedEntityInfo = { type, id };
+  const row = await readSyncedRow(getRequestData(ctx), tenantId, info);
+  // A missing row is the route's 404 to give.
+  if (!row) return;
+  if ((row.override ?? "fields") === "none") {
+    throw forbidden(info, `allows no changes, so ${what}`);
   }
 }
 
@@ -391,7 +410,7 @@ async function enforceSubresourceLock(
  * entities that are marked as system entities from the control plane and returns a 403
  * error if modification is attempted. Writes to a connection's SCIM settings
  * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
- * Changes to a role's permissions follow the role's lock (see LOCKED_SUBRESOURCE_WRITES).
+ * Changes to a role's permissions and an action's deployed version follow the lock of the role or action (see LOCKED_SUBRESOURCE_WRITES).
  *
  * System resources can only be modified in the control plane, and changes
  * will be propagated to child tenants automatically.

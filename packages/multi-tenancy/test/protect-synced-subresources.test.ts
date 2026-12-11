@@ -306,4 +306,27 @@ describe("inherited connections, roles and actions in a child tenant", () => {
     );
     expect(remove.ok).toBe(true);
   });
+
+  it("refuses to deploy a locked synced action or one of its versions", async () => {
+    const deploy = await request(
+      "POST",
+      `/api/v2/actions/actions/${LOCKED_ACTION}/deploy`,
+    );
+    expect(deploy.status).toBe(403);
+    expect(await deploy.text()).toMatch(/synced from a parent tenant/);
+
+    const version = await request(
+      "POST",
+      `/api/v2/actions/actions/${LOCKED_ACTION}/versions/any/deploy`,
+    );
+    expect(version.status).toBe(403);
+  });
+
+  it("allows deploying an editable synced action", async () => {
+    const deploy = await request(
+      "POST",
+      `/api/v2/actions/actions/${EDITABLE_ACTION}/deploy`,
+    );
+    expect(deploy.status).toBe(200);
+  });
 });
