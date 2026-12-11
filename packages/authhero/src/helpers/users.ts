@@ -1125,12 +1125,31 @@ export async function getOrCreateUserByProvider(
           // The id, email or username is taken by a user of another
           // connection, which this login does not sign in to. Answer like
           // other refused logins (back to the login page) rather than with a
-          // bare conflict.
+          // bare conflict, and tell the administrator which user it is.
+          const existing =
+            (expectedUserId
+              ? await ctx.env.data.users.get(client.tenant.id, expectedUserId)
+              : null) ??
+            (await getUserByProvider({
+              userAdapter: ctx.env.data.users,
+              tenant_id: client.tenant.id,
+              username,
+              provider,
+            }));
+          const holder = existing
+            ? `user ${existing.user_id} of connection ${existing.connection || "(none)"}`
+            : `a user of another connection`;
           logMessage(ctx, client.tenant.id, {
             type: LogTypes.FAILED_LOGIN,
-            description: `Could not create user ${userData.user_id} in connection ${connection}: a user of another connection has the same id, email or username`,
+            description: `Sign-in through ${connection} refused: ${holder} has the same id, email or username. To allow it, create the ${connection} user without that email and link it to that user.`,
             connection,
             strategy: provider,
+            details: {
+              connection,
+              user_id: userData.user_id,
+              existing_user_id: existing?.user_id,
+              existing_connection: existing?.connection,
+            },
           });
           throw new JSONHTTPException(400, {
             error: "access_denied",

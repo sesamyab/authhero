@@ -196,15 +196,49 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
     const { logs } = await server.env.data.logs.list("tenantId", {
       q: "type:f",
     });
-    expect(logs.map((log) => log.description)).toContainEqual(
-      expect.stringContaining("a user of another connection"),
-    );
     const { users } = await server.env.data.users.list("tenantId", {
       q: `provider:${strategy}`,
     });
     expect(users.map((u) => u.user_id)).toEqual([
       `${strategy}|partner-a|sub-a`,
     ]);
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        connection: "partner-b",
+        description: expect.stringContaining(
+          `user ${strategy}|partner-a|sub-a of connection partner-a`,
+        ),
+      }),
+    );
+  });
+
+  it("signs in through the second connection once its user is linked", async () => {
+    const server = await setup(strategy);
+    const { env } = server;
+    await env.data.users.create("tenantId", {
+      user_id: `${strategy}|partner-a|sub-a`,
+      email: "same@example.com",
+      provider: strategy,
+      connection: "partner-a",
+      is_social: false,
+    });
+    // What an administrator does after the refused sign-in: create the
+    // partner-b user without the email and link it.
+    await env.data.users.create("tenantId", {
+      user_id: `${strategy}|partner-b|sub-b`,
+      provider: strategy,
+      connection: "partner-b",
+      is_social: false,
+      linked_to: `${strategy}|partner-a|sub-a`,
+    });
+
+    const response = await login(
+      server,
+      "partner-b",
+      "unverified:sub-b:same@example.com",
+    );
+
+    expect(signedInAs(response)).toBe(`${strategy}|partner-a|sub-a`);
   });
 
   it("keeps the {strategy}|{sub} id of an existing user of the same connection", async () => {
@@ -293,6 +327,46 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
     );
     expect(signedInAs(viaLegacyId)).toBe(`${strategy}|partner-a|primary-sub`);
   });
+
+  it("refuses the sign-in when a user without a connection has the email", async () => {
+    const server = await setup(strategy);
+    await server.env.data.users.create("tenantId", {
+      user_id: `${strategy}|orphan-sub`,
+      email: "orphan@example.com",
+      provider: strategy,
+      connection: "",
+      is_social: false,
+    });
+
+    const response = await login(
+      server,
+      "partner-a",
+      "unverified:orphan-sub:orphan@example.com",
+    );
+
+    expect(isSignedIn(response)).toBe(false);
+    expect(response.headers.get("location")).toContain("error=access_denied");
+  });
+
+  it.each(["", "  "])(
+    "requires a subject from the identity provider (%j)",
+    async (sub) => {
+      const server = await setup(strategy);
+
+      const response = await login(
+        server,
+        "partner-a",
+        `unverified:${sub}:nosub@example.com`,
+      );
+
+      expect(isSignedIn(response)).toBe(false);
+      expect(response.headers.get("location")).toContain("error=access_denied");
+      const { users } = await server.env.data.users.list("tenantId", {
+        q: `provider:${strategy}`,
+      });
+      expect(users).toHaveLength(0);
+    },
+  );
 
   it.each([
     ["no connection", ""],
