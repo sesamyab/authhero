@@ -261,4 +261,30 @@ describe("connections: secrets and the fields that decide where they are sent", 
       "legacy-secret",
     );
   });
+
+  it("requires the upstream migration secret again when the strategy changes", async () => {
+    const { request, create, stored } = await setup();
+    const connection = await create({
+      name: "migrating-oauth2",
+      strategy: "oauth2",
+      options: {
+        configuration: {
+          token_endpoint: "https://legacy.example.com/oauth/token",
+          client_id: "legacy",
+          client_secret: "legacy-secret",
+        },
+      },
+    });
+
+    const response = await request("PATCH", `/${connection.id}`, {
+      strategy: "oidc",
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as ErrorBody).message).toBe(
+      "options.configuration.client_secret must be provided when strategy changes",
+    );
+    expect((await stored(connection.id)).configuration?.client_secret).toBe(
+      "legacy-secret",
+    );
+  });
 });

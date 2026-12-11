@@ -247,12 +247,17 @@ export function secretDestinationChanges(params: {
     if (changed.size > 0) keptTopLevel.forEach((path) => missing.add(path));
   }
 
-  // The upstream migration secret is sent to the configured token endpoint.
+  // The upstream migration secret is sent to the configured token endpoint,
+  // and a change of strategy counts as a change of destination for it too.
   if (kept.includes("options.configuration.client_secret")) {
     const next = after.configuration?.token_endpoint;
     const previous = before.configuration?.token_endpoint;
     if (changedTo(next, previous)) {
       changed.add("options.configuration.token_endpoint");
+      missing.add("options.configuration.client_secret");
+    }
+    if (strategyAfter !== strategyBefore) {
+      changed.add("strategy");
       missing.add("options.configuration.client_secret");
     }
   }
