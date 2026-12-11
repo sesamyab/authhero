@@ -12,6 +12,7 @@ import {
 } from "../../utils/user-id";
 import {
   buildFederatedUserId,
+  matchesWithinConnection,
   userIdIncludesConnection,
 } from "../../helpers/federated-user-id";
 import { Bindings, Variables } from "../../types";
@@ -610,18 +611,22 @@ const postRoot = defineRoute({
         ? getProviderFromConnection(connectionRecord)
         : providedProvider || connection;
 
-    // Users of database connections and of connections whose user ids
-    // include the connection (oidc, okta, oauth2, samlp) are identified within
-    // their connection, so they store the connection's name, as Auth0 does,
-    // even when the caller passed the id. Other connections keep the value as
-    // passed: passwordless and social rows are matched on those literals
-    // elsewhere.
+    // Users of database connections and of connections whose logins only
+    // match users of the connection (oidc, okta, oauth2, samlp, waad) are
+    // identified within their connection, so they store the connection's
+    // name, as Auth0 does, even when the caller passed the id. Other
+    // connections keep the value as passed: passwordless and social rows are
+    // matched on those literals elsewhere.
     const idIncludesConnection =
       !isDatabaseUser &&
       !!connectionRecord &&
       userIdIncludesConnection(connectionRecord.strategy);
+    const withinConnection =
+      !isDatabaseUser &&
+      !!connectionRecord &&
+      matchesWithinConnection(connectionRecord.strategy);
     const userConnection =
-      (isDatabaseUser || idIncludesConnection) && connectionRecord
+      (isDatabaseUser || withinConnection) && connectionRecord
         ? connectionRecord.name
         : connection;
 
