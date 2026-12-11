@@ -1,10 +1,12 @@
 import { Bindings, Variables } from "../../types";
 import {
+  managementError,
   notFound,
   managementValidationHook,
 } from "../../errors/management-api-error";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  HookCode,
   hookCodeInsertSchema,
   hookCodeSchema,
   LogTypes,
@@ -13,10 +15,89 @@ import { logMessage } from "../../helpers/logging";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
-const hookCodeResponseSchema = hookCodeSchema.extend({
+
+/**
+ * Secrets are write-only. Responses list their names, the way Auth0 lists an
+ * action's secrets. Writes take either a `{ NAME: value }` map, which replaces
+ * the stored secrets, or the actions-style `[{ name, value? }]` list, where an
+ * entry without a value keeps the stored value and a name left out is removed.
+ * Leaving `secrets` out of a write keeps every stored secret.
+ */
+const hookCodeSecretNameSchema = z.object({ name: z.string() });
+
+const hookCodeSecretsWriteSchema = z.union([
+  z.record(z.string(), z.string()),
+  z.array(z.object({ name: z.string(), value: z.string().optional() })),
+]);
+
+const hookCodeWriteSchema = hookCodeInsertSchema.extend({
+  secrets: hookCodeSecretsWriteSchema.optional(),
+});
+
+const hookCodePublicSchema = hookCodeSchema.extend({
+  secrets: z.array(hookCodeSecretNameSchema).optional(),
+});
+
+const hookCodeResponseSchema = hookCodePublicSchema.extend({
   deploymentStatus: z.enum(["deployed", "failed", "not_required"]),
   deploymentError: z.string().optional(),
 });
+
+type HookCodeSecretsWrite = z.infer<typeof hookCodeSecretsWriteSchema>;
+
+function toPublicHookCode(hookCode: HookCode) {
+  const { secrets, ...rest } = hookCode;
+  return {
+    ...rest,
+    ...(secrets
+      ? { secrets: Object.keys(secrets).map((name) => ({ name })) }
+      : {}),
+  };
+}
+
+// Assigning `__proto__` changes an object's prototype instead of adding a key,
+// so it can't be a secret name.
+const RESERVED_SECRET_NAME = "__proto__";
+
+function rejectReservedName(name: string) {
+  if (name === RESERVED_SECRET_NAME) {
+    throw managementError(
+      400,
+      `${RESERVED_SECRET_NAME} is not a valid secret name`,
+      "invalid_body",
+    );
+  }
+}
+
+function resolveSecrets(
+  secrets: HookCodeSecretsWrite | undefined,
+  stored: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (secrets === undefined) return undefined;
+  if (!Array.isArray(secrets)) {
+    Object.keys(secrets).forEach(rejectReservedName);
+    return secrets;
+  }
+
+  const resolved: Record<string, string> = {};
+  for (const { name, value } of secrets) {
+    rejectReservedName(name);
+    // Own-property lookup: a secret named `toString` or `constructor` must not
+    // resolve to an inherited function.
+    const next =
+      value ??
+      (stored && Object.hasOwn(stored, name) ? stored[name] : undefined);
+    if (next === undefined) {
+      throw managementError(
+        400,
+        `Secret ${name} has no stored value, so a value is required`,
+        "invalid_body",
+      );
+    }
+    resolved[name] = next;
+  }
+  return resolved;
+}
 const postRoot = defineRoute({
   route: createRoute({
     tags: ["hook-code"],
@@ -29,7 +110,7 @@ const postRoot = defineRoute({
       body: {
         content: {
           "application/json": {
-            schema: hookCodeInsertSchema,
+            schema: hookCodeWriteSchema,
           },
         },
       },
@@ -54,7 +135,10 @@ const postRoot = defineRoute({
     const tenantId = requireTenantId(ctx);
     const body = ctx.req.valid("json");
 
-    const hookCode = await ctx.env.data.hookCode.create(tenantId, body);
+    const hookCode = await ctx.env.data.hookCode.create(tenantId, {
+      code: body.code,
+      secrets: resolveSecrets(body.secrets, undefined),
+    });
 
     // Deploy to execution environment if supported
     let deploymentStatus: "deployed" | "failed" | "not_required" =
@@ -83,7 +167,7 @@ const postRoot = defineRoute({
     });
 
     return ctx.json(
-      { ...hookCode, deploymentStatus, deploymentError },
+      { ...toPublicHookCode(hookCode), deploymentStatus, deploymentError },
       { status: 201 },
     );
   },
@@ -111,7 +195,7 @@ const getById = defineRoute({
       200: {
         content: {
           "application/json": {
-            schema: hookCodeSchema,
+            schema: hookCodePublicSchema,
           },
         },
         description: "The hook code",
@@ -131,7 +215,7 @@ const getById = defineRoute({
       throw notFound.hookCode();
     }
 
-    return ctx.json(hookCode);
+    return ctx.json(toPublicHookCode(hookCode));
   },
 });
 
@@ -150,7 +234,7 @@ const putById = defineRoute({
       body: {
         content: {
           "application/json": {
-            schema: hookCodeInsertSchema,
+            schema: hookCodeWriteSchema,
           },
         },
       },
@@ -179,7 +263,15 @@ const putById = defineRoute({
     const { id } = ctx.req.valid("param");
     const body = ctx.req.valid("json");
 
-    const updated = await ctx.env.data.hookCode.update(tenantId, id, body);
+    const existing = await ctx.env.data.hookCode.get(tenantId, id);
+    if (!existing) {
+      throw notFound.hookCode();
+    }
+
+    const updated = await ctx.env.data.hookCode.update(tenantId, id, {
+      code: body.code,
+      secrets: resolveSecrets(body.secrets, existing.secrets),
+    });
     if (!updated) {
       throw notFound.hookCode();
     }
@@ -215,7 +307,11 @@ const putById = defineRoute({
       targetId: id,
     });
 
-    return ctx.json({ ...hookCode, deploymentStatus, deploymentError });
+    return ctx.json({
+      ...toPublicHookCode(hookCode),
+      deploymentStatus,
+      deploymentError,
+    });
   },
 });
 

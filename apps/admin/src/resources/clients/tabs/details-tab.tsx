@@ -9,7 +9,7 @@ import {
   TextArrayInput,
   TextInput,
 } from "@/components/admin";
-import { SecretInput } from "@/common/SecretInput";
+import { ClientSecretInput } from "../client-secret-input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -236,7 +236,7 @@ export function DetailsTab() {
     <div className="flex flex-col gap-3">
       <TextInput source="id" readOnly />
       <TextInput source="name" />
-      {shape.showSecret && <SecretInput source="client_secret" />}
+      {shape.showSecret && <ClientSecretInput />}
       <BooleanInput
         source="auth0_conformant"
         label="Auth0 Conformant Mode"

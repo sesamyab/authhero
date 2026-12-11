@@ -59,7 +59,9 @@ describe("encrypted adapter — auth flow e2e", () => {
   it("returns the decrypted client_secret through the management API", async () => {
     const { managementApp, env } = await getTestServer({ encryption: true });
     const { getAdminToken } = await import("../helpers/token");
-    const token = await getAdminToken();
+    const token = await getAdminToken({
+      permissions: ["read:clients", "read:client_keys"],
+    });
     const client = testClient(managementApp, env);
 
     const response = await client.clients[":id"].$get(
@@ -73,5 +75,55 @@ describe("encrypted adapter — auth flow e2e", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { client_secret?: string };
     expect(body.client_secret).toBe("clientSecret");
+  });
+
+  it("compares a PATCHed client_secret with the decrypted stored one", async () => {
+    const { managementApp, env } = await getTestServer({ encryption: true });
+    const { createToken } = await import("../helpers/token");
+    // Can read the keys but not update them: sending the stored secret back
+    // is not a write, a different one is.
+    const token = await createToken({
+      permissions: ["read:clients", "read:client_keys", "update:clients"],
+    });
+    const headers = {
+      authorization: `Bearer ${token}`,
+      "tenant-id": "tenantId",
+      "content-type": "application/json",
+    };
+
+    const loaded: unknown = await (
+      await managementApp.request("/clients/clientId", { headers }, env)
+    ).json();
+    const secret =
+      typeof loaded === "object" && loaded !== null && "client_secret" in loaded
+        ? loaded.client_secret
+        : undefined;
+    expect(secret).toBe("clientSecret");
+
+    const unchanged = await managementApp.request(
+      "/clients/clientId",
+      {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ name: "Renamed", client_secret: secret }),
+      },
+      env,
+    );
+    expect(unchanged.status).toBe(200);
+
+    const changed = await managementApp.request(
+      "/clients/clientId",
+      {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ client_secret: "another-secret" }),
+      },
+      env,
+    );
+    expect(changed.status).toBe(403);
+
+    const stored = await env.data.clients.get("tenantId", "clientId");
+    expect(stored?.name).toBe("Renamed");
+    expect(stored?.client_secret).toBe("clientSecret");
   });
 });

@@ -1,6 +1,7 @@
 import { Bindings, Variables } from "../../types";
 import {
   conflict,
+  managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
@@ -13,6 +14,11 @@ import {
 import { logMessage } from "../../helpers/logging";
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
+import {
+  mergeEmailProviderCredentials,
+  normalizeEmailProviderCredentialWrites,
+  stripEmailProviderSecrets,
+} from "../../helpers/email-provider-secrets";
 
 /**
  * Provider-issued keys in `credentials` that get leading/trailing whitespace
@@ -58,7 +64,10 @@ const getRoot = defineRoute({
     const emailProvider = await ctx.env.data.emailProviders.get(tenantId);
 
     // Auth0 returns 200 with an empty object when no provider is configured.
-    return ctx.json(emailProvider ?? {});
+    // Write-only credential fields are left out, as Auth0 does.
+    return ctx.json(
+      emailProvider ? stripEmailProviderSecrets(emailProvider) : {},
+    );
   },
 });
 
@@ -104,7 +113,7 @@ const postRoot = defineRoute({
     const emailProvider = {
       ...body,
       credentials: trimCredentialFields(
-        body.credentials,
+        normalizeEmailProviderCredentialWrites(body.name, body.credentials),
         TRIMMED_CREDENTIAL_KEYS,
       ),
     };
@@ -126,7 +135,9 @@ const postRoot = defineRoute({
     });
 
     const stored = await ctx.env.data.emailProviders.get(tenantId);
-    return ctx.json(stored ?? emailProvider, { status: 201 });
+    return ctx.json(stripEmailProviderSecrets(stored ?? emailProvider), {
+      status: 201,
+    });
   },
 });
 
@@ -161,20 +172,52 @@ const patchRoot = defineRoute({
         },
         description: "Email provider",
       },
+      400: {
+        description:
+          "A write-only credential must be provided again because a field that decides where it is sent changed",
+      },
+      404: {
+        description: "Email provider not found",
+      },
     },
   }),
   handler: async (ctx) => {
     const tenantId = requireTenantId(ctx);
     const body = ctx.req.valid("json");
-    const patch = body.credentials
-      ? {
-          ...body,
-          credentials: trimCredentialFields(
-            body.credentials,
-            TRIMMED_CREDENTIAL_KEYS,
+
+    const existing = await ctx.env.data.emailProviders.get(tenantId);
+    if (!existing) {
+      throw notFound.emailProvider();
+    }
+
+    // Write-only credential fields left out of the write keep their stored
+    // value. Changing the provider starts from the sent credentials only.
+    const nextName = body.name ?? existing.name;
+    let patch = body;
+    if (body.credentials !== undefined || nextName !== existing.name) {
+      const merged = mergeEmailProviderCredentials({
+        storedName: existing.name,
+        storedCredentials: existing.credentials,
+        nextName,
+        incoming: trimCredentialFields(
+          normalizeEmailProviderCredentialWrites(
+            nextName,
+            body.credentials ?? {},
           ),
-        }
-      : body;
+          TRIMMED_CREDENTIAL_KEYS,
+        ),
+      });
+      if ("missing" in merged) {
+        const changed = merged.changed.map((key) => `credentials.${key}`);
+        const missing = merged.missing.map((key) => `credentials.${key}`);
+        throw managementError(
+          400,
+          `${missing.join(", ")} must be provided when ${changed.join(", ")} changes`,
+          "invalid_body",
+        );
+      }
+      patch = { ...body, credentials: merged.credentials };
+    }
 
     await ctx.env.data.emailProviders.update(tenantId, patch);
 
@@ -190,7 +233,7 @@ const patchRoot = defineRoute({
       targetId: tenantId,
     });
 
-    return ctx.json(updated);
+    return ctx.json(stripEmailProviderSecrets(updated));
   },
 });
 
