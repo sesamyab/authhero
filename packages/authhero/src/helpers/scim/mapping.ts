@@ -944,26 +944,31 @@ export function mappedPatchToUser(
   after: Json,
   current: User,
 ): MappedWrite {
-  const changes: Change[] = [];
+  const sets: Change[] = [];
+  const clears: CompiledEntry[] = [];
   for (const entry of mapping.entries) {
     const previous = readScimPath(before, entry.path);
     const next = readScimPath(after, entry.path);
     if (sameValue(previous ?? null, next ?? null)) continue;
-    if (next === undefined || next === null) {
-      // Another attribute mapped to the same field still supplies a value,
-      // so removing this one keeps the field.
-      const survivor = mapping.entries
-        .filter((other) => other !== entry)
-        .filter((other) => sameTarget(other.target, entry.target))
-        .map((other) => ({
-          entry: other,
-          value: readScimPath(after, other.path),
-        }))
-        .find(({ value }) => value !== undefined && value !== null);
-      changes.push(survivor ?? { entry, value: null });
-      continue;
-    }
-    changes.push({ entry, value: next });
+    if (next === undefined || next === null) clears.push(entry);
+    else sets.push({ entry, value: next });
+  }
+  // A removed attribute clears its field only when nothing else supplies it:
+  // not a value this PATCH writes to the same field, and not another
+  // attribute mapped there that still shows a value (that value is already
+  // the stored one, so there is nothing to write).
+  const changes: Change[] = [...sets];
+  for (const entry of clears) {
+    const supplied =
+      sets.some((set) => sameTarget(set.entry.target, entry.target)) ||
+      mapping.entries.some((other) => {
+        if (other === entry || !sameTarget(other.target, entry.target)) {
+          return false;
+        }
+        const value = readScimPath(after, other.path);
+        return value !== undefined && value !== null;
+      });
+    if (!supplied) changes.push({ entry, value: null });
   }
   const write = applyChanges(changes, current);
   if (!sameValue(lookup(before, "active"), lookup(after, "active"))) {

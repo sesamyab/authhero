@@ -598,3 +598,40 @@ describe("effective userName", () => {
     ).toThrow(expect.objectContaining({ scimType: "mutability" }));
   });
 });
+
+describe("aliases of one field in a PATCH", () => {
+  it("keeps an explicit write when another alias is removed", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "username" },
+      { scim: "displayName", auth0: "name" },
+      { scim: "nickName", auth0: "name" },
+      { scim: "title", auth0: "name" },
+    ]);
+    const current = user({ username: "alice", name: "Alice A" });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [
+      { op: "replace", path: "nickName", value: "Ally" },
+      { op: "remove", path: "title" },
+    ]);
+    expect(mappedPatchToUser(mapping, before, after, current).fields).toEqual({
+      name: "Ally",
+    });
+  });
+
+  it("does not delete a metadata value another change just wrote", () => {
+    const mapping = compiled([
+      { scim: "userName", auth0: "username" },
+      { scim: "title", auth0: "app_metadata.role" },
+      { scim: "userType", auth0: "app_metadata.role" },
+    ]);
+    const current = user({ username: "alice", app_metadata: { role: "dev" } });
+    const before = mappedUserAttributes(mapping, current, undefined);
+    const after = applyScimPatch(before, [
+      { op: "replace", path: "title", value: "lead" },
+      { op: "remove", path: "userType" },
+    ]);
+    expect(
+      mappedPatchToUser(mapping, before, after, current).fields.app_metadata,
+    ).toEqual({ role: "lead" });
+  });
+});
