@@ -59,6 +59,8 @@ export type GoogleAccessTokenProvider = (renew: boolean) => Promise<string>;
  */
 export function adminConsentTokenProvider(
   options: ConnectionOptions,
+  /** The renewal is given up on at this time (epoch ms). */
+  deadline = Infinity,
 ): GoogleAccessTokenProvider {
   const expiresAt = Date.parse(options.admin_access_token_expiresin ?? "");
   let token =
@@ -85,6 +87,7 @@ export function adminConsentTokenProvider(
         refresh_token: admin_refresh_token,
       }),
       `Google no longer accepts the administrator's consent. ${CONSENT_AGAIN}`,
+      deadline,
     );
     token = {
       value: tokens.accessToken(),
@@ -98,10 +101,26 @@ export function adminConsentTokenProvider(
 export async function requestToken(
   body: URLSearchParams,
   refusedMessage: string,
+  deadline = Infinity,
 ): Promise<OAuth2Tokens> {
+  // The answer is read under the same timeout, so a token request that
+  // stalls can't keep the run past its deadline.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), requestTimeout(deadline));
   try {
-    return await sendTokenRequest(createOAuth2Request(TOKEN_URL, body));
+    return await sendTokenRequest(
+      new Request(createOAuth2Request(TOKEN_URL, body), {
+        signal: controller.signal,
+      }),
+    );
   } catch (err) {
+    if (controller.signal.aborted) {
+      // The run pauses, and the next one tries again.
+      throw new DirectorySourceError(
+        "unavailable",
+        "Google's token endpoint did not answer in time",
+      );
+    }
     if (err instanceof OAuth2RequestError) {
       throw new DirectorySourceError(
         "credentials",
@@ -122,6 +141,8 @@ export async function requestToken(
       "unexpected",
       "Google's token endpoint gave an unexpected answer",
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -241,8 +262,17 @@ export function createGoogleDirectory({
 
       const error = readError(response, body);
       if (response?.status === 401 && !renewed) {
+        // No renewal, and no retry, starts after the deadline. The token is
+        // likely just expired, so the run pauses and the next one renews it.
+        const late = () =>
+          new DirectorySourceError(
+            "unavailable",
+            "The access token expired at the end of the run",
+          );
+        if (Date.now() >= deadline) throw late();
         renewed = true;
         await getAccessToken(true);
+        if (Date.now() >= deadline) throw late();
         continue;
       }
       if (!error.retry) {

@@ -153,6 +153,29 @@ async function requireProvisioning(ctx: Ctx, tenantId: string, id: string) {
   return { connection, provisioning };
 }
 
+/**
+ * After a write to the selected groups: the configuration can be deleted,
+ * with its selection, between the check and the write. The groups written
+ * then are removed again, so a later configuration doesn't inherit them.
+ */
+async function assertStillProvisioned(
+  ctx: Ctx,
+  tenantId: string,
+  id: string,
+  groups: { id: string }[],
+): Promise<void> {
+  const provisionings = requireProvisionings(ctx.env.data);
+  if (await provisionings.get(tenantId, id)) return;
+  if (groups.length > 0) {
+    await provisionings.removeGroups(
+      tenantId,
+      id,
+      groups.map((group) => group.id),
+    );
+  }
+  throw managementError(404, "Directory provisioning configuration not found");
+}
+
 function toResponse(
   provisioning: DirectoryProvisioning,
   connection: Connection,
@@ -309,6 +332,12 @@ const createConfiguration = defineRoute({
       throw conflict.other(
         "Directory provisioning is already enabled on the specified connection",
       );
+    }
+    // The connection can be deleted, with its cleanup, between the check and
+    // the write. Then nothing would remove the configuration again.
+    if (!(await ctx.env.data.connections.get(tenantId, id))) {
+      await provisionings.remove(tenantId, id);
+      throw notFound.connection();
     }
 
     await log(ctx, tenantId, connection, "Directory provisioning created");
@@ -477,11 +506,13 @@ const replaceGroups = defineRoute({
     const tenantId = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
     const { connection } = await requireProvisioning(ctx, tenantId, id);
+    const groups = uniqueGroups(ctx.req.valid("json").groups);
     await requireProvisionings(ctx.env.data).replaceGroups(
       tenantId,
       id,
-      uniqueGroups(ctx.req.valid("json").groups),
+      groups,
     );
+    await assertStillProvisioned(ctx, tenantId, id, groups);
     await log(ctx, tenantId, connection, "Synchronized groups replaced");
     return ctx.body(null, 204);
   },
@@ -500,11 +531,9 @@ const addGroups = defineRoute({
     const tenantId = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
     const { connection } = await requireProvisioning(ctx, tenantId, id);
-    await requireProvisionings(ctx.env.data).addGroups(
-      tenantId,
-      id,
-      uniqueGroups(ctx.req.valid("json").groups),
-    );
+    const groups = uniqueGroups(ctx.req.valid("json").groups);
+    await requireProvisionings(ctx.env.data).addGroups(tenantId, id, groups);
+    await assertStillProvisioned(ctx, tenantId, id, groups);
     await log(ctx, tenantId, connection, "Synchronized groups added");
     return ctx.body(null, 204);
   },

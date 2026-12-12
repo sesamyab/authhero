@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GOOGLE_DEFAULT_MAPPING } from "../../src/helpers/directory-sync/mapping";
+import { removeDirectoryProvisioning } from "../../src/helpers/directory-sync/remove-provisioning";
 import { MockGoogle } from "../helpers/mock-google";
 import { getTestServer } from "../helpers/test-server";
 import { createToken, getAdminToken } from "../helpers/token";
@@ -450,4 +451,51 @@ describe("management-api directory provisioning", () => {
     expect(response.status).toBe(400);
     expect(response.body.message).toContain("setup is incomplete");
   });
+
+  it("leaves nothing behind when the connection is deleted during a create", async () => {
+    const { call, env } = await setup();
+    const provisionings = env.data.directoryProvisionings;
+    if (!provisionings) throw new Error("no directoryProvisionings adapter");
+    const create = provisionings.create.bind(provisionings);
+    vi.spyOn(provisionings, "create").mockImplementation(async (...args) => {
+      // Deleted, and cleaned up, after the route has checked it.
+      await env.data.connections.remove(TENANT, CONNECTION);
+      await removeDirectoryProvisioning(env.data, TENANT, CONNECTION);
+      return create(...args);
+    });
+    expect((await call("POST", PATH, {})).status).toBe(404);
+    vi.restoreAllMocks();
+    expect(await provisionings.get(TENANT, CONNECTION)).toBeNull();
+  });
+
+  it.each(["POST", "PUT"])(
+    "leaves no selected groups behind when the configuration is deleted during a %s",
+    async (method) => {
+      const { call, env } = await setup();
+      expect(
+        (await call("POST", PATH, { synchronize_groups: "selected" })).status,
+      ).toBe(201);
+      const provisionings = env.data.directoryProvisionings;
+      if (!provisionings) throw new Error("no directoryProvisionings adapter");
+      const name = method === "POST" ? "addGroups" : "replaceGroups";
+      const write = provisionings[name].bind(provisionings);
+      vi.spyOn(provisionings, name).mockImplementation(async (...args) => {
+        expect((await call("DELETE", PATH)).status).toBe(204);
+        return write(...args);
+      });
+      const response = await call(method, `${PATH}/synchronized-groups`, {
+        groups: [{ id: "g1" }],
+      });
+      expect(response.status).toBe(404);
+      vi.restoreAllMocks();
+
+      // A new configuration starts with an empty selection.
+      expect(
+        (await call("POST", PATH, { synchronize_groups: "selected" })).status,
+      ).toBe(201);
+      expect(
+        (await provisionings.listGroups(TENANT, CONNECTION)).groups,
+      ).toEqual([]);
+    },
+  );
 });

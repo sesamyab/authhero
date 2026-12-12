@@ -108,8 +108,28 @@ async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
       )) ?? []
     ).map((it): [string, ScimExternalId] => [it.external_id, it]),
   );
-  const ids = [...mappings.values()].map((it) => it.user_id);
   const existing = new Map<string, User>();
+  // A mapping can outlive its user, whose id may since have gone to a user
+  // of another connection. `syncUser` then goes through `findFederatedUser`,
+  // which removes the mapping and refuses that user.
+  for (const user of await listUsersById(
+    run,
+    [...mappings.values()].map((it) => it.user_id),
+  )) {
+    if (user.connection === run.s.connection.name) {
+      existing.set(user.user_id, user);
+    }
+  }
+  return { mappings, existing };
+}
+
+/** The users with these ids, of any connection; missing ones are left out. */
+export async function listUsersById(
+  run: SyncRun,
+  ids: string[],
+): Promise<User[]> {
+  const { data, tenant_id } = run.s;
+  const users: User[] = [];
   for (let i = 0; i < ids.length; i += USER_LOOKUP_BATCH) {
     const batch = ids.slice(i, i + USER_LOOKUP_BATCH);
     const { users: found } = await data.users.list(tenant_id, {
@@ -118,16 +138,9 @@ async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
       include_totals: false,
       q: batch.map((id) => `user_id:${escapeLuceneValue(id)}`).join(" OR "),
     });
-    // A mapping can outlive its user, whose id may since have gone to a user
-    // of another connection. `syncUser` then goes through
-    // `findFederatedUser`, which removes the mapping and refuses that user.
-    for (const user of found) {
-      if (user.connection === run.s.connection.name) {
-        existing.set(user.user_id, user);
-      }
-    }
+    users.push(...found);
   }
-  return { mappings, existing };
+  return users;
 }
 
 /**
@@ -182,13 +195,22 @@ async function syncUser(
   if (!current) {
     // Claimed first, with its block, so that a user that is created is never
     // without them, and another identity can't take it meanwhile.
+    const status = mapped.blocked ? "suspended" : "active";
     await run.heartbeat();
-    await rememberFederatedUser(
-      s.data,
-      identity,
+    await rememberFederatedUser(s.data, identity, identity.user_id, status);
+    // The claim can be left by a creation that failed, from when the user was
+    // in another state. Its user doesn't exist, so no block is taken over.
+    const claim = await s.data.scimExternalIds.getByUserId(
+      s.tenant_id,
+      s.connection_id,
       identity.user_id,
-      mapped.blocked ? "suspended" : "active",
     );
+    if (
+      claim?.external_id === identity.external_id &&
+      (claim.status ?? "active") !== status
+    ) {
+      await setStatus(run, identity.user_id, status);
+    }
     try {
       await run.heartbeat();
       await createProvisionedUser(

@@ -37,6 +37,8 @@ const SYNC_EXTERNAL_ID_METHODS = [
   "listByExternalIds",
   "listByConnection",
   "setStatus",
+  // A deleted connection must not leave its mappings behind.
+  "removeByConnection",
 ] as const;
 
 /**
@@ -56,7 +58,7 @@ function createDirectorySource(
   // The only strategy `directoryRequirementError` lets through.
   return createGoogleDirectory({
     options: connection.options,
-    getAccessToken: adminConsentTokenProvider(connection.options),
+    getAccessToken: adminConsentTokenProvider(connection.options, deadline),
     deadline,
   });
 }
@@ -95,7 +97,9 @@ export async function runConnectionSync(
     (parsed.success ? provisioning.synchronization_id : undefined) ??
     createSynchronizationId();
 
-  const connection = await data.connections.get(tenant_id, connection_id);
+  // Read in the guarded section below: a failed read must still finish the
+  // claimed sync, instead of leaving it to the lease to expire.
+  let connection: Connection | null = null;
   const finish = async (status: DirectorySyncStatus, error?: string) => {
     const finishedAt = Date.now();
     const recorded = await provisionings.finish(
@@ -120,6 +124,7 @@ export async function runConnectionSync(
   };
 
   try {
+    connection = await data.connections.get(tenant_id, connection_id);
     const missing = SYNC_EXTERNAL_ID_METHODS.find(
       (method) => !scimExternalIds[method],
     );
@@ -212,6 +217,14 @@ async function runSteps(run: SyncRun): Promise<"paused" | "done"> {
 
   /** Resolves false when the step has to be repeated by the next run. */
   async function runStep(): Promise<boolean> {
+    // Groups can be turned off while a sync is paused in their phases.
+    if (
+      provisioning.synchronize_groups === "off" &&
+      (state.phase === "groups" || state.phase === "members")
+    ) {
+      state.phase = "done";
+      return true;
+    }
     switch (state.phase) {
       case "users":
       case "deleted_users": {

@@ -6,7 +6,10 @@ import {
   Group,
 } from "@authhero/adapter-interfaces";
 import { runDirectorySync } from "../../src";
-import { createGoogleDirectory } from "../../src/helpers/directory-sync/google-directory";
+import {
+  adminConsentTokenProvider,
+  createGoogleDirectory,
+} from "../../src/helpers/directory-sync/google-directory";
 import { GOOGLE_DEFAULT_MAPPING } from "../../src/helpers/directory-sync/mapping";
 import { newSyncState } from "../../src/helpers/directory-sync/state";
 import { listAllMemberIds } from "../../src/helpers/scim/group-members";
@@ -526,6 +529,24 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toMatchObject({ blocked: false });
     });
 
+    it("brings a claim left by a failed creation up to date", async () => {
+      const server = await setup();
+      // A creation failed while Anna was active, and kept its claim.
+      await server.env.data.scimExternalIds?.create(TENANT, {
+        connection_id: CONNECTION,
+        external_id: "1",
+        user_id: userId("anna"),
+        status: "active",
+      });
+      google.users = [person("1", "anna", { suspended: true })];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: true });
+      // The block is the sync's own, so it is lifted again.
+      google.users = [person("1", "anna")];
+      await sync(server);
+      expect(await user(server, "anna")).toMatchObject({ blocked: false });
+    });
+
     it("keeps the shared claim when a sign-in creates the user first", async () => {
       const server = await setup();
       const externalIds = server.env.data.scimExternalIds;
@@ -758,6 +779,57 @@ describe("directory sync", () => {
         userId("bo"),
       ]);
       expect(await members(server, "Sales EMEA")).toEqual([userId("bo")]);
+    });
+
+    it("never adds a user of another connection to a group", async () => {
+      google.users = [person("1", "anna"), person("2", "bo")];
+      google.groups = [
+        { id: "g1", name: "Staff", members: [member("1"), member("2")] },
+        { id: "g2", name: "All staff", members: [{ type: "CUSTOMER" }] },
+      ];
+      const server = await setup();
+      await sync(server);
+      // Anna's user is removed, which leaves her mapping, and her id goes to
+      // a user of another connection.
+      await server.env.data.users.remove(TENANT, userId("anna"));
+      await server.env.data.users.create(TENANT, {
+        user_id: userId("anna"),
+        email: "anna@acme.example",
+        email_verified: true,
+        provider: "google-apps",
+        connection: "other",
+        is_social: false,
+      });
+      // Google says nothing about Anna, so the users leave her mapping alone.
+      google.users = [person("2", "bo")];
+      const result = await sync(server);
+      expect(await members(server, "Staff")).toEqual([userId("bo")]);
+      expect(await members(server, "All staff")).toEqual([userId("bo")]);
+      expect(result.last_synchronization_error).toContain(
+        "user_id_belongs_to_another_user",
+      );
+    });
+
+    it("stops a paused sync's groups when groups are turned off", async () => {
+      google.users = [person("1", "anna")];
+      google.groups = [{ id: "g1", name: "Alpha", members: [member("1")] }];
+      const server = await setup();
+      // Paused after the users, then after the groups, before their members.
+      expect((await run(server, { maxWrites: 1 })).pending).toBe(true);
+      expect((await run(server, { maxWrites: 1 })).pending).toBe(true);
+      expect(await groupNames(server)).toEqual(["Alpha"]);
+      expect(await members(server, "Alpha")).toEqual([]);
+
+      await store(server).update(TENANT, CONNECTION, {
+        synchronize_groups: "off",
+      });
+      for (let runs = 0; runs < 10; runs++) {
+        if (!(await run(server)).pending) break;
+      }
+      expect((await configuration(server)).last_synchronization_status).toBe(
+        "completed",
+      );
+      expect(await members(server, "Alpha")).toEqual([]);
     });
 
     it("understands a group with everyone in the company", async () => {
@@ -1149,9 +1221,12 @@ describe("directory sync", () => {
       );
       const { connections } = await run(server);
       expect(connections).toEqual([
-        { tenant_id: TENANT, connection_id: "con_broken", result: "error" },
+        { tenant_id: TENANT, connection_id: "con_broken", result: "finished" },
         { tenant_id: TENANT, connection_id: CONNECTION, result: "finished" },
       ]);
+      // The claimed sync is finished as failed, not left to its lease.
+      const broken = await store(server).get(TENANT, "con_broken");
+      expect(broken?.last_synchronization_status).toBe("failed");
     });
 
     it("doesn't start by itself when automatic sync is off", async () => {
@@ -1461,17 +1536,75 @@ describe("directory sync", () => {
       expect(Date.now() - started).toBeLessThan(5_000);
     });
 
+    it("gives up on a token renewal that doesn't answer", async () => {
+      vi.stubGlobal(
+        "fetch",
+        (input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            const signal = new Request(input, init).signal;
+            signal.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
+      );
+      const getAccessToken = adminConsentTokenProvider(
+        {
+          client_id: "google-client",
+          client_secret: "google-secret",
+          admin_refresh_token: "refresh",
+        },
+        Date.now(),
+      );
+      const started = Date.now();
+      await expect(getAccessToken(false)).rejects.toMatchObject({
+        code: "unavailable",
+      });
+      expect(Date.now() - started).toBeLessThan(5_000);
+    });
+
     it("starts the users again when a page token has expired", async () => {
       google.pageSize = 1;
       google.users = [person("1", "anna"), person("2", "bo")];
       const server = await setup();
       await run(server, { maxWrites: 1 });
-      google.failures = [
-        { path: /^users$/, status: 400, message: "Invalid Input: pageToken" },
-      ];
+      // Every token from before has expired, and keeps being refused. New
+      // ones are told apart by a prefix.
+      const tokens: (string | null)[] = [];
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          if (
+            !url.pathname.endsWith("/users") ||
+            url.searchParams.has("showDeleted")
+          ) {
+            return google.handle(request);
+          }
+          const token = url.searchParams.get("pageToken");
+          tokens.push(token);
+          if (token && !token.startsWith("new-")) {
+            return Response.json(
+              { error: { message: "Invalid Input: pageToken" } },
+              { status: 400 },
+            );
+          }
+          if (token) url.searchParams.set("pageToken", token.slice(4));
+          const response = await google.handle(new Request(url, request));
+          const body = await response.json();
+          return Response.json(
+            body.nextPageToken
+              ? { ...body, nextPageToken: `new-${body.nextPageToken}` }
+              : body,
+            { status: response.status },
+          );
+        },
+      );
       const result = await sync(server);
       expect(result.last_synchronization_status).toBe("completed");
       expect(await user(server, "bo")).not.toBeNull();
+      // The expired token, then a new start without one.
+      expect(tokens.slice(0, 2)).toEqual(["1", null]);
     });
 
     it.each([

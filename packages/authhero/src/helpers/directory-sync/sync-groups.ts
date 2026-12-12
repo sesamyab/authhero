@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   Group,
   SYNCED_GROUP_NAME_MAX_LENGTH,
+  ScimExternalId,
   SynchronizedGroup,
   groupNameError,
 } from "@authhero/adapter-interfaces";
@@ -16,7 +17,8 @@ import { INLINE_MEMBER_CHANGES, listAllMemberIds } from "../scim/group-members";
 import { ScimError } from "../scim/responses";
 import { SyncRun } from "./run";
 import { DirectoryGroup, DirectorySourceError } from "./source";
-import { addGroupError } from "./state";
+import { addGroupError, addUserError } from "./state";
+import { listUsersById } from "./sync-users";
 
 const LOCAL_PAGE = 100;
 
@@ -133,11 +135,12 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
     )
     .sort((a, b) => (a.external_id < b.external_id ? -1 : 1));
 
-  let everyone: Promise<string[]> | undefined;
+  let everyone: Promise<ScimExternalId[]> | undefined;
   for (const { group, external_id } of groups) {
     if (run.exhausted) return false;
 
-    const wanted = new Set<string>();
+    // The external id of each wanted user, to report the ones refused.
+    const wanted = new Map<string, string>();
     const externalIds: string[] = [];
     let isEveryone = false;
     let listed = true;
@@ -169,17 +172,19 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
       await run.heartbeat();
       continue;
     }
-    for (const id of await userIdsOf(run, externalIds)) wanted.add(id);
+    for (const it of await mappingsOf(run, externalIds)) {
+      wanted.set(it.user_id, it.external_id);
+    }
     if (isEveryone) {
-      everyone ??= listActiveUserIds(run);
-      for (const id of await everyone) wanted.add(id);
+      everyone ??= listActiveMappings(run);
+      for (const it of await everyone) wanted.set(it.user_id, it.external_id);
     }
 
     const current = new Set(
       await listAllMemberIds(s.data, s.tenant_id, group.id),
     );
     const changes = [
-      ...[...wanted]
+      ...[...wanted.keys()]
         .filter((id) => !current.has(id))
         .map((user_id) => ({ op: "add" as const, user_id })),
       ...[...current]
@@ -190,7 +195,12 @@ export async function syncMembers(run: SyncRun): Promise<boolean> {
       // The first batch always runs, so a large group makes progress. The
       // group stays unfinished and the next run computes what is left.
       if (i > 0 && run.exhausted) return false;
-      const chunk = changes.slice(i, i + INLINE_MEMBER_CHANGES);
+      const chunk = await withoutOtherUsers(
+        run,
+        changes.slice(i, i + INLINE_MEMBER_CHANGES),
+        wanted,
+      );
+      if (chunk.length === 0) continue;
       await run.heartbeat();
       // Applied only while the run still holds the lease, checked in the
       // same atomic write: a run that was paused after the heartbeat, and
@@ -383,24 +393,55 @@ async function writeGroup(
   }
 }
 
-/** The users of these external ids; members that were never synced are left out. */
-async function userIdsOf(
+/** The mappings of these external ids; members that were never synced are left out. */
+async function mappingsOf(
   run: SyncRun,
   externalIds: string[],
-): Promise<string[]> {
+): Promise<ScimExternalId[]> {
   if (externalIds.length === 0) return [];
   const { data, tenant_id, connection_id } = run.s;
-  const mappings = await data.scimExternalIds.listByExternalIds?.(
-    tenant_id,
-    connection_id,
-    externalIds,
+  return (
+    (await data.scimExternalIds.listByExternalIds?.(
+      tenant_id,
+      connection_id,
+      externalIds,
+    )) ?? []
   );
-  return (mappings ?? []).map((it) => it.user_id);
 }
 
-async function listActiveUserIds(run: SyncRun): Promise<string[]> {
+/**
+ * Leaves out the additions of users that are not of the connection. A mapping
+ * can outlive its user, whose id may since have gone to a user of another
+ * connection, who must not get the group's roles. Those are reported, as the
+ * user sync does; users that don't exist are skipped.
+ */
+async function withoutOtherUsers(
+  run: SyncRun,
+  chunk: MemberChange[],
+  externalIds: Map<string, string>,
+): Promise<MemberChange[]> {
+  const added = chunk.flatMap((it) => (it.op === "add" ? [it.user_id] : []));
+  if (added.length === 0) return chunk;
+  const ours = new Set<string>();
+  for (const user of await listUsersById(run, added)) {
+    if (user.connection === run.s.connection.name) {
+      ours.add(user.user_id);
+    } else {
+      addUserError(run.state, {
+        identity_user_id: externalIds.get(user.user_id) ?? user.user_id,
+        operation: "membership",
+        reason: "user_id_belongs_to_another_user",
+      });
+    }
+  }
+  return chunk.filter((it) => it.op === "remove" || ours.has(it.user_id));
+}
+
+type MemberChange = { op: "add" | "remove"; user_id: string };
+
+async function listActiveMappings(run: SyncRun): Promise<ScimExternalId[]> {
   const { data, tenant_id, connection_id } = run.s;
-  const ids: string[] = [];
+  const ids: ScimExternalId[] = [];
   let after: string | undefined;
   for (;;) {
     const page =
@@ -408,9 +449,7 @@ async function listActiveUserIds(run: SyncRun): Promise<string[]> {
         after_user_id: after,
         take: LOCAL_PAGE,
       })) ?? [];
-    ids.push(
-      ...page.filter((it) => it.status !== "deleted").map((it) => it.user_id),
-    );
+    ids.push(...page.filter((it) => it.status !== "deleted"));
     if (page.length < LOCAL_PAGE) return ids;
     after = page.at(-1)?.user_id;
   }

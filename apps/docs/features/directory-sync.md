@@ -158,7 +158,7 @@ setInterval(
 
 A large directory takes several runs: a run that reaches a limit saves its position, and the next one continues. The result has `pending: true` when there is more to do, so you can call it again at once. The first sync is the big one, since later syncs only write what has changed. With the defaults it creates about 500 users an hour. Raise `maxWrites` on databases without D1's limit, or run the job every minute until the first sync is done.
 
-Only one sync runs at a time for a connection, so overlapping calls are safe.
+Overlapping calls are allowed: only one run works on a connection at a time, and it holds a lease for that. A run that stalls for longer than its 3-minute lease, for example in a process that is suspended, can still make one more user or group write after another run has taken over. The run that took over doesn't undo it, but the next sync corrects it.
 
 ::: warning Workers for Platforms
 A Worker in a dispatch namespace receives no `scheduled` events. Run the job from the control plane, once for each tenant, with the tenant's own database: `runDirectorySync({ config: { ...config, dataAdapter: tenantAdapter }, env, tenantId })`.
@@ -207,6 +207,7 @@ A synced user must be the primary account. Automatic linking always makes the sy
 - **Names** are kept as they are in Google, up to 150 characters, in any language. A group whose name has control or invisible characters is not synced, as described in [group names](./user-groups.md#group-names), and the sync error names it.
 - **Duplicate names** are not synced, because group names have to be unique. Upper and lower case count as the same. The sync is marked failed, with the names in the error. If such a group was synced before, its members are still updated.
 - **Nested groups** are flattened: the members of an inner group are also members of the outer group.
+- **Members** of a group are read from Google within one run. A group too large to read within `budgetMs` (tens of thousands of members with the default of 25 seconds) fails the sync. Raise `budgetMs` for such directories.
 - **Groups with everyone in the company** get all of the connection's users as members.
 - **Members from outside the connection** are ignored.
 - **Deleted and deselected groups** are removed at the next sync, with their roles. `synchronize_groups: "off"` leaves the groups as they are.
