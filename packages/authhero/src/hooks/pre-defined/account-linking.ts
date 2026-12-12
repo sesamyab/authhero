@@ -1,6 +1,5 @@
-import { User } from "@authhero/adapter-interfaces";
 import { HookEvent, OnExecutePostLogin } from "../../types/Hooks";
-import { compareUsersByAge } from "../../helpers/users";
+import { choosePrimary } from "../../helpers/directory-sync/provisioned-user";
 import { resolveLinkCandidates } from "../../helpers/link-candidates";
 
 /**
@@ -196,11 +195,11 @@ export function accountLinking(
     // candidate (e.g. they registered first and a duplicate primary was
     // created later via a race), we must demote the candidate rather than
     // turning the existing user into a secondary of the newer duplicate.
-    let primaryUser: User;
-    let secondaryUser: User;
-    if (compareUsersByAge(user, candidate) < 0) {
-      primaryUser = user;
-      secondaryUser = candidate;
+    // An account that directory sync provisions is primary regardless of age.
+    const choice = await choosePrimary(data, tenantId, user, candidate);
+    if (!choice) return;
+    const { primary: primaryUser, secondary: secondaryUser } = choice;
+    if (primaryUser === user) {
       // A plain single-field `linked_to` write: `data` is the decorated
       // adapter set, so the update decorator's chokepoint repoints anything
       // already linked to `candidate` and resolves the target to its cluster
@@ -209,8 +208,6 @@ export function accountLinking(
         linked_to: user.user_id,
       });
     } else {
-      primaryUser = candidate;
-      secondaryUser = user;
       await data.users.update(tenantId, user.user_id, {
         linked_to: candidate.user_id,
       });

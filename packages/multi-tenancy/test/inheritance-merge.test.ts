@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveTenantChain } from "../src/inheritance/chain";
 import { effectiveScope, mergeConfig } from "../src/inheritance/merge";
+import { mergeConnectionWithFallback } from "../src/middleware/settings-inheritance";
 import { ConfigRows, emptyConfigRows } from "../src/inheritance/types";
 
 const rows = (partial: Partial<ConfigRows>): ConfigRows => ({
@@ -121,6 +122,51 @@ describe("mergeConfig", () => {
       options: { client_id: "t", client_secret: "cp-secret" },
     });
   });
+
+  it.each(["fields", "secrets", "none"] as const)(
+    "never hands out directory access with override %s",
+    (override) => {
+      const parent = google({
+        strategy: "google-apps",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z",
+        override,
+        options: {
+          client_id: "cp",
+          client_secret: "cp-secret",
+          domain: "parent.example",
+          domain_aliases: ["alias.example"],
+          api_enable_users: true,
+          admin_access_token: "cp-access",
+          admin_refresh_token: "cp-refresh",
+        },
+      });
+      const child = google({
+        id: "own",
+        strategy: "google-apps",
+        options: { domain: "acme.example" },
+      });
+      const merged = [
+        mergeConfig(
+          [rows({ connections: [parent] })],
+          rows({ connections: [child] }),
+        ).connections[0]!.options,
+        ...(override === "fields"
+          ? [mergeConnectionWithFallback(child, [parent]).options]
+          : []),
+      ];
+      for (const options of merged) {
+        expect(options).toMatchObject({ client_secret: "cp-secret" });
+        expect(JSON.stringify(options)).not.toMatch(
+          /cp-access|cp-refresh|api_enable/,
+        );
+        if (override === "fields") {
+          expect(options.domain).toBe("acme.example");
+          expect(options.domain_aliases).toBeUndefined();
+        }
+      }
+    },
+  );
 
   it("keeps the parent row when override is none", () => {
     const merged = mergeConfig(

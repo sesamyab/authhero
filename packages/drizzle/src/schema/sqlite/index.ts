@@ -35,6 +35,9 @@ export * from "./roles";
 // User groups (#1883)
 export * from "./groups";
 
+// Directory sync
+export * from "./directoryProvisionings";
+
 // Branding & UI
 export * from "./branding";
 

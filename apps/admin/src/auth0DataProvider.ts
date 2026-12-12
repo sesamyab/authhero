@@ -663,6 +663,15 @@ export interface AuthHeroDataProvider extends DataProvider {
     errors: { entity: string; error: string }[];
   }>;
   /**
+   * The connection's directory provisioning: Auth0's
+   * `/connections/{id}/directory-provisioning` routes. Resolves to the
+   * response body, or nothing for a 204.
+   */
+  directoryProvisioning: <T = void>(
+    connectionId: string,
+    request?: DirectoryProvisioningRequest,
+  ) => Promise<T>;
+  /**
    * Durable tenant lifecycle operations (issue #1026). Control-plane
    * routes — available only when the server carries the operations
    * adapters (404 otherwise, 501 when no executor is configured).
@@ -904,6 +913,14 @@ export interface CreateRolloutInput {
 }
 
 // Wire shapes of the tenant-operations management API (issue #1026).
+export interface DirectoryProvisioningRequest {
+  /** Nothing for the configuration itself. */
+  path?: "synchronizations" | "synchronized-groups";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  query?: Record<string, string | number>;
+  body?: object;
+}
+
 export interface TenantOperationRecord {
   id: string;
   tenant_id: string | null;
@@ -3680,6 +3697,27 @@ export default (
           headers: createHeaders(tenantId),
         },
       );
+    },
+
+    directoryProvisioning: async (
+      connectionId,
+      { path, method = "GET", query, body } = {},
+    ) => {
+      const headers = createHeaders(tenantId);
+      if (body) headers.set("Content-Type", "application/json");
+      const res = await httpClient(
+        [
+          `${apiUrl}/api/v2/connections/${encodeURIComponent(connectionId)}/directory-provisioning`,
+          path ? `/${path}` : "",
+          query ? `?${stringify(query)}` : "",
+        ].join(""),
+        {
+          method,
+          headers,
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        },
+      );
+      return res.json;
     },
 
     listTenantOperations: async (targetTenantId, params) => {

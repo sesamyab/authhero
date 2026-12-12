@@ -11,6 +11,7 @@ import {
   GroupInsert,
   GroupMemberChanges,
   GroupWriteCondition,
+  GroupWriteLease,
   GroupRolesAdapter,
   GroupsAdapter,
   GroupUpdate,
@@ -237,19 +238,37 @@ async function withConflict<T>(write: () => Promise<T>): Promise<T> {
 }
 
 /** Add members inside `trx`, skipping the ones already present. */
-/** Update the group row, only while it matches `condition` when given. */
+/**
+ * Update the group row, only while it matches `condition` and the sync holds
+ * `lease`, when given.
+ */
 async function updateGroupRow(
   trx: Kysely<Database>,
   tenant_id: string,
   group_id: string,
   updates: GroupUpdate,
   condition: GroupWriteCondition | undefined,
+  lease?: GroupWriteLease,
 ): Promise<boolean> {
   let query = trx
     .updateTable("groups")
     .set(groupUpdateValues(updates))
     .where("tenant_id", "=", tenant_id)
     .where("id", "=", group_id);
+  if (lease) {
+    // MySQL locks the provisioning row that the update reads (shared, except
+    // under READ COMMITTED) until the transaction ends, so a takeover waits
+    // for the member writes below.
+    query = query.where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom("directory_provisionings")
+          .select("connection_id")
+          .where("tenant_id", "=", tenant_id)
+          .where("connection_id", "=", lease.connection_id)
+          .where("lease_token", "=", lease.token),
+      ),
+    );
+  }
   if (condition) {
     query = query.where("name", "=", condition.name);
     query =
@@ -353,6 +372,7 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
       updates: GroupUpdate,
       members: GroupMemberChanges,
       condition?: GroupWriteCondition,
+      lease?: GroupWriteLease,
     ): Promise<boolean> {
       return withConflict(() =>
         inTransaction(db, async (trx) => {
@@ -367,6 +387,7 @@ export function createGroupsAdapter(db: Kysely<Database>): GroupsAdapter {
               group_id,
               updates,
               condition,
+              lease,
             ))
           ) {
             return false;

@@ -67,6 +67,9 @@ export const scimExternalIds = sqliteTable(
     connection_id: text("connection_id", { length: 255 }).notNull(),
     external_id: text("external_id", { length: 255 }).notNull(),
     user_id: text("user_id", { length: 255 }).notNull(),
+    // 'active' | 'suspended' | 'deleted': how directory sync last saw the
+    // user. NULL for SCIM.
+    status: text("status", { length: 16 }),
     created_at: text("created_at", { length: 35 }).notNull(),
   },
   (table) => [

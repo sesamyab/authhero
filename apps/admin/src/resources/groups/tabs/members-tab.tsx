@@ -311,8 +311,8 @@ export function MembersTab() {
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Members of this group are provisioned over SCIM by its connection and
-          cannot be changed here.
+          Members of this group are provisioned by its connection, over SCIM or
+          directory sync, and cannot be changed here.
         </p>
       )}
       {loading ? (

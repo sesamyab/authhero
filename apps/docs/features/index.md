@@ -19,6 +19,7 @@ description: AuthHero features — authentication flows, MFA, hooks, account lin
 - **[Session Transfer](/features/session-transfer)** — Carry a signed-in user to another application without a second login, including across top-level domains
 - **[RBAC & Scopes](/features/rbac-and-scopes)** — Detailed guide for implementing role-based access control
 - **[SCIM Provisioning](/features/scim-provisioning)** — Provision and deprovision users from Okta or Microsoft Entra ID over SCIM 2.0
+- **[Google Workspace Directory Sync](/features/directory-sync)** — Bring users and groups from a customer's Google Workspace
 - **[Forms & Flows](/features/forms)** — Custom forms and server-driven authentication flows
 - **[Multi-Tenant SaaS](/features/multi-tenant-saas)** — Complete guide for setting up multi-tenant authentication
 - **[Tenant Export & Import](/features/tenant-export-import)** — Move a tenant's configuration and users between deployments as a single JSON-lines file

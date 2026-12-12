@@ -1,17 +1,21 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  conflict,
   managementError,
   managementValidationHook,
   notFound,
 } from "../../errors/management-api-error";
+import { Context } from "hono";
 import { Bindings, Variables } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
 import { querySchema } from "../../types";
 import {
+  Connection,
   connectionInsertSchema,
   connectionSchema,
   LogTypes,
+  Strategy,
 } from "@authhero/adapter-interfaces";
 import { parseSort } from "../../utils/sort";
 import { generateConnectionId } from "../../utils/entity-id";
@@ -41,8 +45,34 @@ import {
   redactSecretOptions,
   stripConnectionSecrets,
 } from "../../helpers/connection-secrets";
+import {
+  assertGoogleWorkspaceIdentity,
+  resolveGoogleWorkspaceOptions,
+  withSetupUrls,
+} from "../../helpers/google-workspace-connection";
+import { removeDirectoryProvisioning } from "../../helpers/directory-sync/remove-provisioning";
 import { resolveSamlConnectionOptions } from "../../helpers/saml-connection-options";
 import { isSystemClient } from "../../helpers/system-clients";
+
+/** How this router returns connections. */
+async function toPublicConnections(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  connections: Connection[],
+): Promise<Connection[]> {
+  return (await withSetupUrls(ctx, tenantId, connections)).map(
+    stripConnectionSecrets,
+  );
+}
+
+async function toPublicConnection(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  connection: Connection,
+): Promise<Connection> {
+  const [result] = await toPublicConnections(ctx, tenantId, [connection]);
+  return result ?? stripConnectionSecrets(connection);
+}
 
 const connectionsWithTotalsSchema = withTotals({
   connections: z.array(connectionSchema),
@@ -127,7 +157,11 @@ const getRoot = defineRoute({
       take,
     });
 
-    const connections = result.connections.map(stripConnectionSecrets);
+    const connections = await toPublicConnections(
+      ctx,
+      tenantId,
+      result.connections,
+    );
 
     // Keyset (checkpoint) pagination: return Auth0's { items, next } shape so
     // callers can walk past the first page with the opaque cursor. The offset
@@ -182,7 +216,7 @@ const getById = defineRoute({
       throw notFound.connection();
     }
 
-    return ctx.json(stripConnectionSecrets(connection));
+    return ctx.json(await toPublicConnection(ctx, tenantId, connection));
   },
 });
 
@@ -218,6 +252,9 @@ const deleteById = defineRoute({
     const tenantId = requireTenantId(ctx);
 
     const result = await ctx.env.data.connections.remove(tenantId, id);
+    // Also when the connection is gone already: a retry then finishes a
+    // cleanup that failed before. Nothing is removed when there is nothing.
+    await removeDirectoryProvisioning(ctx.env.data, tenantId, id);
     // Auth0 answers 204 for deleting a connection that doesn't exist.
     if (!result) {
       return ctx.body(null, 204);
@@ -276,7 +313,8 @@ const patchById = defineRoute({
   }),
   handler: async (ctx) => {
     const { id } = ctx.req.valid("param");
-    const body = await providedFields(ctx, ctx.req.valid("json"));
+    const { provisioning_ticket_url: _responseOnly, ...body } =
+      await providedFields(ctx, ctx.req.valid("json"));
     const tenantId = requireTenantId(ctx);
 
     const connectionBefore = await ctx.env.data.connections.get(tenantId, id);
@@ -300,6 +338,10 @@ const patchById = defineRoute({
       throw new HTTPException(400, {
         message: `The name of a ${connectionBefore.strategy} connection cannot be changed`,
       });
+    }
+
+    if (connectionBefore) {
+      assertGoogleWorkspaceIdentity(connectionBefore, body);
     }
 
     // GET responses strip secrets, so a read→edit→PATCH round-trip would
@@ -342,25 +384,45 @@ const patchById = defineRoute({
         }
       }
 
-      patchBody = {
-        ...body,
-        options:
-          (body.strategy ?? connectionBefore?.strategy) === "samlp"
-            ? await resolveSamlConnectionOptions(
-                ctx,
-                mergedOptions,
-                connectionBefore?.options,
-              )
-            : mergedOptions,
-      };
+      const strategy = body.strategy ?? connectionBefore?.strategy;
+      let resolved = mergedOptions;
+      if (strategy === Strategy.SAMLP) {
+        resolved = await resolveSamlConnectionOptions(
+          ctx,
+          mergedOptions,
+          connectionBefore?.options,
+        );
+      } else if (strategy === Strategy.GOOGLE_APPS) {
+        resolved = await resolveGoogleWorkspaceOptions(
+          ctx,
+          tenantId,
+          mergedOptions,
+          connectionBefore ?? undefined,
+        );
+      }
+      patchBody = { ...body, options: resolved };
     }
 
+    // The options were merged with the stored ones, so they are written only
+    // while the connection is as it was read: a concurrent write, such as the
+    // tokens of a Google Workspace setup, is not undone.
     const result = await ctx.env.data.connections.update(
       tenantId,
       id,
       patchBody,
+      patchBody.options && connectionBefore?.updated_at
+        ? { updated_at: connectionBefore.updated_at }
+        : undefined,
     );
     if (!result) {
+      if (
+        connectionBefore &&
+        (await ctx.env.data.connections.get(tenantId, id))
+      ) {
+        throw conflict.other(
+          "The connection was changed while it was updated. Try again.",
+        );
+      }
       throw notFound.connection();
     }
 
@@ -386,7 +448,7 @@ const patchById = defineRoute({
         : body,
     });
 
-    return ctx.json(stripConnectionSecrets(connection));
+    return ctx.json(await toPublicConnection(ctx, tenantId, connection));
   },
 });
 
@@ -424,7 +486,8 @@ const postRoot = defineRoute({
     },
   }),
   handler: async (ctx) => {
-    const body = ctx.req.valid("json");
+    const { provisioning_ticket_url: _responseOnly, ...body } =
+      ctx.req.valid("json");
     const tenantId = requireTenantId(ctx);
 
     // Generate ID if not provided
@@ -435,6 +498,13 @@ const postRoot = defineRoute({
       : body.options;
     if (body.strategy === "samlp" && options) {
       options = await resolveSamlConnectionOptions(ctx, options);
+    }
+    if (body.strategy === Strategy.GOOGLE_APPS) {
+      options = await resolveGoogleWorkspaceOptions(
+        ctx,
+        tenantId,
+        options ?? {},
+      );
     }
 
     const connection = await ctx.env.data.connections.create(tenantId, {
@@ -451,7 +521,9 @@ const postRoot = defineRoute({
       targetId: connection.id,
     });
 
-    return ctx.json(stripConnectionSecrets(connection), { status: 201 });
+    return ctx.json(await toPublicConnection(ctx, tenantId, connection), {
+      status: 201,
+    });
   },
 });
 

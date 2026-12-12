@@ -35,6 +35,7 @@ import {
 import { ScimConfigurationsAdapter } from "./ScimConfigurations";
 import { ScimTokensAdapter } from "./ScimTokens";
 import { ScimExternalIdsAdapter } from "./ScimExternalIds";
+import { DirectoryProvisioningsAdapter } from "./DirectoryProvisionings";
 import { EmailProvidersAdapter } from "./EmailProviders";
 import { EmailTemplatesAdapter } from "./EmailTemplates";
 import { RefreshTokensAdapter } from "./RefreshTokens";
@@ -140,6 +141,14 @@ export interface DataAdapters {
   scimConfigurations?: ScimConfigurationsAdapter;
   scimTokens?: ScimTokensAdapter;
   scimExternalIds?: ScimExternalIdsAdapter;
+  /**
+   * Optional directory sync: the configuration and progress of connections
+   * whose users and groups AuthHero fetches from the identity provider. Needs
+   * `scimExternalIds` with its optional methods. When set, the
+   * `directory-provisioning` management API is mounted and the host has to
+   * call `runDirectorySync` from a cron.
+   */
+  directoryProvisionings?: DirectoryProvisioningsAdapter;
   refreshTokens: RefreshTokensAdapter;
   resourceServers: ResourceServersAdapter;
   rolePermissions: RolePermissionsAdapter;
@@ -341,6 +350,7 @@ export * from "./SelfServiceSso";
 export * from "./ScimConfigurations";
 export * from "./ScimTokens";
 export * from "./ScimExternalIds";
+export * from "./DirectoryProvisionings";
 export * from "./ResourceServers";
 export * from "./Roles";
 export * from "./Sessions";

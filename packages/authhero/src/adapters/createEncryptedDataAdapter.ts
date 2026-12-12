@@ -97,6 +97,12 @@ async function mapConnectionOptions(
   if (typeof next.twilio_token === "string") {
     next.twilio_token = await transform(next.twilio_token);
   }
+  if (typeof next.admin_access_token === "string") {
+    next.admin_access_token = await transform(next.admin_access_token);
+  }
+  if (typeof next.admin_refresh_token === "string") {
+    next.admin_refresh_token = await transform(next.admin_refresh_token);
+  }
   if (
     next.configuration &&
     typeof next.configuration.client_secret === "string"
@@ -261,11 +267,12 @@ function wrapConnections(
         ? mapConnection(connection, codecFor(tenant_id).decrypt)
         : connection;
     },
-    update: async (tenant_id, connection_id, params) =>
+    update: async (tenant_id, connection_id, params, condition) =>
       base.update(
         tenant_id,
         connection_id,
         await mapConnection(params, codecFor(tenant_id).encrypt),
+        condition,
       ),
     list: async (tenant_id, params) => {
       const codec = codecFor(tenant_id);

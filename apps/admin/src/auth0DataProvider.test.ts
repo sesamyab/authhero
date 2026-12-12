@@ -925,6 +925,33 @@ describe("tenant settings and the control plane's sync fields", () => {
   });
 });
 
+describe("directoryProvisioning", () => {
+  it("calls the connection's directory provisioning routes", async () => {
+    const { client, calls } = createHttpClient(() => ({ groups: [] }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    const base = `${API_URL}/api/v2/connections/con_1/directory-provisioning`;
+
+    await provider.directoryProvisioning("con_1");
+    expect(
+      await provider.directoryProvisioning("con_1", {
+        path: "synchronized-groups",
+        query: { take: 100, from: "a b" },
+      }),
+    ).toEqual({ groups: [] });
+    await provider.directoryProvisioning("con_1", {
+      method: "PATCH",
+      body: { synchronize_groups: "all" },
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      base,
+      expect.stringMatching(/\/synchronized-groups\?.*take=100/),
+      base,
+    ]);
+    expect(bodyOf(calls[2])).toEqual({ synchronize_groups: "all" });
+  });
+});
+
 describe("createTenantOperation", () => {
   it("posts the kind with its input, and omits input when there is none", async () => {
     const { client, calls } = createHttpClient(() => ({ id: "op_1" }));

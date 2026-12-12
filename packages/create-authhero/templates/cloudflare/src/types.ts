@@ -11,6 +11,10 @@ export interface Env {
   // in production. Optional — encryption is skipped when unset.
   ENCRYPTION_KEY?: string;
 
+  // The server's own URL, with a trailing slash. Defaults to the host of the
+  // request. Scheduled jobs have no request, so directory sync needs it.
+  ISSUER?: string;
+
   // ──────────────────────────────────────────────────────────────────────────
   // OPTIONAL: Analytics Engine for centralized logging
   // Uncomment to enable:

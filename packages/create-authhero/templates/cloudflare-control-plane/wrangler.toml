@@ -29,8 +29,11 @@ compatibility_flags = ["nodejs_compat"]
 #                Cloudflare zone against the stored rows, so a domain that
 #                finishes validation at the edge is marked `ready` here within
 #                minutes instead of whenever someone next opens it. Keep this
-#                expression in step with CUSTOM_DOMAIN_SYNC_CRON in
-#                src/index.ts.
+#                expression in step with FREQUENT_CRON in src/index.ts.
+#                Also directory sync, for tenants in this database: brings
+#                users and groups from customers' Google Workspace into
+#                AuthHero. Needs the ISSUER variable.
+#                https://authhero.net/features/directory-sync
 #   0 3 * * *    Retention. Prunes expired `codes`, processed `outbox_events`
 #                and expired sessions in the control-plane database. WFP tenant
 #                shards have their own D1 and are swept centrally — see the

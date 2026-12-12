@@ -58,7 +58,7 @@ PATCH /api/v2/users/{user_id}
 
 Effects:
 
-- **All authentication is refused** — password, passwordless/OTP, social and enterprise logins, silent auth, and token exchange fail with `403 access_denied` ("User is blocked"). Password logins are checked *after* credential validation, so the block status is never leaked to someone without valid credentials.
+- **All authentication is refused** — password, passwordless/OTP, social and enterprise logins, silent auth, and token exchange fail with `403 access_denied` ("User is blocked"). Password logins are checked _after_ credential validation, so the block status is never leaked to someone without valid credentials.
 - **Refresh tokens stop working** — the `refresh_token` grant returns `invalid_grant` with "User is blocked".
 - **Existing sessions are revoked** — on the transition into blocked, every session and its refresh tokens are revoked and a `SUCCESS_REVOCATION` log event is written. Already-issued access tokens are stateless JWTs and remain valid until they expire.
 
@@ -66,7 +66,7 @@ Blocking always operates on the **primary account**: blocking it blocks every li
 
 Unblock with `blocked: false` (this revokes nothing). You can filter on the flag with `GET /api/v2/users?q=blocked:true`.
 
-[SCIM inbound provisioning](/features/scim-provisioning) maps `active: false` to `blocked: true` (and vice versa), with the same session revocation on deactivation. Note that the admin UI has no blocked toggle yet — blocking is Management API / SCIM only today.
+[SCIM inbound provisioning](/features/scim-provisioning) maps `active: false` to `blocked: true` (and vice versa), with the same session revocation on deactivation. [Google Workspace directory sync](/features/directory-sync) blocks suspended and deleted users in the same way. Note that the admin UI has no blocked toggle yet — blocking is Management API / SCIM only today.
 
 ## Login Activity
 
@@ -150,13 +150,13 @@ First-party clients (the default, `is_first_party: true`) and the OIDC basic sco
 
 ### Schema (Auth0 wire shape)
 
-| Field      | Type     | Notes                                              |
-|------------|----------|----------------------------------------------------|
-| `id`       | string   | nanoid                                             |
-| `user_id`  | string   | references the granting user                       |
-| `clientID` | string   | references the client (Auth0 camelCase oddity)     |
-| `audience` | string?  | target audience the grant applies to               |
-| `scope`    | string[] | unioned set of granted OAuth scopes                |
+| Field      | Type     | Notes                                          |
+| ---------- | -------- | ---------------------------------------------- |
+| `id`       | string   | nanoid                                         |
+| `user_id`  | string   | references the granting user                   |
+| `clientID` | string   | references the client (Auth0 camelCase oddity) |
+| `audience` | string?  | target audience the grant applies to           |
+| `scope`    | string[] | unioned set of granted OAuth scopes            |
 
 ### List grants
 
