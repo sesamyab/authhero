@@ -1005,7 +1005,7 @@ describe("google-apps connections", () => {
         await request(server, "GET", "/connections"),
         await request(server, "GET", "/clients/clientId/connections"),
         await request(server, "PATCH", path, {
-          options: { ...OPTIONS, ...CONSENTED },
+          options: { ...OPTIONS, api_enable_users: true },
         }),
       ]) {
         expect(response.status).toBe(200);
@@ -1019,6 +1019,66 @@ describe("google-apps connections", () => {
         include_totals: false,
       });
       expect(JSON.stringify(logs)).not.toMatch(/secret-access|secret-refresh/);
+    });
+
+    it("lets only the setup write the administrator's tokens", async () => {
+      const FORGED = {
+        admin_access_token: "forged-access",
+        admin_access_token_expiresin: "2099-01-01T00:00:00.000Z",
+        admin_refresh_token: "forged-refresh",
+      };
+      const server = await getTestServer();
+      const created = await request(server, "POST", "/connections", {
+        id: CONNECTION,
+        name: "acme",
+        strategy: "google-apps",
+        options: { ...OPTIONS, api_enable_users: true, ...FORGED },
+      });
+      expect(created.status, await created.clone().text()).toBe(201);
+      const stored = async () =>
+        (await server.env.data.connections.get(TENANT, CONNECTION))?.options;
+      expect(await stored()).not.toHaveProperty("admin_refresh_token");
+      expect(await stored()).not.toHaveProperty("admin_access_token");
+      expect(await stored()).not.toHaveProperty("admin_access_token_expiresin");
+
+      const patched = await request(server, "PATCH", path, {
+        options: { ...OPTIONS, api_enable_users: true, ...FORGED },
+      });
+      expect(patched.status, await patched.clone().text()).toBe(200);
+      expect(await stored()).not.toHaveProperty("admin_refresh_token");
+
+      // A consent that was given is kept, not replaced.
+      await server.env.data.connections.update(TENANT, CONNECTION, {
+        options: { ...OPTIONS, ...CONSENTED },
+      });
+      await request(server, "PATCH", path, {
+        options: { ...OPTIONS, api_enable_users: true, ...FORGED },
+      });
+      expect(await stored()).toMatchObject(CONSENTED);
+    });
+
+    it("doesn't undo a setup that finishes during a write of the options", async () => {
+      const server = await setup();
+      const { connections } = server.env.data;
+      const update = connections.update.bind(connections);
+      let consented = false;
+      vi.spyOn(connections, "update").mockImplementation(async (...args) => {
+        if (!consented) {
+          consented = true;
+          await update(TENANT, CONNECTION, {
+            options: { ...OPTIONS, ...CONSENTED },
+          });
+        }
+        return update(...args);
+      });
+      const response = await request(server, "PATCH", path, {
+        options: { ...OPTIONS, api_enable_users: true, scope: ["email"] },
+      });
+      expect(response.status).toBe(409);
+      vi.restoreAllMocks();
+      expect(
+        (await connections.get(TENANT, CONNECTION))?.options,
+      ).toMatchObject(CONSENTED);
     });
 
     it("keeps the consent through a read and write of the options", async () => {

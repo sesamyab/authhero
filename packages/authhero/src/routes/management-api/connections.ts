@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  conflict,
   managementError,
   managementValidationHook,
   notFound,
@@ -251,12 +252,13 @@ const deleteById = defineRoute({
     const tenantId = requireTenantId(ctx);
 
     const result = await ctx.env.data.connections.remove(tenantId, id);
+    // Also when the connection is gone already: a retry then finishes a
+    // cleanup that failed before. Nothing is removed when there is nothing.
+    await removeDirectoryProvisioning(ctx.env.data, tenantId, id);
     // Auth0 answers 204 for deleting a connection that doesn't exist.
     if (!result) {
       return ctx.body(null, 204);
     }
-
-    await removeDirectoryProvisioning(ctx.env.data, tenantId, id);
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,
@@ -395,19 +397,32 @@ const patchById = defineRoute({
           ctx,
           tenantId,
           mergedOptions,
-          body.options ? normalizeSecretWrites(body.options) : {},
           connectionBefore ?? undefined,
         );
       }
       patchBody = { ...body, options: resolved };
     }
 
+    // The options were merged with the stored ones, so they are written only
+    // while the connection is as it was read: a concurrent write, such as the
+    // tokens of a Google Workspace setup, is not undone.
     const result = await ctx.env.data.connections.update(
       tenantId,
       id,
       patchBody,
+      patchBody.options && connectionBefore?.updated_at
+        ? { updated_at: connectionBefore.updated_at }
+        : undefined,
     );
     if (!result) {
+      if (
+        connectionBefore &&
+        (await ctx.env.data.connections.get(tenantId, id))
+      ) {
+        throw conflict.other(
+          "The connection was changed while it was updated. Try again.",
+        );
+      }
       throw notFound.connection();
     }
 
@@ -488,7 +503,6 @@ const postRoot = defineRoute({
       options = await resolveGoogleWorkspaceOptions(
         ctx,
         tenantId,
-        options ?? {},
         options ?? {},
       );
     }

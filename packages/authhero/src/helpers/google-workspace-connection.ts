@@ -18,13 +18,12 @@ const badRequest = (message: string) =>
 
 /**
  * The options to store for a `google-apps` connection. `options` has the kept
- * values of the stored connection filled in, `sent` is what the caller sent.
+ * values of the stored connection filled in.
  */
 export async function resolveGoogleWorkspaceOptions(
   ctx: Ctx,
   tenantId: string,
   options: ConnectionOptions,
-  sent: ConnectionOptions,
   previous?: Connection,
 ): Promise<ConnectionOptions> {
   const resolved = { ...options };
@@ -76,11 +75,10 @@ export async function resolveGoogleWorkspaceOptions(
   }
 
   // The consent was given for another Google client or domain, or the
-  // directory is no longer to be read at all.
+  // directory is no longer to be read at all. Only the setup writes a new one.
   if (
-    !sent.admin_refresh_token &&
-    (consentTarget(resolved) !== consentTarget(previous.options) ||
-      !resolved.api_enable_users)
+    consentTarget(resolved) !== consentTarget(previous.options) ||
+    !resolved.api_enable_users
   ) {
     delete resolved.admin_access_token;
     delete resolved.admin_access_token_expiresin;
