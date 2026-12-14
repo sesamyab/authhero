@@ -27,13 +27,13 @@ Each user has:
 
 A user id starts with the provider, which is the connection's strategy (`auth0` for database connections). What follows depends on the strategy, as in Auth0:
 
-| Strategy                          | User id                                | Example                                |
-| --------------------------------- | -------------------------------------- | -------------------------------------- |
-| Database                          | `auth0\|{id}`                          | `auth0\|65a1f0c2e4b0a1b2c3d4e5f6`       |
-| `email`, `sms`                    | `{strategy}\|{id}`                     | `email\|65a1f0c2e4b0a1b2c3d4e5f6`       |
-| Social (`google-oauth2`, ...)     | `{strategy}\|{sub}`                    | `google-oauth2\|109876543210987654321` |
+| Strategy                          | User id                                | Example                                             |
+| --------------------------------- | -------------------------------------- | --------------------------------------------------- |
+| Database                          | `auth0\|{id}`                          | `auth0\|65a1f0c2e4b0a1b2c3d4e5f6`                   |
+| `email`, `sms`                    | `{strategy}\|{id}`                     | `email\|65a1f0c2e4b0a1b2c3d4e5f6`                   |
+| Social (`google-oauth2`, ...)     | `{strategy}\|{sub}`                    | `google-oauth2\|109876543210987654321`              |
 | `waad`                            | `waad\|{sub}`                          | `waad\|AAAAAAAAAAAAAAAAAAAAAIkzqFVrSaSaFHy782bbtaQ` |
-| `oidc`, `okta`, `oauth2`, `samlp` | `{strategy}\|{connection name}\|{sub}` | `oidc\|corporate-oidc\|248289761001`    |
+| `oidc`, `okta`, `oauth2`, `samlp` | `{strategy}\|{connection name}\|{sub}` | `oidc\|corporate-oidc\|248289761001`                |
 
 For `oidc`, `okta`, `oauth2` and `samlp` connections the connection's name is part of the id. A subject is only unique within the identity provider that issued it, and a tenant can have several connections with the same strategy, so a login finds users of its own connection only: by id, and for `oidc`, `okta` and `oauth2` by email within the connection. The name of such a connection cannot be changed, as in Auth0.
 
@@ -175,6 +175,12 @@ When the adapter doesn't implement `grants`, the endpoint returns an empty array
 DELETE /api/v2/grants/{id}
 DELETE /api/v2/grants?user_id={user_id}
 ```
+
+Deleting a grant revokes it: the refresh tokens the user holds for the grant's client are revoked too, so the client cannot keep minting access tokens under the withdrawn consent. The next authorization from that client goes through the consent screen again (or returns `consent_required` on silent auth). Access tokens already issued are JWTs and stay valid until they expire, so keep access token lifetimes short for third-party clients.
+
+Deleting by `user_id` does this for every client the user has granted access to. Refresh tokens for clients without a grant, such as first-party clients, are left alone.
+
+Users can revoke their own grants from the [authorized apps page](/features/account-linking#authorized-apps) at `/u2/account/apps`, which has the same effect.
 
 ## API Reference
 

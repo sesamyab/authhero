@@ -124,4 +124,24 @@ describe("grants", () => {
     expect(list.grants).toHaveLength(2);
     expect(list.length).toBe(2);
   });
+
+  it("gets a grant by id, scoped to the tenant", async () => {
+    const { data, tenantId, userId } = await bootstrap();
+
+    const grant = await data.grants!.create(tenantId, {
+      user_id: userId,
+      clientID: "client_abc",
+      scope: ["read:billing"],
+    });
+
+    const fetched = await data.grants!.getById(tenantId, grant.id);
+    expect(fetched).toMatchObject({
+      id: grant.id,
+      user_id: userId,
+      clientID: "client_abc",
+      scope: ["read:billing"],
+    });
+    expect(await data.grants!.getById("otherTenant", grant.id)).toBeNull();
+    expect(await data.grants!.getById(tenantId, "missing")).toBeNull();
+  });
 });

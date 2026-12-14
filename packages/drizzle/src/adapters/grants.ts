@@ -129,6 +129,16 @@ export function createGrantsAdapter(db: DrizzleDb): GrantsAdapter {
       return sqlToGrant(row);
     },
 
+    async getById(tenant_id: string, id: string): Promise<Grant | null> {
+      const row = await db
+        .select()
+        .from(grants)
+        .where(and(eq(grants.tenant_id, tenant_id), eq(grants.id, id)))
+        .get();
+
+      return row ? sqlToGrant(row) : null;
+    },
+
     async list(tenant_id: string, params?: ListParams) {
       const {
         page = 0,

@@ -19,6 +19,8 @@ export interface GrantsAdapter {
     clientID: string,
     audience?: string,
   ) => Promise<Grant | null>;
+  /** Look up a grant by its id. Returns null when it does not exist. */
+  getById: (tenant_id: string, id: string) => Promise<Grant | null>;
   list: (tenant_id: string, params?: ListParams) => Promise<ListGrantsResponse>;
   remove: (tenant_id: string, id: string) => Promise<boolean>;
   removeByUser: (tenant_id: string, user_id: string) => Promise<boolean>;

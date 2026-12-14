@@ -32,6 +32,7 @@ import { accountSecurityScreenDefinition } from "./account-security";
 import { accountMfaTotpEnrollmentScreenDefinition } from "./account-mfa-totp-enrollment";
 import { accountMfaPhoneEnrollmentScreenDefinition } from "./account-mfa-phone-enrollment";
 import { accountLinkedScreenDefinition } from "./account-linked";
+import { accountAppsScreenDefinition } from "./account-apps";
 import { accountDeleteScreenDefinition } from "./account-delete";
 import { accountPasskeysScreenDefinition } from "./account-passkeys";
 import { passkeyEnrollmentNudgeScreenDefinition } from "./passkey-enrollment-nudge";
@@ -85,6 +86,7 @@ export const screenRegistry: Map<string, ScreenDefinition> = new Map([
   ["account-mfa-totp-enrollment", accountMfaTotpEnrollmentScreenDefinition],
   ["account-mfa-phone-enrollment", accountMfaPhoneEnrollmentScreenDefinition],
   ["account-linked", accountLinkedScreenDefinition],
+  ["account-apps", accountAppsScreenDefinition],
   ["account-delete", accountDeleteScreenDefinition],
   ["account-passkeys", accountPasskeysScreenDefinition],
   ["passkey-enrollment-nudge", passkeyEnrollmentNudgeScreenDefinition],

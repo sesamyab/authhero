@@ -45,6 +45,7 @@ const SCREEN_TO_PROMPT_MAP: Record<string, PromptScreen> = {
   "account-mfa-totp-enrollment": "common",
   "account-mfa-phone-enrollment": "common",
   "account-linked": "common",
+  "account-apps": "common",
   "account-delete": "common",
   "account-passkeys": "common",
   status: "status",

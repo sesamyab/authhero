@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Koble til sosiale kontoer",
       "linkedAccountsCountOne": "${count} koblet konto",
       "linkedAccountsCount": "${count} koblede kontoer",
+      "authorizedAppsLabel": "Godkjente apper",
+      "authorizedAppsDetail": "Apper som har tilgang til kontoen din",
+      "authorizedAppsCountOne": "${count} program",
+      "authorizedAppsCount": "${count} programmer",
       "deleteAccountLabel": "Slett konto",
       "deleteAccountDetail": "Slett kontoen og dataene dine permanent",
       "logoutText": "Logg ut",
@@ -87,6 +91,17 @@
       "backToAccountText": "Tilbake til kontoen",
       "unlinkSuccess": "Kontoen er koblet fra",
       "unlinkFailed": "Kunne ikke koble fra kontoen"
+    },
+    "account-apps": {
+      "title": "Godkjente apper",
+      "description": "Programmer du har gitt tilgang til kontoen din",
+      "noApps": "Du har ikke gitt noen programmer tilgang til kontoen din.",
+      "revokeButtonText": "Tilbakekall tilgang",
+      "backToAccountText": "Tilbake til konto",
+      "lastUsed": "Sist brukt ${date}",
+      "neverUsed": "Ikke brukt ennå",
+      "revokeSuccess": "Tilgangen er tilbakekalt. Programmet må be om tillatelsen din på nytt.",
+      "revokeFailed": "Kunne ikke tilbakekalle tilgangen"
     },
     "account-security": {
       "title": "Sikkerhetsinnstillinger",

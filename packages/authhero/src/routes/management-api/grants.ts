@@ -7,6 +7,7 @@ import { Bindings, Variables } from "../../types";
 import { grantSchema } from "@authhero/adapter-interfaces";
 
 import { defineRoute } from "../../utils/define-route";
+import { revokeGrant, revokeUserGrants } from "../../helpers/revoke-grant";
 import { requireTenantId, withTotals, withNext, listResponse } from "./helpers";
 
 const grantsQuerySchema = z.object({
@@ -149,7 +150,10 @@ const deleteById = defineRoute({
     },
     security: [{ Bearer: ["delete:grants"] }],
     responses: {
-      204: { description: "Grant removed" },
+      204: {
+        description:
+          "Grant removed. The refresh tokens the user holds for the grant's client are revoked.",
+      },
     },
   }),
   handler: async (ctx) => {
@@ -158,8 +162,8 @@ const deleteById = defineRoute({
     if (!ctx.env.data.grants) {
       throw notFound.grant();
     }
-    const removed = await ctx.env.data.grants.remove(tenantId, id);
-    if (!removed) {
+    const grant = await ctx.env.data.grants.getById(tenantId, id);
+    if (!grant || !(await revokeGrant(ctx, tenantId, grant))) {
       throw notFound.grant();
     }
     return ctx.body(null, 204);
@@ -181,7 +185,10 @@ const deleteByUserId = defineRoute({
     },
     security: [{ Bearer: ["delete:grants"] }],
     responses: {
-      204: { description: "Grants removed" },
+      204: {
+        description:
+          "Grants removed. The refresh tokens the user holds for each granted client are revoked.",
+      },
     },
   }),
   handler: async (ctx) => {
@@ -190,6 +197,8 @@ const deleteByUserId = defineRoute({
     if (!ctx.env.data.grants) {
       return ctx.body(null, 204);
     }
+    await revokeUserGrants(ctx, tenantId, user_id);
+    // Also remove any grant created after the listing above.
     await ctx.env.data.grants.removeByUser(tenantId, user_id);
     return ctx.body(null, 204);
   },

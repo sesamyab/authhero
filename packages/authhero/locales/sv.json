@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Koppla sociala konton",
       "linkedAccountsCountOne": "${count} länkat konto",
       "linkedAccountsCount": "${count} länkade konton",
+      "authorizedAppsLabel": "Behöriga appar",
+      "authorizedAppsDetail": "Appar som har tillgång till ditt konto",
+      "authorizedAppsCountOne": "${count} applikation",
+      "authorizedAppsCount": "${count} applikationer",
       "deleteAccountLabel": "Radera konto",
       "deleteAccountDetail": "Radera ditt konto och dina data permanent",
       "logoutText": "Logga ut",
@@ -87,6 +91,17 @@
       "backToAccountText": "Tillbaka till kontot",
       "unlinkSuccess": "Kontot har kopplats bort",
       "unlinkFailed": "Det gick inte att koppla bort kontot"
+    },
+    "account-apps": {
+      "title": "Behöriga appar",
+      "description": "Program som du har gett tillgång till ditt konto",
+      "noApps": "Du har inte gett några program tillgång till ditt konto.",
+      "revokeButtonText": "Återkalla åtkomst",
+      "backToAccountText": "Tillbaka till kontot",
+      "lastUsed": "Senast använd ${date}",
+      "neverUsed": "Inte använd än",
+      "revokeSuccess": "Åtkomsten har återkallats. Programmet måste be om ditt tillstånd igen.",
+      "revokeFailed": "Det gick inte att återkalla åtkomsten"
     },
     "account-security": {
       "title": "Säkerhetsinställningar",
