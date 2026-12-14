@@ -31,6 +31,29 @@ export function secretHint(value: unknown): string | undefined {
     : MASK;
 }
 
+// Written by the `google-apps` setup. Not even a hint is returned: they are
+// tokens nobody has ever typed in, and whether the setup is done shows from
+// `admin_access_token_expiresin`.
+const HIDDEN_OPTION_FIELDS = [
+  "admin_access_token",
+  "admin_refresh_token",
+] as const;
+
+/**
+ * Written only by the `google-apps` setup, after Google has confirmed who
+ * consented. A Management API write can't set them.
+ */
+const SETUP_OPTION_FIELDS = [
+  ...HIDDEN_OPTION_FIELDS,
+  "admin_access_token_expiresin",
+] as const;
+
+/** Options that a write without them leaves as they are. */
+export const KEPT_OPTION_FIELDS = [
+  ...SECRET_OPTION_FIELDS.map(({ secret }) => secret),
+  ...SETUP_OPTION_FIELDS,
+] as const;
+
 // Replace every secret in an options object with its masked hint. Used for
 // responses and for audit-log payloads, which would otherwise persist the
 // plaintext secret in the logs table.
@@ -47,6 +70,10 @@ export function redactSecretOptions(
     } else {
       delete redacted[hint];
     }
+  }
+
+  for (const field of HIDDEN_OPTION_FIELDS) {
+    delete redacted[field];
   }
 
   // The upstream migration credentials live one level down.
@@ -69,7 +96,9 @@ export function redactSecretOptions(
 //   - drop the response-only hints, so a client that echoes a GET response back
 //     into a PATCH can't persist "3a9f••••••••" as connection state;
 //   - drop blank secrets, so a form that submits an untouched, empty secret
-//     input is treated as "keep existing" rather than wiping the stored value.
+//     input is treated as "keep existing" rather than wiping the stored value;
+//   - drop what only the google-apps setup may write, so a caller can't make
+//     a connection look consented with a token of its own.
 // A secret therefore can't be cleared by sending "" — delete the connection or
 // set a new value instead.
 export function normalizeSecretWrites(
@@ -82,6 +111,10 @@ export function normalizeSecretWrites(
     if (isBlank(normalized[secret])) {
       delete normalized[secret];
     }
+  }
+
+  for (const field of SETUP_OPTION_FIELDS) {
+    delete normalized[field];
   }
 
   if (normalized.configuration) {
@@ -192,6 +225,15 @@ export function keepStoredSecrets(
     if (options[secret] === undefined && stored[secret] !== undefined) {
       options[secret] = stored[secret];
       kept.push(`options.${secret}`);
+    }
+  }
+
+  // Written by the google-apps setup; a client can't send them (see
+  // normalizeSecretWrites). They are kept as they are; a change of the
+  // consent target drops them elsewhere.
+  for (const field of KEPT_OPTION_FIELDS) {
+    if (options[field] === undefined && stored[field] !== undefined) {
+      options[field] = stored[field];
     }
   }
 

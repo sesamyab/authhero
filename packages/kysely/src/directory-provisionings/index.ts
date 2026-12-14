@@ -1,0 +1,1 @@
+export { createDirectoryProvisioningsAdapter } from "./adapter";

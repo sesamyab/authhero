@@ -13,6 +13,7 @@ The user-facing guides cover the rest:
 - [RBAC, Scopes & Permissions](../security/rbac.md): resource servers, roles and the tenant-level/organization rule.
 - [Actions: `event.authorization`](../features/actions.md#event-authorization-in-post-login-actions): roles in post-login Actions.
 - [SCIM Provisioning](../features/scim-provisioning.md): connection groups provisioned by an identity provider.
+- [Google Workspace Directory Sync](../features/directory-sync.md): connection groups fetched from Google.
 
 ## The model in one paragraph
 

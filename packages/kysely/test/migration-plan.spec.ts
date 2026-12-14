@@ -80,6 +80,7 @@ describe("planMigrations", () => {
       "2026-12-11T12:00:00_groups",
       "2026-12-12T12:00:00_group_closure",
       "2026-12-13T12:00:00_scim_saml_user_id_attribute",
+      "2026-12-14T12:00:00_directory_provisionings",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -131,6 +132,7 @@ describe("planMigrations", () => {
       "user_groups",
       "group_roles",
       "group_closure",
+      "directory_provisionings",
     ]) {
       expect(await tableNames(db)).toContain(table);
     }

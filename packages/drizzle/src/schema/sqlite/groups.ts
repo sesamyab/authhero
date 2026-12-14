@@ -23,6 +23,8 @@ export const groups = sqliteTable(
     // '' unless type = 'connection'
     connection_id: text("connection_id", { length: 191 }).notNull().default(""),
     external_id: text("external_id", { length: 256 }),
+    // Synced groups have names of up to 150 characters. SQLite ignores the
+    // length; changing it here would only make drizzle-kit rebuild the table.
     name: text("name", { length: 128 }).notNull(),
     description: text("description", { length: 255 }),
     metadata: text("metadata"),

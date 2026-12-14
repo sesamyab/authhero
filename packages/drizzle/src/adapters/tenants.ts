@@ -12,6 +12,8 @@ import {
   groups,
   tenants,
   userGroups,
+  directoryProvisionings,
+  directorySynchronizedGroups,
 } from "../schema/sqlite";
 import {
   removeNullProperties,
@@ -203,16 +205,22 @@ export function createTenantsAdapter(db: DrizzleDb) {
     },
 
     async remove(tenant_id: string): Promise<boolean> {
-      // The group tables have no foreign key to tenants, so their rows are
+      // These tables have no foreign key to tenants, so their rows are
       // removed with the tenant in one atomic write.
       const results = await runAtomic(db, [
         db.delete(groupRoles).where(eq(groupRoles.tenant_id, tenant_id)),
         db.delete(userGroups).where(eq(userGroups.tenant_id, tenant_id)),
         db.delete(groups).where(eq(groups.tenant_id, tenant_id)),
         db.delete(groupClosure).where(eq(groupClosure.tenant_id, tenant_id)),
+        db
+          .delete(directorySynchronizedGroups)
+          .where(eq(directorySynchronizedGroups.tenant_id, tenant_id)),
+        db
+          .delete(directoryProvisionings)
+          .where(eq(directoryProvisionings.tenant_id, tenant_id)),
         db.delete(tenants).where(eq(tenants.id, tenant_id)).returning(),
       ]);
-      const deleted = results[4];
+      const deleted = results[6];
       return Array.isArray(deleted) && deleted.length > 0;
     },
   };

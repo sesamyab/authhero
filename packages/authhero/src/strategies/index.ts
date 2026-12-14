@@ -3,6 +3,7 @@ import { Connection, Strategy } from "@authhero/adapter-interfaces";
 import * as apple from "./apple";
 import * as facebook from "./facebook";
 import * as google from "./google-oauth2";
+import * as googleApps from "./google-apps";
 import * as vipps from "./vipps";
 import * as github from "./github";
 import * as windowslive from "./windowslive";
@@ -37,6 +38,12 @@ export type UserInfo = {
   given_name?: string;
   family_name?: string;
   name?: string;
+  /**
+   * The identity provider's stable id of the user, for strategies where `sub`
+   * (the part of the user id) can change. The user is then found by this id
+   * first. Not part of the profile.
+   */
+  external_id?: string;
 };
 
 /**
@@ -94,6 +101,7 @@ export const BUILTIN_STRATEGIES: Record<string, StrategyHandler> = {
   [Strategy.APPLE]: apple,
   [Strategy.FACEBOOK]: facebook,
   [Strategy.GOOGLE_OAUTH2]: google,
+  [Strategy.GOOGLE_APPS]: googleApps,
   [Strategy.VIPPS]: vipps,
   [Strategy.GITHUB]: github,
   [Strategy.WINDOWSLIVE]: windowslive,
@@ -136,6 +144,7 @@ export const ENTERPRISE_STRATEGIES = new Set<string>([
   Strategy.ADFS,
   Strategy.OAUTH2,
   Strategy.OKTA,
+  Strategy.GOOGLE_APPS,
 ]);
 
 // Get provider name from a connection (Auth0 compatible).

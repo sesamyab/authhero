@@ -177,6 +177,21 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(ops.type).toBe("tenant");
     });
 
+    it("stores and finds a synced group's name of 150 characters", async () => {
+      const { groups, tenantId } = await init();
+      // Directory sync allows longer names than the Management API does.
+      const start = "Försäljning 営業 ";
+      const name = start + "Å".repeat(150 - start.length);
+      const group = await groups.create(tenantId, {
+        name,
+        type: "connection",
+        connection_id: "con_google",
+      });
+      expect((await groups.get(tenantId, group.id))?.name).toBe(name);
+      const { groups: found } = await groups.list(tenantId, { name });
+      expect(found.map((g) => g.id)).toEqual([group.id]);
+    });
+
     it("treats trailing spaces as part of names and external ids", async () => {
       const { groups, tenantId } = await init();
       const plain = await groups.create(tenantId, {

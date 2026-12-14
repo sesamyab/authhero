@@ -2,6 +2,8 @@ import { useRecordContext } from "ra-core";
 import { Lock } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useInheritedRow } from "@/components/inheritance/InheritedFieldset";
+import { Strategy } from "@/utils/Strategy";
+import { DirectorySync } from "./directory-sync";
 import { ScimProvisioning } from "./scim-provisioning";
 import { supportsScim } from "./scim-support";
 
@@ -14,13 +16,13 @@ interface ConnectionRecord {
 
 /** Whether a connection gets the Provisioning tab. */
 export function hasProvisioningTab(strategy: unknown): boolean {
-  return supportsScim(strategy);
+  return strategy === Strategy.GOOGLE_APPS || supportsScim(strategy);
 }
 
 /**
- * The connection's Provisioning tab: users and groups pushed in from the
- * identity provider. SCIM is the only kind so far; others belong here beside
- * it, each in its own component.
+ * The connection's Provisioning tab: users and groups from the identity
+ * provider, pushed in over SCIM or, for Google Workspace, fetched by
+ * directory sync. Each kind is its own component.
  */
 export function ProvisioningTab() {
   const record = useRecordContext<ConnectionRecord>();
@@ -46,13 +48,17 @@ export function ProvisioningTab() {
           </AlertDescription>
         </Alert>
       )}
-      <ScimProvisioning
-        connectionId={record.id}
-        connectionName={record.name ?? record.id}
-        strategy={record.strategy}
-        connectionOptions={record.options ?? undefined}
-        readOnly={readOnly}
-      />
+      {record.strategy === Strategy.GOOGLE_APPS ? (
+        <DirectorySync connectionId={record.id} readOnly={readOnly} />
+      ) : (
+        <ScimProvisioning
+          connectionId={record.id}
+          connectionName={record.name ?? record.id}
+          strategy={record.strategy}
+          connectionOptions={record.options ?? undefined}
+          readOnly={readOnly}
+        />
+      )}
     </div>
   );
 }

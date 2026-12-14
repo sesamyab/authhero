@@ -126,6 +126,9 @@ describeIfReady("terraform-provider-auth0 smoke test", () => {
             key: keyPem,
             cert: certPem,
             ALPNProtocols: ["http/1.1"],
+            // The token holds every Management API scope twice (scope and
+            // permissions), which is more than Node's default of 16 KB.
+            maxHeaderSize: 64 * 1024,
           },
         },
         (info) => resolve(info as AddressInfo),

@@ -194,8 +194,8 @@ npx wrangler dispatch-namespace create authhero-tenants   # once
   `initMultiTenant`, but nothing in this template ticks them on a schedule. Wire
   the reconcile into `scheduled()` before relying on automatic drift repair. See
   [Tenant operations](https://docs.authhero.net/customization/multi-tenancy/tenant-operations).
-- **Retention of tenant databases.** The `scheduled()` handler sweeps only this
-  Worker's own D1. Tenant Workers in a dispatch namespace cannot run a cron.
+- **Retention and directory sync of tenant databases.** The `scheduled()`
+  handler works only on this Worker's own D1. Tenant Workers in a dispatch namespace cannot run a cron.
 
 See [Control Plane Defaults](https://docs.authhero.net/customization/multi-tenancy/control-plane-defaults)
 for the full architecture and request flows.

@@ -19,6 +19,7 @@ import { accountRoutes } from "./account";
 import { registerRoutes } from "./register";
 import { connectStartRoutes } from "./connect-start";
 import { avatarRoutes } from "./avatars";
+import { googleAppsSetupRoutes } from "./google-apps-setup";
 import { composeAuthData } from "../../helpers/compose-auth-data";
 import { createInMemoryCache } from "../../adapters/cache/in-memory";
 import { applyConfigMiddleware } from "../../middlewares/apply-config";
@@ -93,9 +94,13 @@ export default function create(config: AuthHeroConfig) {
         cleanupIntervalMs: 0,
       });
 
+    // Kept on the context for the few reads that must not be cached, such as
+    // the connection a Google Workspace setup writes its consent to.
+    const baseData = getBaseData(ctx, config.dataAdapter);
+    ctx.set("baseData", baseData);
     const data = composeAuthData({
       ctx,
-      rawData: getBaseData(ctx, config.dataAdapter),
+      rawData: baseData,
       cacheAdapter,
       defaultTtl: config.dataAdapter.cache ? 300 : 0,
       // Bundle-covered entities (tenants/connections/clientConnections/
@@ -163,6 +168,7 @@ export default function create(config: AuthHeroConfig) {
     .route("/connect/start", connectStartRoutes)
     .route("/callback", callbackRoutes)
     .route("/login/callback", loginCallbackRoutes)
+    .route("/p/google-apps", googleAppsSetupRoutes)
     .route("/avatars", avatarRoutes);
 
   oauthApp.doc("/spec", {

@@ -71,6 +71,16 @@ export interface GroupWriteCondition {
   external_id?: string;
 }
 
+/**
+ * The lease of a directory sync run: a write with it is applied only while
+ * the connection's directory provisioning is still held with this token, so
+ * a run that another run has taken over changes nothing.
+ */
+export interface GroupWriteLease {
+  connection_id: string;
+  token: string;
+}
+
 export interface GroupMemberChanges {
   /** User ids to add; existing members are left as they are. */
   add?: string[];
@@ -139,7 +149,8 @@ export interface GroupsAdapter {
    * Update a group's attributes and change its members in one atomic write
    * (one batch on D1): all of it is stored or none of it. Always bumps
    * `updated_at`. Resolves false, writing nothing, when the group does not
-   * exist when the write runs, or no longer matches `condition`. Errors as
+   * exist when the write runs, no longer matches `condition`, or `lease` is
+   * no longer held. The lease is checked in the same atomic write. Errors as
    * {@link update}.
    */
   updateWithMembers(
@@ -148,6 +159,7 @@ export interface GroupsAdapter {
     updates: GroupUpdate,
     members: GroupMemberChanges,
     condition?: GroupWriteCondition,
+    lease?: GroupWriteLease,
   ): Promise<boolean>;
   /**
    * Nesting (#1883 phase 2, an AuthHero extension). Groups form a forest:

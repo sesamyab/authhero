@@ -349,7 +349,7 @@ export async function connectionCallback(
         raw: null,
       };
 
-  const { sub, ...normalizedProfile } = userinfo;
+  const { sub, external_id, ...normalizedProfile } = userinfo;
 
   ctx.set("user_id", sub);
 
@@ -414,6 +414,10 @@ export async function connectionCallback(
       connection.strategy === Strategy.SAMLP
         ? sub
         : buildFederatedSubject(connection, sub),
+    externalIdentity:
+      external_id && connection.id
+        ? { connection_id: connection.id, external_id }
+        : undefined,
     profileData,
     isSocial,
     ip: ctx.var.ip,

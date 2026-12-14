@@ -8,9 +8,9 @@ export function remove(
   options: databaseOptions = { useTransactions: true },
 ) {
   return async (tenant_id: string): Promise<boolean> => {
-    // The group tables have no foreign key to tenants, so their rows are
+    // These tables have no foreign key to tenants, so their rows are
     // removed here, in one transaction with the tenant row: a failure leaves
-    // the tenant and all of its group rows in place. Without transactions
+    // the tenant and all of these rows in place. Without transactions
     // (D1) they still go first, so removing the tenant again finishes the
     // cleanup. The order is the tree writes' lock order (MySQL): the tenant
     // row first, then group rows, then closure rows, so removing a tenant
@@ -22,6 +22,8 @@ export function remove(
         "user_groups",
         "groups",
         "group_closure",
+        "directory_synchronized_groups",
+        "directory_provisionings",
       ] as const) {
         await trx
           .deleteFrom(table)

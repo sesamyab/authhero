@@ -246,6 +246,15 @@ const createConfiguration = defineRoute({
       throw alreadyExists();
     }
 
+    // Both keep one external id per user of the connection.
+    if (
+      await ctx.env.data.directoryProvisionings?.get(tenant_id, connection_id)
+    ) {
+      throw conflict.other(
+        "Directory provisioning is enabled on the connection. Remove it before configuring SCIM.",
+      );
+    }
+
     const configuration = await scimConfigurations
       .create(tenant_id, {
         connection_id,

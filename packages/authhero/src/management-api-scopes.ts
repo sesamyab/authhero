@@ -356,6 +356,22 @@ export const MANAGEMENT_API_SCOPES = [
     description: "Delete organization invitations",
     value: "delete:organization_invitations",
   },
+  {
+    description: "Read directory provisioning",
+    value: "read:directory_provisionings",
+  },
+  {
+    description: "Create directory provisioning and start synchronizations",
+    value: "create:directory_provisionings",
+  },
+  {
+    description: "Update directory provisioning",
+    value: "update:directory_provisionings",
+  },
+  {
+    description: "Delete directory provisioning",
+    value: "delete:directory_provisionings",
+  },
   { description: "Read SCIM configuration", value: "read:scim_config" },
   { description: "Create SCIM configuration", value: "create:scim_config" },
   { description: "Update SCIM configuration", value: "update:scim_config" },

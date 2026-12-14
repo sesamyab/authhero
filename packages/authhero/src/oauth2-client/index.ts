@@ -7,6 +7,8 @@ export {
   UnexpectedErrorResponseBodyError,
   generateState,
   generateCodeVerifier,
+  createOAuth2Request,
+  sendTokenRequest,
 } from "./client";
 export type { CodeChallengeMethod } from "./client";
 export { Apple, Facebook, GitHub, Google, MicrosoftEntraId } from "./providers";

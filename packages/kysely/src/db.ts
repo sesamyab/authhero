@@ -759,7 +759,38 @@ export interface Database {
     connection_id: string;
     external_id: string;
     user_id: string;
+    status: string | null;
     created_at: string;
+  };
+  // Directory sync. The sync's progress and lease share the row with the
+  // configuration, so claiming a sync is one conditional update.
+  directory_provisionings: {
+    tenant_id: string;
+    connection_id: string;
+    strategy: string;
+    mapping: string; // JSON-encoded DirectoryMappingEntry[]
+    synchronize_automatically: number;
+    synchronize_groups: string;
+    settings: string | null; // JSON
+    created_at: string;
+    updated_at: string;
+    last_synchronization_at: string | null;
+    last_synchronization_status: string | null;
+    last_synchronization_error: string | null;
+    last_synchronization_result: string | null; // JSON
+    next_synchronization_at: string | null;
+    synchronization_id: string | null;
+    sync_state: string | null; // JSON-encoded DirectorySyncState
+    lease_token: string | null;
+    lease_expires_at: string | null;
+  };
+  directory_synchronized_groups: {
+    tenant_id: string;
+    connection_id: string;
+    group_id: string;
+    name: string | null;
+    email: string | null;
+    direct_members_count: number | null;
   };
   // Durable tenant lifecycle operations (issue #1026). Control-plane log;
   // no FK to tenants so history survives tenant deletion, and tenant_id is

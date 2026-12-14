@@ -8,6 +8,7 @@ import {
   DataAdapters,
   createEncryptedDataAdapter,
   loadEncryptionKey,
+  runDirectorySync,
   runRetention,
 } from "authhero";
 
@@ -18,7 +19,7 @@ import {
 
 /**
  * Build the data adapter. Shared by `fetch` and the `scheduled` handler so both
- * request traffic and the retention sweep talk to the database the same way.
+ * request traffic and the scheduled jobs talk to the database the same way.
  */
 async function buildDataAdapter(env: Env): Promise<DataAdapters> {
   const db = drizzle(env.AUTH_DB, { schema });
@@ -38,7 +39,7 @@ async function buildDataAdapter(env: Env): Promise<DataAdapters> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const issuer = `${url.protocol}//${url.host}/`;
+    const issuer = env.ISSUER || `${url.protocol}//${url.host}/`;
 
     // Get the origin from the request for dynamic CORS
     const origin = request.headers.get("Origin") || "";
@@ -108,17 +109,46 @@ export default {
   },
 
   // ────────────────────────────────────────────────────────────────────────
-  // Retention sweep
+  // Scheduled jobs
   // ────────────────────────────────────────────────────────────────────────
-  // Runs on the cron in wrangler.toml ([triggers] crons). Several AuthHero
-  // tables (codes, outbox_events, expired sessions) accumulate rows that normal
-  // traffic never deletes, so without this a deployment grows without bound.
-  // `runRetention` sweeps every prunable table in one call and picks up tables
-  // added in future AuthHero versions with no change here.
-  // See https://authhero.net/deployment/data-retention for details and tuning.
-  async scheduled(_event: ScheduledEvent, env: Env): Promise<void> {
+  // Two jobs, dispatched on which cron in wrangler.toml fired:
+  //
+  //   */5 * * * *  directory sync. Brings users and groups from the customers'
+  //                Google Workspace into connections that have directory
+  //                provisioning. It only does something when a sync is due, and
+  //                needs the ISSUER variable.
+  //                See https://authhero.net/features/directory-sync.
+  //   0 3 * * *    retention. Several AuthHero tables (codes, outbox_events,
+  //                expired sessions) accumulate rows that normal traffic never
+  //                deletes, so without this a deployment grows without bound.
+  //                `runRetention` sweeps every prunable table in one call and
+  //                picks up tables added in future AuthHero versions with no
+  //                change here.
+  //                See https://authhero.net/deployment/data-retention.
+  async scheduled(
+    event: ScheduledEvent,
+    env: Env,
+    executionCtx: ExecutionContext,
+  ): Promise<void> {
     const dataAdapter = await buildDataAdapter(env);
+
+    if (event.cron === DIRECTORY_SYNC_CRON) {
+      if (env.ISSUER) {
+        // Pass the same hooks, outbox and other options here as to
+        // `createApp` above, so a synced user is treated as any other.
+        await runDirectorySync({
+          config: { dataAdapter },
+          env: { ...env, ISSUER: env.ISSUER },
+          executionCtx,
+        });
+      }
+      return;
+    }
+
     const { sweeps } = await runRetention({ dataAdapter });
     console.log("retention sweep", sweeps);
   },
 };
+
+/** Keep in step with wrangler.toml. Every other cron runs the retention. */
+const DIRECTORY_SYNC_CRON = "*/5 * * * *";

@@ -83,6 +83,26 @@ describe("social button rules", () => {
     ).toEqual(["acme"]);
   });
 
+  it("shows HRD connections when the screen asks for no email", () => {
+    const workspaces = [
+      connection("acme", Strategy.GOOGLE_APPS, {
+        options: { domain: "acme.example" },
+      }),
+      connection("acme-labs", Strategy.GOOGLE_APPS, {
+        options: { domain: "acme-labs.example" },
+      }),
+    ];
+    expect(getButtonConnections(workspaces, SAFARI).map((c) => c.name)).toEqual(
+      ["acme", "acme-labs"],
+    );
+    expect(
+      getButtonConnections(
+        [...workspaces, connection("email", Strategy.EMAIL)],
+        SAFARI,
+      ).map((c) => c.name),
+    ).toEqual([]);
+  });
+
   it("hides Google in in-app browsers only", () => {
     const connections = [
       connection("google-oauth2", Strategy.GOOGLE_OAUTH2),
