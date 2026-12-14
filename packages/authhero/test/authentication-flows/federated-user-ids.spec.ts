@@ -191,7 +191,7 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
       response.headers.get("location") ?? "",
       "http://localhost",
     );
-    expect(location.pathname).toBe("/u/login/identifier");
+    expect(location.pathname).toBe("/u2/login");
     expect(location.searchParams.get("error")).toBe("access_denied");
     const { logs } = await server.env.data.logs.list("tenantId", {
       q: "type:f",

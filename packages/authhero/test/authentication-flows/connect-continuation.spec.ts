@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../helpers/test-server";
+import { u2Screen } from "../helpers/u2-screen";
 import { isConnectLoginSession } from "../../src/helpers/dcr/connect-state";
 import { codeRecipientState } from "../../src/helpers/code-recipient";
 
@@ -14,8 +15,7 @@ import { codeRecipientState } from "../../src/helpers/code-recipient";
  */
 describe("connect flow login continuation", () => {
   it("passwordless completion returns to /u2/connect/start with an auth cookie", async () => {
-    const { universalApp, env } = await getTestServer({ mockEmail: true });
-    const universalClient = testClient(universalApp, env);
+    const { u2App, env } = await getTestServer({ mockEmail: true });
 
     // State after /connect/start bounced a cold user to login and they
     // submitted their email: a connect login session (no redirect_uri, with a
@@ -46,7 +46,11 @@ describe("connect flow login continuation", () => {
       state: codeRecipientState("connect-user@example.com"),
     });
 
-    const response = await universalClient.login["email-otp-challenge"].$post({
+    const response = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state: loginSession.id },
       form: { code: "123456" },
     });

@@ -13,9 +13,6 @@ import type { Bindings } from "../../../src/types";
 
 type TestServer = Awaited<ReturnType<typeof getTestServer>>;
 type OauthClient = ReturnType<typeof testClient<TestServer["oauthApp"]>>;
-type UniversalClient = ReturnType<
-  typeof testClient<TestServer["universalApp"]>
->;
 
 const LAST_USED_COOKIE = "tenantId-last-used-connection";
 
@@ -113,21 +110,25 @@ function getIdentifierInput(components: UiScreen["components"]) {
 }
 
 /**
- * Drive the classic /u password flow to completion and return the final
- * (302-to-callback) response, whose Set-Cookie headers we assert on.
+ * Drive the /u2 password flow (no-JS form posts) to completion and return the
+ * final (302-to-callback) response, whose Set-Cookie headers we assert on.
  */
 async function loginWithPassword(
-  universalClient: UniversalClient,
+  { u2App, env }: Pick<TestServer, "u2App" | "env">,
   state: string,
   password: string,
 ) {
-  const identifierResponse = await universalClient.login.identifier.$post({
+  const identifierResponse = await u2Screen(
+    u2App,
+    env,
+    "login/identifier",
+  ).$post({
     query: { state },
     form: { username: "foo@example.com" },
   });
-  expect(identifierResponse.status).toBe(302);
+  expect(identifierResponse.status).toBe(200);
 
-  return universalClient["enter-password"].$post({
+  return u2Screen(u2App, env, "enter-password").$post({
     query: { state },
     form: { password },
   });
@@ -135,19 +136,14 @@ async function loginWithPassword(
 
 describe("last used connection cookie", () => {
   it("does not write the cookie on successful login when the flag is off (default)", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     await createPasswordUser(env);
 
     const state = await getLoginState(oauthClient);
-    const response = await loginWithPassword(
-      universalClient,
-      state,
-      "password",
-    );
+    const response = await loginWithPassword({ u2App, env }, state, "password");
 
     expect(response.status).toBe(302);
     const cookies = response.headers.getSetCookie?.() || [];
@@ -159,22 +155,17 @@ describe("last used connection cookie", () => {
   });
 
   it("writes the cookie on successful login when the tenant opts in", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     await createPasswordUser(env);
     await env.data.promptSettings.set("tenantId", {
       show_last_used_connection: true,
     });
 
     const state = await getLoginState(oauthClient);
-    const response = await loginWithPassword(
-      universalClient,
-      state,
-      "password",
-    );
+    const response = await loginWithPassword({ u2App, env }, state, "password");
 
     expect(response.status).toBe(302);
 
@@ -195,11 +186,10 @@ describe("last used connection cookie", () => {
   });
 
   it("does not write the cookie on failed login even when the flag is on", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     await createPasswordUser(env);
     await env.data.promptSettings.set("tenantId", {
       show_last_used_connection: true,
@@ -207,7 +197,7 @@ describe("last used connection cookie", () => {
 
     const state = await getLoginState(oauthClient);
     const response = await loginWithPassword(
-      universalClient,
+      { u2App, env },
       state,
       "wrong-password",
     );

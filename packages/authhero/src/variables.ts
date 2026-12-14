@@ -29,17 +29,14 @@ export function getUniversalLoginUrl(
 
 /**
  * Redirect targets on the auth server itself that every client may use
- * without registering them: the /u/info and /u2/info test screens.
+ * without registering them: the /u2/info test screen.
  *
  * These are exact URLs on purpose. A wildcard over the auth server's own host
  * would make every endpoint on it a valid `redirect_uri` for every client,
  * including the ones that redirect onward.
  */
 export function getSelfCallbacks(env: Bindings, customDomain?: string) {
-  return [
-    `${getUniversalLoginUrl(env, customDomain, "u")}info`,
-    `${getUniversalLoginUrl(env, customDomain, "u2")}info`,
-  ];
+  return [`${getUniversalLoginUrl(env, customDomain)}info`];
 }
 
 export function getAuthUrl(env: Bindings, customDomain?: string) {

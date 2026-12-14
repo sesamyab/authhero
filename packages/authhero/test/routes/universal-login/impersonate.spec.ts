@@ -2,17 +2,114 @@ import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
 import { createSessions } from "../../helpers/create-session";
+import { u2Screen } from "../../helpers/u2-screen";
 import { parseJWT } from "../../../src/utils/jwt";
 import {
+  AuthParams,
   LogTypes,
   AuthorizationResponseType,
-  LoginSessionState,
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
 
+type TestServer = Awaited<ReturnType<typeof getTestServer>>;
+type TestEnv = TestServer["env"];
+
+async function createUser(env: TestEnv, id: string, email: string) {
+  await env.data.users.create("tenantId", {
+    user_id: `${USERNAME_PASSWORD_PROVIDER}|${id}`,
+    email,
+    email_verified: true,
+    provider: USERNAME_PASSWORD_PROVIDER,
+    connection: Strategy.USERNAME_PASSWORD,
+    is_social: false,
+  });
+}
+
+async function grantImpersonation(env: TestEnv, userId: string) {
+  await env.data.userPermissions.create("tenantId", userId, {
+    user_id: userId,
+    resource_server_identifier: "https://api.example.com/",
+    permission_name: "users:impersonate",
+  });
+}
+
+/**
+ * Create a login session whose linked session belongs to `userId`, as it is
+ * after the impersonate page hook interrupted the login.
+ */
+async function createLinkedLoginSession(
+  env: TestEnv,
+  userId: string,
+  authParams: Partial<AuthParams> = {},
+) {
+  const loginSession = await env.data.loginSessions.create("tenantId", {
+    expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
+    csrf_token: "csrfToken",
+    authParams: {
+      client_id: "clientId",
+      scope: "openid",
+      redirect_uri: "https://example.com/callback",
+      ...authParams,
+    },
+  });
+
+  const session = await env.data.sessions.create("tenantId", {
+    id: `session-${loginSession.id}`,
+    user_id: userId,
+    login_session_id: loginSession.id,
+    clients: ["clientId"],
+    expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
+    device: {
+      last_ip: "",
+      initial_ip: "",
+      last_user_agent: "",
+      initial_user_agent: "",
+      initial_asn: "",
+      last_asn: "",
+    },
+  });
+
+  await env.data.loginSessions.update("tenantId", loginSession.id, {
+    session_id: session.id,
+  });
+
+  return loginSession;
+}
+
+/** Submit the u2 impersonate form (no-JS form post). */
+function postImpersonate(
+  { u2App, env }: TestServer,
+  state: string,
+  form: Record<string, string>,
+) {
+  return u2Screen(u2App, env, "impersonate").$post({
+    query: { state },
+    form,
+  });
+}
+
+function addImpersonatePageHook(env: TestEnv, hookId: string) {
+  // Page hooks are recognized by the postUserLoginHook function
+  const originalHooksList = env.data.hooks.list;
+  env.data.hooks.list = async (tenant_id: string, query?: any) => {
+    const result = await originalHooksList(tenant_id, query);
+    result.hooks.push({
+      hook_id: hookId,
+      enabled: true,
+      trigger_id: "post-user-login",
+      page_id: "impersonate",
+      permission_required: "users:impersonate",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      synchronous: false,
+    } as any);
+    return result;
+  };
+}
+
 describe("impersonation routes", () => {
-  describe("GET /u/impersonate", () => {
+  describe("impersonate page", () => {
     it("should complete silently without the impersonation page when an existing session is reused", async () => {
       const { oauthApp, env } = await getTestServer();
       const oauthClient = testClient(oauthApp, env);
@@ -91,7 +188,7 @@ describe("impersonation routes", () => {
       // page hooks only run on fresh interactive logins. The flow completes
       // silently and redirects back to the app with a code.
       const authorizeLocation = authorizeResponse.headers.get("location");
-      expect(authorizeLocation).not.toContain("/u/impersonate");
+      expect(authorizeLocation).not.toContain("/u2/impersonate");
 
       const redirectUri = new URL(authorizeLocation!);
       expect(redirectUri.hostname).toBe("example.com");
@@ -100,492 +197,70 @@ describe("impersonation routes", () => {
       expect(redirectUri.searchParams.get("state")).toBe("auth-state");
     });
 
-    it("should render impersonation page when user has session", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
+    it("returns 400 when no session is linked to the login session", async () => {
+      const server = await getTestServer();
+      const { u2App, env } = server;
 
-      // Create user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        email: "user@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to user
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
+      const loginSession = await env.data.loginSessions.create("tenantId", {
+        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
+        csrf_token: "csrfToken",
+        authParams: {
+          client_id: "clientId",
+          username: "user@example.com",
+          scope: "openid",
         },
+      });
+
+      const response = await u2App.request(
+        `/screen/impersonate?state=${encodeURIComponent(loginSession.id)}`,
+        { method: "GET", headers: { Accept: "application/json" } },
+        env,
       );
+      expect(response.status).toBe(400);
 
-      // Create login session and session using helper
-      const { loginSession, session } = await createSessions(env.data);
-
-      // Update the session to use our test user
-      await env.data.sessions.update("tenantId", session.id, {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
+      const postResponse = await postImpersonate(server, loginSession.id, {
+        continue: "true",
       });
+      expect(postResponse.status).toBe(400);
+    });
 
-      const response = await universalClient.impersonate.$get({
-        query: { state: loginSession.id },
-      });
+    it("denies access when the user lacks the impersonation permission", async () => {
+      const server = await getTestServer();
+      const { u2App, env } = server;
+      const userId = `${USERNAME_PASSWORD_PROVIDER}|user123`;
+      await createUser(env, "user123", "user@example.com");
+      const loginSession = await createLinkedLoginSession(env, userId);
 
+      const response = await u2App.request(
+        `/screen/impersonate?state=${encodeURIComponent(loginSession.id)}`,
+        { method: "GET", headers: { Accept: "application/json" } },
+        env,
+      );
       expect(response.status).toBe(200);
-      const html = await response.text();
-      expect(html).toContain("user@example.com");
+      const body = await response.json();
+      expect(body.screen.title).toBe("Access Denied");
+      expect(body.screen.components).toEqual([]);
     });
 
-    it("should throw error when no session is linked", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
+    it("denies the switch when the user lacks the impersonation permission", async () => {
+      const server = await getTestServer();
+      const { env } = server;
+      const userId = `${USERNAME_PASSWORD_PROVIDER}|user123`;
+      await createUser(env, "user123", "user@example.com");
+      await createUser(env, "target123", "target@example.com");
+      const loginSession = await createLinkedLoginSession(env, userId);
 
-      // Create login session without session_id
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "user@example.com",
-          scope: "openid",
-        },
-      });
-
-      const response = await universalClient.impersonate.$get({
-        query: { state: loginSession.id },
-      });
-
-      expect(response.status).toBe(400);
-    });
-
-    it("should deny access when user lacks impersonation permission", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create user without permission
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        email: "user@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "user@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.$get({
-        query: { state: loginSession.id },
+      const response = await postImpersonate(server, loginSession.id, {
+        impersonate: "true",
+        user_id: `${USERNAME_PASSWORD_PROVIDER}|target123`,
       });
 
       expect(response.status).toBe(403);
-      const html = await response.text();
-      expect(html).toContain("Access Denied");
-    });
-  });
-
-  describe("POST /u/impersonate/continue", () => {
-    it("should redirect to continue authentication flow", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        email: "user@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to user
-      await env.data.userPermissions.create(
+      const session = await env.data.sessions.get(
         "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
+        loginSession.session_id ?? `session-${loginSession.id}`,
       );
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "user@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.continue.$post({
-        query: { state: loginSession.id },
-      });
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toBeTruthy();
-    });
-
-    it("should transition login session from awaiting_hook to completed", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create user with impersonation permission
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user-hook`,
-        email: "user-hook@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|user-hook`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|user-hook`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create login session in AWAITING_HOOK state
-      // (simulating state after onExecutePostLogin redirected to impersonate)
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        state: LoginSessionState.AWAITING_HOOK,
-        authParams: {
-          client_id: "clientId",
-          username: "user-hook@example.com",
-          scope: "openid",
-          redirect_uri: "https://example.com/callback",
-          response_type: AuthorizationResponseType.CODE,
-        },
-      });
-
-      // Create a session
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session-hook",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user-hook`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.continue.$post({
-        query: { state: loginSession.id },
-      });
-
-      // Should redirect with auth code
-      expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toContain("https://example.com/callback");
-      expect(location).toContain("code=");
-
-      // Verify the login session state transitioned to completed
-      const loginSessionAfter = await env.data.loginSessions.get(
-        "tenantId",
-        loginSession.id,
-      );
-      expect(loginSessionAfter?.state).toBe(LoginSessionState.COMPLETED);
-    });
-  });
-
-  describe("POST /u/impersonate/switch", () => {
-    it("should allow impersonation when user has permission", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create admin user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        email: "admin@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create target user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target123`,
-        email: "target@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to admin
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "admin@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target123` },
-      });
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toBeTruthy();
-    });
-
-    it("should deny impersonation when user lacks permission", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create user without permission
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        email: "user@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create target user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target123`,
-        email: "target@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "user@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session for user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|user123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target123` },
-      });
-
-      expect(response.status).toBe(403);
-      const html = await response.text();
-      expect(html).toContain("Access Denied");
-    });
-
-    it("should return error when target user does not exist", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create admin user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        email: "admin@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to admin
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "admin@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|nonexistent` },
-      });
-
-      expect(response.status).toBe(400);
-      const html = await response.text();
-      expect(html).toContain("not found");
+      expect(session?.user_id).toBe(userId);
     });
   });
 
@@ -697,7 +372,7 @@ describe("impersonation routes", () => {
       });
       expect(resumeResponse.status).toBe(302);
       const resumeLocation = resumeResponse.headers.get("location");
-      expect(resumeLocation).toContain("/u/impersonate");
+      expect(resumeLocation).toContain("/u2/impersonate");
       expect(resumeLocation).toContain(`state=${loginSession.id}`);
     });
 
@@ -792,7 +467,7 @@ describe("impersonation routes", () => {
       expect(resumeLocation).toContain("code=");
       expect(resumeLocation).toContain("state=auth-state");
       // Should NOT redirect to impersonation page
-      expect(resumeLocation).not.toContain("/u/impersonate");
+      expect(resumeLocation).not.toContain("/u2/impersonate");
     });
 
     it("should work with linked social accounts and check permissions on primary user", async () => {
@@ -904,489 +579,163 @@ describe("impersonation routes", () => {
       });
       expect(resumeResponse.status).toBe(302);
       const resumeLocation = resumeResponse.headers.get("location");
-      expect(resumeLocation).toContain("/u/impersonate");
+      expect(resumeLocation).toContain("/u2/impersonate");
       expect(resumeLocation).toContain(`state=${loginSession.id}`);
     });
   });
 
   describe("Impersonation token claims and logging", () => {
-    it("should include act claim with impersonating user in access token according to RFC 8693", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create admin user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        email: "admin@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create target user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target123`,
-        email: "target@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to admin
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
+    async function setupSwitch(
+      server: TestServer,
+      suffix: string,
+      authParams: Partial<AuthParams> = {},
+    ) {
+      const { env } = server;
+      const adminId = `${USERNAME_PASSWORD_PROVIDER}|admin-${suffix}`;
+      const targetId = `${USERNAME_PASSWORD_PROVIDER}|target-${suffix}`;
+      await createUser(env, `admin-${suffix}`, `admin-${suffix}@example.com`);
+      await createUser(env, `target-${suffix}`, `target-${suffix}@example.com`);
+      await grantImpersonation(env, adminId);
+      const loginSession = await createLinkedLoginSession(
+        env,
+        adminId,
+        authParams,
       );
+      return { adminId, targetId, state: loginSession.id };
+    }
 
-      // Create login session with audience to get access token
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "admin@example.com",
-          scope: "openid profile email",
-          audience: "https://api.example.com/",
-          redirect_uri: "https://example.com/callback",
-          response_type: AuthorizationResponseType.TOKEN_ID_TOKEN,
-        },
+    it("should include act claim with impersonating user in access token according to RFC 8693", async () => {
+      const server = await getTestServer();
+      const { adminId, targetId, state } = await setupSwitch(server, "act", {
+        scope: "openid profile email",
+        audience: "https://api.example.com/",
+        response_type: AuthorizationResponseType.TOKEN_ID_TOKEN,
       });
 
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session123",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      // Perform impersonation
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target123` },
+      const response = await postImpersonate(server, state, {
+        impersonate: "true",
+        user_id: targetId,
       });
 
       expect(response.status).toBe(302);
       const location = response.headers.get("location");
       expect(location).toBeTruthy();
 
-      // Extract the access token from the URL fragment (impersonation uses implicit flow)
       const redirectUrl = new URL(location!);
       const accessTokenValue = new URLSearchParams(
         redirectUrl.hash.substring(1),
       ).get("access_token");
       expect(accessTokenValue).toBeTruthy();
 
-      // Parse the access token and verify act claim
-      const accessToken = parseJWT(accessTokenValue!);
-      expect(accessToken).toBeTruthy();
-      const payload = accessToken?.payload as any;
-
-      // Verify the token is for the target user
-      expect(payload.sub).toBe(`${USERNAME_PASSWORD_PROVIDER}|target123`);
-
-      // Verify the act claim is present with the admin user (RFC 8693)
-      expect(payload.act).toBeDefined();
-      expect(payload.act).toEqual({
-        sub: `${USERNAME_PASSWORD_PROVIDER}|admin123`,
-      });
+      const payload = parseJWT(accessTokenValue!)?.payload as any;
+      expect(payload.sub).toBe(targetId);
+      expect(payload.act).toEqual({ sub: adminId });
     });
 
-    it("should create impersonation log with SUCCESS_LOGIN type and impersonating user in description", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
+    it("should log the impersonation with both users in the description", async () => {
+      const server = await getTestServer();
+      const { env } = server;
+      const { targetId, state } = await setupSwitch(server, "log");
 
-      // Create admin user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin456`,
-        email: "admin456@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
+      const response = await postImpersonate(server, state, {
+        impersonate: "true",
+        user_id: targetId,
       });
-
-      // Create target user
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target456`,
-        email: "target456@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Assign impersonation permission to admin
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin456`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin456`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create login session
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          username: "admin456@example.com",
-          scope: "openid",
-          redirect_uri: "http://localhost:3000/callback",
-        },
-      });
-
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session456",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin456`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      // Perform impersonation
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target456` },
-      });
-
       expect(response.status).toBe(302);
 
-      // Check the logs
       const { logs } = await env.data.logs.list("tenantId", {
         page: 0,
         per_page: 100,
         include_totals: false,
       });
 
-      // Find the impersonation log (should be a SUCCESS_LOGIN with impersonation in description)
       const impersonationLog = logs.find(
-        (log) =>
-          log.type === LogTypes.SUCCESS_LOGIN &&
-          log.description?.includes("impersonated by"),
+        (log) => log.type === LogTypes.SUCCESS_IMPERSONATION,
       );
 
       expect(impersonationLog).toBeDefined();
-      expect(impersonationLog?.type).toBe(LogTypes.SUCCESS_LOGIN);
-
-      // Verify the log shows the target user
-      expect(impersonationLog?.user_id).toBe(
-        `${USERNAME_PASSWORD_PROVIDER}|target456`,
-      );
-
-      // Verify the log description mentions both users
-      expect(impersonationLog?.description).toContain("target456@example.com");
-      expect(impersonationLog?.description).toContain("impersonated by");
-      expect(impersonationLog?.description).toContain("admin456@example.com");
+      expect(impersonationLog?.user_id).toBe(targetId);
+      expect(impersonationLog?.description).toContain("admin-log@example.com");
+      expect(impersonationLog?.description).toContain("target-log@example.com");
     });
 
     it("should respect the original response_type from authorize request (authorization code flow)", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create admin user with impersonation permission
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-code-flow`,
-        email: "admin-code@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
+      const server = await getTestServer();
+      const { targetId, state } = await setupSwitch(server, "code-flow", {
+        scope: "openid profile email",
+        response_type: AuthorizationResponseType.CODE,
+        state: "original-state",
       });
 
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin-code-flow`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-code-flow`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create target user to impersonate
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target-code-flow`,
-        email: "target-code@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create login session with CODE response_type (authorization code flow)
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
-          scope: "openid profile email",
-          redirect_uri: "https://example.com/callback",
-          response_type: AuthorizationResponseType.CODE, // Authorization code flow
-          state: "original-state",
-        },
-      });
-
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session-code-flow",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-code-flow`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      // Perform impersonation
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target-code-flow` },
+      const response = await postImpersonate(server, state, {
+        impersonate: "true",
+        user_id: targetId,
       });
 
       expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toBeTruthy();
+      const redirectUrl = new URL(response.headers.get("location")!);
 
-      const redirectUrl = new URL(location!);
-
-      // IMPORTANT: Should redirect with authorization code, NOT tokens in fragment
-      // The original request used response_type=code, so impersonation should respect that
+      // The original request used response_type=code, so impersonation
+      // returns a code and no tokens in the fragment.
       expect(redirectUrl.searchParams.get("code")).toBeTruthy();
       expect(redirectUrl.searchParams.get("state")).toBe("original-state");
-
-      // Should NOT have tokens in the URL fragment (that's implicit flow)
       expect(redirectUrl.hash).toBe("");
-
-      // Verify no access_token in query or fragment
       expect(redirectUrl.searchParams.get("access_token")).toBeNull();
-      expect(redirectUrl.hash).not.toContain("access_token");
     });
 
     it("should respect the original response_type from authorize request (implicit flow)", async () => {
-      const { universalApp, env } = await getTestServer();
-      const universalClient = testClient(universalApp, env);
-
-      // Create admin user with impersonation permission
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-implicit-flow`,
-        email: "admin-implicit@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin-implicit-flow`,
+      const server = await getTestServer();
+      const { adminId, targetId, state } = await setupSwitch(
+        server,
+        "implicit-flow",
         {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-implicit-flow`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create target user to impersonate
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target-implicit-flow`,
-        email: "target-implicit@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Create login session with TOKEN_ID_TOKEN response_type (implicit flow)
-      const loginSession = await env.data.loginSessions.create("tenantId", {
-        expires_at: new Date(Date.now() + 1000 * 60 * 5).toISOString(),
-        csrf_token: "csrfToken",
-        authParams: {
-          client_id: "clientId",
           scope: "openid profile email",
-          redirect_uri: "https://example.com/callback",
-          response_type: AuthorizationResponseType.TOKEN_ID_TOKEN, // Implicit flow
+          response_type: AuthorizationResponseType.TOKEN_ID_TOKEN,
           state: "original-state-implicit",
           audience: "https://example.com",
         },
-      });
+      );
 
-      // Create a session for admin user
-      const session = await env.data.sessions.create("tenantId", {
-        id: "session-implicit-flow",
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-implicit-flow`,
-        login_session_id: loginSession.id,
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 1000 * 60 * 60).toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      // Link session to login session
-      await env.data.loginSessions.update("tenantId", loginSession.id, {
-        session_id: session.id,
-      });
-
-      // Perform impersonation
-      const response = await universalClient.impersonate.switch.$post({
-        query: { state: loginSession.id },
-        form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target-implicit-flow` },
+      const response = await postImpersonate(server, state, {
+        impersonate: "true",
+        user_id: targetId,
       });
 
       expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toBeTruthy();
+      const redirectUrl = new URL(response.headers.get("location")!);
 
-      const redirectUrl = new URL(location!);
-
-      // Should have tokens in the URL fragment (implicit flow)
       expect(redirectUrl.hash).toContain("access_token");
-
-      // In implicit flow, state is in the fragment, not search params
       const fragmentParams = new URLSearchParams(redirectUrl.hash.substring(1));
       expect(fragmentParams.get("state")).toBe("original-state-implicit");
-
-      // Should NOT have an authorization code
       expect(redirectUrl.searchParams.get("code")).toBeNull();
 
-      // Parse the access token and verify act claim is still present
-      const accessTokenValue = fragmentParams.get("access_token");
-      expect(accessTokenValue).toBeTruthy();
-
-      const accessToken = parseJWT(accessTokenValue!);
-      const payload = accessToken?.payload as any;
-
-      // Verify the token is for the target user with act claim
-      expect(payload.sub).toBe(
-        `${USERNAME_PASSWORD_PROVIDER}|target-implicit-flow`,
-      );
-      expect(payload.act).toEqual({
-        sub: `${USERNAME_PASSWORD_PROVIDER}|admin-implicit-flow`,
-      });
+      const payload = parseJWT(fragmentParams.get("access_token")!)
+        ?.payload as any;
+      expect(payload.sub).toBe(targetId);
+      expect(payload.act).toEqual({ sub: adminId });
     });
   });
 
   describe("Password login with impersonation", () => {
     it("should allow impersonation after password login", async () => {
-      const { universalApp, oauthApp, env } = await getTestServer({
-        mockEmail: true,
-      });
-      const universalClient = testClient(universalApp, env);
+      const server = await getTestServer({ mockEmail: true });
+      const { u2App, oauthApp, env } = server;
       const oauthClient = testClient(oauthApp, env);
 
-      // Create admin user with impersonation permission
+      const adminId = `${USERNAME_PASSWORD_PROVIDER}|admin-pwd`;
+      const targetId = `${USERNAME_PASSWORD_PROVIDER}|target-pwd`;
+      await createUser(env, "admin-pwd", "admin-pwd@example.com");
       const bcryptjs = (await import("bcryptjs")).default;
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-pwd`,
-        email: "admin-pwd@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Add password for admin
       await env.data.passwords.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-pwd`,
+        user_id: adminId,
         password: await bcryptjs.hash("adminpassword123", 10),
         algorithm: "bcrypt",
         is_current: true,
       });
+      await grantImpersonation(env, adminId);
+      await createUser(env, "target-pwd", "target-pwd@example.com");
+      addImpersonatePageHook(env, "hook_impersonate_pwd");
 
-      // Assign impersonation permission to admin
-      await env.data.userPermissions.create(
-        "tenantId",
-        `${USERNAME_PASSWORD_PROVIDER}|admin-pwd`,
-        {
-          user_id: `${USERNAME_PASSWORD_PROVIDER}|admin-pwd`,
-          resource_server_identifier: "https://api.example.com/",
-          permission_name: "users:impersonate",
-        },
-      );
-
-      // Create target user to impersonate
-      await env.data.users.create("tenantId", {
-        user_id: `${USERNAME_PASSWORD_PROVIDER}|target-pwd`,
-        email: "target-pwd@example.com",
-        email_verified: true,
-        provider: USERNAME_PASSWORD_PROVIDER,
-        connection: Strategy.USERNAME_PASSWORD,
-        is_social: false,
-      });
-
-      // Mock the hooks.list to return impersonation page hook
-      const originalHooksList = env.data.hooks.list;
-      env.data.hooks.list = async (tenant_id: string, query?: any) => {
-        const result = await originalHooksList(tenant_id, query);
-        result.hooks.push({
-          hook_id: "hook_impersonate_pwd",
-          enabled: true,
-          trigger_id: "post-user-login",
-          page_id: "impersonate",
-          permission_required: "users:impersonate",
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          synchronous: false,
-        } as any);
-        return result;
-      };
-
-      // Step 1: Start OAuth authorization flow
       const authorizeResponse = await oauthClient.authorize.$get({
         query: {
           client_id: "clientId",
@@ -1399,70 +748,59 @@ describe("impersonation routes", () => {
       });
 
       expect(authorizeResponse.status).toBe(302);
-      const authorizeLocation = authorizeResponse.headers.get("location");
-      const authorizeUrl = new URL(`https://example.com${authorizeLocation}`);
-      const state = authorizeUrl.searchParams.get("state");
+      const authorizeUrl = new URL(
+        `https://example.com${authorizeResponse.headers.get("location")}`,
+      );
+      const state = authorizeUrl.searchParams.get("state")!;
       expect(state).toBeTruthy();
 
-      // Step 2: Enter email on identifier page
-      const identifierPostResponse =
-        await universalClient.login.identifier.$post({
-          query: { state: state! },
-          form: { username: "admin-pwd@example.com" },
-        });
+      const identifierResponse = await u2Screen(
+        u2App,
+        env,
+        "login/identifier",
+      ).$post({
+        query: { state },
+        form: { username: "admin-pwd@example.com" },
+      });
+      // Without a Referer the no-JS post renders the next screen in place.
+      expect(identifierResponse.status).toBe(200);
 
-      if (identifierPostResponse.status !== 302) {
-        const errorBody = await identifierPostResponse.text();
-        console.error("Identifier POST error:", errorBody);
-      }
-      expect(identifierPostResponse.status).toBe(302);
-
-      // Step 3: Enter password on enter-password page
-      const enterPasswordPostResponse = await universalClient[
-        "enter-password"
-      ].$post({
-        query: { state: state! },
+      const passwordResponse = await u2Screen(
+        u2App,
+        env,
+        "enter-password",
+      ).$post({
+        query: { state },
         form: { password: "adminpassword123" },
       });
-      expect(enterPasswordPostResponse.status).toBe(302);
+      expect(passwordResponse.status).toBe(302);
 
-      const enterPasswordLocation =
-        enterPasswordPostResponse.headers.get("location");
-
-      // After entering password, the postLogin hook redirects straight to
-      // the impersonation page.
-      expect(enterPasswordLocation).toBeTruthy();
-      expect(enterPasswordLocation).toContain("/u/impersonate");
-
-      const impersonateUrl = new URL(
-        `https://example.com${enterPasswordLocation}`,
-      );
-      const impersonateState = impersonateUrl.searchParams.get("state");
+      // After entering the password, the post-login page hook redirects
+      // straight to the impersonation page.
+      const passwordLocation = passwordResponse.headers.get("location");
+      expect(passwordLocation).toContain("/u2/impersonate");
+      const impersonateState = new URL(
+        `https://example.com${passwordLocation}`,
+      ).searchParams.get("state")!;
       expect(impersonateState).toBeTruthy();
 
-      // Step 5: Verify impersonation page renders with session linked
-      const impersonateGetResponse = await universalClient.impersonate.$get({
-        query: { state: impersonateState! },
+      const screenResponse = await u2App.request(
+        `/screen/impersonate?state=${encodeURIComponent(impersonateState)}`,
+        { method: "GET", headers: { Accept: "application/json" } },
+        env,
+      );
+      expect(screenResponse.status).toBe(200);
+      expect(JSON.stringify(await screenResponse.json())).toContain(
+        "admin-pwd@example.com",
+      );
+
+      const switchResponse = await postImpersonate(server, impersonateState, {
+        impersonate: "true",
+        user_id: targetId,
       });
 
-      expect(impersonateGetResponse.status).toBe(200);
-      const impersonateHtml = await impersonateGetResponse.text();
-      expect(impersonateHtml).toContain("admin-pwd@example.com");
-
-      // Step 6: Perform the impersonation switch
-      const impersonatePostResponse =
-        await universalClient.impersonate.switch.$post({
-          query: { state: impersonateState! },
-          form: { user_id: `${USERNAME_PASSWORD_PROVIDER}|target-pwd` },
-        });
-
-      expect(impersonatePostResponse.status).toBe(302);
-      const impersonatePostLocation =
-        impersonatePostResponse.headers.get("location");
-      expect(impersonatePostLocation).toBeTruthy();
-
-      // Verify the final redirect is to the client callback
-      const finalRedirectUrl = new URL(impersonatePostLocation!);
+      expect(switchResponse.status).toBe(302);
+      const finalRedirectUrl = new URL(switchResponse.headers.get("location")!);
       expect(finalRedirectUrl.searchParams.get("code")).toBeTruthy();
     });
   });

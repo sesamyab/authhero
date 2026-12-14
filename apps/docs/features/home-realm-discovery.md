@@ -19,7 +19,7 @@ user                       AuthHero login page                    Acme IdP
 
 ## How it works
 
-HRD runs when the user submits the identifier screen, on both the classic login (`/u/login/identifier`) and the screen-based login (`/u2/login/identifier`):
+HRD runs when the user submits the identifier screen (`/u2/login/identifier`):
 
 1. If the identifier is an email address, AuthHero takes the domain after the last `@`. Leading and trailing whitespace is removed and case is ignored.
 2. It goes through the connections enabled on the application and keeps those whose `options.domain_aliases` contains that domain. The comparison is case-insensitive.
@@ -149,7 +149,7 @@ Content-Type: application/json
 |                              | Auth0                                           | AuthHero                                                                                  |
 | ---------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Configuration field          | `options.domain_aliases`                        | `options.domain_aliases`                                                                  |
-| Where it runs                | Identifier-first Universal Login                | Identifier screen on `/u` and `/u2`                                                       |
+| Where it runs                | Identifier-first Universal Login                | Identifier screen on `/u2`                                                                |
 | Eligible connections         | Enterprise connections, including SAML and ADFS | Redirect-based enterprise (including SAML) **and social** connections; ADFS not supported |
 | `login_hint` sent to the IdP | Yes                                             | Yes, for `oidc`, `okta`, `oauth2`, `google-oauth2`, `waad` and `windowslive`              |
 | Hidden from the button row   | Yes, unless shown as a button                   | Yes, unless `show_as_button: true`                                                        |

@@ -39,7 +39,6 @@ for (const client_id of ["device-client", "other-device-client"]) {
       "refresh_token",
     ],
     client_metadata: {
-      universal_login_version: "2",
       email_validation: "disabled",
     },
   });

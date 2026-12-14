@@ -145,8 +145,6 @@ describe("settings", () => {
     expect(updateResponse.status).toBe(200);
     const updated = await updateResponse.json();
     expect(updated.flags).toEqual({
-      // The test-server fixture pins the tenant to the classic login.
-      universal_login_version: "1",
       enable_client_connections: true,
       enable_pipeline2: false,
       enable_dynamic_client_registration: true,
@@ -336,8 +334,6 @@ describe("settings", () => {
     expect(updated.default_audience).toBe("https://example.com");
     expect(updated.default_organization).toBe("org_123");
     expect(updated.flags).toEqual({
-      // The test-server fixture pins the tenant to the classic login.
-      universal_login_version: "1",
       enable_client_connections: true,
       enable_pipeline2: true,
       enable_dynamic_client_registration: false,

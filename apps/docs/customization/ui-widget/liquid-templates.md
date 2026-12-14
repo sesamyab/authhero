@@ -230,7 +230,7 @@ Delete its tag. Just the widget, nothing else, is a valid template:
 
 ### Page container and `page_layout`
 
-The body fragment is rendered inside a centred `.ah-page` column — at most 1295px wide (`--ah-page-max-width`) plus a margin on either side that shrinks with the window (`--ah-page-margin`, 16–40px), the same box the classic `/u` login uses. The theme's `page_background.page_layout` (`left` / `center` / `right`) aligns the card inside that column, and the bars' content lines up with the same edges. No breakpoint moves the card while the window is resized: it slides with the column to the minimum margin, then the card itself narrows.
+The body fragment is rendered inside a centred `.ah-page` column — at most 1295px wide (`--ah-page-max-width`) plus a margin on either side that shrinks with the window (`--ah-page-margin`, 16–40px). The theme's `page_background.page_layout` (`left` / `center` / `right`) aligns the card inside that column, and the bars' content lines up with the same edges. No breakpoint moves the card while the window is resized: it slides with the column to the minimum margin, then the card itself narrows.
 
 Because the fragment is no longer a direct child of `<body>`, selectors like `body > .my-wrapper` need to become `.ah-page > .my-wrapper`. Full-document templates own `<body>` and are not wrapped; add `<div class="ah-page">…</div>` around your content to opt in to the same layout.
 

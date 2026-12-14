@@ -29,21 +29,21 @@ The page contains one web component, the AuthHero widget. The widget holds no lo
 
 All the decisions stay on the server. Whether to ask for a password or send a code, whether MFA is due, whether this user must accept new terms first: none of that logic is in the browser. So a flow can change without shipping new front-end code, and it cannot be tampered with from the browser's developer tools.
 
-There is also an older set of pages under `/u/`, rendered entirely on the server. They still work, and deployments that started on them can stay until they are ready. New tenants get `/u2`, and new features land there only.
+There used to be an older set of pages under `/u/`, rendered entirely on the server. They were removed in 1.0, so every tenant now logs in through `/u2`.
 
 ## The screens
 
 It is a longer list than most people expect. One login system has to cover every situation a user can be in:
 
-| Group | Screens |
-| --- | --- |
-| Signing in | Identifier, password, email code, SMS code, magic link sent, passkey |
-| Joining | Sign-up, verify email, accept invitation |
-| Recovering | Request a reset, enter the reset code, choose a new password |
+| Group         | Screens                                                                       |
+| ------------- | ----------------------------------------------------------------------------- |
+| Signing in    | Identifier, password, email code, SMS code, magic link sent, passkey          |
+| Joining       | Sign-up, verify email, accept invitation                                      |
+| Recovering    | Request a reset, enter the reset code, choose a new password                  |
 | Second factor | Choose a method, enroll or challenge for authenticator app, phone and passkey |
-| Permission | Consent to what an application is asking for |
-| Devices | Enter and confirm the code shown on a TV or kitchen display |
-| Account | Profile, security, linked accounts, passkeys, delete account |
+| Permission    | Consent to what an application is asking for                                  |
+| Devices       | Enter and confirm the code shown on a TV or kitchen display                   |
+| Account       | Profile, security, linked accounts, passkeys, delete account                  |
 
 A tenant can show the email and password fields on one screen, or ask for the email first and decide what to show next. Asking first is what makes home realm discovery from chapter 6 possible. The page can also put a small "Last used" badge on the button a returning visitor chose last time, which quietly solves "did I sign up with Google or with a password?"
 
@@ -57,7 +57,7 @@ Customization comes in layers, from a two-minute job to full control.
 
 **CSS.** The widget exposes CSS custom properties and named parts, so a stylesheet can reach individual elements.
 
-**Page templates.** The area *around* the login card is a template of your own, written in Liquid. You place ready-made pieces such as the logo, a dark-mode toggle, a language picker and legal links, and add your own markup between them. AuthHero keeps hold of the outer page shell, so the page stays accessible and responsive whatever you put in the template.
+**Page templates.** The area _around_ the login card is a template of your own, written in Liquid. You place ready-made pieces such as the logo, a dark-mode toggle, a language picker and legal links, and add your own markup between them. AuthHero keeps hold of the outer page shell, so the page stays accessible and responsive whatever you put in the template.
 
 **Text.** The wording on a screen can be overridden per tenant.
 
@@ -69,7 +69,7 @@ The login screens ship in eight languages: English, Swedish, Norwegian, Danish, 
 
 Some products want login in a modal, without the user leaving the page. AuthHero's **embedded login** loads the same `/u2` screens in an `<iframe>`. The frame reports its height so the modal can resize, and posts the result back to your page when the user is done.
 
-This keeps the main benefit of hosting. The form runs on the auth domain *inside* the frame, so scripts on your page still cannot read the password. The pages may only be framed by origins you have listed on the application, and every other site is refused.
+This keeps the main benefit of hosting. The form runs on the auth domain _inside_ the frame, so scripts on your page still cannot read the password. The pages may only be framed by origins you have listed on the application, and every other site is refused.
 
 ## Asking for one more thing
 

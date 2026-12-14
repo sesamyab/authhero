@@ -389,16 +389,16 @@ describe("password reset request ownership", () => {
   }
 
   it.each([
-    { transport: "u2", failure: "throw" },
-    { transport: "legacy", failure: "throw" },
-    { transport: "u2", failure: "false" },
-    { transport: "legacy", failure: "false" },
+    { transport: "code", failure: "throw" },
+    { transport: "link", failure: "throw" },
+    { transport: "code", failure: "false" },
+    { transport: "link", failure: "false" },
   ])(
     "reports a successful $transport reset when completion persistence returns $failure",
     async ({ transport, failure }) => {
       const ctx = await setup();
       let code: string;
-      if (transport === "u2") {
+      if (transport === "code") {
         code = await requestCode(ctx);
       } else {
         await ctx.env.data.connections.update(
@@ -444,23 +444,13 @@ describe("password reset request ownership", () => {
         );
       }
       const response =
-        transport === "u2"
+        transport === "code"
           ? await submitCode(ctx, code)
-          : await ctx.universalApp.request(
-              `/reset-password?${new URLSearchParams({ state: ctx.state, code })}`,
-              {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: new URLSearchParams({
-                  password: NEW_PASSWORD,
-                  "re-enter-password": NEW_PASSWORD,
-                }),
-              },
-              ctx.env,
-            );
-      expect(response.status).toBe(transport === "u2" ? 302 : 200);
+          : await u2Screen(ctx.u2App, ctx.env, "reset-password").$post({
+              query: { state: ctx.state, code },
+              form: { password: NEW_PASSWORD, confirm_password: NEW_PASSWORD },
+            });
+      expect(response.status).toBe(302);
       expect(
         await bcryptjs.compare(
           NEW_PASSWORD,

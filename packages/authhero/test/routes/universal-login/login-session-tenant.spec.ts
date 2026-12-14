@@ -70,29 +70,6 @@ describe("login session from another tenant than the request", () => {
     return { ...server, sessionId: session.id };
   }
 
-  it("u/ screens treat it as a missing login session", async () => {
-    const { universalApp, env, sessionId } = await setup();
-
-    const onA = await universalApp.request(
-      `/login/identifier?state=${sessionId}`,
-      { headers: { "tenant-id": "tenantId" } },
-      env,
-    );
-    const body = await onA.text();
-    expect(onA.status, body).toBe(400);
-    // The same error page a missing login session gets.
-    expect(body).toContain("<title>Error - 400</title>");
-    expect(body).not.toContain("Tenant B Phish");
-
-    // Control: the same session renders on its own tenant.
-    const onB = await universalApp.request(
-      `/login/identifier?state=${sessionId}`,
-      { headers: { "tenant-id": "tenantB" } },
-      env,
-    );
-    expect(onB.status, await onB.text()).toBe(200);
-  });
-
   it("u2 screens treat it as a missing login session", async () => {
     const { u2App, env, sessionId } = await setup();
 

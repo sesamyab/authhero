@@ -1,7 +1,7 @@
 /**
  * Signup screen - for new user registration
  *
- * Corresponds to: /u/signup
+ * Corresponds to: /u2/signup
  */
 
 import type {
@@ -626,7 +626,7 @@ export async function signupScreen(
  */
 /**
  * The code from a pre-signup verification email
- * (`sendSignupValidateEmailAddress`, sent by /u/pre-signup), when it proves
+ * (sent by the removed /u/pre-signup page), when it proves
  * the address being signed up: minted for this login session, sent to the
  * submitted email, unexpired and unused. Any other code is ignored and the signup
  * continues unverified. The caller consumes it once the user exists, so a
@@ -829,7 +829,7 @@ export const signupScreenDefinition: ScreenDefinition = {
         };
       }
 
-      // A pre-signup verification link (/u pre-signup email) proves the
+      // A pre-signup verification link (from a /u pre-signup email sent before /u was removed) proves the
       // address before the account exists; only checked here, before the
       // session's username is replaced by the submitted email.
       const preSignupCode = await findPreSignupCode(

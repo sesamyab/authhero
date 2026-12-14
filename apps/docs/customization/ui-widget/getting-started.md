@@ -28,7 +28,11 @@ For server-rendered hosted login pages:
     <script type="module" src="/widget/authhero-widget.esm.js"></script>
   </head>
   <body>
-    <authhero-widget api-url="/u/flow/login/screen" auto-submit="true">
+    <authhero-widget
+      api-url="/u2/screen/{screenId}"
+      screen-id="identifier"
+      auto-submit="true"
+    >
     </authhero-widget>
 
     <script>
@@ -37,6 +41,7 @@ For server-rendered hosted login pages:
       const state = params.get("state");
 
       const widget = document.querySelector("authhero-widget");
+      widget.state = state;
 
       // Widget auto-fetches screen and handles submissions
       widget.addEventListener("flowComplete", (e) => {
@@ -66,8 +71,9 @@ const params = new URLSearchParams(window.location.search);
 const loginTicket = params.get("state");
 
 // Fetch initial screen
-const response = await fetch(`/u/flow/screen?form=login&state=${loginTicket}`);
+const response = await fetch(`/u2/screen/identifier?state=${loginTicket}`);
 const { screen, branding } = await response.json();
+let screenAction = screen.action; // e.g. /u2/screen/identifier?state=...
 
 widget.screen = JSON.stringify(screen);
 widget.branding = JSON.stringify(branding);
@@ -76,20 +82,18 @@ widget.branding = JSON.stringify(branding);
 widget.addEventListener("formSubmit", async (e) => {
   const { data } = e.detail;
 
-  const response = await fetch(
-    `/u/flow/screen?form=login&state=${loginTicket}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data }),
-    },
-  );
+  const response = await fetch(screenAction, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data }),
+  });
 
   const result = await response.json();
 
   if (result.redirect) {
     window.location.href = result.redirect;
   } else {
+    screenAction = result.screen.action;
     widget.screen = JSON.stringify(result.screen);
   }
 });

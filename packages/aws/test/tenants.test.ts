@@ -12,12 +12,12 @@ describe("tenants", () => {
     await data.tenants.create({
       id: "flagged",
       friendly_name: "Flagged",
-      flags: { universal_login_version: "2", enable_sso: true },
+      flags: { restrict_undefined_scopes: true, enable_sso: true },
     });
 
     const fetched = await data.tenants.get("flagged");
     expect(fetched?.flags).toEqual({
-      universal_login_version: "2",
+      restrict_undefined_scopes: true,
       enable_sso: true,
     });
   });

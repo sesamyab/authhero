@@ -4,6 +4,7 @@ import { testClient } from "hono/testing";
 import { nanoid } from "nanoid";
 import { getTestServer, TestServer } from "../../helpers/test-server";
 import { getAdminToken } from "../../helpers/token";
+import { u2Screen } from "../../helpers/u2-screen";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
 
 // End-to-end profile-completion flow on universal login v2 (/u2):
@@ -174,17 +175,9 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
       mockEmail: true,
       testTenantLanguage: "en",
     });
-    const { universalApp, u2App, oauthApp, getSentEmails, env } = testServer;
+    const { u2App, oauthApp, getSentEmails, env } = testServer;
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const token = await getAdminToken();
-
-    // Use universal login v2 so the form hook redirects to /u2
-    await env.data.clients.update("tenantId", "clientId", {
-      client_metadata: {
-        universal_login_version: "2",
-      },
-    });
 
     const form = await setupProfileCompletionForm(testServer, token);
 
@@ -209,14 +202,16 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
     if (!state) throw new Error("No state found");
 
     // Login with email code flow
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "profile-completion@example.com" },
     });
     const { code } = getSentEmails()[0].data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -336,15 +331,17 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
     const state2 = universalUrl2.searchParams.get("state");
     if (!state2) throw new Error("No state found");
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state: state2 },
       form: { username: "profile-completion@example.com" },
     });
     const sentEmails = getSentEmails();
     const { code: code2 } = sentEmails[sentEmails.length - 1].data;
-    const enterCodePostResponse2 = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse2 = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state: state2 },
       form: { code: code2 },
     });
@@ -365,13 +362,6 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
     const { u2App, oauthApp, env } = testServer;
     const oauthClient = testClient(oauthApp, env);
     const token = await getAdminToken();
-
-    // Use universal login v2 so the form hook redirects to /u2
-    await env.data.clients.update("tenantId", "clientId", {
-      client_metadata: {
-        universal_login_version: "2",
-      },
-    });
 
     const form = await setupProfileCompletionForm(testServer, token);
 

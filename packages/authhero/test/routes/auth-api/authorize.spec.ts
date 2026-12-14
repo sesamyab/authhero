@@ -180,7 +180,7 @@ describe("authorize", () => {
     const redirectUri = new URL("https://example.com" + location);
 
     // Validate the redirect uri
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
 
     // Fetch the login session
     const login = await env.data.loginSessions.get(
@@ -239,7 +239,7 @@ describe("authorize", () => {
       expect(response.status).toEqual(302);
       const location = response.headers.get("location");
       const redirectUri = new URL(location!, "http://localhost:3000");
-      expect(redirectUri.pathname).toEqual("/u/login/identifier");
+      expect(redirectUri.pathname).toEqual("/u2/login");
     });
 
     it("allows /u2/info on a custom domain as redirect_uri without client registration", async () => {
@@ -271,7 +271,7 @@ describe("authorize", () => {
       expect(response.status).toEqual(302);
       const location = response.headers.get("location");
       const redirectUri = new URL(location!, "https://auth.example.com");
-      expect(redirectUri.pathname).toEqual("/u/login/identifier");
+      expect(redirectUri.pathname).toEqual("/u2/login");
     });
 
     it("refuses other paths on the auth server unless the client registers them", async () => {
@@ -359,7 +359,7 @@ describe("authorize", () => {
     expect(response.status).toEqual(302);
     const location = response.headers.get("location");
     const redirectUri = new URL("https://example.com" + location);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
   });
 
   it("should not store fragments in redirect_uri according to RFC 6749 section 3.1.2", async () => {
@@ -600,7 +600,7 @@ describe("authorize", () => {
       const redirectUri = new URL(
         "http://localhost:3000" + response.headers.get("location"),
       );
-      expect(redirectUri.pathname).toEqual("/u/login/identifier");
+      expect(redirectUri.pathname).toEqual("/u2/login");
     });
   });
 
@@ -717,7 +717,7 @@ describe("authorize", () => {
       expect(response.status).toEqual(302);
       const location = response.headers.get("location")!;
       expect(location).not.toContain("unauthorized_client");
-      expect(location).toContain("/login/identifier");
+      expect(location).toContain("/u2/login?");
     });
 
     it("does not restrict a client without grant_types", async () => {
@@ -729,7 +729,7 @@ describe("authorize", () => {
       expect(response.status).toEqual(302);
       const location = response.headers.get("location")!;
       expect(location).not.toContain("unauthorized_client");
-      expect(location).toContain("/login/identifier");
+      expect(location).toContain("/u2/login?");
     });
   });
 
@@ -796,7 +796,7 @@ describe("authorize", () => {
       const redirectUri = new URL(
         "http://localhost:3000" + response.headers.get("location"),
       );
-      expect(redirectUri.pathname).toEqual("/u/login/identifier");
+      expect(redirectUri.pathname).toEqual("/u2/login");
 
       const login = await env.data.loginSessions.get(
         "clientId",
@@ -1351,7 +1351,7 @@ describe("authorize", () => {
       // Should redirect to login, not to check-account
       expect(response.status).toEqual(302);
       const location = response.headers.get("location");
-      expect(location).toContain("/u/login/identifier");
+      expect(location).toContain("/u2/login?");
       expect(location).not.toContain("/check-account");
     });
 
@@ -1472,7 +1472,7 @@ describe("authorize", () => {
 
       expect(response.status).toEqual(302);
       const location = response.headers.get("location");
-      expect(location).toContain("/u/login/identifier");
+      expect(location).toContain("/u2/login?");
       expect(location).not.toContain("/check-account");
     });
 

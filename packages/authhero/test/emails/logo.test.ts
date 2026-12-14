@@ -9,7 +9,6 @@ import {
   sendLink,
   sendResetPassword,
   sendResetPasswordCode,
-  sendSignupValidateEmailAddress,
   sendTestEmail,
   sendValidateEmailAddress,
 } from "../../src/emails";
@@ -92,8 +91,6 @@ describe("email logo", () => {
     "verify email by link": () => sendValidateEmailAddress(ctx, user),
     "verify email by code": () =>
       sendEmailVerificationCode(ctx, user, "123456"),
-    "signup verify email": () =>
-      sendSignupValidateEmailAddress(ctx, user.email, "123456", "state"),
     invitation: () =>
       sendInvitation(ctx, {
         to: "user@example.com",

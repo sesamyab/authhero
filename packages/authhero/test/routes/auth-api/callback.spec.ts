@@ -81,7 +81,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     expect(redirectUri.searchParams.get("error")).toEqual("access_denied");
     expect(redirectUri.searchParams.get("error_description")).toBeTruthy();
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
@@ -137,7 +137,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     expect(redirectUri.searchParams.get("error")).toEqual("access_denied");
     expect(redirectUri.searchParams.get("error_description")).toBeTruthy();
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
@@ -178,7 +178,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     expect(redirectUri.searchParams.get("error")).toEqual("error");
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
   });
@@ -297,7 +297,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     expect(redirectUri.searchParams.get("error")).toEqual("connection_error");
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
 
@@ -371,16 +371,9 @@ describe("callback", () => {
     expect(created).toEqual([]);
   });
 
-  it("should redirect to /u2/login/identifier with error params when universal_login_version is 2", async () => {
+  it("should redirect to the /u2 login with error params", async () => {
     const { oauthApp, env } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);
-
-    // Set client to universal login v2
-    await env.data.clients.update("tenantId", "clientId", {
-      client_metadata: {
-        universal_login_version: "2",
-      },
-    });
 
     const loginSession = await env.data.loginSessions.create("tenantId", {
       expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
@@ -1323,7 +1316,7 @@ describe("callback", () => {
     const location = response.headers.get("location");
     expect(location).toBeTruthy();
     const redirectUri = new URL(location!);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     // Should include a meaningful error_description, not just "access_denied"
     const errorDescription = redirectUri.searchParams.get("error_description");
     expect(errorDescription).toBeTruthy();
@@ -1379,7 +1372,7 @@ describe("callback", () => {
     const location = response.headers.get("location");
     expect(location).toBeTruthy();
     const redirectUri = new URL(location!);
-    expect(redirectUri.pathname).toEqual("/u/login/identifier");
+    expect(redirectUri.pathname).toEqual("/u2/login");
     // Should include the failure reason in the error description
     const errorDescription = redirectUri.searchParams.get("error_description");
     expect(errorDescription).toContain("User account locked");

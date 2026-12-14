@@ -1,5 +1,4 @@
 import { updateLoginSessionData } from "../state-machines/login-session-data";
-import { resolveLoginRoutePrefix } from "../helpers/login-version";
 import { LoginSessionEventType } from "../state-machines/login-session";
 import { Context } from "hono";
 import { Bindings, Variables } from "../types";
@@ -14,7 +13,6 @@ import {
   startLoginSessionHook,
   startLoginSessionContinuation,
 } from "../authentication-flows/common";
-import { EnrichedClient } from "../helpers/client";
 
 // Re-export so existing consumers don't break
 export { FORM_FIELD_TYPES };
@@ -682,15 +680,12 @@ export async function handleFormHook(
   form_id: string,
   loginSession: LoginSession,
   user?: User,
-  client?: EnrichedClient,
 ): Promise<User | Response> {
   const data = ctx.env.data;
   const tenant_id = ctx.var.tenant_id || ctx.req.header("tenant-id");
   if (!tenant_id) {
     throw new HTTPException(400, { message: "Missing tenant_id in context" });
   }
-
-  const routePrefix = client ? resolveLoginRoutePrefix(client) : "/u2";
 
   const form = await data.forms.get(tenant_id, form_id);
   if (!form) {
@@ -762,7 +757,7 @@ export async function handleFormHook(
       // This allows the user to access the page without full auth, but with scope validation
       if (target === "change-email" || target === "account") {
         // Return URL uses the same route prefix to resume the login flow
-        const returnUrl = `${routePrefix}/continue?state=${encodeURIComponent(loginSession.id)}`;
+        const returnUrl = `/u2/continue?state=${encodeURIComponent(loginSession.id)}`;
         await startLoginSessionContinuation(
           ctx,
           tenant_id,
@@ -794,7 +789,7 @@ export async function handleFormHook(
   await startLoginSessionHook(ctx, tenant_id, loginSession, `form:${form_id}`);
 
   // If loginSession is provided, pass state as a query param if available
-  let url = `${routePrefix}/forms/${form.id}/nodes/${firstNodeId}?state=${encodeURIComponent(
+  let url = `/u2/forms/${form.id}/nodes/${firstNodeId}?state=${encodeURIComponent(
     loginSession.id,
   )}`;
 

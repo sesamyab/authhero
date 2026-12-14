@@ -68,7 +68,7 @@ export interface ScreenContext {
   }>;
   /** Additional screen-specific data */
   data?: Record<string, unknown>;
-  /** Route prefix for universal login routes (e.g., "/u" or "/u2") */
+  /** Route prefix for universal login routes ("/u2") */
   routePrefix?: string;
   /** Custom texts for the current language */
   customText?: CustomText;

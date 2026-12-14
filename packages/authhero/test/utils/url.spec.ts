@@ -38,9 +38,9 @@ describe("redactUrlForLogging", () => {
   });
 
   it("should handle relative paths with query parameters", () => {
-    const url = "/u/continue?state=abc123&code=secret";
+    const url = "/u2/continue?state=abc123&code=secret";
     expect(redactUrlForLogging(url)).toBe(
-      "/u/continue?state=[REDACTED]&code=[REDACTED]",
+      "/u2/continue?state=[REDACTED]&code=[REDACTED]",
     );
   });
 
@@ -92,8 +92,8 @@ describe("redactUrlForLogging", () => {
         expected: "https://example.com/callback?email=[REDACTED]",
       },
       {
-        url: "/u/continue?state=abc&redirect_uri=https://app.com",
-        expected: "/u/continue?state=[REDACTED]&redirect_uri=[REDACTED]",
+        url: "/u2/continue?state=abc&redirect_uri=https://app.com",
+        expected: "/u2/continue?state=[REDACTED]&redirect_uri=[REDACTED]",
       },
     ];
 

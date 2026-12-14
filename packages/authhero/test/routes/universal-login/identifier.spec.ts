@@ -1,19 +1,25 @@
 import { describe, it, expect, vi } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import {
   AuthorizationResponseType,
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
 
+/** The screen the /u2 widget page renders, from its container's data-screen */
+async function renderedScreen(response: Response) {
+  const html = await response.text();
+  return html.match(/data-screen="([^"]+)"/)?.[1];
+}
+
 describe("login identifier page", () => {
   it("should return an invalid email error when entering an invalid email", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -39,7 +45,11 @@ describe("login identifier page", () => {
     // --------------------------------
     // GET identifier page
     // --------------------------------
-    const identifierGetResponse = await universalClient.login.identifier.$get({
+    const identifierGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
       query: { state },
     });
     expect(identifierGetResponse.status).toBe(200);
@@ -47,9 +57,13 @@ describe("login identifier page", () => {
     // --------------------------------
     // POST invalid email to identifier page
     // --------------------------------
-    const invalidEmailResponse = await universalClient.login.identifier.$post({
+    const invalidEmailResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
-      form: { username: "invalid-email" },
+      form: { username: "invalid-email@example" },
     });
 
     expect(invalidEmailResponse.status).toBe(400);
@@ -64,15 +78,14 @@ describe("login identifier page", () => {
     expect(invalidEmailBody).toContain("input");
 
     // Verify the invalid email value is preserved in the form
-    expect(invalidEmailBody).toContain("invalid-email");
+    expect(invalidEmailBody).toContain("invalid-email@example");
   });
 
   it("should return an invalid email error for malformed email addresses", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -95,32 +108,36 @@ describe("login identifier page", () => {
       throw new Error("No state found");
     }
 
-    // Test various malformed email addresses
-    const invalidEmails = [
-      "test@",
-      "@example.com",
-      "test@.com",
-      "test.example.com",
-      "test@@example.com",
-      "",
-      " ",
-      "test@example",
+    // Test various malformed email addresses. Input without an "@" is not
+    // read as an email (it could be a username or phone number), so it gets
+    // the unknown-account error instead; blank input asks for an email.
+    const invalidEmails: Array<[string, string]> = [
+      ["test@", "Email is not valid."],
+      ["@example.com", "Email is not valid."],
+      ["test@.com", "Email is not valid."],
+      ["test.example.com", "User account does not exist"],
+      ["test@@example.com", "Email is not valid."],
+      ["", "Please enter an email address"],
+      [" ", "Please enter an email address"],
+      ["test@example", "Email is not valid."],
     ];
 
-    for (const invalidEmail of invalidEmails) {
-      const invalidEmailResponse = await universalClient.login.identifier.$post(
-        {
-          query: { state },
-          form: { username: invalidEmail },
-        },
-      );
+    for (const [invalidEmail, expectedError] of invalidEmails) {
+      const invalidEmailResponse = await u2Screen(
+        u2App,
+        env,
+        "login/identifier",
+      ).$post({
+        query: { state },
+        form: { username: invalidEmail },
+      });
 
       expect(invalidEmailResponse.status).toBe(400);
 
       const invalidEmailBody = await invalidEmailResponse.text();
 
       // Check that the error message is displayed in the HTML
-      expect(invalidEmailBody).toContain("Email is not valid.");
+      expect(invalidEmailBody).toContain(expectedError);
 
       // Verify that it's still the identifier page (contains the form)
       expect(invalidEmailBody).toContain("username");
@@ -129,11 +146,10 @@ describe("login identifier page", () => {
   });
 
   it("should successfully process valid email addresses", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -159,17 +175,20 @@ describe("login identifier page", () => {
     // --------------------------------
     // POST valid email to identifier page
     // --------------------------------
-    const validEmailResponse = await universalClient.login.identifier.$post({
+    const validEmailResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "test@example.com" },
     });
 
-    // Should redirect (status 302) on valid email, not return 400
-    expect(validEmailResponse.status).toBe(302);
+    // Should render the next screen on valid email, not return 400
+    expect(validEmailResponse.status).toBe(200);
 
-    // Should redirect to email-otp-challenge page for email authentication
-    const redirectLocation = validEmailResponse.headers.get("location");
-    expect(redirectLocation).toContain("/u/login/email-otp-challenge");
+    // The test tenant's email connection uses magic links
+    expect(await renderedScreen(validEmailResponse)).toBe("magic-link-sent");
   });
 
   it("should call validateSignupEmail hook when user doesn't exist", async () => {
@@ -177,14 +196,13 @@ describe("login identifier page", () => {
       // Hook allows signup by not calling api.deny()
     });
 
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       hooks: {
         onExecuteValidateRegistrationUsername: validateSignupEmailSpy,
       },
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -208,7 +226,11 @@ describe("login identifier page", () => {
     }
 
     // POST new email (user doesn't exist) to identifier page
-    const newUserResponse = await universalClient.login.identifier.$post({
+    const newUserResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "newuser@example.com" },
     });
@@ -233,8 +255,9 @@ describe("login identifier page", () => {
       }),
     );
 
-    // Should succeed and redirect
-    expect(newUserResponse.status).toBe(302);
+    // Should succeed and continue to the next screen
+    expect(newUserResponse.status).toBe(200);
+    expect(await renderedScreen(newUserResponse)).toBe("magic-link-sent");
   });
 
   it("should block signup when validateSignupEmail hook denies", async () => {
@@ -242,14 +265,13 @@ describe("login identifier page", () => {
       api.deny("Signups not allowed from this domain");
     });
 
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       hooks: {
         onExecuteValidateRegistrationUsername: validateSignupEmailSpy,
       },
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -273,7 +295,11 @@ describe("login identifier page", () => {
     }
 
     // POST new email to identifier page
-    const blockedResponse = await universalClient.login.identifier.$post({
+    const blockedResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "blocked@example.com" },
     });
@@ -292,14 +318,13 @@ describe("login identifier page", () => {
       // Hook allows signup by not calling api.deny()
     });
 
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       hooks: {
         onExecuteValidateRegistrationUsername: validateSignupEmailSpy,
       },
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Create a user first
     await env.data.users.create("tenantId", {
@@ -333,7 +358,11 @@ describe("login identifier page", () => {
     }
 
     // POST existing user's email to identifier page
-    const existingUserResponse = await universalClient.login.identifier.$post({
+    const existingUserResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "existing@example.com" },
     });
@@ -341,17 +370,17 @@ describe("login identifier page", () => {
     // Should NOT call the validateSignupEmail hook for existing users
     expect(validateSignupEmailSpy).not.toHaveBeenCalled();
 
-    // Should succeed and redirect
-    expect(existingUserResponse.status).toBe(302);
+    // Should succeed and continue to the next screen
+    expect(existingUserResponse.status).toBe(200);
+    expect(await renderedScreen(existingUserResponse)).toBe("magic-link-sent");
   });
 
   it("should reach enter-password (not block with 'account does not exist') for an unknown email on an import_mode connection with disable_signup", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start the OAuth flow first while the client still has its default
     // connections — authorize's single-connection auto-redirect path
@@ -416,24 +445,26 @@ describe("login identifier page", () => {
       hide_sign_up_disabled_error: true,
     });
 
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "not-yet-imported@example.com" },
     });
 
     // Must NOT 400 with "User account does not exist" — the password
     // challenge is the real gate when import_mode is on.
-    expect(identifierResponse.status).toBe(302);
-    const redirectLocation = identifierResponse.headers.get("location");
-    expect(redirectLocation).toContain("/u/enter-password");
+    expect(identifierResponse.status).toBe(200);
+    expect(await renderedScreen(identifierResponse)).toBe("enter-password");
   });
 
   it("should redirect to enter-password page when user has password strategy (auth2 provider)", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Create a user with password strategy (auth2 provider, not email provider)
     // This tests the bug where getPrimaryUserByProvider couldn't find the user
@@ -474,23 +505,25 @@ describe("login identifier page", () => {
     // --------------------------------
     // POST email to identifier page
     // --------------------------------
-    const passwordUserResponse = await universalClient.login.identifier.$post({
+    const passwordUserResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "password@example.com" },
     });
 
-    // Should redirect to enter-password page
-    expect(passwordUserResponse.status).toBe(302);
-    const redirectLocation = passwordUserResponse.headers.get("location");
-    expect(redirectLocation).toContain("/u/enter-password");
+    // Should continue to the enter-password screen
+    expect(passwordUserResponse.status).toBe(200);
+    expect(await renderedScreen(passwordUserResponse)).toBe("enter-password");
   });
 
   it("routes to the most recently used account when linking is off and two primaries share an email", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const email = "two-primaries@example.com";
 
@@ -544,7 +577,7 @@ describe("login identifier page", () => {
         throw new Error("No state found");
       }
 
-      const response = await universalClient.login.identifier.$post({
+      const response = await u2Screen(u2App, env, "login/identifier").$post({
         query: { state },
         form: { username: email },
       });
@@ -552,8 +585,8 @@ describe("login identifier page", () => {
       // The tenant has both an email and a password connection, so nothing but
       // the last-used hint can produce enter-password here — the default
       // fallback is the email code.
-      expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toContain("/u/enter-password");
+      expect(response.status).toBe(200);
+      expect(await renderedScreen(response)).toBe("enter-password");
 
       // Duplicate primaries are expected with linking off, so the identifier
       // POST must not log an error for them.
@@ -566,11 +599,10 @@ describe("login identifier page", () => {
   });
 
   it("trims whitespace around the identifier before looking the user up", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Autofill and mobile keyboards routinely append a trailing space. The
     // padded form has to resolve to the same account as the clean one, or the
@@ -606,15 +638,15 @@ describe("login identifier page", () => {
       throw new Error("No state found");
     }
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "  Padded@Example.com  " },
     });
 
     // Same outcome as the unpadded address: the password account is found and
     // the person goes to the password screen, not the email-code fallback.
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain("/u/enter-password");
+    expect(response.status).toBe(200);
+    expect(await renderedScreen(response)).toBe("enter-password");
 
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     expect(loginSession?.authParams.username).toBe("padded@example.com");

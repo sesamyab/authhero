@@ -216,11 +216,6 @@ export async function connectionCallback(
     sessionTenantId,
   );
 
-  if (isDeviceLoginSession(loginSession.state_data))
-    client.client_metadata = {
-      ...client.client_metadata,
-      universal_login_version: "2",
-    };
   ctx.set("client_id", client.client_id);
   setTenantId(ctx, client.tenant.id);
 

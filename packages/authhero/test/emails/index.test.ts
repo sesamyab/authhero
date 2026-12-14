@@ -6,7 +6,6 @@ import {
   sendCode,
   sendLink,
   sendValidateEmailAddress,
-  sendSignupValidateEmailAddress,
 } from "../../src/emails";
 import { Bindings, Variables } from "../../src/types";
 import { nanoid } from "nanoid";
@@ -386,76 +385,6 @@ describe("Email Functions", () => {
       const email = sentEmails[0];
       expect(email.data.logo).toBe("https://example.com/verify-logo.png");
       expect(email.data.buttonColor).toBe("#AA00AA");
-    });
-  });
-
-  describe("sendSignupValidateEmailAddress", () => {
-    it("should send signup validation email with default language", async () => {
-      const code = nanoid();
-      const state = nanoid();
-
-      await sendSignupValidateEmailAddress(
-        ctx,
-        "newuser@example.com",
-        code,
-        state,
-      );
-
-      const sentEmails = testServer.getSentEmails();
-      expect(sentEmails).toHaveLength(1);
-
-      const email = sentEmails[0];
-      expect(email.to).toBe("newuser@example.com");
-      expect(email.template).toBe("auth-pre-signup-verification");
-      expect(email.data.signupUrl).toContain(code);
-      expect(email.data.signupUrl).toContain(state);
-      // u2 signup redeems the code (#1733)
-      expect(new URL(email.data.signupUrl).pathname).toBe("/u2/signup");
-    });
-
-    it("should send signup validation email with custom language", async () => {
-      const code = nanoid();
-      const state = nanoid();
-
-      await sendSignupValidateEmailAddress(
-        ctx,
-        "newuser@example.com",
-        code,
-        state,
-        "it",
-      );
-
-      const sentEmails = testServer.getSentEmails();
-      expect(sentEmails).toHaveLength(1);
-
-      const email = sentEmails[0];
-      expect(email.to).toBe("newuser@example.com");
-    });
-
-    it("should include branding when available", async () => {
-      await testServer.env.data.branding.set("tenantId", {
-        logo_url: "https://example.com/signup-logo.png",
-        colors: {
-          primary: "#FFAA00",
-        },
-      });
-
-      const code = nanoid();
-      const state = nanoid();
-
-      await sendSignupValidateEmailAddress(
-        ctx,
-        "newuser@example.com",
-        code,
-        state,
-      );
-
-      const sentEmails = testServer.getSentEmails();
-      expect(sentEmails).toHaveLength(1);
-
-      const email = sentEmails[0];
-      expect(email.data.logo).toBe("https://example.com/signup-logo.png");
-      expect(email.data.buttonColor).toBe("#FFAA00");
     });
   });
 });

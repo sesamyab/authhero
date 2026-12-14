@@ -78,20 +78,16 @@ Bokmål (`nb`), Swedish (`sv`), Polish (`pl`), Czech (`cs`), Finnish (`fi`), and
 Danish (`da`). Regional tags such as `nb-NO` use the corresponding language's
 translations.
 
-For Universal Login v2 (`/u2`), explicit `ui_locales` preferences take priority
+For Universal Login (`/u2`), explicit `ui_locales` preferences take priority
 over the browser's `Accept-Language` header. If the tenant sets `enabled_locales`,
 requests outside those languages are skipped, and the first enabled locale is
 the fallback. Without that setting, the fallback is English.
 
-Locale selection in v2 does not check whether bundled translations exist: the
+Locale selection does not check whether bundled translations exist: the
 first allowed locale wins even when it has none, and its screens fall back to
 English text. For example, with no `enabled_locales` restriction,
 `ui_locales=fr%20sv` selects `fr` and shows English rather than trying Swedish.
 List only languages that have translations or tenant custom text.
-
-Classic Universal Login (`/u`) selects from `ui_locales`, restricted to its
-supported translations and the tenant's enabled locales. It does not use
-`Accept-Language`; its fallback is the tenant's first enabled locale or English.
 
 ## Claims and signed requests
 

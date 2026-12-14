@@ -1,7 +1,7 @@
 /**
  * Email OTP Challenge screen - for email OTP verification
  *
- * Corresponds to: /u/login/email-otp-challenge
+ * Corresponds to: /u2/login/email-otp-challenge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

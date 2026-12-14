@@ -1,6 +1,6 @@
 /**
- * Change email screens - the u2 equivalent of /u/account/change-email,
- * /u/account/change-email-verify and /u/account/change-email-confirmation.
+ * Change email screens: /u2/account/change-email and its verify and
+ * confirmation steps.
  *
  * 1. account-change-email: the user enters a new address and a one-time code
  *    is emailed to it.

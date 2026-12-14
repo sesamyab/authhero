@@ -3,6 +3,7 @@ import { testClient } from "hono/testing";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
 import { getAdminToken } from "../../helpers/token";
+import { u2Screen } from "../../helpers/u2-screen";
 
 // End-to-end coverage for page hooks persisted through the management API.
 // Until page hooks gained their own schema variant and adapter columns they
@@ -38,9 +39,8 @@ async function loginWithEmailOtp(
   testServer: Awaited<ReturnType<typeof getTestServer>>,
   email: string,
 ): Promise<string | null> {
-  const { universalApp, oauthApp, getSentEmails, env } = testServer;
+  const { u2App, oauthApp, getSentEmails, env } = testServer;
   const oauthClient = testClient(oauthApp, env);
-  const universalClient = testClient(universalApp, env);
 
   const authorizeResponse = await oauthClient.authorize.$get({
     query: {
@@ -59,20 +59,26 @@ async function loginWithEmailOtp(
   const state = universalUrl.searchParams.get("state");
   if (!state) throw new Error("No state found");
 
-  const identifierResponse = await universalClient.login.identifier.$post({
+  const identifierResponse = await u2Screen(
+    u2App,
+    env,
+    "login/identifier",
+  ).$post({
     query: { state },
     form: { username: email },
   });
-  expect(identifierResponse.status).toBe(302);
+  expect(identifierResponse.status).toBe(200);
 
   const emails = getSentEmails();
   const { code } = emails[emails.length - 1]!.data;
-  const codeResponse = await universalClient.login["email-otp-challenge"].$post(
-    {
-      query: { state },
-      form: { code },
-    },
-  );
+  const codeResponse = await u2Screen(
+    u2App,
+    env,
+    "login/email-otp-challenge",
+  ).$post({
+    query: { state },
+    form: { code },
+  });
   expect(codeResponse.status).toBe(302);
   return codeResponse.headers.get("location");
 }
@@ -151,7 +157,7 @@ describe("page hooks", () => {
     });
 
     const location = await loginWithEmailOtp(testServer, "foo@example.com");
-    expect(location).toMatch(/^\/u\/impersonate\?state=/);
+    expect(location).toMatch(/^\/u2\/impersonate\?state=/);
   });
 
   it("completes the login normally when the user lacks the permission", async () => {
@@ -169,7 +175,7 @@ describe("page hooks", () => {
 
     const location = await loginWithEmailOtp(testServer, "foo@example.com");
     expect(location).toContain("https://example.com/callback");
-    expect(location).not.toContain("/u/impersonate");
+    expect(location).not.toContain("/impersonate");
   });
 
   it("does not interrupt when the hook is disabled", async () => {

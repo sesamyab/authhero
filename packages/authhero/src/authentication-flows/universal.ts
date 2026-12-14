@@ -1,5 +1,4 @@
 import { Context } from "hono";
-import { resolveLoginRoutePrefix } from "../helpers/login-version";
 import { UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS } from "../constants";
 import {
   AuthParams,
@@ -142,10 +141,6 @@ export async function universalAuth({
   // Lets logMessage tag this request's log entries with the login session.
   ctx.set("loginSession", loginSession);
 
-  // The tenant flag flags.universal_login_version, unless the client overrides it
-  // with client_metadata.universal_login_version.
-  const routePrefix = resolveLoginRoutePrefix(client);
-
   // Check if the user in the login_hint matches the user in the session
   if (session && login_hint && screen_hint !== "login") {
     const user = await ctx.env.data.users.get(
@@ -194,7 +189,7 @@ export async function universalAuth({
     });
 
     return ctx.redirect(
-      `${routePrefix}/login/email-otp-challenge?state=${loginSession.id}`,
+      `/u2/login/email-otp-challenge?state=${loginSession.id}`,
     );
   }
 
@@ -225,37 +220,31 @@ export async function universalAuth({
     }
   }
 
-  // For u2 routes, check if we should use identifier+password flow
-  // Default to identifier-first (true) as per promptSettingSchema
-  if (routePrefix === "/u2") {
-    if (
-      connection === Strategy.EMAIL &&
-      client.connections.some((c) => c.strategy === Strategy.EMAIL)
-    ) {
-      return ctx.redirect(
-        `${routePrefix}/login/login-passwordless-identifier?state=${loginSession.id}`,
-      );
-    }
-
-    const promptSettings = await ctx.env.data.promptSettings.get(
-      client.tenant.id,
+  if (
+    connection === Strategy.EMAIL &&
+    client.connections.some((c) => c.strategy === Strategy.EMAIL)
+  ) {
+    return ctx.redirect(
+      `/u2/login/login-passwordless-identifier?state=${loginSession.id}`,
     );
-    // Parse with schema to apply defaults (identifier_first defaults to true)
-    const settings = promptSettingSchema.parse(promptSettings || {});
-
-    // Check if password connection is available
-    const hasPasswordConnection = client.connections.some((c) =>
-      isDatabaseConnectionStrategy(c.strategy),
-    );
-
-    // If identifier_first is explicitly false and password auth is available,
-    // use the combined login screen
-    if (settings.identifier_first === false && hasPasswordConnection) {
-      return ctx.redirect(`${routePrefix}/login?state=${loginSession.id}`);
-    }
   }
 
-  return ctx.redirect(
-    `${routePrefix}/login/identifier?state=${loginSession.id}`,
+  const promptSettings = await ctx.env.data.promptSettings.get(
+    client.tenant.id,
   );
+  // Parse with schema to apply defaults (identifier_first defaults to true)
+  const settings = promptSettingSchema.parse(promptSettings || {});
+
+  // Check if password connection is available
+  const hasPasswordConnection = client.connections.some((c) =>
+    isDatabaseConnectionStrategy(c.strategy),
+  );
+
+  // If identifier_first is explicitly false and password auth is available,
+  // use the combined login screen
+  if (settings.identifier_first === false && hasPasswordConnection) {
+    return ctx.redirect(`/u2/login?state=${loginSession.id}`);
+  }
+
+  return ctx.redirect(`/u2/login/identifier?state=${loginSession.id}`);
 }

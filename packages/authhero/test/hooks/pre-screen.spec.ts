@@ -153,28 +153,6 @@ async function setup(
       },
       env,
     );
-  /** classic /u route */
-  const classic = (
-    path: string,
-    init: { method?: string; form?: Record<string, string> } = {},
-  ) =>
-    server.universalApp.request(
-      withState(path),
-      {
-        method: init.method ?? "GET",
-        headers: {
-          cookie: COOKIE,
-          ...(init.form
-            ? { "content-type": "application/x-www-form-urlencoded" }
-            : {}),
-        },
-        ...(init.form
-          ? { body: new URLSearchParams(init.form).toString() }
-          : {}),
-      },
-      env,
-    );
-
   return {
     ...server,
     state,
@@ -183,7 +161,6 @@ async function setup(
     postForm,
     getScreen,
     postScreen,
-    classic,
     executions,
   };
 }
@@ -671,6 +648,28 @@ describe("pre-screen trigger", () => {
     lateApi?.redirect.sendUserTo("https://late.example.com");
   });
 
+  it("denies the change-email form on submit without sending a code", async () => {
+    const { get, postScreen, bind, getSentEmails } = await setup({
+      mockEmail: true,
+    });
+    await bind(`
+      if (event.transaction.phase === "submit") {
+        api.access.deny("Change your email at Acme");
+      }
+    `);
+
+    expect((await get("/account/change-email")).status).toBe(200);
+    const response = await postScreen("account-change-email", {
+      email: "new@example.com",
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "Change your email at Acme",
+    });
+    expect(getSentEmails()).toHaveLength(0);
+  });
+
   it("gates /account?screen_hint=change-email through the change-email screen", async () => {
     const { oauthApp, u2App, env, bind } = await setup();
     await bind(`api.redirect.sendUserTo("https://idp.example.com/email");`, {
@@ -695,82 +694,6 @@ describe("pre-screen trigger", () => {
     expect(screen.headers.get("location")).toBe(
       "https://idp.example.com/email",
     );
-  });
-});
-
-describe("pre-screen on classic /u pages", () => {
-  it("redirects the classic identifier page before it renders", async () => {
-    const { classic, bind } = await setup({ withSession: false });
-    await bind(`api.redirect.sendUserTo("https://idp.example.com/login");`, {
-      metadata: { screens: ["login-id"] },
-    });
-
-    const response = await classic("/login/identifier");
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(
-      "https://idp.example.com/login",
-    );
-  });
-
-  it("knows the user submitted on the classic identifier page", async () => {
-    const { events, hooks } = recorder((event, api) => {
-      if (event.transaction.phase === "submit") api.access.deny("Not here");
-    });
-    const { classic } = await setup({ withSession: false, hooks });
-
-    const response = await classic("/login/identifier", {
-      method: "POST",
-      form: { username: "foo@example.com" },
-    });
-
-    expect(response.status).toBe(403);
-    expect(await response.text()).toContain("Not here");
-    expect(events.at(-1)).toMatchObject({
-      screen: { name: "login-id" },
-      user: { user_id: USER_ID },
-    });
-  });
-
-  it("denies the classic change-email form on submit without sending a code", async () => {
-    const { classic, bind, getSentEmails } = await setup({ mockEmail: true });
-    await bind(`
-      if (event.transaction.phase === "submit") {
-        api.access.deny("Change your email at Acme");
-      }
-    `);
-
-    expect((await classic("/account/change-email")).status).toBe(200);
-    const response = await classic("/account/change-email", {
-      method: "POST",
-      form: { email: "new@example.com" },
-    });
-
-    expect(response.status).toBe(403);
-    expect(await response.text()).toContain("Change your email at Acme");
-    expect(getSentEmails()).toHaveLength(0);
-  });
-
-  it("gates the classic unlink button with its operation", async () => {
-    const { events, hooks } = recorder((_event, api) => api.access.deny());
-    const { classic } = await setup({ hooks });
-
-    const response = await classic("/account", {
-      method: "POST",
-      form: {
-        action: "unlink_account",
-        provider: "google-oauth2",
-        user_id: "123",
-        csrf_token: "csrf",
-      },
-    });
-
-    expect(response.status).toBe(403);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      screen: { name: "account" },
-      operation: "unlink-identity",
-      details: { provider: "google-oauth2", user_id: "123" },
-    });
   });
 });
 

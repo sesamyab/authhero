@@ -6,11 +6,12 @@ import {
   AuthorizationResponseMode,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 
 /**
  * Regression test for universal-login outbox wiring.
  *
- * `/u/login/email-otp-challenge` creates a user when the OTP is verified for
+ * `/u2/login/email-otp-challenge` creates a user when the OTP is verified for
  * an email that doesn't yet exist. That handler calls `enqueuePostHookEvent`
  * which pushes a `hook.post-user-registration` event to the outbox. If the
  * universal-login `outboxMiddleware` is only wired with `LogsDestination`
@@ -48,7 +49,7 @@ describe("universal-login post-user-registration webhook delivery", () => {
     }
   });
 
-  it("delivers post-user-registration webhook for users created on /u/login/email-otp-challenge", async () => {
+  it("delivers post-user-registration webhook for users created on /u2/login/email-otp-challenge", async () => {
     const webhookCalls: Array<{ trigger_id: string; user: unknown }> = [];
 
     const { url, close } = await createWebhookServer((req, res) => {
@@ -66,7 +67,7 @@ describe("universal-login post-user-registration webhook delivery", () => {
     });
     closeServer = close;
 
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer({
       mockEmail: true,
       outbox: true,
     });
@@ -79,7 +80,6 @@ describe("universal-login post-user-registration webhook delivery", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const authorizeResponse = await oauthClient.authorize.$get({
       query: {
@@ -105,13 +105,20 @@ describe("universal-login post-user-registration webhook delivery", () => {
     // will create the user and enqueue the post-user-registration hook.
     const newEmail = "new-registrant@example.com";
 
-    const identifierPost = await universalClient.login.identifier.$post({
-      query: { state },
-      form: { username: newEmail },
-    });
-    expect(identifierPost.status).toBe(302);
+    const identifierPost = await u2Screen(u2App, env, "login/identifier").$post(
+      {
+        query: { state },
+        form: { username: newEmail },
+      },
+    );
+    // The email OTP challenge is rendered in place
+    expect(identifierPost.status).toBe(200);
 
-    const codeGet = await universalClient.login["email-otp-challenge"].$get({
+    const codeGet = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$get({
       query: { state },
     });
     expect(codeGet.status).toBe(200);
@@ -123,7 +130,11 @@ describe("universal-login post-user-registration webhook delivery", () => {
       );
     }
 
-    const codePost = await universalClient.login["email-otp-challenge"].$post({
+    const codePost = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code: otpEmail.data.code },
     });

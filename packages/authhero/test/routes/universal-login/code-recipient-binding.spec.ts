@@ -9,7 +9,7 @@ import {
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
-import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
+import { preSignupCodeState } from "../../../src/helpers/code-recipient";
 
 type TestServer = Awaited<ReturnType<typeof getTestServer>>;
 
@@ -164,63 +164,6 @@ describe("login codes are bound to their recipient (u2)", () => {
   });
 });
 
-describe("login codes are bound to their recipient (/u)", () => {
-  it("rejects a code sent to an address the session no longer uses", async () => {
-    const server = await setup();
-    const universalClient = testClient(server.universalApp, server.env);
-    const state = await startLogin(server);
-
-    await universalClient.login.identifier.$post({
-      query: { state },
-      form: { username: OTHER_EMAIL },
-    });
-    const firstCode = lastCodeTo(server, OTHER_EMAIL);
-
-    await universalClient.login.identifier.$post({
-      query: { state },
-      form: { username: EXISTING_EMAIL },
-    });
-
-    const response = await universalClient.login["email-otp-challenge"].$post({
-      query: { state },
-      form: { code: firstCode },
-    });
-    expect(response.status).toBe(400);
-
-    const secondCode = lastCodeTo(server, EXISTING_EMAIL);
-    const ok = await universalClient.login["email-otp-challenge"].$post({
-      query: { state },
-      form: { code: secondCode },
-    });
-    expect(ok.status).toBe(302);
-    expect(ok.headers.get("location")).toContain(
-      "https://example.com/callback",
-    );
-  });
-
-  it("rejects a code for another address even if it was not retired", async () => {
-    const server = await setup();
-    const universalClient = testClient(server.universalApp, server.env);
-    const state = await startLogin(server);
-
-    await universalClient.login.identifier.$post({
-      query: { state },
-      form: { username: OTHER_EMAIL },
-    });
-    const code = lastCodeTo(server, OTHER_EMAIL);
-    await setUsername(server, state, EXISTING_EMAIL);
-
-    const response = await universalClient.login["email-otp-challenge"].$post({
-      query: { state },
-      form: { code },
-    });
-    expect(response.status).toBe(400);
-    expect(
-      (await server.env.data.codes.get("tenantId", code, "otp"))?.used_at,
-    ).toBeFalsy();
-  });
-});
-
 describe("pre-signup codes are bound to their recipient", () => {
   async function setupSignup() {
     const server = await getTestServer({ mockEmail: true });
@@ -232,17 +175,21 @@ describe("pre-signup codes are bound to their recipient", () => {
     return server;
   }
 
+  // The code the signup verification email carries, bound to the address
+  // it was sent to
   async function sendPreSignupCode(server: TestServer, state: string) {
-    const response = await server.universalApp.request(
-      `/pre-signup?state=${encodeURIComponent(state)}`,
-      { method: "POST" },
-      server.env,
+    const loginSession = await server.env.data.loginSessions.get(
+      "tenantId",
+      state,
     );
-    expect(response.status).toBe(302);
-    const signupUrl = new URL(
-      server.getSentEmails().find((e) => e.data.signupUrl)!.data.signupUrl,
-    );
-    return signupUrl.searchParams.get("code")!;
+    const code = await server.env.data.codes.create("tenantId", {
+      code_id: "123456",
+      code_type: "email_verification",
+      login_id: state,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      state: preSignupCodeState(loginSession!.authParams.username!),
+    });
+    return code.code_id;
   }
 
   async function isVerified(server: TestServer, email: string) {
@@ -294,57 +241,5 @@ describe("pre-signup codes are bound to their recipient", () => {
       `&code=${encodeURIComponent(code)}`,
     );
     expect(await isVerified(server, OTHER_EMAIL)).toBe(true);
-  });
-
-  it("legacy /u/signup does not verify another address with the code", async () => {
-    const server = await setupSignup();
-    const state = await startLogin(server, OTHER_EMAIL);
-    const code = await sendPreSignupCode(server, state);
-
-    const target = "target@example.com";
-    await setUsername(server, state, target);
-
-    await server.universalApp.request(
-      `/signup?state=${encodeURIComponent(state)}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          password,
-          "re-enter-password": password,
-          code,
-        }).toString(),
-      },
-      server.env,
-    );
-    expect(await isVerified(server, target)).toBe(false);
-  });
-
-  it("legacy /u/validate-email does not accept a code sent to another address", async () => {
-    const server = await setupSignup();
-    const attackerState = await startLogin(server, OTHER_EMAIL);
-    const code = await sendPreSignupCode(server, attackerState);
-
-    const victimEmail = "victim@example.com";
-    await server.env.data.users.create("tenantId", {
-      user_id: `${USERNAME_PASSWORD_PROVIDER}|victim`,
-      email: victimEmail,
-      email_verified: false,
-      provider: USERNAME_PASSWORD_PROVIDER,
-      connection: Strategy.USERNAME_PASSWORD,
-      is_social: false,
-    });
-    const victimState = await startLogin(server, victimEmail);
-
-    await server.universalApp.request(
-      `/validate-email?state=${encodeURIComponent(victimState)}&code=${encodeURIComponent(code)}`,
-      {},
-      server.env,
-    );
-    const user = await server.env.data.users.get(
-      "tenantId",
-      `${USERNAME_PASSWORD_PROVIDER}|victim`,
-    );
-    expect(user?.email_verified).toBe(false);
   });
 });

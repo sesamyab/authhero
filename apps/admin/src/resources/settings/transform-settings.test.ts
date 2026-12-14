@@ -2,17 +2,11 @@ import { describe, expect, it } from "vitest";
 import { transformSettings } from "./edit";
 
 describe("transformSettings", () => {
-  it("drops an untouched login-version toggle", () => {
+  it("drops the removed universal_login_version flag", () => {
     expect(
       transformSettings({
-        flags: { universal_login_version: false, enable_sso: true },
+        flags: { universal_login_version: "1", enable_sso: true },
       }),
     ).toEqual({ flags: { enable_sso: true } });
-  });
-
-  it.each(["1", "2"])("keeps universal_login_version %s", (version) => {
-    expect(
-      transformSettings({ flags: { universal_login_version: version } }),
-    ).toEqual({ flags: { universal_login_version: version } });
   });
 });

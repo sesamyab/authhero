@@ -650,7 +650,7 @@ gtag('config', 'G-DNZWG3PF2L');`,
               link: "/customization/embedded-login",
             },
             {
-              text: "Login Version (/u and /u2)",
+              text: "Removal of /u (upgrade notes)",
               link: "/customization/login-version",
             },
             {

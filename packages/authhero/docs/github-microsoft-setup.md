@@ -154,21 +154,6 @@ The Microsoft strategy returns:
 
 ---
 
-## Testing
-
-You can test both strategies in Storybook:
-
-```bash
-pnpm run storybook
-```
-
-Navigate to:
-
-- **Components → IdentifierPage → Multiple Social Connections** - Shows all providers including GitHub and Microsoft
-- **Components → IdentifierPage → Developer Social Logins** - Focuses on GitHub and Microsoft
-
----
-
 ## Troubleshooting
 
 ### GitHub Issues

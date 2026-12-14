@@ -41,20 +41,6 @@ describe("ctx.var.data", () => {
     expect(env.data).toBe(raw);
   });
 
-  it("matches env.data and is the composed stack in universal-login", async () => {
-    const { universalApp, env } = await getTestServer();
-    const raw = env.data;
-    universalApp.get(PROBE, probe(raw));
-
-    const res = await universalApp.request(
-      PROBE,
-      { headers: { "tenant-id": TENANT } },
-      env,
-    );
-    expect(await res.json()).toEqual(composed);
-    expect(env.data).toBe(raw);
-  });
-
   it("matches env.data and is the composed stack in u2", async () => {
     const { u2App, env } = await getTestServer();
     const raw = env.data;
@@ -244,11 +230,10 @@ function baseProbe(base: DataAdapters) {
 describe("ctx.var.baseData", () => {
   const groups: {
     name: string;
-    app: "oauthApp" | "universalApp" | "u2App" | "samlApp" | "managementApp";
+    app: "oauthApp" | "u2App" | "samlApp" | "managementApp";
     method: "GET" | "PUT";
   }[] = [
     { name: "auth-api", app: "oauthApp", method: "GET" },
-    { name: "universal-login", app: "universalApp", method: "GET" },
     // u2's `/:screen{.+}` catch-all owns every GET and POST path.
     { name: "u2", app: "u2App", method: "PUT" },
     { name: "saml", app: "samlApp", method: "GET" },

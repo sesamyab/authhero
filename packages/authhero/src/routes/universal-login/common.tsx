@@ -1,4 +1,3 @@
-import { readLoginSessionData } from "../../state-machines/login-session-data";
 import { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { getEnrichedClient, EnrichedClient } from "../../helpers/client";
@@ -17,11 +16,9 @@ import {
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
-import { getAuthCookie } from "../../utils/cookies";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { resolveLoginSessionTenant } from "../../helpers/login-session-tenant";
 import { ssrfFetchOptionsFromEnv } from "../../utils/ssrf-fetch";
-import { hasValidContinuationScope } from "../../authentication-flows/common";
 import { DEFAULT_THEME } from "../../constants/defaultTheme";
 import {
   builtInBrandingEnabled,
@@ -107,12 +104,6 @@ export async function initJSXRoute(
     sessionTenantId,
     ssrfFetchOptionsFromEnv(env),
   );
-  if (readLoginSessionData(loginSession.state_data).deviceFlow) {
-    client.client_metadata = {
-      ...client.client_metadata,
-      universal_login_version: "2",
-    };
-  }
   ctx.set("client_id", client.client_id);
   setTenantId(ctx, client.tenant.id);
   // Embedded (iframe) login is a property of the session, so every page and
@@ -171,10 +162,9 @@ export async function initJSXRoute(
     builtInBrandingEnabled(env),
   );
 
-  // Pick the classic /u language from ui_locales, restricted to both the
-  // i18next catalogue and the tenant's enabled_locales. Unlike u2 this flow
-  // deliberately ignores Accept-Language; when nothing requested matches, the
-  // tenant's first enabled locale is the default instead of English.
+  // Pick the i18next language (used by the server-side email and code
+  // messages) from ui_locales, restricted to both the i18next catalogue and
+  // the tenant's enabled_locales; otherwise the tenant's first enabled locale.
   const enabledLanguages = tenant.enabled_locales?.map(
     (locale) => locale.split("-")[0]?.toLowerCase() ?? locale,
   );
@@ -203,115 +193,6 @@ export async function initJSXRoute(
     client,
     tenant,
     loginSession,
-  };
-}
-
-export interface InitJSXRouteWithSessionOptions {
-  /**
-   * Required continuation scope - if set, the function will also accept
-   * login sessions in AWAITING_CONTINUATION state with matching scope.
-   * This allows account pages (change-email, etc.) to be accessed mid-login.
-   */
-  continuationScope?: string;
-}
-
-export async function initJSXRouteWithSession(
-  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
-  state: string,
-  options?: InitJSXRouteWithSessionOptions,
-) {
-  const { theme, branding, client, tenant, loginSession } = await initJSXRoute(
-    ctx,
-    state,
-    true,
-  );
-
-  const authCookie = getAuthCookie(client.tenant.id, ctx.req.header("cookie"));
-
-  const authSession = authCookie
-    ? await ctx.env.data.sessions.get(client.tenant.id, authCookie)
-    : null;
-
-  // Check if this is a continuation session (mid-login redirect to account page)
-  const isContinuation =
-    options?.continuationScope &&
-    hasValidContinuationScope(loginSession, options.continuationScope);
-
-  // For continuation sessions, we don't require a full auth session cookie
-  // The user is mid-login and we validate via the continuation scope instead
-  if (isContinuation) {
-    // For continuation, we get the user from the login session's user_id
-    if (!loginSession.user_id) {
-      throw new RedirectException(
-        `/u/login/identifier?state=${encodeURIComponent(state)}`,
-      );
-    }
-
-    const user = await ctx.env.data.users.get(
-      client.tenant.id,
-      loginSession.user_id,
-    );
-
-    if (!user) {
-      throw new RedirectException(
-        `/u/login/identifier?state=${encodeURIComponent(state)}`,
-      );
-    }
-
-    // Get session if it exists (it might not for continuation flows)
-    const session = loginSession.session_id
-      ? await ctx.env.data.sessions.get(
-          client.tenant.id,
-          loginSession.session_id,
-        )
-      : null;
-
-    return {
-      theme,
-      branding,
-      client,
-      user,
-      tenant,
-      loginSession,
-      session,
-      isContinuation: true,
-    };
-  }
-
-  // Normal authenticated session flow
-  // Check that the session exists, is not revoked, and loginSession has session_id
-  if (!authSession || authSession.revoked_at || !loginSession.session_id) {
-    throw new RedirectException(
-      `/u/login/identifier?state=${encodeURIComponent(state)}`,
-    );
-  }
-
-  // Check that the user in the session matches the cookie session user
-  const session = await ctx.env.data.sessions.get(
-    client.tenant.id,
-    loginSession.session_id,
-  );
-
-  const user = await ctx.env.data.users.get(
-    client.tenant.id,
-    authSession.user_id,
-  );
-
-  if (!user || session?.user_id !== authSession.user_id) {
-    throw new RedirectException(
-      `/u/login/identifier?state=${encodeURIComponent(state)}`,
-    );
-  }
-
-  return {
-    theme,
-    branding,
-    client,
-    user,
-    tenant,
-    loginSession,
-    session,
-    isContinuation: false,
   };
 }
 

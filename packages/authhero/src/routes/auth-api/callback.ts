@@ -1,5 +1,5 @@
 import { isDeviceLoginSession } from "../../helpers/device-flow";
-import { resolveLoginEntryPath } from "../../helpers/login-version";
+import { resolveLoginEntryPath } from "../../helpers/login-entry-path";
 import { HTTPException } from "hono/http-exception";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { LogTypes } from "@authhero/adapter-interfaces";
@@ -87,11 +87,6 @@ async function returnError(
   // Stamp the tenant on the context so the log isn't written without one.
   if (client) {
     setTenantId(ctx, client.tenant.id);
-    if (isDeviceLoginSession(loginSession.state_data))
-      client.client_metadata = {
-        ...client.client_metadata,
-        universal_login_version: "2",
-      };
   }
 
   if (ctx.var.tenant_id) {

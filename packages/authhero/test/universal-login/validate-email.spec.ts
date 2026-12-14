@@ -52,9 +52,7 @@ describe("email verification after signup", () => {
     expect(signupResponse.status).toBe(302);
 
     // A verification email must have been sent with a link the user can
-    // actually follow: the u2 ticket endpoint, not the legacy
-    // /u/validate-email page (which requires state+code query params the
-    // email never carried).
+    // actually follow: the u2 ticket endpoint.
     const verificationEmail = getSentEmails().find(
       (email) => email.template === "auth-verify-email",
     );
@@ -217,20 +215,5 @@ describe("email verification after signup", () => {
     expect(response.status).toBe(400);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(await response.text()).toContain("invalid or has expired");
-  });
-
-  it("renders a branded error page instead of raw Zod JSON when /u/validate-email is missing params", async () => {
-    const { universalApp, env } = await getTestServer({ mockEmail: true });
-
-    const response = await universalApp.request(
-      "http://localhost/validate-email",
-      { method: "GET" },
-      env,
-    );
-
-    expect(response.status).toBe(400);
-    const body = await response.text();
-    expect(body).not.toContain("ZodError");
-    expect(response.headers.get("content-type")).toContain("text/html");
   });
 });

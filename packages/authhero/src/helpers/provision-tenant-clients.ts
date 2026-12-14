@@ -192,7 +192,6 @@ async function resolveDefaultClient(
     // at login (see helpers/client.ts). New connections become available
     // automatically without touching the default client.
     connections: [],
-    client_metadata: { universal_login_version: "2" },
   });
   if (opts.debug) {
     console.log(`✅ Default App created (${created.client_id})`);

@@ -29,26 +29,26 @@ import "@authhero/widget";
 
 const widget = document.querySelector("authhero-widget");
 const loginTicket = new URLSearchParams(location.search).get("state");
+// Screen API endpoint of the current screen; each response names the next one
+let screenAction = `/u2/screen/identifier?state=${loginTicket}`;
 
 widget.addEventListener("formSubmit", async (e) => {
   const { data } = e.detail;
 
   widget.loading = true;
   try {
-    const response = await fetch(
-      `/u/flow/screen?form=login&state=${loginTicket}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data }),
-      },
-    );
+    const response = await fetch(screenAction, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data }),
+    });
 
     const result = await response.json();
 
     if (result.redirect) {
       window.location.href = result.redirect;
     } else {
+      screenAction = result.screen.action;
       widget.screen = JSON.stringify(result.screen);
     }
   } catch (error) {
@@ -164,8 +164,9 @@ If you want to embed the widget directly instead of using `loginWithRedirect()`:
 const loginTicket = await initiateLogin(); // Your custom function
 
 // Fetch initial screen
-const response = await fetch(`/u/flow/screen?form=login&state=${loginTicket}`);
+const response = await fetch(`/u2/screen/identifier?state=${loginTicket}`);
 const { screen, branding } = await response.json();
+let screenAction = screen.action; // e.g. /u2/screen/identifier?state=...
 
 const widget = document.querySelector("authhero-widget");
 widget.screen = JSON.stringify(screen);
@@ -173,14 +174,11 @@ widget.branding = JSON.stringify(branding);
 
 // Handle submissions
 widget.addEventListener("formSubmit", async (e) => {
-  const response = await fetch(
-    `/u/flow/screen?form=login&state=${loginTicket}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: e.detail.data }),
-    },
-  );
+  const response = await fetch(screenAction, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: e.detail.data }),
+  });
 
   const result = await response.json();
 
@@ -188,6 +186,7 @@ widget.addEventListener("formSubmit", async (e) => {
     // Redirect to callback - Auth0 SDK will handle it
     window.location.href = result.redirect;
   } else {
+    screenAction = result.screen.action;
     widget.screen = JSON.stringify(result.screen);
   }
 });
@@ -227,16 +226,15 @@ const tokenStorage = {
 
 const widget = document.querySelector("authhero-widget");
 const loginTicket = new URLSearchParams(location.search).get("state");
+// Screen API endpoint of the current screen; each response names the next one
+let screenAction = `/u2/screen/identifier?state=${loginTicket}`;
 
 widget.addEventListener("formSubmit", async (e) => {
-  const response = await fetch(
-    `/u/flow/screen?form=login&state=${loginTicket}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: e.detail.data }),
-    },
-  );
+  const response = await fetch(screenAction, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: e.detail.data }),
+  });
 
   const result = await response.json();
 
@@ -266,6 +264,7 @@ widget.addEventListener("formSubmit", async (e) => {
     // Redirect to app
     window.location.href = "/app";
   } else {
+    screenAction = result.screen.action;
     widget.screen = JSON.stringify(result.screen);
   }
 });

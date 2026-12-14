@@ -2,19 +2,66 @@ import { describe, it, expect } from "vitest";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import { getAdminToken } from "../../helpers/token";
 
 // This test covers the legal consent form flow via post-login hook
 
+type U2App = Awaited<ReturnType<typeof getTestServer>>["u2App"];
+type U2Env = Awaited<ReturnType<typeof getTestServer>>["env"];
+
+/** GET a u2 form node page (server-rendered widget). */
+function getFormNode(
+  u2App: U2App,
+  env: U2Env,
+  formId: string,
+  nodeId: string,
+  state: string,
+) {
+  return u2App.request(
+    `/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    { method: "GET" },
+    env,
+  );
+}
+
+/**
+ * Submit a u2 form node the way the widget does. `redirect` is where the
+ * widget navigates next: the redirect, or the next STEP's URL.
+ */
+async function postFormNode(
+  u2App: U2App,
+  env: U2Env,
+  formId: string,
+  nodeId: string,
+  state: string,
+  data: Record<string, string>,
+) {
+  const response = await u2App.request(
+    `/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data }),
+    },
+    env,
+  );
+  const body = await response.json();
+  return {
+    status: response.status,
+    body,
+    redirect: (body.redirect ?? body.navigateUrl) as string | undefined,
+  };
+}
+
 describe("forms - legal consent post-login flow", () => {
   it("should require privacy policy acceptance on post-login and persist it", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -107,36 +154,38 @@ describe("forms - legal consent post-login flow", () => {
     // --------------------------------
     // Post the email to simulate login
     // --------------------------------
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "test@example.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "test@example.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // --------------------------------
     // Post the email code to simulate verification
     // --------------------------------
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
     expect(enterCodePostResponse.status).toBe(302);
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step1?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step1?state=${state}`,
     );
 
     // Go to the form node (should be redirected there after login)
     // For test: directly GET the form node
-    const formNodeGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step1.$get({ query: { state } });
+    const formNodeGet = await getFormNode(u2App, env, form.id, "step1", state);
 
     expect(formNodeGet.status).toBe(200);
     const html = await formNodeGet.text();
@@ -144,21 +193,32 @@ describe("forms - legal consent post-login flow", () => {
     expect(html).toContain("I agree to the");
 
     // 4. Try submitting without checking the box
-    const formNodePostMissing = await universalClient["forms"][form.id][
-      "nodes"
-    ].step1.$post({ query: { state }, form: {} });
+    const formNodePostMissing = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step1",
+      state,
+      {},
+    );
     expect(formNodePostMissing.status).toBe(200);
-    const htmlMissing = await formNodePostMissing.text();
-    expect(htmlMissing).toContain("Missing required fields");
-    expect(htmlMissing).toContain("policy-consent");
+    expect(formNodePostMissing.redirect).toBeUndefined();
+    expect(formNodePostMissing.body.screen.messages[0].text).toContain(
+      "Missing required fields",
+    );
 
     // 5. Submit with the box checked
-    const formNodePostOk = await universalClient["forms"][form.id][
-      "nodes"
-    ].step1.$post({ query: { state }, form: { "policy-consent": "on" } });
+    const formNodePostOk = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step1",
+      state,
+      { "policy-consent": "on" },
+    );
 
-    expect(formNodePostOk.status).toBe(302);
-    const redirectLocation = new URL(formNodePostOk.headers.get("location"));
+    expect(formNodePostOk.redirect).toBeTruthy();
+    const redirectLocation = new URL(formNodePostOk.redirect!);
     expect(redirectLocation.pathname).toBe("/callback");
 
     // 6. Validate the privacy policy was persisted in the user's app-settings

@@ -12,7 +12,7 @@ function makeCtx(env: any, vars: Record<string, unknown>): any {
     set: () => {},
     req: {
       method: "GET",
-      path: "/u/login/identifier",
+      path: "/u2/login/identifier",
       queries: () => ({}),
       raw: { headers: new Headers() },
     },

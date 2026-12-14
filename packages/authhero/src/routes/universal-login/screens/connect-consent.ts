@@ -91,10 +91,7 @@ function buildReturn(
   return url.toString();
 }
 
-// The connect flow is registered exclusively under /u2 — there is no /u
-// counterpart. Hardcode the prefix so the screen does not pick up /u from
-// client metadata (which the generic route handler derives from
-// `universal_login_version`).
+// The connect flow is registered under /u2.
 const CONNECT_ROUTE_PREFIX = "/u2";
 
 export async function connectConsentScreen(

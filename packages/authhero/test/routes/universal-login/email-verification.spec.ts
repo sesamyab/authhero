@@ -42,7 +42,6 @@ async function setup({
   await env.data.clients.update("tenantId", "clientId", {
     client_metadata: {
       email_validation: "enforced",
-      universal_login_version: "2",
     },
   });
   await env.data.connections.update("tenantId", Strategy.USERNAME_PASSWORD, {

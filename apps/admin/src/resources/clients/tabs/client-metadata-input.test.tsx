@@ -78,7 +78,7 @@ describe("ClientMetadataInput", () => {
     });
   });
 
-  it("treats universal_login_version as a dedicated key, not a row", async () => {
+  it("hides the removed universal_login_version instead of showing a row", async () => {
     const onSubmit = renderInput({
       universal_login_version: "2",
       foo: "bar",
@@ -87,8 +87,6 @@ describe("ClientMetadataInput", () => {
     expect(screen.getAllByPlaceholderText("Key")).toHaveLength(1);
     fireEvent.click(screen.getByLabelText("Remove metadata entry"));
 
-    expect(await submittedMetadata(onSubmit)).toEqual({
-      universal_login_version: "2",
-    });
+    expect(await submittedMetadata(onSubmit)).toEqual({});
   });
 });

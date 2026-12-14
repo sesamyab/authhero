@@ -943,7 +943,7 @@ export async function sendValidateEmailAddress(
 
   // Single-use ticket consumed by GET /u2/tickets/email-verification — the
   // same mechanism as the management API's POST /api/v2/tickets/
-  // email-verification. The legacy /u/validate-email page required a live
+  // email-verification. The removed /u/validate-email page required a live
   // login session (state) plus a code that this flow never minted, so links
   // to it could never work: verification emails are opened later and often
   // on another device.
@@ -1113,78 +1113,6 @@ export async function sendEmailVerificationCode(
     type: LogTypes.SUCCESS_VERIFICATION_EMAIL_REQUEST,
     description: `Verification code sent to ${user.email}`,
     userId: user.user_id,
-  });
-}
-
-export async function sendSignupValidateEmailAddress(
-  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
-  to: string,
-  code: string,
-  state: string,
-  language?: string,
-) {
-  const tenant = await ctx.env.data.tenants.get(ctx.var.tenant_id);
-  if (!tenant) {
-    throw new HTTPException(500, { message: "Tenant not found" });
-  }
-  // Restrict the requested language to the tenant's enabled_locales; when
-  // nothing (matching) was requested, the tenant's first enabled locale is
-  // the default instead of English.
-  language = resolveTenantLanguage(language, tenant.enabled_locales);
-
-  const branding = await ctx.env.data.branding.get(ctx.var.tenant_id);
-  const logo = emailLogoUrl(branding?.logo_url);
-  const buttonColor =
-    branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
-
-  const options = {
-    vendorName: tenant.friendly_name,
-    lng: language || "en",
-  };
-
-  // u2 signup redeems the code; links already sent to /u/signup keep working
-  // there while /u exists.
-  const signupUrl = `${getUniversalLoginUrl(ctx.env)}signup?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`;
-
-  const data: Record<string, string> = {
-    tenantId: tenant.id,
-    language: language || "en",
-    vendorName: tenant.friendly_name,
-    logo,
-    signupUrl,
-    setPassword: t("set_password", options),
-    registerPasswordAccount: t("register_password_account", options),
-    clickToSignUpDescription: t("click_to_sign_up_description", options),
-    supportUrl: tenant.support_url || "",
-    buttonColor,
-    welcomeToYourAccount: t("welcome_to_your_account", options),
-    welcome_to_your_account: t("welcome_to_your_account", options),
-    verifyEmailVerify: t("verify_email_verify", options),
-    verify_email_verify: t("verify_email_verify", options),
-    link_email_click_to_login: t("click_to_sign_up_description", options),
-    link_email_login: t("set_password", options),
-    supportInfo: t("support_info", options),
-    support_info: t("support_info", options),
-    contactUs: t("contact_us", options),
-    contact_us: t("contact_us", options),
-    copyright: copyrightLine(tenant, options),
-  };
-
-  await sendTemplatedEmail(ctx, {
-    to,
-    templateName: "verify_email",
-    legacyTemplate: "auth-pre-signup-verification",
-    messageType: "verify_email",
-    // The code is in the link; register it on its own so an action that
-    // extracts and logs it is still scrubbed.
-    secrets: [code],
-    fallbackSubject: t("register_password_account", options),
-    fallbackHtml: `Click here to register: ${signupUrl}`,
-    tenant,
-    branding: { logo, primary_color: buttonColor },
-    url: signupUrl,
-    language,
-    data,
   });
 }
 

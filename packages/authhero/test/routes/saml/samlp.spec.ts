@@ -93,11 +93,9 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
       query: { SAMLRequest: samlRequest },
     });
 
-    // 302 to the universal login identifier screen.
+    // 302 to the universal login.
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toMatch(
-      /^\/u\/login\/identifier\?state=/,
-    );
+    expect(response.headers.get("location")).toMatch(/^\/u2\/login\?state=/);
   });
 
   it("redirects to the /u2 login for a tenant without a login version flag", async () => {
@@ -197,7 +195,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
       "http://localhost",
     ).searchParams.get("state")!;
 
-    // Any log written while a /u/* route has resolved the session carries it.
+    // Any log written while a /u2/* route has resolved the session carries it.
     const { logMessage } = await import("../../../src/helpers/logging");
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     await logMessage(
@@ -207,7 +205,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
         set: () => {},
         req: {
           method: "POST",
-          path: "/u/login/identifier",
+          path: "/u2/login",
           queries: () => ({}),
           raw: { headers: new Headers() },
         },

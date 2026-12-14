@@ -1,7 +1,5 @@
 import path from "path";
 import { defineConfig } from "vite";
-import tailwindcss from "tailwindcss";
-import autoprefixer from "autoprefixer";
 
 const getPackageName = () => {
   return "authhero";
@@ -27,18 +25,15 @@ export default defineConfig(async ({ mode }) => {
   if (mode === "client") {
     return {
       build: {
-        emptyOutDir: false, // Don't wipe CSS files built earlier
+        emptyOutDir: false,
         rollupOptions: {
-          input: path.resolve(__dirname, "src/client/index.tsx"),
+          input: path.resolve(__dirname, "src/client/index.ts"),
           output: {
             entryFileNames: "client.js",
             format: "es",
           },
         },
         outDir: "./dist",
-      },
-      esbuild: {
-        jsxImportSource: "hono/jsx/dom",
       },
     };
   }
@@ -67,7 +62,7 @@ export default defineConfig(async ({ mode }) => {
       ),
     },
     build: {
-      emptyOutDir: false, // Don't wipe CSS/JS files built earlier
+      emptyOutDir: false, // Don't wipe client.js built earlier
       outDir: "./dist",
       lib: {
         entry: path.resolve(__dirname, "src/index.ts"),
@@ -85,18 +80,7 @@ export default defineConfig(async ({ mode }) => {
           ["@hono/zod-openapi", "hono"].some(
             (dep) => id === dep || id.startsWith(`${dep}/`),
           ),
-        output: {
-          assetFileNames: (assetInfo) => {
-            if (assetInfo.name === "style.css") return "tailwind.css";
-            return assetInfo.name || "";
-          },
-        },
         plugins: rollupPlugins,
-      },
-    },
-    css: {
-      postcss: {
-        plugins: [tailwindcss(), autoprefixer()] as any,
       },
     },
     resolve: {

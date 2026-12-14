@@ -55,7 +55,6 @@ describe("/u2 for a child tenant without its own theme", () => {
         audience: `https://${id}.example.com`,
         sender_email: "login@example.com",
         sender_name: id,
-        flags: { universal_login_version: "2" },
       } as any);
     }
     await data.clients.create(CHILD, {

@@ -2,19 +2,66 @@ import { describe, it, expect } from "vitest";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import { getAdminToken } from "../../helpers/token";
 
 // This test covers FLOW node with AUTH0 UPDATE_USER action after a STEP node with form fields
 
+type U2App = Awaited<ReturnType<typeof getTestServer>>["u2App"];
+type U2Env = Awaited<ReturnType<typeof getTestServer>>["env"];
+
+/** GET a u2 form node page (server-rendered widget). */
+function getFormNode(
+  u2App: U2App,
+  env: U2Env,
+  formId: string,
+  nodeId: string,
+  state: string,
+) {
+  return u2App.request(
+    `/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    { method: "GET" },
+    env,
+  );
+}
+
+/**
+ * Submit a u2 form node the way the widget does. `redirect` is where the
+ * widget navigates next: the redirect, or the next STEP's URL.
+ */
+async function postFormNode(
+  u2App: U2App,
+  env: U2Env,
+  formId: string,
+  nodeId: string,
+  state: string,
+  data: Record<string, string>,
+) {
+  const response = await u2App.request(
+    `/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data }),
+    },
+    env,
+  );
+  const body = await response.json();
+  return {
+    status: response.status,
+    body,
+    redirect: (body.redirect ?? body.navigateUrl) as string | undefined,
+  };
+}
+
 describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   it("should execute UPDATE_USER with static values after submitting a STEP node", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -161,20 +208,24 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     if (!state) throw new Error("No state found");
 
     // Login with email code flow
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "test-update-user@example.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "test-update-user@example.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // Enter the verification code
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -183,15 +234,17 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
 
     // Should redirect to the form step
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_profile?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_profile?state=${state}`,
     );
 
     // Access the form step and verify it renders the DROPDOWN and DATE fields
-    const formStepGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_profile.$get({
-      query: { state },
-    });
+    const formStepGet = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_profile",
+      state,
+    );
     expect(formStepGet.status).toBe(200);
     const html = await formStepGet.text();
     expect(html).toContain("We would like to know a bit more about you!");
@@ -216,17 +269,19 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     ).toBeUndefined();
 
     // Submit the form with dropdown and date values
-    const formStepPost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_profile.$post({
-      query: { state },
-      form: {
+    const formStepPost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_profile",
+      state,
+      {
         dropdown_gender: "female",
         date_birthdate: "1990-05-15",
       },
-    });
-    expect(formStepPost.status).toBe(302);
-    const postLocation = formStepPost.headers.get("location");
+    );
+    expect(formStepPost.redirect).toBeTruthy();
+    const postLocation = formStepPost.redirect;
 
     // Should redirect to the client callback (flow ends after UPDATE_USER)
     expect(postLocation).toContain("https://example.com/callback");
@@ -241,13 +296,12 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   });
 
   it("should execute UPDATE_USER with template field references after submitting form", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -403,16 +457,18 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     const state = universalUrl.searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "test-template-fields@example.com" },
     });
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -421,22 +477,24 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     // Should be directed to the form step
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_info?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_info?state=${state}`,
     );
 
     // Submit the form with field values - these should be injected into the flow action via {{$form.*}}
-    const formStepPost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_info.$post({
-      query: { state },
-      form: {
+    const formStepPost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_info",
+      state,
+      {
         dropdown_gender: "female",
         dropdown_country: "swe",
         date_birthdate: "1985-03-20",
       },
-    });
-    expect(formStepPost.status).toBe(302);
-    const postLocation = formStepPost.headers.get("location");
+    );
+    expect(formStepPost.redirect).toBeTruthy();
+    const postLocation = formStepPost.redirect;
 
     // Should complete the login flow
     expect(postLocation).toContain("https://example.com/callback");
@@ -468,13 +526,12 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   });
 
   it("should skip UPDATE_USER when flow has no changes", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -583,27 +640,29 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     const state = universalUrl.searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "test-skip-update@example.com" },
     });
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    await universalClient.login["email-otp-challenge"].$post({
+    await u2Screen(u2App, env, "login/email-otp-challenge").$post({
       query: { state },
       form: { code },
     });
 
     // Submit the form (no field values submitted)
-    const formStepPost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_simple.$post({
-      query: { state },
-      form: {},
-    });
-    expect(formStepPost.status).toBe(302);
-    const postLocation = formStepPost.headers.get("location");
+    const formStepPost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_simple",
+      state,
+      {},
+    );
+    expect(formStepPost.redirect).toBeTruthy();
+    const postLocation = formStepPost.redirect;
 
     // Should still complete the login flow successfully
     expect(postLocation).toContain("https://example.com/callback");
@@ -627,13 +686,12 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   // top-level user fields. Only the prefixed forms were covered before, so a
   // regression here looked exactly like a misconfigured form.
   it("should write unprefixed changes keys as top-level user fields", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -751,34 +809,38 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     const state = universalUrl.searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "test-top-level@example.com" },
     });
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
     expect(enterCodePostResponse.status).toBe(302);
     expect(enterCodePostResponse.headers.get("location")).toBe(
-      `/u/forms/${form.id}/nodes/step_info?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_info?state=${state}`,
     );
 
-    const formStepPost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_info.$post({
-      query: { state },
-      form: {
+    const formStepPost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_info",
+      state,
+      {
         text_phone: "+4712345678",
         date_birthdate: "1985-03-20",
       },
-    });
-    expect(formStepPost.status).toBe(302);
+    );
+    expect(formStepPost.redirect).toBeTruthy();
 
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     const session = await env.data.sessions.get(
@@ -795,13 +857,12 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   // a trailing UPDATE_USER used to resolve every earlier step's field to
   // undefined and drop it — silently, since the form path emits no logs.
   it("should resolve fields from earlier steps in a trailing UPDATE_USER", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -954,50 +1015,54 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     const state = universalUrl.searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "test-multi-step@example.com" },
     });
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
     expect(enterCodePostResponse.status).toBe(302);
     expect(enterCodePostResponse.headers.get("location")).toBe(
-      `/u/forms/${form.id}/nodes/step_one?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_one?state=${state}`,
     );
 
     // Step one: no flow runs yet, resolution stops at the next STEP.
-    const stepOnePost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_one.$post({
-      query: { state },
-      form: {
+    const stepOnePost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_one",
+      state,
+      {
         text_phone: "+4712345678",
         number_birth_year: "1985",
       },
-    });
-    expect(stepOnePost.status).toBe(302);
-    expect(stepOnePost.headers.get("location")).toBe(
-      `/u/forms/${form.id}/nodes/step_two?state=${state}`,
+    );
+    expect(stepOnePost.redirect).toBeTruthy();
+    expect(stepOnePost.redirect).toBe(
+      `/u2/forms/${form.id}/nodes/step_two?state=${state}`,
     );
 
     // Step two reaches the FLOW node, which must still see step one's answers.
-    const stepTwoPost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_two.$post({
-      query: { state },
-      form: { dropdown_newsletter: "yes" },
-    });
-    expect(stepTwoPost.status).toBe(302);
-    expect(stepTwoPost.headers.get("location")).toContain(
-      "https://example.com/callback",
+    const stepTwoPost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_two",
+      state,
+      { dropdown_newsletter: "yes" },
     );
+    expect(stepTwoPost.redirect).toBeTruthy();
+    expect(stepTwoPost.redirect).toContain("https://example.com/callback");
 
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     const session = await env.data.sessions.get(
@@ -1023,13 +1088,12 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
   // row. Secrets and one-time codes are resolvable for the step that carried
   // them, but must never be what gets written.
   it("should not persist password, code or sensitive fields across steps", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -1150,30 +1214,32 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     const state = universalUrl.searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "test-secrets@example.com" },
     });
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    await universalClient.login["email-otp-challenge"].$post({
+    await u2Screen(u2App, env, "login/email-otp-challenge").$post({
       query: { state },
       form: { code },
     });
 
-    const stepOnePost = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_one.$post({
-      query: { state },
-      form: {
+    const stepOnePost = await postFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_one",
+      state,
+      {
         text_nickname: "Robin",
         password_secret: "hunter2",
         code_otp: "123456",
         text_ssn: "123-45-6789",
       },
-    });
-    expect(stepOnePost.status).toBe(302);
+    );
+    expect(stepOnePost.redirect).toBeTruthy();
 
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     const stateData = loginSession!.state_data
