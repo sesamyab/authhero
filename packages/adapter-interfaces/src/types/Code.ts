@@ -26,6 +26,10 @@ export const codeTypeSchema = z.enum([
   // of this type mark when that user's remembered browsers were last
   // invalidated (the newer one counts; an invalidation replaces the older).
   "mfa_remember_browser",
+  // The OAuth `state` of an administrator's consent to directory sync. A type
+  // of its own, so a sign-in state can't be used for it or the other way
+  // round. `state` holds the tenant and a digest of the connection settings.
+  "directory_setup_state",
 ]);
 export type CodeType = z.infer<typeof codeTypeSchema>;
 

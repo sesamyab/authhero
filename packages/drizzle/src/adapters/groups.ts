@@ -22,6 +22,7 @@ import {
   type GroupInsert,
   type GroupMemberChanges,
   type GroupWriteCondition,
+  type GroupWriteLease,
   type GroupRolesAdapter,
   type GroupsAdapter,
   type GroupUpdate,
@@ -34,6 +35,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import {
+  directoryProvisionings,
   groupClosure,
   groupRoles,
   groups,
@@ -242,15 +244,34 @@ function memberInserts(
   );
 }
 
-/** The group row, and only while it matches `condition` when given. */
+/**
+ * The group row, and only while it matches `condition` and the sync holds
+ * `lease`, when given.
+ */
 function groupFilter(
+  db: DrizzleDb,
   tenantId: string,
   groupId: string,
   condition?: GroupWriteCondition,
+  lease?: GroupWriteLease,
 ): SQL | undefined {
   return and(
     eq(groups.tenant_id, tenantId),
     eq(groups.id, groupId),
+    lease
+      ? exists(
+          db
+            .select({ id: directoryProvisionings.connection_id })
+            .from(directoryProvisionings)
+            .where(
+              and(
+                eq(directoryProvisionings.tenant_id, tenantId),
+                eq(directoryProvisionings.connection_id, lease.connection_id),
+                eq(directoryProvisionings.lease_token, lease.token),
+              ),
+            ),
+        )
+      : undefined,
     ...(condition
       ? [
           eq(groups.name, condition.name),
@@ -384,8 +405,9 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
       updates: GroupUpdate,
       members: GroupMemberChanges,
       condition?: GroupWriteCondition,
+      lease?: GroupWriteLease,
     ): Promise<boolean> {
-      const filter = groupFilter(tenantId, groupId, condition);
+      const filter = groupFilter(db, tenantId, groupId, condition, lease);
       const statements = toStatementList<AtomicStatementList[number]>([
         ...guardedMemberWrites(db, tenantId, groupId, filter, members),
         db
@@ -493,7 +515,7 @@ export function createGroupsAdapter(db: DrizzleDb): GroupsAdapter {
           db
             .update(groups)
             .set(groupUpdateValues(updates))
-            .where(groupFilter(tenantId, groupId, condition))
+            .where(groupFilter(db, tenantId, groupId, condition))
             .returning({ id: groups.id }),
         ]),
       );

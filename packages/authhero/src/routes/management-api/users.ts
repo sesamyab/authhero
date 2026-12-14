@@ -28,6 +28,7 @@ import { querySchema } from "../../types/auth0/Query";
 import { parseSort } from "../../utils/sort";
 import { logMessage } from "../../helpers/logging";
 import { revokeUserSessions } from "../../helpers/revoke-user-sessions";
+import { takeOverSyncBlock } from "../../helpers/directory-sync/provisioned-user";
 import { revokeUserRefreshTokens } from "../../helpers/revoke-user-refresh-tokens";
 import { invalidateRememberedBrowsers } from "../../authentication-flows/remember-browser";
 import { hashPassword } from "../../helpers/password-policy";
@@ -1079,6 +1080,11 @@ const patchByUser_id = defineRoute({
     // flag lives — so a no-op re-block doesn't churn revocations.
     if (blocked === true && !userToPatch.blocked) {
       await revokeUserSessions(ctx, tenantId, user_id);
+    }
+    // Also when directory sync had blocked the user already: the sync lifts
+    // only its own blocks.
+    if (blocked === true) {
+      await takeOverSyncBlock(ctx.env.data, tenantId, userToPatch);
     }
 
     // Keep a merged user's login email consistent: when the email of one

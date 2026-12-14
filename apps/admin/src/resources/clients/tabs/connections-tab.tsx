@@ -43,12 +43,12 @@ interface Connection {
   name: string;
   strategy: string;
   show_as_button?: boolean;
-  options?: { domain_aliases?: string[] };
+  options?: { domain?: string; domain_aliases?: string[] };
 }
 
 // Mirrors the filter in packages/authhero/src/routes/universal-login/screens/identifier.ts:
 // email/sms/database connections render as forms, and HRD-only connections
-// (with domain_aliases) are routed by email domain unless show_as_button is set.
+// (with domain_aliases, and Google Workspace with its domain) are routed by email domain unless show_as_button is set.
 // Database connections are listed in their own section, see below.
 const FORM_STRATEGIES = new Set<string>([Strategy.EMAIL, Strategy.SMS]);
 
@@ -59,7 +59,10 @@ function getHiddenButtonReason(c: Connection): string | null {
   ) {
     return "Rendered as a form, not a button";
   }
-  if (c.options?.domain_aliases?.length && c.show_as_button !== true) {
+  const hasHrdDomain =
+    !!c.options?.domain_aliases?.length ||
+    (c.strategy === Strategy.GOOGLE_APPS && !!c.options?.domain);
+  if (hasHrdDomain && c.show_as_button !== true) {
     return "HRD: routed by email domain";
   }
   return null;

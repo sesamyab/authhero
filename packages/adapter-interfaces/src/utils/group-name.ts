@@ -1,6 +1,7 @@
 /**
  * The one rule for group names, used by every write path: the Management API
- * (through `groupNameSchema`) and SCIM `displayName` (create, PUT, PATCH).
+ * (through `groupNameSchema`), SCIM `displayName` (create, PUT, PATCH) and
+ * directory sync, which allows {@link SYNCED_GROUP_NAME_MAX_LENGTH}.
  *
  * Auth0 allows 1–128 printable ASCII characters. AuthHero allows any printable
  * Unicode, so a SCIM client can provision "Säljare", "営業" or "🚀 Launch". A
@@ -30,10 +31,19 @@
  */
 export const GROUP_NAME_MAX_LENGTH = 128;
 
+/**
+ * Longest name of a group that a directory sync creates. Auth0's
+ * `synchronized-groups` allows 150 characters. The group keeps the name it
+ * has in the directory, where nobody may be able to shorten it.
+ */
+export const SYNCED_GROUP_NAME_MAX_LENGTH = 150;
+
 const GROUP_NAME_CHARACTERS =
   /^(?:[\u200C\u200D\u{E0020}-\u{E007F}]|[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}])*$/u;
 
-export const GROUP_NAME_LENGTH_MESSAGE = `must be 1–${GROUP_NAME_MAX_LENGTH} characters`;
+const lengthMessage = (max: number) => `must be 1–${max} characters`;
+
+export const GROUP_NAME_LENGTH_MESSAGE = lengthMessage(GROUP_NAME_MAX_LENGTH);
 
 export const GROUP_NAME_CHARACTERS_MESSAGE =
   "must not contain control characters, line breaks, bidi controls, invisible formatting characters or unpaired surrogates";
@@ -56,10 +66,13 @@ export function groupNameLength(name: string): number {
  * Why `name` is not a valid group name, as a fragment to follow the field
  * name ("displayName must be …"), or `undefined` when it is valid.
  */
-export function groupNameError(name: string): string | undefined {
+export function groupNameError(
+  name: string,
+  maxLength = GROUP_NAME_MAX_LENGTH,
+): string | undefined {
   const length = groupNameLength(name);
-  if (length < 1 || length > GROUP_NAME_MAX_LENGTH) {
-    return GROUP_NAME_LENGTH_MESSAGE;
+  if (length < 1 || length > maxLength) {
+    return lengthMessage(maxLength);
   }
   if (!GROUP_NAME_CHARACTERS.test(name)) {
     return GROUP_NAME_CHARACTERS_MESSAGE;

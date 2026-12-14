@@ -97,6 +97,11 @@ export type {
 export { runOutboxRelay } from "./helpers/run-outbox-relay";
 export type { RunOutboxRelayConfig } from "./helpers/run-outbox-relay";
 export { runRetention, RetentionSweepError } from "./helpers/run-retention";
+export { runDirectorySync } from "./helpers/directory-sync/run-directory-sync";
+export type {
+  RunDirectorySyncOptions,
+  RunDirectorySyncResult,
+} from "./helpers/directory-sync/run-directory-sync";
 export type {
   RunRetentionConfig,
   RunRetentionResult,

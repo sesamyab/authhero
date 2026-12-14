@@ -146,6 +146,11 @@ export const LogTypes = {
   SUCCESS_RESOURCE_CLEANUP: "resource_cleanup",
   RICH_CONSENTS_ACCESS_ERROR: "rich_consents_access_error",
 
+  // Directory sync
+  DIRECTORY_SYNC_STARTED: "directory_sync_started",
+  DIRECTORY_SYNC_COMPLETED: "directory_sync_completed",
+  DIRECTORY_SYNC_FAILED: "directory_sync_failed",
+
   // Successful operations
   SUCCESS_LOGIN: "s",
   SUCCESS_API_OPERATION: "sapi",
@@ -361,6 +366,9 @@ export const logTypeDescriptions: Record<string, string> = {
   [LogTypes.SUCCESS_RESOURCE_CLEANUP]: "Success Resource Cleanup",
   [LogTypes.RICH_CONSENTS_ACCESS_ERROR]: "Rich Consents Access Error",
   [LogTypes.SUCCESS_LOGIN]: "Success Login",
+  [LogTypes.DIRECTORY_SYNC_STARTED]: "Directory Sync Started",
+  [LogTypes.DIRECTORY_SYNC_COMPLETED]: "Directory Sync Completed",
+  [LogTypes.DIRECTORY_SYNC_FAILED]: "Directory Sync Failed",
   [LogTypes.SUCCESS_API_OPERATION]: "Success API Operation",
   [LogTypes.FAILED_API_OPERATION]: "Failed API Operation",
   [LogTypes.SUCCESS_CHANGE_EMAIL]: "Success Change Email",
@@ -466,6 +474,7 @@ export const logTypeCategories: Record<string, LogCategory> = (() => {
       name === "TOO_MANY_MFA_FAILURES" ||
       name === "MFA_RECOVERY_RATE_LIMIT_EXCEED" ||
       name === "API_LIMIT" ||
+      name === "DIRECTORY_SYNC_FAILED" ||
       name === "MAX_AMOUNT_OF_AUTHENTICATORS"
     ) {
       result[code] = "failure";
@@ -493,7 +502,8 @@ export const logTypeCategories: Record<string, LogCategory> = (() => {
       name === "CONFIG_INHERITANCE_DIFF" ||
       name === "CONFIG_DRIFT" ||
       name === "ACLS_SUMMARY" ||
-      name === "ORGANIZATION_MEMBER_ADDED"
+      name === "ORGANIZATION_MEMBER_ADDED" ||
+      name === "DIRECTORY_SYNC_STARTED"
     ) {
       result[code] = "info";
     } else {

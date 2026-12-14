@@ -19,3 +19,5 @@ export * from "./self-service-sso-rows";
 export * from "./credentials";
 export * from "./group-rows";
 export * from "./group-name";
+export * from "./directory-provisioning-rows";
+export * from "./revision";

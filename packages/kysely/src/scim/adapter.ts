@@ -10,9 +10,13 @@ import {
   ScimExternalIdInsert,
   ScimExternalIdsAdapter,
   ScimMappingEntry,
+  scimExternalIdSchema,
   scimMappingEntrySchema,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
+
+// Ids per lookup, well under the placeholder limit of every driver.
+const EXTERNAL_ID_CHUNK = 90;
 
 function parseMapping(raw: string | null | undefined): ScimMappingEntry[] {
   if (!raw) return [];
@@ -251,12 +255,15 @@ function rowToExternalId(row: {
   connection_id: string;
   external_id: string;
   user_id: string;
+  status: string | null;
   created_at: string;
 }): ScimExternalId {
+  const status = scimExternalIdSchema.shape.status.safeParse(row.status);
   return {
     connection_id: row.connection_id,
     external_id: row.external_id,
     user_id: row.user_id,
+    ...(status.success && status.data ? { status: status.data } : {}),
     created_at: row.created_at,
   };
 }
@@ -277,6 +284,7 @@ export function createScimExternalIdsAdapter(
           connection_id: input.connection_id,
           external_id: input.external_id,
           user_id: input.user_id,
+          status: input.status ?? null,
           created_at: now,
         })
         .execute();
@@ -285,6 +293,7 @@ export function createScimExternalIdsAdapter(
         connection_id: input.connection_id,
         external_id: input.external_id,
         user_id: input.user_id,
+        ...(input.status ? { status: input.status } : {}),
         created_at: now,
       };
     },
@@ -331,6 +340,64 @@ export function createScimExternalIdsAdapter(
         .where("user_id", "=", user_id)
         .executeTakeFirst();
       return Number(result.numDeletedRows) > 0;
+    },
+
+    async listByExternalIds(
+      tenant_id: string,
+      connection_id: string,
+      external_ids: string[],
+    ): Promise<ScimExternalId[]> {
+      const found: ScimExternalId[] = [];
+      for (let i = 0; i < external_ids.length; i += EXTERNAL_ID_CHUNK) {
+        const rows = await db
+          .selectFrom("scim_external_ids")
+          .where("tenant_id", "=", tenant_id)
+          .where("connection_id", "=", connection_id)
+          .where(
+            "external_id",
+            "in",
+            external_ids.slice(i, i + EXTERNAL_ID_CHUNK),
+          )
+          .selectAll()
+          .execute();
+        found.push(...rows.map(rowToExternalId));
+      }
+      return found;
+    },
+
+    async listByConnection(tenant_id, connection_id, { after_user_id, take }) {
+      let query = db
+        .selectFrom("scim_external_ids")
+        .where("tenant_id", "=", tenant_id)
+        .where("connection_id", "=", connection_id);
+      if (after_user_id !== undefined) {
+        query = query.where("user_id", ">", after_user_id);
+      }
+      const rows = await query
+        .selectAll()
+        .orderBy("user_id", "asc")
+        .limit(take)
+        .execute();
+      return rows.map(rowToExternalId);
+    },
+
+    async setStatus(tenant_id, connection_id, user_id, status) {
+      const result = await db
+        .updateTable("scim_external_ids")
+        .set({ status })
+        .where("tenant_id", "=", tenant_id)
+        .where("connection_id", "=", connection_id)
+        .where("user_id", "=", user_id)
+        .executeTakeFirst();
+      return Number(result.numUpdatedRows) > 0;
+    },
+
+    async removeByConnection(tenant_id, connection_id) {
+      await db
+        .deleteFrom("scim_external_ids")
+        .where("tenant_id", "=", tenant_id)
+        .where("connection_id", "=", connection_id)
+        .execute();
     },
 
     async removeOrphaned(

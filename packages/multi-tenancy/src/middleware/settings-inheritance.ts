@@ -23,6 +23,48 @@ import {
 } from "./config-sync-mode";
 
 /**
+ * The options a `google-apps` connection may get from a parent tenant when the
+ * parent decides all options (`override` is `none` or `secrets`). An
+ * administrator's tokens give access to the directory of the parent's own
+ * customer, so they never go to another tenant.
+ */
+export function withoutDirectoryAccess({
+  strategy,
+  options,
+}: Connection): Connection["options"] {
+  if (strategy !== "google-apps" || !options) return options;
+  const {
+    api_enable_users: _apiEnableUsers,
+    api_enable_groups: _apiEnableGroups,
+    admin_access_token: _adminAccessToken,
+    admin_access_token_expiresin: _adminAccessTokenExpiresin,
+    admin_refresh_token: _adminRefreshToken,
+    ...shared
+  } = options;
+  return shared;
+}
+
+/**
+ * The options a connection falls back to when it doesn't set them itself. A
+ * Google client can be shared, but the domains of a `google-apps` connection
+ * say whose employees can sign in: inherited aliases would let the parent's
+ * into every tenant.
+ */
+export function fallbackConnectionOptions(
+  parent: Connection,
+): Connection["options"] {
+  const options = withoutDirectoryAccess(parent);
+  if (parent.strategy !== "google-apps" || !options) return options;
+  const {
+    domain: _domain,
+    tenant_domain: _tenantDomain,
+    domain_aliases: _domainAliases,
+    ...shared
+  } = options;
+  return shared;
+}
+
+/**
  * Merges a connection with control plane fallback options.
  */
 export function mergeConnectionWithFallback(
@@ -47,7 +89,7 @@ export function mergeConnectionWithFallback(
   // Merge options with fallback - control plane options provide defaults,
   // tenant's own options override them
   mergedConnection.options = connectionOptionsSchema.passthrough().parse({
-    ...(controlPlaneConnection.options || {}),
+    ...fallbackConnectionOptions(controlPlaneConnection),
     ...connection.options,
   });
 

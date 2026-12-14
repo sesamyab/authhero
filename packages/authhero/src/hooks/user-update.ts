@@ -2,6 +2,7 @@ import { Context } from "hono";
 import {
   DataAdapters,
   LogTypes,
+  User,
   UserDataAdapter,
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
@@ -18,6 +19,11 @@ import { runPreUserActions } from "./lifecycle-codehooks";
 import { isTemplateHook, handleTemplateHook } from "./templatehooks";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
 import { compareUsersByAge, linkUserTo } from "../helpers/users";
+import {
+  SYNCED_USER_MUST_BE_PRIMARY,
+  choosePrimary,
+  isDirectoryProvisionedUserId,
+} from "../helpers/directory-sync/provisioned-user";
 import { normalizeEmail, withNormalizedEmail } from "../utils/email";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
 import {
@@ -65,6 +71,12 @@ export function createUserUpdateHooks(
       // Unlinking is always safe — it only ever makes the graph shallower.
       if (!linked_to) {
         return data.users.update(tenant_id, user_id, updates);
+      }
+      // Before the transaction: these are reads of other tables.
+      if (await isDirectoryProvisionedUserId(data, tenant_id, user_id)) {
+        throw new JSONHTTPException(400, {
+          message: SYNCED_USER_MUST_BE_PRIMARY,
+        });
       }
       // Repointing the children and demoting the parent must be atomic: a
       // crash between them is precisely the stranded-secondary state.
@@ -145,6 +157,21 @@ export function createUserUpdateHooks(
     // event, the linking branch below, and the inline post-update dispatch all
     // carry the stored value.
     updates = withNormalizedEmail(updates);
+
+    // A pre-update hook can add a link with `setUserMetadata("linked_to", …)`,
+    // so the fast path's rule is checked again here.
+    if (updates.linked_to) {
+      if (updates.linked_to === user_id) {
+        throw new JSONHTTPException(400, {
+          message: "Cannot link a user to itself",
+        });
+      }
+      if (await isDirectoryProvisionedUserId(data, tenant_id, user_id)) {
+        throw new JSONHTTPException(400, {
+          message: SYNCED_USER_MUST_BE_PRIMARY,
+        });
+      }
+    }
 
     const updateContext = {
       previousUser,
@@ -231,28 +258,30 @@ export function createUserUpdateHooks(
               ? [...directPrimaries].sort(compareUsersByAge)[0]
               : undefined;
 
+          // The account that directory sync provisions stays primary, else
+          // the older one. If the user being updated pre-dates the
+          // candidate, the candidate is the duplicate and gets demoted.
+          // Without this comparison, the "current user is always the
+          // secondary" rule could flip an existing primary into a
+          // secondary of a newer duplicate.
+          const linkWith = async (other: User) => {
+            const choice = await choosePrimary(
+              trxData,
+              tenant_id,
+              updatedUser,
+              other,
+            );
+            if (!choice) return;
+            await linkUserTo({
+              userAdapter: trxData.users,
+              tenant_id,
+              userId: choice.secondary.user_id,
+              primaryId: choice.primary.user_id,
+            });
+          };
+
           if (primaryCandidate) {
-            // Older account stays primary. If the user being updated
-            // pre-dates the candidate, the candidate is the duplicate and
-            // gets demoted; otherwise the current user becomes secondary.
-            // Without this comparison, the "current user is always the
-            // secondary" rule could flip an existing primary into a
-            // secondary of a newer duplicate.
-            if (compareUsersByAge(updatedUser, primaryCandidate) < 0) {
-              await linkUserTo({
-                userAdapter: trxData.users,
-                tenant_id,
-                userId: primaryCandidate.user_id,
-                primaryId: user_id,
-              });
-            } else {
-              await linkUserTo({
-                userAdapter: trxData.users,
-                tenant_id,
-                userId: user_id,
-                primaryId: primaryCandidate.user_id,
-              });
-            }
+            await linkWith(primaryCandidate);
           } else if (otherUsers.some((u) => u.linked_to)) {
             // All other matching users are already linked — resolve each
             // chain to its root and pick the OLDEST root so multiple chains
@@ -282,24 +311,7 @@ export function createUserUpdateHooks(
             }
             const resolvedPrimary =
               roots.length > 0 ? roots.sort(compareUsersByAge)[0] : undefined;
-            if (resolvedPrimary) {
-              // Same age check as the primary-candidate branch above.
-              if (compareUsersByAge(updatedUser, resolvedPrimary) < 0) {
-                await linkUserTo({
-                  userAdapter: trxData.users,
-                  tenant_id,
-                  userId: resolvedPrimary.user_id,
-                  primaryId: user_id,
-                });
-              } else {
-                await linkUserTo({
-                  userAdapter: trxData.users,
-                  tenant_id,
-                  userId: user_id,
-                  primaryId: resolvedPrimary.user_id,
-                });
-              }
-            }
+            if (resolvedPrimary) await linkWith(resolvedPrimary);
           }
         }
       }

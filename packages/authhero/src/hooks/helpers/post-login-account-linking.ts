@@ -4,6 +4,10 @@ import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
 import { compareUsersByAge, resolveClusterRootId } from "../../helpers/users";
 import { ExternalConnectionLookup } from "./action-users";
+import {
+  SYNCED_USER_MUST_BE_PRIMARY,
+  isDirectoryProvisioned,
+} from "../../helpers/directory-sync/provisioned-user";
 
 /**
  * The `user` namespace exposed to `post-user-login` code hooks. `setLinkedTo`
@@ -163,6 +167,24 @@ export function createPostLoginUserApi(params: {
       return;
     }
 
+    // An account that directory sync provisions has to stay primary. It can't
+    // be moved under an anchor, or under another such account.
+    const [currentIsSynced, targetIsSynced] = await Promise.all([
+      isDirectoryProvisioned(data, tenantId, currentPrimary),
+      isDirectoryProvisioned(data, tenantId, targetPrimary),
+    ]);
+    if (
+      (currentIsSynced && (targetIsSynced || targetIsAnchor)) ||
+      (targetIsSynced && currentIsAnchor)
+    ) {
+      refuse(
+        "directory_synced",
+        `post-user-login action link refused between ${currentPrimary.user_id} and ${targetPrimary.user_id}: ${SYNCED_USER_MUST_BE_PRIMARY}`,
+        primaryUserId,
+      );
+      return;
+    }
+
     // Each branch is a plain single-field `linked_to` write: `data` is the
     // decorated adapter set, so the update decorator's chokepoint repoints any
     // accounts already linked to the demoted side and resolves the target to
@@ -199,11 +221,11 @@ export function createPostLoginUserApi(params: {
       linkedPrimaryId = rootId;
     };
 
-    if (targetIsAnchor) {
-      // The anchor wins regardless of age.
+    if (targetIsAnchor || targetIsSynced) {
+      // The anchor, or the synced account, wins regardless of age.
       await demoteCurrent();
-    } else if (currentIsAnchor) {
-      // The logging-in user is already under an anchor: pull the target into
+    } else if (currentIsAnchor || currentIsSynced) {
+      // The logging-in user is already under an anchor, or synced: pull the target into
       // that cluster rather than moving the user out of it.
       await demoteTarget(currentPrimary.user_id);
     } else if (compareUsersByAge(currentPrimary, targetPrimary) < 0) {

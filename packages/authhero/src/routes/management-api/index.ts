@@ -69,6 +69,10 @@ import {
   clientRegistrationTokenRoutes,
 } from "./client-registration-tokens";
 import { scimConfigurationRoutes } from "./scim";
+import {
+  connectionsDirectoryProvisioningsRoutes,
+  createDirectoryProvisioningRoutes,
+} from "./directory-provisioning";
 import { organizationRoutes } from "./organizations";
 import { statsRoutes } from "./stats";
 import { createAnalyticsRoutes } from "./analytics";
@@ -763,6 +767,26 @@ export default function create(config: AuthHeroConfig) {
     managementApp.route(
       "/connections/:id/scim-configuration",
       scimConfigurationRoutes,
+    );
+  }
+
+  // Directory provisioning: users and groups fetched from the connection's
+  // directory, when the adapters exist.
+  if (
+    !extensionPaths.has("/connections") &&
+    managementAdapter.directoryProvisionings &&
+    managementAdapter.scimExternalIds
+  ) {
+    managementApp.route(
+      "/connections",
+      createDirectoryProvisioningRoutes({
+        ...config,
+        dataAdapter: managementAdapter,
+      }),
+    );
+    managementApp.route(
+      "/connections-directory-provisionings",
+      connectionsDirectoryProvisioningsRoutes,
     );
   }
 

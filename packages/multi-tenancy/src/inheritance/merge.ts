@@ -9,8 +9,10 @@ import type {
   ResourceServer,
 } from "authhero";
 import {
+  fallbackConnectionOptions,
   isInheritableHook,
   mergeResourceServerScopes,
+  withoutDirectoryAccess,
 } from "../middleware/settings-inheritance";
 import {
   NON_INHERITED_BRANDING_FIELDS,
@@ -86,18 +88,25 @@ function secretsOnly(
 function overlayConnection(parent: Connection, child: Connection): Connection {
   switch (effectiveOverride(parent)) {
     case "none":
-      return { ...parent, id: child.id };
+      return {
+        ...parent,
+        id: child.id,
+        options: withoutDirectoryAccess(parent),
+      };
     case "secrets":
       return {
         ...parent,
         id: child.id,
-        options: secretsOnly(parent.options, child.options),
+        options: secretsOnly(withoutDirectoryAccess(parent), child.options),
       } as Connection;
     default:
       return {
         ...parent,
         ...child,
-        options: { ...(parent.options ?? {}), ...(child.options ?? {}) },
+        options: {
+          ...fallbackConnectionOptions(parent),
+          ...(child.options ?? {}),
+        },
       } as Connection;
   }
 }

@@ -56,14 +56,14 @@ HRD only chooses the connection. For a `waad` connection, set Realms to the dire
 
 ### Login buttons
 
-A connection with domain aliases is meant to be reached through the email field, so it is **hidden** from the "Continue with …" button row by default. You can override that with `show_as_button` on the connection:
+A connection with HRD domains is meant to be reached through the email field, so it is **hidden** from the "Continue with …" button row by default when the login page asks for an email (the application has an email or database connection). A Google Workspace (`google-apps`) connection's `domain` and `tenant_domain` count as HRD domains too. When the page has no email field, HRD connections are shown as buttons, because a button is then the only way to reach them. You can override the default with `show_as_button` on the connection:
 
-| `domain_aliases` | `show_as_button` | Button shown? |
-| ---------------- | ---------------- | ------------- |
-| not set          | not set          | yes           |
-| set              | not set          | no            |
-| set              | `true`           | yes           |
-| any              | `false`          | no            |
+| HRD domains | `show_as_button` | Button shown?                               |
+| ----------- | ---------------- | ------------------------------------------- |
+| not set     | not set          | yes                                         |
+| set         | not set          | only when the page doesn't ask for an email |
+| set         | `true`           | yes                                         |
+| any         | `false`          | no                                          |
 
 The **Connections** tab of an application in the admin UI shows which connections are hidden and why ("HRD: routed by email domain").
 

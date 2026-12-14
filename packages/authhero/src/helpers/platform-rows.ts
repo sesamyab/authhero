@@ -202,9 +202,9 @@ export function withPlatformRowsHidden(
         connections: result.connections.filter((c) => !isHidden(c)),
       };
     },
-    update: async (tid, id, connection) => {
+    update: async (tid, id, connection, condition) => {
       if (isHidden(await data.connections.get(tid, id))) return false;
-      return data.connections.update(tid, id, connection);
+      return data.connections.update(tid, id, connection, condition);
     },
     remove: async (tid, id) => {
       if (isHidden(await data.connections.get(tid, id))) return false;

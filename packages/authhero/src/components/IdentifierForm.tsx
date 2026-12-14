@@ -7,6 +7,7 @@ import {
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { EnrichedClient } from "../helpers/client";
+import { getHrdDomains } from "../helpers/hrd";
 import i18next from "i18next";
 import cn from "classnames";
 import Card, {
@@ -63,8 +64,9 @@ const IdentifierForm: FC<Props> = ({
   const formStrategies = new Set<string>([Strategy.EMAIL, Strategy.SMS]);
 
   // Get all available social/enterprise connections with their configs.
-  // HRD-enabled connections (those with domain_aliases) are hidden by default
-  // — they are reached via email-domain routing, not by clicking a button.
+  // HRD-enabled connections (those with HRD domains) are hidden by default
+  // when the page asks for an email — they are reached via email-domain
+  // routing, not by clicking a button.
   // An explicit `show_as_button: true` opts back in; `show_as_button: false`
   // always hides regardless of HRD configuration.
   const socialConnections = client.connections
@@ -76,8 +78,9 @@ const IdentifierForm: FC<Props> = ({
     .filter((connection) => {
       if (connection.show_as_button === false) return false;
       if (connection.show_as_button === true) return true;
-      const aliases = connection.options?.domain_aliases;
-      return !(aliases && aliases.length > 0);
+      // Home realm discovery routes by the email typed here. Without an email
+      // field the button is the connection's only way in.
+      return !showEmailInput || getHrdDomains(connection).length === 0;
     })
     .map((connection) => {
       const strategy = BUILTIN_STRATEGIES[connection.strategy];

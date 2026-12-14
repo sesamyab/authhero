@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { GoogleWorkspaceConfiguration } from "../google-workspace";
 import { useTenantId } from "@/TenantContext";
 import { SigningCertificatesInput } from "../saml/signing-certificates";
 import { FieldsMapInput } from "../saml/fields-map-input";
@@ -213,9 +214,16 @@ export function DetailsTab() {
   return (
     <>
       <TextInput source="id" readOnly />
+      {/* Users are tied to their connection by its name. */}
       <TextInput
         source="name"
-        readOnly={["samlp", "oidc", "okta", "oauth2"].includes(strategy ?? "")}
+        readOnly={[
+          Strategy.SAMLP,
+          Strategy.OIDC,
+          Strategy.OKTA,
+          Strategy.OAUTH2,
+          Strategy.GOOGLE_APPS,
+        ].some((it) => it === strategy)}
       />
       <TextInput source="strategy" readOnly />
       <TextInput
@@ -237,6 +245,8 @@ export function DetailsTab() {
           />
         </>
       )}
+
+      {strategy === Strategy.GOOGLE_APPS && <GoogleWorkspaceConfiguration />}
 
       {strategy === "apple" && (
         <>

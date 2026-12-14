@@ -102,8 +102,13 @@ export function addBundleWritePurge(
     },
     connections: {
       ...data.connections,
-      update: async (tenantId, connId, params) => {
-        const result = await data.connections.update(tenantId, connId, params);
+      update: async (tenantId, connId, params, condition) => {
+        const result = await data.connections.update(
+          tenantId,
+          connId,
+          params,
+          condition,
+        );
         await purgeTenant(tenantId);
         return result;
       },
