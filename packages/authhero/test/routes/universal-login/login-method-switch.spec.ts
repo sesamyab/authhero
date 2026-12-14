@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import bcryptjs from "bcryptjs";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
+import { getUsernamePasswordUser } from "../../../src/utils/username-password-provider";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
 import {
   AuthorizationResponseType,
@@ -170,7 +172,7 @@ describe("u2 login method switch (identifier-first)", () => {
     expect(result.screen.name).toBe("enter-password");
   });
 
-  it("hides 'log in with password' when the user has no password", async () => {
+  it("offers 'log in with password' when the user has no password yet", async () => {
     const { u2App, env, state } = await setup({
       identifierFirst: true,
       withPassword: false,
@@ -182,7 +184,66 @@ describe("u2 login method switch (identifier-first)", () => {
       "email-otp-challenge",
       state,
     );
-    expect(componentIds(codeScreen)).not.toContain("use-password");
+    expect(componentIds(codeScreen)).toContain("use-password");
+
+    const result = await postScreen(u2App, env, "email-otp-challenge", state, {
+      "use-password": "true",
+    });
+    expect(result.screen.name).toBe("enter-password");
+  });
+
+  it("lets a code-only user create a password and log in with it", async () => {
+    const { u2App, env, state, email, getSentEmails } = await setup({
+      identifierFirst: true,
+      withPassword: false,
+    });
+
+    // Code screen -> "log in with password" -> password screen
+    const result = await postScreen(u2App, env, "email-otp-challenge", state, {
+      "use-password": "true",
+    });
+    expect(result.screen.name).toBe("enter-password");
+
+    // "Forgot password?" creates the password account and emails a code
+    const requestResponse = await u2Screen(
+      u2App,
+      env,
+      "reset-password/request",
+    ).$post({ query: { state }, form: { email } });
+    expect(requestResponse.status).toBe(200);
+    const sentEmails = getSentEmails();
+    const code = sentEmails[sentEmails.length - 1]?.data.code;
+    expect(code).toBeTypeOf("string");
+
+    const resetResponse = await u2Screen(
+      u2App,
+      env,
+      "reset-password/code",
+    ).$post({
+      query: { state },
+      form: {
+        code,
+        password: "NewPassword1!",
+        confirm_password: "NewPassword1!",
+      },
+    });
+    expect(resetResponse.status).toBeLessThan(400);
+
+    const passwordUser = await getUsernamePasswordUser({
+      env,
+      tenant_id: "tenantId",
+      username: email,
+    });
+    expect(passwordUser).not.toBeNull();
+    // The password account is linked to the user's existing code account
+    expect(passwordUser!.linked_to).toBe("email|userId");
+    const password = await env.data.passwords.get(
+      "tenantId",
+      passwordUser!.user_id,
+    );
+    expect(await bcryptjs.compare("NewPassword1!", password!.password)).toBe(
+      true,
+    );
   });
 });
 

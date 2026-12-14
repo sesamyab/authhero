@@ -17,19 +17,18 @@ import { passwordlessGrant } from "../../../authentication-flows/passwordless";
 import { createFrontChannelAuthResponse } from "../../../authentication-flows/common";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../../errors/json-http-exception";
-import { getPrimaryUsernamePasswordUser } from "../../../utils/username-password-provider";
 import { enterPasswordScreen } from "./enter-password";
 import { loginOtpResendResult } from "./login-otp";
 
 /**
- * Whether the user can switch from the email code to their password. Only
+ * Whether the user can switch from the email code to a password. Only
  * offered in the identifier-first flow — the combined login page already
- * lets the user pick — and only when the user has a password account.
+ * lets the user pick — and only when the client has a database connection.
  *
- * In enumeration-safe mode (client.hide_sign_up_disabled_error) the account
- * lookup is skipped so the button doesn't reveal whether a password account
- * exists; the password flow rejects unknown users with the same error as a
- * wrong password.
+ * Offered whether or not the user has a password yet: a user without one
+ * lands on the password screen and can create one through "Forgot
+ * password?", which creates the password account on first reset. This also
+ * keeps the button from revealing whether a password account exists.
  */
 async function canSwitchToPassword(
   context: ScreenContext,
@@ -41,18 +40,7 @@ async function canSwitchToPassword(
   ) {
     return false;
   }
-  if (!(await isIdentifierFirstLogin(context))) return false;
-  if (context.client.hide_sign_up_disabled_error === true) return true;
-  try {
-    const passwordUser = await getPrimaryUsernamePasswordUser({
-      env: context.ctx.env,
-      tenant_id: context.tenant.id,
-      username: email,
-    });
-    return !!passwordUser;
-  } catch {
-    return false;
-  }
+  return isIdentifierFirstLogin(context);
 }
 
 /**
