@@ -36,7 +36,7 @@ const authHero = init({
 
       if (hasImpersonationPermission) {
         // Redirect to impersonation page
-        api.redirect.sendUserTo("/u/impersonate", {
+        api.redirect.sendUserTo("/u2/impersonate", {
           query: {
             source: "post-login-hook",
             user_id: event.user.user_id,
@@ -84,7 +84,7 @@ AuthHero's impersonation hooks are fully compatible with Auth0's Actions API pat
 
 ```typescript
 // Auth0-compatible redirect with query parameters
-api.redirect.sendUserTo("/u/impersonate", {
+api.redirect.sendUserTo("/u2/impersonate", {
   query: {
     user_id: event.user.user_id,
     source: "admin-panel",
@@ -140,7 +140,7 @@ Example permission assignment:
 2. System checks for post-user-login hooks
 3. If impersonation hook is found and enabled:
    - System checks if user has the required permission
-   - If permission exists, user is redirected to `/u/impersonate?state=<login_session_id>`
+   - If permission exists, user is redirected to `/u2/impersonate?state=<login_session_id>`
    - If no permission, hook is skipped and normal flow continues
 4. On the impersonation page:
    - User can continue with their current session
@@ -177,7 +177,7 @@ onExecutePostLogin: async (event, api) => {
   );
 
   if (canImpersonate) {
-    api.redirect.sendUserTo("/u/impersonate", {
+    api.redirect.sendUserTo("/u2/impersonate", {
       query: {
         role: user.app_metadata?.role,
         department: user.user_metadata?.department,
@@ -204,7 +204,7 @@ onExecutePostLogin: async (event, api) => {
       expiresInSeconds: 900, // 15 minutes
     });
 
-    api.redirect.sendUserTo("/u/impersonate", {
+    api.redirect.sendUserTo("/u2/impersonate", {
       query: {
         token: sessionToken,
         return_to: event.request.query?.redirect_uri || "/dashboard",
@@ -225,13 +225,13 @@ onExecutePostLogin: async (event, api) => {
     case "super_admin":
       // Super admins can impersonate anyone
       if (hasPermission(event.user, "users:impersonate")) {
-        api.redirect.sendUserTo("/u/impersonate");
+        api.redirect.sendUserTo("/u2/impersonate");
       }
       break;
 
     case "support_agent":
       // Support agents can only impersonate regular users
-      api.redirect.sendUserTo("/u/impersonate", {
+      api.redirect.sendUserTo("/u2/impersonate", {
         query: {
           allowed_roles: "user,customer",
           restricted: "true",
@@ -242,7 +242,7 @@ onExecutePostLogin: async (event, api) => {
     case "department_admin":
       // Department admins can impersonate within their department
       const department = event.user.user_metadata?.department;
-      api.redirect.sendUserTo("/u/impersonate", {
+      api.redirect.sendUserTo("/u2/impersonate", {
         query: {
           department_filter: department,
           scope: "department_only",
@@ -268,9 +268,10 @@ onExecutePostLogin: async (event, api) => {
 
 The impersonation functionality adds the following endpoints:
 
-- `GET /u/impersonate?state=<state>` - Display impersonation page
-- `POST /u/impersonate/continue?state=<state>` - Continue with current user
-- `POST /u/impersonate/switch?state=<state>` - Switch to impersonate another user
+- `GET /u2/impersonate?state=<state>` - Display impersonation page
+- `POST /u2/impersonate?state=<state>` - Submit the page: `continue=true` continues as the current user; `impersonate=true` with `user_id=<target>` switches to the target user
+
+The same screen is also available as JSON through the screen API (`GET`/`POST /u2/screen/impersonate?state=<state>`).
 
 ## Example Use Cases
 

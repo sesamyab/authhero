@@ -1,9 +1,8 @@
 /**
  * U2 Universal Login - Client-side widget routes
  *
- * This module creates the u2 app which provides a client-side widget-based
- * universal login experience. It's meant to run in parallel with /u/ routes
- * and will eventually replace them.
+ * This module creates the u2 app which provides the widget-based universal
+ * login experience.
  *
  * Routes:
  * - /u2/screen/:screenId - Screen API (GET/POST)

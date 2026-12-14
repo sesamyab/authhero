@@ -31,19 +31,15 @@ function removeNullValues(
   return result;
 }
 
-// The login-version toggle is a BooleanInput, which seeds an untouched field
-// with `false` without running `parse`. Only "1" and "2" are valid values, so
-// drop anything else rather than failing the whole save.
+// `flags.universal_login_version` (which picked /u or /u2) was removed with
+// /u: drop it from older records rather than send it back.
 export function transformSettings(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
   const result = removeNullValues(data);
   if (isPlainObject(result.flags)) {
-    const { universal_login_version, ...flags } = result.flags;
-    result.flags =
-      universal_login_version === "1" || universal_login_version === "2"
-        ? { ...flags, universal_login_version }
-        : flags;
+    const { universal_login_version: _removed, ...flags } = result.flags;
+    result.flags = flags;
   }
   return result;
 }

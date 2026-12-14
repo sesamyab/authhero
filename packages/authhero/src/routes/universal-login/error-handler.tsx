@@ -1,5 +1,5 @@
 /**
- * Shared error handler for universal login routes (/u/ and /u2/).
+ * Error handler for the universal login routes (/u2/).
  *
  * Renders a branded HTML error page instead of returning plain text or JSON.
  */

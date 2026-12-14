@@ -213,7 +213,7 @@ return createFrontChannelAuthResponse(ctx, {
 ### Universal Login Flow
 
 1. User visits `/authorize`
-2. Redirected to universal login (`/u/login/identifier`)
+2. Redirected to universal login (`/u2/login/identifier`, or `/u2/login` when `identifier_first` is off)
 3. User authenticates
 4. Session created and linked to login session
 5. User redirected back to application
@@ -222,7 +222,7 @@ return createFrontChannelAuthResponse(ctx, {
 
 1. User has existing session (cookie)
 2. New authorization flow starts
-3. Redirected to `/u/check-account`
+3. `/authorize` reuses the session without showing a login screen (unless `prompt=login` or `screen_hint=login` is passed)
 4. Existing session linked to new login session
 5. Authentication completes without re-login
 

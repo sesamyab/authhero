@@ -6,7 +6,7 @@ import { getTestServer } from "./helpers/test-server";
 
 const env = { ISSUER: "https://auth.example.com/" } as any;
 
-describe("universal login v2 does not depend on /u", () => {
+describe("universal login without /u", () => {
   it("getUniversalLoginUrl defaults to u2", () => {
     expect(getUniversalLoginUrl(env)).toBe("https://auth.example.com/u2/");
     expect(getUniversalLoginUrl(env, undefined, "u")).toBe(
@@ -17,18 +17,14 @@ describe("universal login v2 does not depend on /u", () => {
     );
   });
 
-  it("self callbacks cover the /u and /u2 info screens", () => {
-    expect(getSelfCallbacks(env)).toEqual([
-      "https://auth.example.com/u/info",
-      "https://auth.example.com/u2/info",
-    ]);
+  it("self callbacks cover the /u2 info screen", () => {
+    expect(getSelfCallbacks(env)).toEqual(["https://auth.example.com/u2/info"]);
     expect(getSelfCallbacks(env, "login.example.com")).toEqual([
-      "https://login.example.com/u/info",
       "https://login.example.com/u2/info",
     ]);
   });
 
-  it("serves the widget and client.js from /widget, with legacy handler compat", async () => {
+  it("serves the widget and client.js from /widget, with /u/widget handler compat", async () => {
     const seen: string[] = [];
     const routes = createWidgetAssetRoutes({
       widgetHandler: (c) => {
@@ -43,6 +39,12 @@ describe("universal login v2 does not depend on /u", () => {
     expect(await widget.text()).toBe("widget");
     // Handlers written for /u/widget keep working.
     expect(seen).toEqual(["/u/widget/authhero-widget.esm.js"]);
+
+    const alias = await app.request("/u/widget/authhero-widget.esm.js", {
+      headers: { Origin: "https://example.com" },
+    });
+    expect(await alias.text()).toBe("widget");
+    expect(alias.headers.get("access-control-allow-origin")).toBe("*");
 
     const client = await app.request("/widget/client.js");
     expect(client.status).toBe(200);
@@ -69,7 +71,7 @@ describe("universal login v2 does not depend on /u", () => {
     expect(seen).toEqual(["tenantId"]);
   });
 
-  it("sends the legacy CORS headers on /widget/*", async () => {
+  it("sends CORS headers on /widget/*", async () => {
     const routes = createWidgetAssetRoutes({
       widgetHandler: (c) => c.text("widget"),
     } as any);
@@ -126,26 +128,28 @@ describe("universal login v2 does not depend on /u", () => {
     expect(res.status).toBe(302);
     const target = await app.request(res.headers.get("location")!);
     expect(target.status).toBe(404);
+    expect(await target.json()).toMatchObject({
+      error: "widget_not_configured",
+    });
   });
 
   it("serves both widget URLs from a sub-app-only composition", async () => {
-    const { universalApp, env } = await getTestServer();
-    const host = new Hono()
-      .route(
-        "/",
-        createWidgetAssetRoutes({
-          dataAdapter: env.data,
-          widgetHandler: (c) => c.text(`widget:${c.req.path}`),
-        }),
-      )
-      .route("/u", universalApp);
+    const { env } = await getTestServer();
+    const host = new Hono().route(
+      "/",
+      createWidgetAssetRoutes({
+        dataAdapter: env.data,
+        widgetHandler: (c) => c.text(`widget:${c.req.path}`),
+      }),
+    );
 
     expect(await (await host.request("/widget/a.js", {}, env)).text()).toBe(
       "widget:/u/widget/a.js",
     );
+    expect(await (await host.request("/u/widget/a.js", {}, env)).text()).toBe(
+      "widget:/u/widget/a.js",
+    );
     expect((await host.request("/widget/client.js", {}, env)).status).toBe(200);
-    // The legacy client.js route on the real universalApp is still mounted.
-    expect((await host.request("/u/js/client.js", {}, env)).status).toBe(200);
   });
 
   it("mounts /widget, the /u/widget alias and /u2/continue on the app", async () => {
@@ -153,7 +157,13 @@ describe("universal login v2 does not depend on /u", () => {
       widgetHandler: (c) => c.text(`widget:${c.req.path}`),
     });
     expect((await app.request("/widget/client.js")).status).toBe(200);
-    expect((await app.request("/u/js/client.js")).status).toBe(200);
+    // The classic login's asset routes are gone.
+    expect((await app.request("/u/js/client.js", {}, env)).status).not.toBe(
+      200,
+    );
+    expect((await app.request("/u/css/tailwind.css", {}, env)).status).not.toBe(
+      200,
+    );
 
     const neutral = await app.request("/widget/authhero-widget.esm.js");
     expect(await neutral.text()).toBe(
@@ -177,6 +187,50 @@ describe("universal login v2 does not depend on /u", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
       `/u2/login/identifier?state=${encodeURIComponent(loginSession.id)}`,
+    );
+  });
+
+  it("serves the widget login on /u as well as /u2", async () => {
+    const { app, env } = await getTestServer();
+    const loginSession = await env.data.loginSessions.create("tenantId", {
+      csrf_token: "csrf",
+      authParams: { client_id: "clientId" },
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as any);
+    const state = encodeURIComponent(loginSession.id);
+    const headers = { "tenant-id": "tenantId" };
+
+    const identifier = await app.request(
+      `/u/login/identifier?state=${state}`,
+      { headers },
+      env,
+    );
+    expect(identifier.status).toBe(200);
+
+    // Same response on both prefixes (impersonate needs a user, so 400 here).
+    for (const path of ["/login/identifier", "/impersonate", "/signup"]) {
+      const u2 = await app.request(
+        `/u2${path}?state=${state}`,
+        { headers },
+        env,
+      );
+      const u = await app.request(`/u${path}?state=${state}`, { headers }, env);
+      expect(u.status).toBe(u2.status);
+      expect(u.headers.get("location")).toBe(u2.headers.get("location"));
+      if (u2.status === 200) {
+        expect(u.headers.get("content-type")).toContain("text/html");
+      }
+    }
+
+    // A hook redirect to /u/... lands on the same continuation as /u2/...
+    const res = await app.request(
+      `/u/continue?state=${state}`,
+      { headers },
+      env,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `/u2/login/identifier?state=${state}`,
     );
   });
 });

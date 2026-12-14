@@ -339,8 +339,8 @@ the configured sync transport. See [fleet rollouts](../customization/multi-tenan
 `pre-screen` is an **AuthHero extension**: Auth0 has no pre-login trigger
 (its first login trigger, post-login, runs only after authentication). It runs
 before a universal-login screen is shown (`event.transaction.phase` is
-`"render"`) and again when the screen is submitted (`"submit"`), on the `/u2`
-screens and on the classic `/u` pages that have the same screen. An Action can
+`"render"`) and again when the screen is submitted (`"submit"`) on the `/u2`
+screens. An Action can
 send the user somewhere else or stop the screen. Only code Actions and the
 `onExecutePreScreen` config callback can bind to it; URL, form and page hooks
 can't.
@@ -385,50 +385,50 @@ Screens use Auth0's Universal Login names (the prompt and screen names of
 Advanced Customizations for Universal Login) where Auth0 has the screen. The
 others are AuthHero-only:
 
-| Screen (`event.screen.name`) | Prompt (`event.prompt.name`) | Auth0 name | Classic `/u` page | Submit `event.operation` | Description |
-| --- | --- | --- | --- | --- | --- |
-| `login-id` | `login-id` | ✅ | `/u/login/identifier` | — | Identifier step of identifier-first login |
-| `login` | `login` | ✅ | — | — | Combined identifier and password login |
-| `login-password` | `login-password` | ✅ | `/u/enter-password` | — | Password step after the identifier |
-| `login-passwordless-identifier` | `login-passwordless` | — | — | — | Identifier step of a passwordless-only login |
-| `login-passwordless-email-code` | `login-passwordless` | ✅ | `/u/login/email-otp-challenge` | — | Enter the code sent by email |
-| `login-passwordless-sms-otp` | `login-passwordless` | ✅ | `/u/login/sms-otp-challenge` | — | Enter the code sent by text message |
-| `magic-link-sent` | `login-passwordless` | — | — | — | Sign-in link sent by email |
-| `passkey-challenge` | `passkeys` | — | — | — | Sign in with a passkey |
-| `email-verification-code` | `email-verification` | — | — | — | Verify the email address with a code during login |
-| `email-verification-link-sent` | `email-verification` | — | — | — | Verification link sent during login |
-| `impersonate` | `impersonate` | — | `/u/impersonate` | — | Choose a user to impersonate |
-| `signup` | `signup` | ✅ | `/u/signup` | — | Sign-up form |
-| `reset-password-request` | `reset-password` | ✅ | `/u/forgot-password` | `reset-password` | Ask for a password reset |
-| `reset-password-code` | `reset-password` | — | — | — | Enter the password reset code |
-| `reset-password` | `reset-password` | ✅ | `/u/reset-password` | `reset-password` | Choose a new password |
-| `mfa-login-options` | `mfa` | ✅ | — | — | Choose an MFA method |
-| `mfa-otp-challenge` | `mfa-otp` | ✅ | — | — | Enter an authenticator app code |
-| `mfa-otp-enrollment-qr` | `mfa-otp` | ✅ | — | — | Enroll an authenticator app |
-| `mfa-phone-challenge` | `mfa-phone` | ✅ | — | — | Enter a code sent to the phone |
-| `mfa-phone-enrollment` | `mfa-phone` | ✅ | — | — | Enroll a phone number |
-| `passkey-enrollment` | `passkeys` | ✅ | — | — | Create a passkey |
-| `passkey-enrollment-nudge` | `passkeys` | — | — | — | Offer to create a passkey after login |
-| `consent` | `consent` | ✅ | — | — | Consent to the requested scopes |
-| `device-code-activation` | `device-flow` | ✅ | — | — | Enter the device code |
-| `device-code-confirmation` | `device-flow` | ✅ | — | — | Confirm the device |
-| `device-code-activation-allowed` | `device-flow` | ✅ | — | — | Device activated |
-| `accept-invitation` | `invitation` | ✅ | — | — | Accept an organization invitation |
-| `account` | `account` | — | `/u/account` | `unlink-identity` on classic `/u/account` | Account overview |
-| `account-profile` | `account` | — | — | `update-profile` | Edit profile |
-| `account-change-email` | `account` | — | `/u/account/change-email` | `change-email` | Change email address |
-| `account-change-email-verify` | `account` | — | `/u/account/change-email-verify` | — | Verify the new email address |
-| `account-security` | `account` | — | — | `remove-mfa` or `remove-passkey` (`details.enrollment_id`, `details.type`) | MFA factors (remove a factor) |
-| `account-mfa-totp-enrollment` | `account` | — | — | `enroll-mfa` (`details.factor: "totp"`) | Enroll an authenticator app from the account page |
-| `account-mfa-phone-enrollment` | `account` | — | — | `enroll-mfa` (`details.factor: "phone"`) | Enroll a phone from the account page |
-| `account-linked` | `account` | — | — | `unlink-identity` (`details.provider`, `details.user_id`) | Linked identities (unlink an identity) |
-| `account-passkeys` | `account` | — | — | `enroll-passkey` (start and completion), `remove-passkey` (`details.enrollment_id`) | Passkeys (add or remove a passkey) |
-| `account-delete` | `account` | — | — | `delete-account` | Delete the account |
-| `connect-consent` | `connect` | — | — | — | Approve connecting an application |
-| `connect-tenant-select` | `connect` | — | — | — | Choose the tenant to connect |
-| `self-service-app` | `self-service` | — | — | — | Self-service application setup |
-| `invalid-session` | `status` | — | `/u/invalid-session` | — | Login session expired or invalid |
-| `try-connection-result` | `status` | — | — | — | Result of testing a connection |
+| Screen (`event.screen.name`)     | Prompt (`event.prompt.name`) | Auth0 name | `/u2` page                                | Submit `event.operation`                                                            | Description                                       |
+| -------------------------------- | ---------------------------- | ---------- | ----------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `login-id`                       | `login-id`                   | ✅         | `/u2/login/identifier`                    | —                                                                                   | Identifier step of identifier-first login         |
+| `login`                          | `login`                      | ✅         | `/u2/login`                               | —                                                                                   | Combined identifier and password login            |
+| `login-password`                 | `login-password`             | ✅         | `/u2/enter-password`                      | —                                                                                   | Password step after the identifier                |
+| `login-passwordless-identifier`  | `login-passwordless`         | —          | `/u2/login/login-passwordless-identifier` | —                                                                                   | Identifier step of a passwordless-only login      |
+| `login-passwordless-email-code`  | `login-passwordless`         | ✅         | `/u2/login/email-otp-challenge`           | —                                                                                   | Enter the code sent by email                      |
+| `login-passwordless-sms-otp`     | `login-passwordless`         | ✅         | `/u2/login/sms-otp-challenge`             | —                                                                                   | Enter the code sent by text message               |
+| `magic-link-sent`                | `login-passwordless`         | —          | `/u2/login/magic-link-sent`               | —                                                                                   | Sign-in link sent by email                        |
+| `passkey-challenge`              | `passkeys`                   | —          | `/u2/passkey/challenge`                   | —                                                                                   | Sign in with a passkey                            |
+| `email-verification-code`        | `email-verification`         | —          | `/u2/login/email-verification`            | —                                                                                   | Verify the email address with a code during login |
+| `email-verification-link-sent`   | `email-verification`         | —          | `/u2/login/email-verification-sent`       | —                                                                                   | Verification link sent during login               |
+| `impersonate`                    | `impersonate`                | —          | `/u2/impersonate`                         | —                                                                                   | Choose a user to impersonate                      |
+| `signup`                         | `signup`                     | ✅         | `/u2/signup`                              | —                                                                                   | Sign-up form                                      |
+| `reset-password-request`         | `reset-password`             | ✅         | `/u2/reset-password/request`              | `reset-password`                                                                    | Ask for a password reset                          |
+| `reset-password-code`            | `reset-password`             | —          | `/u2/reset-password/code`                 | —                                                                                   | Enter the password reset code                     |
+| `reset-password`                 | `reset-password`             | ✅         | `/u2/reset-password`                      | `reset-password`                                                                    | Choose a new password                             |
+| `mfa-login-options`              | `mfa`                        | ✅         | `/u2/mfa/login-options`                   | —                                                                                   | Choose an MFA method                              |
+| `mfa-otp-challenge`              | `mfa-otp`                    | ✅         | `/u2/mfa/totp-challenge`                  | —                                                                                   | Enter an authenticator app code                   |
+| `mfa-otp-enrollment-qr`          | `mfa-otp`                    | ✅         | `/u2/mfa/totp-enrollment`                 | —                                                                                   | Enroll an authenticator app                       |
+| `mfa-phone-challenge`            | `mfa-phone`                  | ✅         | `/u2/mfa/phone-challenge`                 | —                                                                                   | Enter a code sent to the phone                    |
+| `mfa-phone-enrollment`           | `mfa-phone`                  | ✅         | `/u2/mfa/phone-enrollment`                | —                                                                                   | Enroll a phone number                             |
+| `passkey-enrollment`             | `passkeys`                   | ✅         | `/u2/passkey/enrollment`                  | —                                                                                   | Create a passkey                                  |
+| `passkey-enrollment-nudge`       | `passkeys`                   | —          | `/u2/passkey/enrollment-nudge`            | —                                                                                   | Offer to create a passkey after login             |
+| `consent`                        | `consent`                    | ✅         | `/u2/consent`                             | —                                                                                   | Consent to the requested scopes                   |
+| `device-code-activation`         | `device-flow`                | ✅         | `/u2/device/code`                         | —                                                                                   | Enter the device code                             |
+| `device-code-confirmation`       | `device-flow`                | ✅         | `/u2/device/confirmation`                 | —                                                                                   | Confirm the device                                |
+| `device-code-activation-allowed` | `device-flow`                | ✅         | `/u2/device/complete`                     | —                                                                                   | Device activated                                  |
+| `accept-invitation`              | `invitation`                 | ✅         | `/u2/accept-invitation`                   | —                                                                                   | Accept an organization invitation                 |
+| `account`                        | `account`                    | —          | `/u2/account`                             | —                                                                                   | Account overview                                  |
+| `account-profile`                | `account`                    | —          | `/u2/account/profile`                     | `update-profile`                                                                    | Edit profile                                      |
+| `account-change-email`           | `account`                    | —          | `/u2/account/change-email`                | `change-email`                                                                      | Change email address                              |
+| `account-change-email-verify`    | `account`                    | —          | `/u2/account/change-email/verify`         | —                                                                                   | Verify the new email address                      |
+| `account-security`               | `account`                    | —          | `/u2/account/security`                    | `remove-mfa` or `remove-passkey` (`details.enrollment_id`, `details.type`)          | MFA factors (remove a factor)                     |
+| `account-mfa-totp-enrollment`    | `account`                    | —          | `/u2/account/security/totp-enrollment`    | `enroll-mfa` (`details.factor: "totp"`)                                             | Enroll an authenticator app from the account page |
+| `account-mfa-phone-enrollment`   | `account`                    | —          | `/u2/account/security/phone-enrollment`   | `enroll-mfa` (`details.factor: "phone"`)                                            | Enroll a phone from the account page              |
+| `account-linked`                 | `account`                    | —          | `/u2/account/linked`                      | `unlink-identity` (`details.provider`, `details.user_id`)                           | Linked identities (unlink an identity)            |
+| `account-passkeys`               | `account`                    | —          | `/u2/account/passkeys`                    | `enroll-passkey` (start and completion), `remove-passkey` (`details.enrollment_id`) | Passkeys (add or remove a passkey)                |
+| `account-delete`                 | `account`                    | —          | `/u2/account/delete`                      | `delete-account`                                                                    | Delete the account                                |
+| `connect-consent`                | `connect`                    | —          | `/u2/connect/start`                       | —                                                                                   | Approve connecting an application                 |
+| `connect-tenant-select`          | `connect`                    | —          | `/u2/connect/select-tenant`               | —                                                                                   | Choose the tenant to connect                      |
+| `self-service-app`               | `self-service`               | —          | `/u2/self-service/app`                    | —                                                                                   | Self-service application setup                    |
+| `invalid-session`                | `status`                     | —          | `/u2/invalid-session`                     | —                                                                                   | Login session expired or invalid                  |
+| `try-connection-result`          | `status`                     | —          | `/u2/try-connection-result`               | —                                                                                   | Result of testing a connection                    |
 
 `impersonate`, `device-*`, `connect-*`, `self-service-app`, `invalid-session`
 and `try-connection-result` fire like every other screen. Whatever screen a
@@ -1346,7 +1346,7 @@ onExecutePostLogin: async (event, api) => {
   if (event.transaction?.prompt === "none") {
     return; // silent authentication: nothing can be shown
   }
-  api.redirect.sendUserTo("/u/impersonate");
+  api.redirect.sendUserTo("/u2/impersonate");
 },
 ```
 
@@ -1754,11 +1754,11 @@ triggers and `custom-token-exchange`.
 
 An action can refuse the request it runs for. The execution is stored with status `canceled` and later actions on the trigger don't run.
 
-| Trigger                 | Call                            | Result                                                                                         |
-| ----------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `credentials-exchange`  | `api.access.deny(code, reason)` | The token request returns 400 and no tokens are signed. Covers every grant, including refresh. |
+| Trigger                 | Call                            | Result                                                                                                                                             |
+| ----------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credentials-exchange`  | `api.access.deny(code, reason)` | The token request returns 400 and no tokens are signed. Covers every grant, including refresh.                                                     |
 | `post-user-login`       | `api.access.deny(reason)`       | The login fails with 403 `access_denied`, the login session is marked failed, and a failed-login log (`f`) is written instead of a successful one. |
-| `pre-user-registration` | `api.access.deny(code, reason)` | The signup returns 400 and the user is not created.                                            |
+| `pre-user-registration` | `api.access.deny(code, reason)` | The signup returns 400 and the user is not created.                                                                                                |
 
 In `post-user-login`, `api.idToken.setCustomClaim` and `api.accessToken.setCustomClaim` add claims to the tokens issued for that login, including the authorization-code exchange. Unlike Auth0, AuthHero doesn't run post-login actions again on a refresh-token exchange, so tokens from a refresh don't carry these claims. Set claims that must survive a refresh in a `credentials-exchange` action, which runs on every grant. `api.redirect.sendUserTo` and `api.prompt.render` aren't supported in post-login actions yet: the call is ignored and the execution records an `unsupported_api` error.
 

@@ -101,7 +101,7 @@ describe("Config Hooks - Pure Unit Tests (No Database)", () => {
           event.user?.user_metadata?.permissions?.includes("impersonate");
 
         if (hasImpersonationPerm) {
-          api.redirect.sendUserTo("/u/impersonate");
+          api.redirect.sendUserTo("/u2/impersonate");
         }
       };
 
@@ -146,7 +146,7 @@ describe("Config Hooks - Pure Unit Tests (No Database)", () => {
       await impersonationHook(mockEvent, mockApi);
 
       expect(redirectCalled).toBe(true);
-      expect(redirectTarget).toBe("/u/impersonate");
+      expect(redirectTarget).toBe("/u2/impersonate");
     });
 
     it("should handle Auth0-compatible event structure", () => {

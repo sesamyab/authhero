@@ -1,13 +1,13 @@
 ---
 title: Universal Login
-description: AuthHero's universal login system — the u2 widget-based UI and the legacy server-rendered login.
+description: AuthHero's universal login system — the u2 widget-based UI.
 ---
 
 # Universal Login
 
 Universal Login is the authentication UI that users interact with when logging in. AuthHero redirects users here from the `/authorize` endpoint.
 
-## /u2/ — Widget-Based Login (Recommended)
+## /u2/ — Widget-Based Login
 
 The current login experience uses the `@authhero/widget`, a StencilJS web component that renders server-driven UI:
 
@@ -19,24 +19,11 @@ The current login experience uses the `@authhero/widget`, a StencilJS web compon
 
 The widget fetches screen configurations from the Auth API and renders the appropriate UI (identifier, password, code entry, signup, password reset, MFA, etc.).
 
-## /u/ — Server-Rendered Login (Deprecated)
+Forms and flows configured via the Management API (progressive profiling, custom consent, multi-step forms) render through the same widget at `/u2/forms/:formId/nodes/:nodeId`, and the screens are also available as JSON from `/u2/screen/:screenId`.
 
-The original login UI renders full HTML pages on the server using JSX:
-
-- Server-rendered with direct form submissions
-- Includes pre-built screens for all auth flows
-
-::: warning
-The server-rendered `/u/` login is being deprecated in favor of the widget-based `/u2/` login. New features are only being added to `/u2/`.
+::: info
+The older server-rendered login at `/u/` was removed in authhero 10.0. `/u2/` is the only universal login; `/u/` serves the same screens so old links and hooks keep working.
 :::
-
-## /u/flow-widget/ — Flow-Based Widget
-
-A hybrid approach for advanced use cases:
-
-- Flows are configured via the Management API using the Forms/Flows API
-- Supports progressive profiling, custom consent, and multi-step forms
-- Uses the widget for rendering but the server drives the flow logic
 
 ## "Last Used" Connection Badge
 
@@ -55,7 +42,7 @@ How it works:
 - On the next visit, the matching button in `provider_details` gets `last_used: true` plus a server-translated `last_used_label` ("Last used", localized in all eight locales; overridable per tenant via prompt custom text as `lastUsedText`).
 - A stale cookie naming a connection that no longer exists on the client shows nothing.
 
-The badge only appears on the widget-based `/u2/` screens; the deprecated server-rendered `/u/` login does not render it. Style it from outside the widget via the `button-social-badge` CSS part, or recolor it with the `--ah-color-last-used` / `--ah-color-last-used-text` custom properties — see [Widget Customization](/customization/ui-widget/customization).
+Style it from outside the widget via the `button-social-badge` CSS part, or recolor it with the `--ah-color-last-used` / `--ah-color-last-used-text` custom properties — see [Widget Customization](/customization/ui-widget/customization).
 
 ## Embedding in a modal
 

@@ -162,8 +162,7 @@ The authentication widget, CSS, and client-side JavaScript are served as static 
 Assets are served at:
 
 - `/u/widget/*` - AuthHero login widget (Stencil web component)
-- `/u/css/*` - Tailwind CSS for universal login pages
-- `/u/js/*` - Client-side JavaScript bundle
+- `/assets/*` - AuthHero default brand assets (logo, favicon, font)
 
 ## Database Migrations
 

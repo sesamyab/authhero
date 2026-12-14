@@ -2,16 +2,17 @@ import { describe, it, expect } from "vitest";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import { getPrimaryUserByEmail } from "../../../src/helpers/users";
+import { preSignupCodeState } from "../../../src/helpers/code-recipient";
 
 describe("signup", () => {
-  it("should allow a user to sign up with email verification and set a password, linking a username-password account", async () => {
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+  it("should allow a user to sign up with a verified email and set a password, linking a username-password account", async () => {
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start the OAuth authorization flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -21,7 +22,6 @@ describe("signup", () => {
         state: "state",
         nonce: "nonce",
         scope: "openid email profile",
-        response_type: AuthorizationResponseType.CODE,
         response_type: AuthorizationResponseType.CODE,
       },
     });
@@ -33,61 +33,32 @@ describe("signup", () => {
       throw new Error("No state found");
     }
 
-    // --------------------------------
-    // enter email
-    // --------------------------------
-    const enterEmailGetResponse = await universalClient.login.identifier.$get({
-      query: { state },
+    // A pre-signup code proves ownership of the email, as the link in the
+    // signup verification email does
+    const { code_id: code } = await env.data.codes.create("tenantId", {
+      code_id: "123456",
+      code_type: "email_verification",
+      login_id: state,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      state: preSignupCodeState("foo@example.com"),
     });
-    expect(enterEmailGetResponse.status).toBe(200);
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "foo@example.com" },
-      },
-    );
-
-    expect(enterEmailPostResponse.status).toBe(302);
-
-    // Go to pre-signup page (enter email)
-    const preSignupGet = await universalClient["pre-signup"].$get({
-      query: { state },
-    });
-    expect(preSignupGet.status).toBe(200);
-    const preSignupPost = await universalClient["pre-signup"].$post({
-      query: { state },
-    });
-    expect(preSignupPost.status).toBe(302);
-
-    // Should have sent a verification email
-    const sentEmails = getSentEmails();
-    expect(sentEmails.length).toBeGreaterThan(0);
-    const signupEmail = sentEmails.find((e) => e.data.signupUrl);
-    expect(signupEmail).toBeTruthy();
-    const signupUrl = new URL(signupEmail.data.signupUrl);
-    const code = signupUrl.searchParams.get("code");
-    if (!code) {
-      throw new Error("No code found in signup URL");
-    }
-
-    // Visit signup page with code
-    const signupGetWithCode = await universalClient["signup"].$get({
+    const signupGet = await u2Screen(u2App, env, "signup").$get({
       query: { state, code },
     });
-    expect(signupGetWithCode.status).toBe(200);
+    expect(signupGet.status).toBe(200);
 
-    // Submit password
+    // foo@example.com already exists as an email (passwordless) user
     const password = "MyStr0ng#Password1";
-    const signupPostWithCode = await universalClient["signup"].$post({
-      query: { state },
+    const signupPost = await u2Screen(u2App, env, "signup").$post({
+      query: { state, code },
       form: {
+        email: "foo@example.com",
         password,
-        "re-enter-password": password,
-        code,
+        re_password: password,
       },
     });
-    expect(signupPostWithCode.status).toBe(302);
+    expect(signupPost.status).toBe(302);
 
     // Check that a username-password account is now linked to foo@example.com
     const user = await getPrimaryUserByEmail({

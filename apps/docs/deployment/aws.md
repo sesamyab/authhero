@@ -328,11 +328,6 @@ app.get("/u/widget/*", async (c) => {
   return c.redirect(`${process.env.WIDGET_URL}/u/widget/${file}`);
 });
 
-app.get("/u/*", async (c) => {
-  const file = c.req.path.replace("/u/", "");
-  return c.redirect(`${process.env.WIDGET_URL}/u/${file}`);
-});
-
 export const handler = handle(app);
 ```
 
@@ -420,14 +415,6 @@ app.get(
   serveStatic({
     root: "./node_modules/authhero/dist/assets/u/widget",
     rewriteRequestPath: (p) => p.replace("/u/widget", ""),
-  }),
-);
-
-app.get(
-  "/u/*",
-  serveStatic({
-    root: "./node_modules/authhero/dist/assets/u",
-    rewriteRequestPath: (p) => p.replace("/u", ""),
   }),
 );
 

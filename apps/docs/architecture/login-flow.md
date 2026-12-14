@@ -9,14 +9,14 @@ A login in AuthHero is always a sequence of redirects between a small set of end
 
 ## Endpoints at a glance
 
-| Endpoint | Role |
-| --- | --- |
-| `GET /authorize` | Entry point. Validates the OAuth request, creates the login session, and dispatches to Universal Login, silent auth, a connection, or a ticket. |
-| `/u/*` and `/u2/*` | Universal Login screens (identifier, password, OTP, MFA, signup, passkey, consent). They render UI and, when credentials are accepted, 302 to `/authorize/resume`. |
-| `GET/POST /callback` | External OAuth / social provider callback. Exchanges the provider's code for a user, then 302s to `/authorize/resume`. |
-| `/samlp/*` | SAML SP-side endpoint. Consumes a SAML assertion from an upstream IdP (or starts a UL flow for IdP-initiated), then eventually 302s to `/authorize/resume`. |
-| `GET /authorize/resume` | **Terminal endpoint.** Sets the session cookie, issues the authorization code or tokens, and redirects the browser to the application's `redirect_uri`. |
-| `GET /u/continue` | Out-of-band resumption point for hook / continuation flows (e.g. change-email mid-login). Eventually funnels back through `/authorize/resume`. |
+| Endpoint                | Role                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /authorize`        | Entry point. Validates the OAuth request, creates the login session, and dispatches to Universal Login, silent auth, a connection, or a ticket.                    |
+| `/u2/*`                 | Universal Login screens (identifier, password, OTP, MFA, signup, passkey, consent). They render UI and, when credentials are accepted, 302 to `/authorize/resume`. |
+| `GET/POST /callback`    | External OAuth / social provider callback. Exchanges the provider's code for a user, then 302s to `/authorize/resume`.                                             |
+| `/samlp/*`              | SAML SP-side endpoint. Consumes a SAML assertion from an upstream IdP (or starts a UL flow for IdP-initiated), then eventually 302s to `/authorize/resume`.        |
+| `GET /authorize/resume` | **Terminal endpoint.** Sets the session cookie, issues the authorization code or tokens, and redirects the browser to the application's `redirect_uri`.            |
+| `GET /u2/continue`      | Out-of-band resumption point for hook / continuation flows (e.g. change-email mid-login). Eventually funnels back through `/authorize/resume`.                     |
 
 The **login session** (table `login_sessions`) is the thread that ties these together. It is created at `/authorize`, its `state` column is driven by an xstate machine (see [state-machines/login-session.ts](https://github.com/markusahlstrand/authhero/tree/main/packages/authhero/src/state-machines/login-session.ts)), and its `id` is carried through every hop as the `state` query parameter.
 
@@ -118,31 +118,31 @@ When a client uses AuthHero as its IdP (`response_mode=saml_post`), the login se
 
 The auth cookie is still written on the AuthHero domain during this step; the SAML POST to the SP is cross-origin by design and does not involve our cookie.
 
-## 4. Out-of-band continuation (`/u/continue`)
+## 4. Out-of-band continuation (`/u2/continue`)
 
-Some flows pause mid-login to run an external step (an Actions redirect, a mandatory email change, a form-node). These pause by transitioning the login session to `AWAITING_HOOK` or `AWAITING_CONTINUATION` and storing a return URL on the session. When the external step finishes, the browser lands on `/u/continue?state=<session>`, which advances the state machine back to `AUTHENTICATED` and then 302s to `/authorize/resume`.
+Some flows pause mid-login to run an external step (an Actions redirect, a mandatory email change, a form-node). These pause by transitioning the login session to `AWAITING_HOOK` or `AWAITING_CONTINUATION` and storing a return URL on the session. When the external step finishes, the browser lands on `/u2/continue?state=<session>`, which advances the state machine back to `AUTHENTICATED` and then 302s to `/authorize/resume`.
 
-The mental model: `/u/continue` is the re-entry point for **hook/flow continuations**. `/authorize/resume` is the re-entry point for **login completion**. Both ultimately run the same final cookie-write + redirect logic, but only `/authorize/resume` does the cross-domain hop — continuations are expected to stay on the AuthHero domain.
+The mental model: `/u2/continue` is the re-entry point for **hook/flow continuations**. `/authorize/resume` is the re-entry point for **login completion**. Both ultimately run the same final cookie-write + redirect logic, but only `/authorize/resume` does the cross-domain hop — continuations are expected to stay on the AuthHero domain.
 
 ## What goes where
 
-| Responsibility | Owner |
-| --- | --- |
-| Create login session, validate OAuth params | `/authorize` |
-| Render identifier / password / OTP / signup UI | `/u/*` and `/u2/*` screens |
-| Accept credentials, persist `user_id` onto the session | UL screen → `finalizeAuthenticatedSession` |
-| Exchange a social provider code for a user | `/callback` → `connectionCallback` |
-| Validate a SAML assertion and map it to a user | SP ACS handler |
-| Cross-domain hop to the original authorization host | `finalizeAuthenticatedSession` (relative→absolute 302) and `/authorize/resume` (defensive re-check) |
-| State-machine dispatch (MFA, email-verify, continuations) | `/authorize/resume` (delegates to `createFrontChannelAuthResponse`) |
-| Set `{tenant_id}-auth-token` cookie | `createFrontChannelAuthResponse`, only reached via `/authorize/resume` |
-| Issue `code` / tokens and 302 to `redirect_uri` | `createFrontChannelAuthResponse` |
-| Post-login hooks (`postUserLoginHook`) | `completeLogin`, inside `createFrontChannelAuthResponse` |
-| Silent auth (iframe cookie check without UL) | `silent.ts` — does not use `/authorize/resume`. Runs the post-login actions through `postLoginActionsForSilentAuth` and answers with an error where they would need the user |
+| Responsibility                                            | Owner                                                                                                                                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create login session, validate OAuth params               | `/authorize`                                                                                                                                                                 |
+| Render identifier / password / OTP / signup UI            | `/u2/*` screens                                                                                                                                                              |
+| Accept credentials, persist `user_id` onto the session    | UL screen → `finalizeAuthenticatedSession`                                                                                                                                   |
+| Exchange a social provider code for a user                | `/callback` → `connectionCallback`                                                                                                                                           |
+| Validate a SAML assertion and map it to a user            | SP ACS handler                                                                                                                                                               |
+| Cross-domain hop to the original authorization host       | `finalizeAuthenticatedSession` (relative→absolute 302) and `/authorize/resume` (defensive re-check)                                                                          |
+| State-machine dispatch (MFA, email-verify, continuations) | `/authorize/resume` (delegates to `createFrontChannelAuthResponse`)                                                                                                          |
+| Set `{tenant_id}-auth-token` cookie                       | `createFrontChannelAuthResponse`, only reached via `/authorize/resume`                                                                                                       |
+| Issue `code` / tokens and 302 to `redirect_uri`           | `createFrontChannelAuthResponse`                                                                                                                                             |
+| Post-login hooks (`postUserLoginHook`)                    | `completeLogin`, inside `createFrontChannelAuthResponse`                                                                                                                     |
+| Silent auth (iframe cookie check without UL)              | `silent.ts` — does not use `/authorize/resume`. Runs the post-login actions through `postLoginActionsForSilentAuth` and answers with an error where they would need the user |
 
 ## Compatibility with Auth0
 
-The `/authorize/resume` endpoint mirrors Auth0's own endpoint of the same name. In an Auth0 HAR the sequence for a password login is:
+The `/authorize/resume` endpoint mirrors Auth0's own endpoint of the same name. In an Auth0 HAR the sequence for a password login is (`/u/login/password` is Auth0's Universal Login path; AuthHero's equivalent is `/u2/enter-password`):
 
 ```text
 POST identity.tenant.com/u/login/password?state=…
@@ -153,6 +153,6 @@ GET  identity.tenant.com/authorize/resume?state=…
 
 The state parameter on `/authorize/resume` is an opaque login-session identifier, different from the long state blob the UL page uses internally. AuthHero uses the same login-session `id` for both, which is simpler and still opaque.
 
-Auth0 additionally has a separate `/continue?state=…` endpoint used by [Redirect with Actions](https://auth0.com/docs/customize/actions/explore-triggers/signup-and-login-triggers/login-trigger/redirect-with-actions) to resume the server-side Actions pipeline after an external hop. AuthHero's equivalent is `/u/continue` — it is not the same as `/authorize/resume`, and serves a different purpose.
+Auth0 additionally has a separate `/continue?state=…` endpoint used by [Redirect with Actions](https://auth0.com/docs/customize/actions/explore-triggers/signup-and-login-triggers/login-trigger/redirect-with-actions) to resume the server-side Actions pipeline after an external hop. AuthHero's equivalent is `/u2/continue` — it is not the same as `/authorize/resume`, and serves a different purpose.
 
 The one behavioural difference: Auth0 enforces a single custom domain per tenant, so their `/authorize/resume` never needs to hop domains. AuthHero supports multiple custom domains per tenant, so `/authorize/resume` additionally compares the current host against `login_session.authorization_url` and redirects to the original host when they differ. This is the mechanism that keeps the session cookie under the correct wildcard.

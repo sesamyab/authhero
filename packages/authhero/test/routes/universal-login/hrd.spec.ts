@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import {
   AuthorizationResponseType,
   Strategy,
@@ -28,7 +29,7 @@ async function startAuthorizeFlow(oauthClient: any) {
 
 describe("Home Realm Discovery (HRD)", () => {
   it("redirects to enterprise IdP when email domain matches domain_aliases", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
@@ -41,10 +42,9 @@ describe("Home Realm Discovery (HRD)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const state = await startAuthorizeFlow(oauthClient);
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "alice@acme.com" },
     });
@@ -60,7 +60,7 @@ describe("Home Realm Discovery (HRD)", () => {
   });
 
   it("matches domain_aliases case-insensitively", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
@@ -73,10 +73,9 @@ describe("Home Realm Discovery (HRD)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const state = await startAuthorizeFlow(oauthClient);
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "Alice@ACME.com" },
     });
@@ -93,7 +92,7 @@ describe("Home Realm Discovery (HRD)", () => {
   });
 
   it("falls through to OTP flow when no domain_aliases match", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
@@ -106,22 +105,23 @@ describe("Home Realm Discovery (HRD)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const state = await startAuthorizeFlow(oauthClient);
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "bob@example.com" },
     });
 
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain(
-      "/u/login/email-otp-challenge",
+    // The passwordless email screen is rendered in place, no IdP redirect
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).toMatch(
+      /data-screen="(email-otp-challenge|magic-link-sent)"/,
     );
   });
 
   it("ignores domain_aliases on Username-Password connections", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
@@ -138,23 +138,21 @@ describe("Home Realm Discovery (HRD)", () => {
     );
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const state = await startAuthorizeFlow(oauthClient);
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "alice@acme.com" },
     });
 
-    expect(response.status).toBe(302);
-    // Should fall through to OTP, not to the mock-strategy redirect URL.
-    expect(response.headers.get("location")).not.toBe(
-      "https://example.com/authorize",
-    );
+    // Should fall through to the next login screen, not to the
+    // mock-strategy redirect URL.
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
   });
 
   it("redirects via HRD even when an existing local-password user matches the email", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
 
@@ -177,10 +175,9 @@ describe("Home Realm Discovery (HRD)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const state = await startAuthorizeFlow(oauthClient);
 
-    const response = await universalClient.login.identifier.$post({
+    const response = await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "alice@acme.com" },
     });

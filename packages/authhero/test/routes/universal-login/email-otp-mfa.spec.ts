@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import {
   AuthorizationResponseType,
   LoginSessionState,
@@ -44,7 +45,7 @@ async function enableTotpMfa(managementApp: any, env: any, token: string) {
 
 describe("Email OTP with MFA", () => {
   it("should redirect to MFA enrollment after successful email OTP verification", async () => {
-    const { universalApp, oauthApp, managementApp, u2App, env, getSentEmails } =
+    const { oauthApp, managementApp, u2App, env, getSentEmails } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
@@ -54,7 +55,6 @@ describe("Email OTP with MFA", () => {
     await enableTotpMfa(managementApp, env, token);
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -78,14 +78,16 @@ describe("Email OTP with MFA", () => {
     }
 
     // Enter email on identifier screen
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "foo@example.com" },
-      },
-    );
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "foo@example.com" },
+    });
 
-    expect(enterEmailPostResponse.status).toBe(302);
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // Get the OTP code from the sent email
     const emails = getSentEmails();
@@ -110,13 +112,6 @@ describe("Email OTP with MFA", () => {
     // Should succeed - either redirect to MFA enrollment or return screen data
     // The key assertion: it should NOT be a 400 error with "Invalid time value"
     const responseBody = await otpResponse.text();
-    console.log(
-      "OTP response status:",
-      otpResponse.status,
-      "body:",
-      responseBody,
-    );
-
     // With MFA enabled, we expect a redirect to the MFA enrollment page
     expect(otpResponse.status).toBe(200);
     const parsed = JSON.parse(responseBody);
@@ -130,8 +125,8 @@ describe("Email OTP with MFA", () => {
     expect(loginSession!.state).toBe(LoginSessionState.AWAITING_MFA);
   });
 
-  it("should redirect to MFA enrollment after successful email OTP via legacy u1 route", async () => {
-    const { universalApp, oauthApp, managementApp, env, getSentEmails } =
+  it("should redirect to MFA enrollment after successful email OTP via the no-JS form post", async () => {
+    const { u2App, oauthApp, managementApp, env, getSentEmails } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
@@ -141,7 +136,6 @@ describe("Email OTP with MFA", () => {
     await enableTotpMfa(managementApp, env, token);
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start OAuth flow
     const authorizeResponse = await oauthClient.authorize.$get({
@@ -165,14 +159,16 @@ describe("Email OTP with MFA", () => {
     }
 
     // Enter email on identifier screen
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "foo@example.com" },
-      },
-    );
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "foo@example.com" },
+    });
 
-    expect(enterEmailPostResponse.status).toBe(302);
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // Get the OTP code from the sent email
     const emails = getSentEmails();
@@ -180,8 +176,8 @@ describe("Email OTP with MFA", () => {
     const { code } = emails[0].data;
     expect(code).toBeTruthy();
 
-    // Submit the OTP code via the legacy u1 form POST
-    const otpResponse = await universalApp.request(
+    // Submit the OTP code via the form POST (no-JS fallback)
+    const otpResponse = await u2App.request(
       `/login/email-otp-challenge?state=${encodeURIComponent(state)}`,
       {
         method: "POST",
@@ -193,8 +189,6 @@ describe("Email OTP with MFA", () => {
       },
       env,
     );
-
-    console.log("Legacy OTP response status:", otpResponse.status);
 
     // With MFA enabled, we expect a 302 redirect to MFA enrollment
     expect(otpResponse.status).toBe(302);

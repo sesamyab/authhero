@@ -1,17 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+
+async function getErrorPage(query: Record<string, string>) {
+  const { u2App, env } = await getTestServer();
+  const qs = new URLSearchParams(query).toString();
+  return u2App.request(
+    `/error${qs ? `?${qs}` : ""}`,
+    { headers: { "tenant-id": "tenantId" } },
+    env,
+  );
+}
 
 describe("error page", () => {
   it("should render a branded error page for state_not_found", async () => {
-    const { universalApp, env } = await getTestServer();
-    const universalClient = testClient(universalApp, env);
-
-    const response = await universalClient.error.$get({
-      query: {
-        error: "state_not_found",
-      },
-    });
+    const response = await getErrorPage({ error: "state_not_found" });
 
     expect(response.status).toEqual(400);
     const html = await response.text();
@@ -22,14 +24,7 @@ describe("error page", () => {
   });
 
   it("should render a branded error page for session_not_found", async () => {
-    const { universalApp, env } = await getTestServer();
-    const universalClient = testClient(universalApp, env);
-
-    const response = await universalClient.error.$get({
-      query: {
-        error: "session_not_found",
-      },
-    });
+    const response = await getErrorPage({ error: "session_not_found" });
 
     expect(response.status).toEqual(400);
     const html = await response.text();
@@ -39,14 +34,9 @@ describe("error page", () => {
   });
 
   it("should use error_description when provided", async () => {
-    const { universalApp, env } = await getTestServer();
-    const universalClient = testClient(universalApp, env);
-
-    const response = await universalClient.error.$get({
-      query: {
-        error: "custom_error",
-        error_description: "A custom error message",
-      },
+    const response = await getErrorPage({
+      error: "custom_error",
+      error_description: "A custom error message",
     });
 
     expect(response.status).toEqual(400);
@@ -55,12 +45,7 @@ describe("error page", () => {
   });
 
   it("should render a default message when no error params provided", async () => {
-    const { universalApp, env } = await getTestServer();
-    const universalClient = testClient(universalApp, env);
-
-    const response = await universalClient.error.$get({
-      query: {},
-    });
+    const response = await getErrorPage({});
 
     expect(response.status).toEqual(400);
     const html = await response.text();

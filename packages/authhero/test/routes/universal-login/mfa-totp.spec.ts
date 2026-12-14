@@ -5,6 +5,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import { getAdminToken } from "../../helpers/token";
 import { generateTOTP } from "../../../src/utils/totp";
 import { decodeBase32 } from "@authhero/adapter-interfaces";
@@ -44,16 +45,19 @@ async function enableTotpMfa(managementApp: any, env: any, token: string) {
   );
 }
 
+type TestServer = Awaited<ReturnType<typeof getTestServer>>;
+
 /**
- * Helper to start OAuth flow and authenticate a user, returning the login session state.
+ * Helper to start OAuth flow and authenticate a user with an email code,
+ * returning the login session state and where the first factor sent them.
  */
-async function startAuthFlowAndLogin(
-  oauthApp: any,
-  universalApp: any,
-  env: any,
-) {
+async function startAuthFlowAndLogin({
+  oauthApp,
+  u2App,
+  env,
+  getSentEmails,
+}: TestServer) {
   const oauthClient = testClient(oauthApp, env);
-  const universalClient = testClient(universalApp, env);
 
   // Start OAuth flow
   const authorizeResponse = await oauthClient.authorize.$get({
@@ -76,10 +80,25 @@ async function startAuthFlowAndLogin(
     throw new Error("No state found");
   }
 
-  // Log in with email (enter on identifier screen)
-  const loginResponse = await universalClient.login.identifier.$post({
+  // Enter the email on the identifier screen, which sends a login code
+  const identifierResponse = await u2Screen(
+    u2App,
+    env,
+    "login/identifier",
+  ).$post({
     query: { state },
     form: { username: "foo@example.com" },
+  });
+  expect(identifierResponse.status).toBe(200);
+
+  const { code } = getSentEmails()[0].data;
+  const loginResponse = await u2Screen(
+    u2App,
+    env,
+    "login/email-otp-challenge",
+  ).$post({
+    query: { state },
+    form: { code },
   });
 
   expect(loginResponse.status).toBe(302);
@@ -91,35 +110,29 @@ async function startAuthFlowAndLogin(
 describe("MFA TOTP (authenticator app)", () => {
   describe("TOTP enrollment flow", () => {
     it("should redirect to TOTP enrollment when MFA is required and user is not enrolled", async () => {
-      const { universalApp, oauthApp, managementApp, u2App, env } =
-        await getTestServer({
-          mockEmail: true,
-          testTenantLanguage: "en",
-        });
+      const server = await getTestServer({
+        mockEmail: true,
+        testTenantLanguage: "en",
+      });
+      const { managementApp, env } = server;
 
       const token = await getAdminToken();
       await enableTotpMfa(managementApp, env, token);
 
-      const { state, loginLocation } = await startAuthFlowAndLogin(
-        oauthApp,
-        universalApp,
-        env,
-      );
+      const { state, loginLocation } = await startAuthFlowAndLogin(server);
 
-      // The login should redirect through the auth flow
-      expect(loginLocation).toBeTruthy();
+      // The first factor sends the user on to TOTP enrollment
+      expect(loginLocation).toContain("/mfa/totp-enrollment");
 
-      // Verify the login session exists and was created
       const loginSession = await env.data.loginSessions.get("tenantId", state);
-      expect(loginSession).toBeTruthy();
+      expect(loginSession!.state).toBe(LoginSessionState.AWAITING_MFA);
     });
 
     it("should show TOTP enrollment screen with QR code data", async () => {
-      const { universalApp, oauthApp, managementApp, u2App, env } =
-        await getTestServer({
-          mockEmail: true,
-          testTenantLanguage: "en",
-        });
+      const { managementApp, u2App, env } = await getTestServer({
+        mockEmail: true,
+        testTenantLanguage: "en",
+      });
 
       const token = await getAdminToken();
       await enableTotpMfa(managementApp, env, token);
@@ -313,125 +326,92 @@ describe("MFA TOTP (authenticator app)", () => {
 
   describe("TOTP challenge flow", () => {
     it("should verify a valid TOTP code and complete MFA", async () => {
-      const { u2App, oauthApp, universalApp, managementApp, env } =
-        await getTestServer({
-          mockEmail: true,
-          testTenantLanguage: "en",
-        });
+      const server = await getTestServer({
+        mockEmail: true,
+        testTenantLanguage: "en",
+      });
+      const { u2App, managementApp, env } = server;
 
       const token = await getAdminToken();
       await enableTotpMfa(managementApp, env, token);
 
-      // Start a real OAuth flow to get a properly initialized login session
-      const oauthClient = testClient(oauthApp, env);
-      const universalClient = testClient(universalApp, env);
-
-      const authorizeResponse = await oauthClient.authorize.$get({
-        query: {
-          client_id: "clientId",
-          redirect_uri: "https://example.com/callback",
-          state: "state",
-          nonce: "nonce",
-          scope: "openid email profile",
-          response_type: AuthorizationResponseType.CODE,
-        },
-      });
-      expect(authorizeResponse.status).toBe(302);
-
-      const location = authorizeResponse.headers.get("location");
-      const universalUrl = new URL(`https://example.com${location}`);
-      const state = universalUrl.searchParams.get("state")!;
-
-      // Log in with email
-      const loginResponse = await universalClient.login.identifier.$post({
-        query: { state },
-        form: { username: "foo@example.com" },
-      });
-      expect(loginResponse.status).toBe(302);
-
-      // Follow redirect - this should go through the auth flow and end up at TOTP enrollment
-      const loginRedirect = loginResponse.headers.get("location")!;
-
-      // The auth flow should redirect to TOTP enrollment since MFA is required
-      // Let's check the login session state
+      // Log in with an email code; MFA is required, so the session waits
+      const { state } = await startAuthFlowAndLogin(server);
       const loginSession = await env.data.loginSessions.get("tenantId", state);
-      expect(loginSession).toBeTruthy();
+      expect(loginSession!.state).toBe(LoginSessionState.AWAITING_MFA);
 
-      // If the session is in AWAITING_MFA, navigate to enrollment
-      if (loginSession!.state === LoginSessionState.AWAITING_MFA) {
-        // GET the TOTP enrollment screen
-        const enrollGetResponse = await u2App.request(
-          `/mfa/totp-enrollment?state=${encodeURIComponent(state)}`,
-          { method: "GET", headers: { "tenant-id": "tenantId" } },
-          env,
-        );
-        expect(enrollGetResponse.status).toBe(200);
+      // GET the TOTP enrollment screen
+      const enrollGetResponse = await u2App.request(
+        `/mfa/totp-enrollment?state=${encodeURIComponent(state)}`,
+        { method: "GET", headers: { "tenant-id": "tenantId" } },
+        env,
+      );
+      expect(enrollGetResponse.status).toBe(200);
 
-        // Get the generated TOTP secret
-        const enrollments = await env.data.authenticationMethods.list(
-          "tenantId",
-          "email|userId",
-        );
-        const enrollment = enrollments.find((e: any) => e.type === "totp");
-        expect(enrollment).toBeTruthy();
-        expect(enrollment!.totp_secret).toBeTruthy();
+      // Get the generated TOTP secret
+      const enrollments = await env.data.authenticationMethods.list(
+        "tenantId",
+        "email|userId",
+      );
+      const enrollment = enrollments.find((e: any) => e.type === "totp");
+      expect(enrollment).toBeTruthy();
+      expect(enrollment!.totp_secret).toBeTruthy();
 
-        // Generate a valid TOTP code
-        const secretBytes = decodeBase32(enrollment!.totp_secret!);
-        const validCode = await generateTOTP(secretBytes);
+      // Generate a valid TOTP code
+      const secretBytes = decodeBase32(enrollment!.totp_secret!);
+      const validCode = await generateTOTP(secretBytes);
 
-        // POST the valid code to complete enrollment
-        const enrollPostResponse = await u2App.request(
-          `/mfa/totp-enrollment?state=${encodeURIComponent(state)}`,
-          {
-            method: "POST",
-            headers: {
-              "tenant-id": "tenantId",
-              "content-type": "application/x-www-form-urlencoded",
-            },
-            body: new URLSearchParams({ code: validCode }).toString(),
+      // POST the valid code to complete enrollment
+      const enrollPostResponse = await u2App.request(
+        `/mfa/totp-enrollment?state=${encodeURIComponent(state)}`,
+        {
+          method: "POST",
+          headers: {
+            "tenant-id": "tenantId",
+            "content-type": "application/x-www-form-urlencoded",
           },
-          env,
-        );
-        expect(enrollPostResponse.status).toBe(302);
-        const enrollRedirect = enrollPostResponse.headers.get("location")!;
-        expect(enrollRedirect).toContain("/mfa/totp-challenge");
+          body: new URLSearchParams({ code: validCode }).toString(),
+        },
+        env,
+      );
+      expect(enrollPostResponse.status).toBe(302);
+      const enrollRedirect = enrollPostResponse.headers.get("location")!;
+      expect(enrollRedirect).toContain("/mfa/totp-challenge");
 
-        // The enrollment code's time step is now recorded, so the challenge
-        // needs a code from the next 30-second window (#1666).
-        const realNow = Date.now();
-        vi.spyOn(Date, "now").mockReturnValue(realNow + 30_000);
-        const challengeCode = await generateTOTP(secretBytes);
+      // The enrollment code's time step is now recorded, so the challenge
+      // needs a code from the next 30-second window (#1666).
+      const realNow = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(realNow + 30_000);
+      const challengeCode = await generateTOTP(secretBytes);
 
-        // POST the valid code to the challenge screen
-        const challengeResponse = await u2App.request(
-          `/mfa/totp-challenge?state=${encodeURIComponent(state)}`,
-          {
-            method: "POST",
-            headers: {
-              "tenant-id": "tenantId",
-              "content-type": "application/x-www-form-urlencoded",
-            },
-            body: new URLSearchParams({ code: challengeCode }).toString(),
+      // POST the valid code to the challenge screen
+      const challengeResponse = await u2App.request(
+        `/mfa/totp-challenge?state=${encodeURIComponent(state)}`,
+        {
+          method: "POST",
+          headers: {
+            "tenant-id": "tenantId",
+            "content-type": "application/x-www-form-urlencoded",
           },
-          env,
-        );
+          body: new URLSearchParams({ code: challengeCode }).toString(),
+        },
+        env,
+      );
 
-        vi.restoreAllMocks();
+      vi.restoreAllMocks();
 
-        // Should redirect to the callback URL (completing the auth flow)
-        expect(challengeResponse.status).toBe(302);
-        const redirectLocation = challengeResponse.headers.get("location");
-        expect(redirectLocation).toContain("example.com/callback");
+      // Should redirect to the callback URL (completing the auth flow)
+      expect(challengeResponse.status).toBe(302);
+      const redirectLocation = challengeResponse.headers.get("location");
+      expect(redirectLocation).toContain("example.com/callback");
 
-        // Login session should be updated with mfa_verified
-        const updatedSession = await env.data.loginSessions.get(
-          "tenantId",
-          state,
-        );
-        const stateData = JSON.parse(updatedSession!.state_data!);
-        expect(stateData.mfa_verified).toBe(true);
-      }
+      // Login session should be updated with mfa_verified
+      const updatedSession = await env.data.loginSessions.get(
+        "tenantId",
+        state,
+      );
+      const stateData = JSON.parse(updatedSession!.state_data!);
+      expect(stateData.mfa_verified).toBe(true);
     });
 
     it("should reject an invalid TOTP code", async () => {

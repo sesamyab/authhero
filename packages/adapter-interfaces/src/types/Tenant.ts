@@ -161,12 +161,9 @@ export const tenantInsertSchema = z.object({
       // `groups` claim (RFC 9068 §2.2.3.1) with the names of the user's
       // groups and their ancestor groups to user access tokens.
       include_groups_claim: z.boolean().optional(),
-      // AuthHero extension — not part of Auth0. The universal login the
-      // tenant's applications use: "2" or unset → the widget login (/u2),
-      // "1" → the deprecated classic login (/u). An application can override
-      // it with client_metadata.universal_login_version. Goes away with /u in
-      // 1.0.
-      universal_login_version: z.enum(["1", "2"]).optional(),
+      // The former `universal_login_version` flag (which picked /u or /u2)
+      // was removed together with /u. Stored rows that still carry it parse:
+      // the object strips unknown keys.
     })
     .optional(),
 

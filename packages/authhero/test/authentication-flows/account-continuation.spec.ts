@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../helpers/test-server";
+import { u2Screen } from "../helpers/u2-screen";
 import { codeRecipientState } from "../../src/helpers/code-recipient";
 import { accountLoginSessionScreen } from "../../src/helpers/account-state";
 
@@ -11,7 +12,7 @@ import { accountLoginSessionScreen } from "../../src/helpers/account-state";
  */
 describe("account flow login continuation", () => {
   async function startColdAccountFlow(screenHint?: "change-email") {
-    const { oauthApp, universalApp, env } = await getTestServer({
+    const { oauthApp, u2App, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
@@ -29,7 +30,7 @@ describe("account flow login continuation", () => {
       response.headers.get("location")!,
       "http://localhost",
     );
-    expect(loginUrl.pathname).toContain("/login/identifier");
+    expect(loginUrl.pathname).toMatch(/^\/u2\/login/);
     const state = loginUrl.searchParams.get("state")!;
 
     // The user submitted their email on the login screen and got a code.
@@ -41,14 +42,15 @@ describe("account flow login continuation", () => {
       state: codeRecipientState("reader@example.com"),
     });
 
-    return { universalClient: testClient(universalApp, env), env, state };
+    const otpScreen = u2Screen(u2App, env, "login/email-otp-challenge");
+    return { otpScreen, env, state };
   }
 
   it("opens the change-email screen after the login", async () => {
-    const { universalClient, env, state } =
+    const { otpScreen, env, state } =
       await startColdAccountFlow("change-email");
 
-    const response = await universalClient.login["email-otp-challenge"].$post({
+    const response = await otpScreen.$post({
       query: { state },
       form: { code: "123456" },
     });
@@ -68,9 +70,9 @@ describe("account flow login continuation", () => {
   });
 
   it("opens the account page when no screen_hint was given", async () => {
-    const { universalClient, state } = await startColdAccountFlow();
+    const { otpScreen, state } = await startColdAccountFlow();
 
-    const response = await universalClient.login["email-otp-challenge"].$post({
+    const response = await otpScreen.$post({
       query: { state },
       form: { code: "123456" },
     });

@@ -2,19 +2,37 @@ import { describe, it, expect } from "vitest";
 import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import { getAdminToken } from "../../helpers/token";
 
 // This test covers form routing based on user context (e.g., email domain)
 
+type U2App = Awaited<ReturnType<typeof getTestServer>>["u2App"];
+type U2Env = Awaited<ReturnType<typeof getTestServer>>["env"];
+
+/** GET a u2 form node page (server-rendered widget). */
+function getFormNode(
+  u2App: U2App,
+  env: U2Env,
+  formId: string,
+  nodeId: string,
+  state: string,
+) {
+  return u2App.request(
+    `/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    { method: "GET" },
+    env,
+  );
+}
+
 describe("forms - router node with user context", () => {
   it("should route to the correct step node based on user email domain using ends_with", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -153,19 +171,24 @@ describe("forms - router node with user context", () => {
     if (!state1) throw new Error("No state found");
 
     // Login with example.com email
-    const enterEmailPostResponse1 =
-      await universalClient.login.identifier.$post({
-        query: { state: state1 },
-        form: { username: "user@example.com" },
-      });
-    expect(enterEmailPostResponse1.status).toBe(302);
+    const enterEmailPostResponse1 = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state: state1 },
+      form: { username: "user@example.com" },
+    });
+    expect(enterEmailPostResponse1.status).toBe(200);
 
     // Enter code
     const email1 = getSentEmails()[0];
     const { code: code1 } = email1.data;
-    const enterCodePostResponse1 = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse1 = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state: state1 },
       form: { code: code1 },
     });
@@ -174,13 +197,17 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_example (not router_email)
     expect(enterCodeLocation1).toBe(
-      `/u/forms/${form.id}/nodes/step_example?state=${state1}`,
+      `/u2/forms/${form.id}/nodes/step_example?state=${state1}`,
     );
 
     // Verify the form content
-    const formNodeGet1 = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_example.$get({ query: { state: state1 } });
+    const formNodeGet1 = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_example",
+      state1,
+    );
     expect(formNodeGet1.status).toBe(200);
     const html1 = await formNodeGet1.text();
     expect(html1).toContain("Welcome Example User");
@@ -188,13 +215,12 @@ describe("forms - router node with user context", () => {
   });
 
   it("should use fallback when no router rule matches", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -320,20 +346,24 @@ describe("forms - router node with user context", () => {
     if (!state) throw new Error("No state found");
 
     // Login with non-VIP email (completely different domain)
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "regular@ordinary.org" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "regular@ordinary.org" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // Enter code
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -342,13 +372,17 @@ describe("forms - router node with user context", () => {
 
     // Should go to step_regular (fallback), NOT step_vip
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_regular?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_regular?state=${state}`,
     );
 
     // Verify the form content shows regular message
-    const formNodeGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_regular.$get({ query: { state } });
+    const formNodeGet = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_regular",
+      state,
+    );
     expect(formNodeGet.status).toBe(200);
     const html = await formNodeGet.text();
     expect(html).toContain("Regular Welcome");
@@ -356,13 +390,12 @@ describe("forms - router node with user context", () => {
   });
 
   it("should support starts_with operator in router conditions", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -480,19 +513,23 @@ describe("forms - router node with user context", () => {
     const state = universalUrl.searchParams.get("state");
     if (!state) throw new Error("No state found");
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "admin@company.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "admin@company.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -501,13 +538,17 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_admin
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_admin?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_admin?state=${state}`,
     );
 
     // Verify the form content shows admin panel
-    const formNodeGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_admin.$get({ query: { state } });
+    const formNodeGet = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_admin",
+      state,
+    );
     expect(formNodeGet.status).toBe(200);
     const html = await formNodeGet.text();
     expect(html).toContain("Admin Panel");
@@ -515,13 +556,12 @@ describe("forms - router node with user context", () => {
   });
 
   it("should support contains operator in router conditions", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -640,19 +680,23 @@ describe("forms - router node with user context", () => {
     const state = universalUrl.searchParams.get("state");
     if (!state) throw new Error("No state found");
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "user+test@domain.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "user+test@domain.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -661,13 +705,17 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_test
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_test?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_test?state=${state}`,
     );
 
     // Verify the form content
-    const formNodeGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_test.$get({ query: { state } });
+    const formNodeGet = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_test",
+      state,
+    );
     expect(formNodeGet.status).toBe(200);
     const html = await formNodeGet.text();
     expect(html).toContain("Test Mode");
@@ -675,13 +723,12 @@ describe("forms - router node with user context", () => {
   });
 
   it("should evaluate designer-authored conditions (type-less group, bare field paths)", async () => {
-    const { universalApp, oauthApp, managementApp, getSentEmails, env } =
+    const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
     const token = await getAdminToken();
 
@@ -789,19 +836,23 @@ describe("forms - router node with user context", () => {
     if (!state) throw new Error("No state found");
 
     // Login with a user that has no birthdate — both conditions match
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "designer-user@example.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "designer-user@example.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     const email = getSentEmails()[0];
     const { code } = email.data;
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -809,12 +860,16 @@ describe("forms - router node with user context", () => {
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
 
     expect(enterCodeLocation).toBe(
-      `/u/forms/${form.id}/nodes/step_profile?state=${state}`,
+      `/u2/forms/${form.id}/nodes/step_profile?state=${state}`,
     );
 
-    const formNodeGet = await universalClient["forms"][form.id][
-      "nodes"
-    ].step_profile.$get({ query: { state } });
+    const formNodeGet = await getFormNode(
+      u2App,
+      env,
+      form.id,
+      "step_profile",
+      state,
+    );
     expect(formNodeGet.status).toBe(200);
     const html = await formNodeGet.text();
     expect(html).toContain("Complete your profile");

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { deflateRawSync } from "node:zlib";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import {
   AuthorizationResponseMode,
   Strategy,
@@ -18,7 +19,7 @@ function decode(html: string) {
 }
 
 async function setup() {
-  const { universalApp, env } = await getTestServer();
+  const { u2App, env } = await getTestServer();
   // The fixture's SAML_SIGN_URL points at a service that isn't running.
   env.samlSigner = { signSAML: async (xml) => xml };
   const key = await createX509Certificate({ name: "CN=saml" });
@@ -76,24 +77,24 @@ async function setup() {
     session_id: session.id,
   });
   return {
-    client: testClient(universalApp, env),
+    impersonate: u2Screen(u2App, env, "impersonate"),
     state: loginSession.id,
     env,
   };
 }
 
-describe("classic /u/impersonate with SAML", () => {
+describe("u2 impersonate with SAML", () => {
   it("switch returns the SAML form", async () => {
-    const { client, state } = await setup();
-    const res = await client.impersonate.switch.$post({
+    const { impersonate, state } = await setup();
+    const res = await impersonate.$post({
       query: { state },
-      form: { user_id: TARGET },
+      form: { impersonate: "true", user_id: TARGET },
     });
     expect(res.status).toBe(200);
     expect(decode(await res.text())).toContain("target@example.com");
   });
   it("switch drops the impersonator's MFA from the session (#1668)", async () => {
-    const { client, state, env } = await setup();
+    const { impersonate, state, env } = await setup();
     await env.data.sessions.update("tenantId", "session123", {
       authentication: {
         methods: [
@@ -102,9 +103,9 @@ describe("classic /u/impersonate with SAML", () => {
       },
     });
 
-    const res = await client.impersonate.switch.$post({
+    const res = await impersonate.$post({
       query: { state },
-      form: { user_id: TARGET },
+      form: { impersonate: "true", user_id: TARGET },
     });
     expect(res.status).toBe(200);
 
@@ -113,8 +114,11 @@ describe("classic /u/impersonate with SAML", () => {
     expect(session?.authentication?.methods ?? []).toEqual([]);
   });
   it("continue returns the SAML form", async () => {
-    const { client, state } = await setup();
-    const res = await client.impersonate.continue.$post({ query: { state } });
+    const { impersonate, state } = await setup();
+    const res = await impersonate.$post({
+      query: { state },
+      form: { continue: "true" },
+    });
     expect(res.status).toBe(200);
     expect(decode(await res.text())).toContain("admin@example.com");
   });
@@ -122,7 +126,7 @@ describe("classic /u/impersonate with SAML", () => {
 
 describe("SAML login with a post-login page hook", () => {
   it("shows the impersonate page, then returns the SAML form for the target", async () => {
-    const { universalApp, samlApp, env } = await getTestServer({
+    const { u2App, samlApp, env } = await getTestServer({
       mockEmail: true,
     });
     env.samlSigner = { signSAML: async (xml) => xml };
@@ -189,23 +193,24 @@ describe("SAML login with a post-login page hook", () => {
       `https://example.com${samlResponse.headers.get("location")}`,
     ).searchParams.get("state")!;
 
-    const universalClient = testClient(universalApp, env);
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "admin@example.com" },
     });
-    const passwordResponse = await universalClient["enter-password"].$post({
-      query: { state },
-      form: { password: "adminpassword123" },
-    });
+    const passwordResponse = await u2Screen(u2App, env, "enter-password").$post(
+      {
+        query: { state },
+        form: { password: "adminpassword123" },
+      },
+    );
     expect(passwordResponse.status).toBe(302);
     expect(passwordResponse.headers.get("location")).toContain(
-      "/u/impersonate",
+      "/u2/impersonate",
     );
 
-    const switchResponse = await universalClient.impersonate.switch.$post({
+    const switchResponse = await u2Screen(u2App, env, "impersonate").$post({
       query: { state },
-      form: { user_id: TARGET },
+      form: { impersonate: "true", user_id: TARGET },
     });
     expect(switchResponse.status).toBe(200);
     expect(decode(await switchResponse.text())).toContain("target@example.com");

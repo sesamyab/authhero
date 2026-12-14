@@ -6,16 +6,16 @@ import {
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
 import { getAdminToken } from "../../helpers/token";
+import { u2Screen } from "../../helpers/u2-screen";
 
 describe("sms", () => {
   it("should login using a sms", async () => {
-    const { universalApp, oauthApp, managementApp, env, getSentSms } =
+    const { u2App, oauthApp, managementApp, env, getSentSms } =
       await getTestServer({
         mockEmail: true,
         testTenantLanguage: "en",
       });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
     const managementClient = testClient(managementApp, env);
 
     // Add a sms connection
@@ -68,25 +68,26 @@ describe("sms", () => {
     // --------------------------------
     // enter phone number without country code
     // --------------------------------
-    const enterEmailGetResponseWithoutCountryCode =
-      await universalClient.login.identifier.$get({
-        query: { state },
-      });
+    const enterEmailGetResponseWithoutCountryCode = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
+      query: { state },
+    });
     expect(enterEmailGetResponseWithoutCountryCode.status).toBe(200);
 
-    const enterEmailPostResponseWithoutCountryCode =
-      await universalClient.login.identifier.$post(
-        {
-          query: { state },
-          form: { username: "0707123456" },
-        },
-        {
-          headers: {
-            "cf-ipcountry": "SE",
-          },
-        },
-      );
-    expect(enterEmailPostResponseWithoutCountryCode.status).toBe(302);
+    const enterEmailPostResponseWithoutCountryCode = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "0707123456" },
+      header: { "cf-ipcountry": "SE" },
+    });
+    // The widget renders the SMS code challenge in place
+    expect(enterEmailPostResponseWithoutCountryCode.status).toBe(200);
 
     let sentSms = getSentSms();
     expect(sentSms.length).toBe(1);
@@ -97,18 +98,24 @@ describe("sms", () => {
     // --------------------------------
     // enter phone number
     // --------------------------------
-    const enterEmailGetResponse = await universalClient.login.identifier.$get({
+    const enterEmailGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
       query: { state },
     });
     expect(enterEmailGetResponse.status).toBe(200);
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "+46707222222" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "+46707222222" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     sentSms = getSentSms();
     expect(sentSms.length).toBe(2);
@@ -121,9 +128,11 @@ describe("sms", () => {
     // --------------------------------
     const { code } = codeSms.data;
 
-    const enterCodePostResponse = await universalClient.login[
-      "sms-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/sms-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });

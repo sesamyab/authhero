@@ -18,44 +18,44 @@ list of differences, see [Actions](/features/actions). For hooks, see the
 
 ## Quick Comparison
 
-| Feature                                   | Auth0                       | AuthHero                                                                 |
-| ----------------------------------------- | --------------------------- | ------------------------------------------------------------------------ |
-| Actions Management API                    | ✅                          | ✅ Actions, versions, deploy, test, trigger bindings, executions          |
-| `post-login` Action                       | ✅                          | ✅ Claims, deny, linking and MFA; ⚠️ no `api.redirect` / `api.prompt`, not re-run on refresh |
-| `credentials-exchange` Action             | ✅ Client credentials only  | ✅ Every grant, including refresh tokens                                 |
-| `pre-user-registration` Action            | ✅                          | ✅                                                                       |
-| `post-user-registration` Action           | ✅                          | ✅ Delivered through the outbox, with retries                             |
-| `custom-email-provider` / `custom-phone-provider` | ✅                  | ✅ Plus per-message-type selection and `useDefaultProvider()`             |
-| `custom-token-exchange` Action            | ✅                          | ✅ Plus a declarative JWT verification mode                               |
-| `post-change-password`, `send-phone-message`, `password-reset-post-challenge` | ✅ | ❌                                                       |
-| Validate registration username            | ❌                          | ✅ Action, webhook or config hook                                         |
-| Pre/post user update                      | ❌                          | ✅ Action or config hook (webhook for post-update)                        |
-| Pre/post user deletion                    | ❌                          | ✅ Action, webhook or config hook                                         |
-| Pre-screen (before a login screen)        | ❌                          | ✅ Action or config hook                                                  |
-| npm dependencies in Actions               | ✅                          | ❌ Stored but not loaded                                                  |
-| Forms in the login flow                   | ✅ `api.prompt.render`      | ✅ Form hooks on `post-user-login`                                         |
-| URL webhooks on auth triggers             | ❌ (Log Streams only)       | ✅                                                                        |
-| Config callbacks with server access       | ❌                          | ✅ `init({ hooks })`                                                      |
-| Entity hooks (roles, connections, …)      | ❌                          | ✅                                                                        |
+| Feature                                                                       | Auth0                      | AuthHero                                                                                     |
+| ----------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| Actions Management API                                                        | ✅                         | ✅ Actions, versions, deploy, test, trigger bindings, executions                             |
+| `post-login` Action                                                           | ✅                         | ✅ Claims, deny, linking and MFA; ⚠️ no `api.redirect` / `api.prompt`, not re-run on refresh |
+| `credentials-exchange` Action                                                 | ✅ Client credentials only | ✅ Every grant, including refresh tokens                                                     |
+| `pre-user-registration` Action                                                | ✅                         | ✅                                                                                           |
+| `post-user-registration` Action                                               | ✅                         | ✅ Delivered through the outbox, with retries                                                |
+| `custom-email-provider` / `custom-phone-provider`                             | ✅                         | ✅ Plus per-message-type selection and `useDefaultProvider()`                                |
+| `custom-token-exchange` Action                                                | ✅                         | ✅ Plus a declarative JWT verification mode                                                  |
+| `post-change-password`, `send-phone-message`, `password-reset-post-challenge` | ✅                         | ❌                                                                                           |
+| Validate registration username                                                | ❌                         | ✅ Action, webhook or config hook                                                            |
+| Pre/post user update                                                          | ❌                         | ✅ Action or config hook (webhook for post-update)                                           |
+| Pre/post user deletion                                                        | ❌                         | ✅ Action, webhook or config hook                                                            |
+| Pre-screen (before a login screen)                                            | ❌                         | ✅ Action or config hook                                                                     |
+| npm dependencies in Actions                                                   | ✅                         | ❌ Stored but not loaded                                                                     |
+| Forms in the login flow                                                       | ✅ `api.prompt.render`     | ✅ Form hooks on `post-user-login`                                                           |
+| URL webhooks on auth triggers                                                 | ❌ (Log Streams only)      | ✅                                                                                           |
+| Config callbacks with server access                                           | ❌                         | ✅ `init({ hooks })`                                                                         |
+| Entity hooks (roles, connections, …)                                          | ❌                         | ✅                                                                                           |
 
 ## Supported Trigger IDs
 
 Which kind of hook can bind to which trigger:
 
-| Trigger                          | Action (code) | Webhook | Form | Page | Template | Config callback                          |
-| -------------------------------- | :-----------: | :-----: | :--: | :--: | :------: | ---------------------------------------- |
-| `validate-registration-username` | ✅            | ✅      |      |      |          | `onExecuteValidateRegistrationUsername`  |
-| `pre-user-registration`          | ✅            | ✅      |      |      |          | `onExecutePreUserRegistration`           |
-| `post-user-registration`         | ✅            | ✅      |      |      | ✅       | `onExecutePostUserRegistration`          |
-| `post-user-login`                | ✅            | ✅      | ✅   | ✅   | ✅       | `onExecutePostLogin`                     |
-| `credentials-exchange`           | ✅            |         |      |      | ✅       | `onExecuteCredentialsExchange`           |
-| `pre-user-update`                | ✅            |         |      |      |          | `onExecutePreUserUpdate`                 |
-| `post-user-update`               | ✅            | ✅      |      |      | ✅       | `onExecutePostUserUpdate`                |
-| `pre-user-deletion`              | ✅            | ✅      |      |      |          | `onExecutePreUserDeletion`               |
-| `post-user-deletion`             | ✅            | ✅      |      |      |          | `onExecutePostUserDeletion`              |
-| `pre-screen`                     | ✅            |         |      |      |          | `onExecutePreScreen`                     |
-| `custom-email-provider`          | ✅            |         |      |      |          |                                          |
-| `custom-phone-provider`          | ✅            |         |      |      |          |                                          |
+| Trigger                          | Action (code) | Webhook | Form | Page | Template | Config callback                         |
+| -------------------------------- | :-----------: | :-----: | :--: | :--: | :------: | --------------------------------------- |
+| `validate-registration-username` |      ✅       |   ✅    |      |      |          | `onExecuteValidateRegistrationUsername` |
+| `pre-user-registration`          |      ✅       |   ✅    |      |      |          | `onExecutePreUserRegistration`          |
+| `post-user-registration`         |      ✅       |   ✅    |      |      |    ✅    | `onExecutePostUserRegistration`         |
+| `post-user-login`                |      ✅       |   ✅    |  ✅  |  ✅  |    ✅    | `onExecutePostLogin`                    |
+| `credentials-exchange`           |      ✅       |         |      |      |    ✅    | `onExecuteCredentialsExchange`          |
+| `pre-user-update`                |      ✅       |         |      |      |          | `onExecutePreUserUpdate`                |
+| `post-user-update`               |      ✅       |   ✅    |      |      |    ✅    | `onExecutePostUserUpdate`               |
+| `pre-user-deletion`              |      ✅       |   ✅    |      |      |          | `onExecutePreUserDeletion`              |
+| `post-user-deletion`             |      ✅       |   ✅    |      |      |          | `onExecutePostUserDeletion`             |
+| `pre-screen`                     |      ✅       |         |      |      |          | `onExecutePreScreen`                    |
+| `custom-email-provider`          |      ✅       |         |      |      |          |                                         |
+| `custom-phone-provider`          |      ✅       |         |      |      |          |                                         |
 
 `custom-token-exchange` Actions are not bound to a trigger; a
 [Custom Token Exchange](/features/custom-token-exchange) profile names the Action
@@ -101,18 +101,21 @@ See the [Hook Execution Order](/features/hooks#hook-execution-order-summary) sec
 AuthHero provides entity hooks for managing configuration entities at the data adapter layer. These hooks are **not available in Auth0**.
 
 **Supported Entities:**
+
 - **Roles**: Create, update, delete lifecycle hooks
 - **Connections**: Create, update, delete lifecycle hooks
 - **Resource Servers**: Create, update, delete lifecycle hooks
 - **Role Permissions**: Assign and remove hooks for permission management
 
 **Key Features:**
+
 - Execute at the data adapter layer (not REST layer)
 - `before*` hooks can modify or validate data
 - `after*` hooks for side effects (audit logging, syncing to external systems)
 - Throwing errors in `before*` hooks blocks the operation
 
 **Use Cases:**
+
 - Sync role permissions to external resource servers
 - Audit logging for entity changes
 - Validate entity configurations before save
@@ -250,16 +253,16 @@ import { preDefinedHooks } from "authhero";
 
 preDefinedHooks.ensureUsername({
   connection: "my-username-connection", // default: "Username-Password-Authentication"
-  provider: "my-custom-provider",       // default: USERNAME_PASSWORD_PROVIDER
-  maxRetries: 20,                       // default: 10
+  provider: "my-custom-provider", // default: USERNAME_PASSWORD_PROVIDER
+  maxRetries: 20, // default: 10
 });
 ```
 
-| Option       | Type     | Default                              | Description                                      |
-| ------------ | -------- | ------------------------------------ | ------------------------------------------------ |
-| `connection` | `string` | `"Username-Password-Authentication"` | Connection name for username accounts             |
+| Option       | Type     | Default                                  | Description                                       |
+| ------------ | -------- | ---------------------------------------- | ------------------------------------------------- |
+| `connection` | `string` | `"Username-Password-Authentication"`     | Connection name for username accounts             |
 | `provider`   | `string` | `USERNAME_PASSWORD_PROVIDER` (`"auth0"`) | Provider used for username accounts               |
-| `maxRetries` | `number` | `10`                                 | Max attempts to find a unique username via suffix |
+| `maxRetries` | `number` | `10`                                     | Max attempts to find a unique username via suffix |
 
 ### Using Templates with Your Own Hooks
 
@@ -904,7 +907,7 @@ onExecutePostLogin: async (event, api) => {
   );
 
   if (canImpersonate && event.client.client_id === "admin-dashboard") {
-    api.redirect.sendUserTo("/u/impersonate", {
+    api.redirect.sendUserTo("/u2/impersonate", {
       query: {
         source: "post-login-hook",
         user_id: event.user.user_id,

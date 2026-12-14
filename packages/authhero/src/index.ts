@@ -8,7 +8,6 @@ import createManagementApi from "./routes/management-api";
 import { createProxyControlPlaneApp } from "./routes/proxy-control-plane";
 import { createMcpApp } from "./routes/mcp";
 import createOauthApi from "./routes/auth-api";
-import createUniversalLogin from "./routes/universal-login";
 import { createWidgetAssetRoutes } from "./routes/universal-login/widget-assets";
 import createU2App from "./routes/universal-login/u2-index";
 import createSamlpApi from "./routes/saml";
@@ -21,8 +20,6 @@ import { en, it, nb, sv, pl, cs, fi, da } from "./locales";
 export * from "@authhero/adapter-interfaces";
 export * from "./types/Hooks";
 export * from "./types/AuthHeroConfig";
-export * from "./components";
-export * from "./styles";
 export * from "./adapters";
 export * from "./email-services";
 export { createWidgetAssetRoutes } from "./routes/universal-login/widget-assets";
@@ -397,15 +394,15 @@ export function init(config: AuthHeroConfig) {
 
   app.route("/assets", createAssetsApp(config));
 
-  const universalApp = createUniversalLogin(config);
-  app.route("/u", universalApp);
-
-  // Neutral widget asset path (/widget/*, /widget/client.js); /u/widget stays
-  // as an alias for one release.
+  // Widget assets: /widget/*, /widget/client.js and the /u/widget/* alias.
   app.route("/", createWidgetAssetRoutes(config));
 
   const u2App = createU2App(config);
   app.route("/u2", u2App);
+  // /u serves the same widget login as /u2, so hooks and links that still
+  // point at /u keep working. Registered after the widget routes, so
+  // /u/widget/* keeps going to the widget bundle.
+  app.route("/u", u2App);
 
   const samlApp = createSamlpApi(config);
   app.route("/samlp", samlApp);
@@ -449,7 +446,6 @@ export function init(config: AuthHeroConfig) {
     managementApp,
     oauthApp,
     samlApp,
-    universalApp,
     u2App,
     // Undefined when the deployment did not wire the SCIM adapters.
     scimApp,

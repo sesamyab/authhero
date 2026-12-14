@@ -1,11 +1,10 @@
 /**
  * Wiring of the `pre-screen` trigger into universal login. Every u2 screen in
- * the registry and the classic `/u` pages with the same screen fire it before
- * the screen is shown (`render`) and when it is submitted (`submit`), so a
+ * the registry fires it before the screen is shown (`render`) and when it is submitted (`submit`), so a
  * direct POST can't skip a submit-time denial.
  */
 
-import { Context, MiddlewareHandler } from "hono";
+import { Context } from "hono";
 import { LoginSession } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
 import {
@@ -121,8 +120,7 @@ const describeAccountLinkedSubmit: DescribeSubmit = async (
 };
 
 /**
- * u2 screen id (the registry key) → pre-screen screen. Classic `/u` pages use
- * the id of the u2 screen they correspond to.
+ * u2 screen id (the registry key) → pre-screen screen.
  */
 const SCREEN_GATES: Record<string, ScreenGate> = {
   identifier: { name: "login-id", user: "login", identifierEntry: true },
@@ -377,60 +375,5 @@ export function withPreScreen(
           }
         : {}),
     },
-  };
-}
-
-/**
- * Fire `pre-screen` for a classic `/u` page: `render` on GET and `submit` on
- * POST, before the route handler. Requests without a login session (`state`)
- * are left to the route, which rejects them.
- */
-export function preScreenMiddleware(
-  screenId: string,
-  options: { submit?: boolean } = {},
-): MiddlewareHandler<{ Bindings: Bindings; Variables: Variables }> {
-  const gate = SCREEN_GATES[screenId];
-  if (!gate) throw new Error(`No pre-screen gate for ${screenId}`);
-  const { submit = true } = options;
-  return async (ctx, next) => {
-    const phase =
-      ctx.req.method === "GET"
-        ? "render"
-        : ctx.req.method === "POST" && submit
-          ? "submit"
-          : undefined;
-    const tenantId = ctx.var.tenant_id;
-    const state = ctx.req.query("state");
-    if (!phase || !tenantId || !state) return next();
-
-    const loginSession = async () =>
-      (await ctx.env.data.loginSessions.get(tenantId, state)) ?? undefined;
-    await enforcePreScreen(
-      ctx,
-      gateParams(ctx, gate, {
-        tenantId,
-        phase,
-        loginSession,
-        client: async () => {
-          const session = await loginSession();
-          return session
-            ? getEnrichedClient(ctx.env, session.authParams.client_id, tenantId)
-            : undefined;
-        },
-        // Hono caches the parsed body, so the route's validator still sees it.
-        data: async () => {
-          const contentType = ctx.req.header("content-type") || "";
-          if (!contentType.includes("form")) return undefined;
-          const record: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(
-            await ctx.req.parseBody(),
-          )) {
-            record[key] = value;
-          }
-          return record;
-        },
-      }),
-    );
-    return next();
   };
 }

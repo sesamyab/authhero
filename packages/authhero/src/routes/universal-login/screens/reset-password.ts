@@ -2,7 +2,7 @@ import { RedirectException } from "../../../errors/redirect-exception";
 /**
  * Reset Password screen - set new password after reset
  *
- * Corresponds to: /u/reset-password
+ * Corresponds to: /u2/reset-password
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

@@ -413,7 +413,7 @@ async function actionMfaAlreadySatisfied(
 
 /**
  * Record an action's MFA request on the login session and, when the login is
- * otherwise ready to complete, send the browser through `/u/continue` so the
+ * otherwise ready to complete, send the browser through `/u2/continue` so the
  * MFA check in `createFrontChannelAuthResponse` (which runs before post-login
  * hooks) picks the request up and challenges the user.
  *
@@ -949,7 +949,6 @@ async function runPostUserLoginHooks(
           formHook.form_id,
           loginSession,
           user,
-          params?.client,
         );
         if (formResult instanceof Response) {
           return formResult;
@@ -972,7 +971,6 @@ async function runPostUserLoginHooks(
           loginSession,
           user,
           pageHook.permission_required,
-          params?.client,
         );
         if (pageResult instanceof Response) {
           return pageResult;

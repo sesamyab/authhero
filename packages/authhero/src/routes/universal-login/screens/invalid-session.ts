@@ -3,7 +3,7 @@
  * complete (another browser or IP than the login started in, or the code had
  * already been used or expired).
  *
- * Corresponds to: /u2/invalid-session (u2 equivalent of /u/invalid-session)
+ * Corresponds to: /u2/invalid-session
  */
 
 import type { UiScreen } from "@authhero/adapter-interfaces";
@@ -13,7 +13,7 @@ import { safeLinkHref } from "../sanitization-utils";
 
 /**
  * Where "Go back" sends the user: the client's redirect_uri with an
- * `invalid_session` error, as /u/invalid-session does. Only offered when the
+ * `invalid_session` error. Only offered when the
  * login session carries the client's state, so the client can match it.
  */
 async function getBackUrl(context: ScreenContext): Promise<string | undefined> {

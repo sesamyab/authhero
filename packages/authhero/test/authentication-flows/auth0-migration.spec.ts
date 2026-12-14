@@ -7,6 +7,7 @@ import {
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../helpers/test-server";
+import { u2Screen } from "../helpers/u2-screen";
 import { USERNAME_PASSWORD_PROVIDER } from "../../src/constants";
 
 const TENANT_ID = "tenantId";
@@ -457,11 +458,10 @@ describe("auth0 migration: password fallback", () => {
         }),
       );
 
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Start the OAuth flow before restricting connections so the
     // single-connection auto-redirect path doesn't trip on /authorize.
@@ -511,21 +511,26 @@ describe("auth0 migration: password fallback", () => {
       "Username-Password-Authentication",
     ]);
 
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "renamed@example.com" },
     });
-    expect(identifierResponse.status).toBe(302);
-    expect(identifierResponse.headers.get("location")).toContain(
-      "/u/enter-password",
-    );
+    // u2 answers the identifier step by rendering the password screen.
+    expect(identifierResponse.status).toBe(200);
+    expect(await identifierResponse.text()).toContain("enter-password");
 
-    const enterPasswordResponse = await universalClient["enter-password"].$post(
-      {
-        query: { state },
-        form: { password: "UpstreamPassword!" },
-      },
-    );
+    const enterPasswordResponse = await u2Screen(
+      u2App,
+      env,
+      "enter-password",
+    ).$post({
+      query: { state },
+      form: { password: "UpstreamPassword!" },
+    });
 
     // Upstream must have been called (token + userinfo); the response must
     // be a successful 302 back to the OAuth callback rather than the
@@ -571,11 +576,10 @@ describe("auth0 migration: password fallback", () => {
       }),
     );
 
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Seed state BEFORE /authorize so we still hit the raw data adapter —
     // the auth-api middleware mutates ctx.env.data on the first request, and
@@ -635,18 +639,24 @@ describe("auth0 migration: password fallback", () => {
       throw new Error("No state found");
     }
 
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "preexisting-renamed@example.com" },
     });
-    expect(identifierResponse.status).toBe(302);
+    expect(identifierResponse.status).toBe(200);
 
-    const enterPasswordResponse = await universalClient["enter-password"].$post(
-      {
-        query: { state },
-        form: { password: "UpstreamPassword!" },
-      },
-    );
+    const enterPasswordResponse = await u2Screen(
+      u2App,
+      env,
+      "enter-password",
+    ).$post({
+      query: { state },
+      form: { password: "UpstreamPassword!" },
+    });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [tokenUrl] = fetchSpy.mock.calls[0];
@@ -764,11 +774,10 @@ describe("auth0 migration: password fallback", () => {
   // and we must NOT call upstream — the bcrypt path is the source of truth
   // once migration has happened.
   it("does NOT call upstream when the local password row is valid (renamed connection)", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // Seed state BEFORE /authorize so we still hit the raw data adapter
     // (see note in the previous test).
@@ -829,18 +838,24 @@ describe("auth0 migration: password fallback", () => {
       throw new Error("No state found");
     }
 
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "local-renamed@example.com" },
     });
-    expect(identifierResponse.status).toBe(302);
+    expect(identifierResponse.status).toBe(200);
 
-    const enterPasswordResponse = await universalClient["enter-password"].$post(
-      {
-        query: { state },
-        form: { password: "LocalPwd!" },
-      },
-    );
+    const enterPasswordResponse = await u2Screen(
+      u2App,
+      env,
+      "enter-password",
+    ).$post({
+      query: { state },
+      form: { password: "LocalPwd!" },
+    });
 
     // Logged in via the local password row — no upstream calls.
     expect(fetchSpy).not.toHaveBeenCalled();

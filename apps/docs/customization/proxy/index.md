@@ -22,7 +22,7 @@ This page covers the concepts and quick start. The reference material lives on d
 
 Two scenarios drive the design:
 
-1. **Customer-owned custom domains with multiple surfaces.** If you give customers a custom domain (e.g. `customer.com`) and want different surfaces to live under that hostname — `customer.com/u/*` for authhero, `customer.com/account/*` for an account app on Vercel, `customer.com/checkout/*` for a checkout app — without this package they have to set up the custom domain in **three different systems**. With `@authhero/proxy`, the customer registers the domain **once** through AuthHero, and a small Worker fans out path prefixes to the right upstreams.
+1. **Customer-owned custom domains with multiple surfaces.** If you give customers a custom domain (e.g. `customer.com`) and want different surfaces to live under that hostname — `customer.com/u2/*` for authhero, `customer.com/account/*` for an account app on Vercel, `customer.com/checkout/*` for a checkout app — without this package they have to set up the custom domain in **three different systems**. With `@authhero/proxy`, the customer registers the domain **once** through AuthHero, and a small Worker fans out path prefixes to the right upstreams.
 
 2. **Workers for Platforms dispatching.** The same proxy is the dispatcher in the WFP topology: resolve the host to a tenant, then `dispatch_namespace.get('tenant-<id>-auth').fetch(request)` into the per-tenant Worker in a dispatch namespace.
 
@@ -77,7 +77,10 @@ const data = createStaticProxyAdapter({
           match: { path: "/*" },
           handlers: [
             { type: "cors", options: { origins: ["https://app.acme.com"] } },
-            { type: "http", options: { upstream_url: "https://acme.vercel.app" } },
+            {
+              type: "http",
+              options: { upstream_url: "https://acme.vercel.app" },
+            },
           ],
         },
       ],
@@ -201,16 +204,16 @@ The `bindings` field is how Cloudflare-only handlers (`dispatch_namespace`, `ser
 
 Each `proxy_route` is a row scoped to a tenant and a custom domain:
 
-| Field              | Type                                    | Notes                                                              |
-| ------------------ | --------------------------------------- | ------------------------------------------------------------------ |
-| `id`               | string                                  | nanoid; accepts caller-supplied for control-plane sync             |
-| `tenant_id`        | string                                  | scoping                                                            |
-| `custom_domain_id` | string                                  | references the existing `custom_domains` table                     |
-| `priority`         | int (default `100`)                     | lower wins; ties broken by `created_at`                            |
-| `match`            | JSON object                             | `{ path, methods?, hosts?, headers?, query? }` — see step 4 above  |
-| `handlers`         | JSON array (min 1)                      | ordered list of `{ type, options }` entries                        |
-| `created_at`       | ISO timestamp                           |                                                                    |
-| `updated_at`       | ISO timestamp                           |                                                                    |
+| Field              | Type                | Notes                                                             |
+| ------------------ | ------------------- | ----------------------------------------------------------------- |
+| `id`               | string              | nanoid; accepts caller-supplied for control-plane sync            |
+| `tenant_id`        | string              | scoping                                                           |
+| `custom_domain_id` | string              | references the existing `custom_domains` table                    |
+| `priority`         | int (default `100`) | lower wins; ties broken by `created_at`                           |
+| `match`            | JSON object         | `{ path, methods?, hosts?, headers?, query? }` — see step 4 above |
+| `handlers`         | JSON array (min 1)  | ordered list of `{ type, options }` entries                       |
+| `created_at`       | ISO timestamp       |                                                                   |
+| `updated_at`       | ISO timestamp       |                                                                   |
 
 The schema is exported as a Zod schema (`proxyRouteSchema`, `proxyRouteInsertSchema`, `proxyRouteUpdateSchema`) so consumers can validate without re-deriving.
 
@@ -224,9 +227,21 @@ Example row (illustrative JSON):
   "priority": 1000,
   "match": { "path": "/account/*" },
   "handlers": [
-    { "type": "cors", "options": { "origins": ["https://app.acme.com"], "allow_credentials": true } },
+    {
+      "type": "cors",
+      "options": {
+        "origins": ["https://app.acme.com"],
+        "allow_credentials": true
+      }
+    },
     { "type": "forwarded_headers", "options": {} },
-    { "type": "http", "options": { "upstream_url": "https://account.acme.app", "preserve_host": false } }
+    {
+      "type": "http",
+      "options": {
+        "upstream_url": "https://account.acme.app",
+        "preserve_host": false
+      }
+    }
   ],
   "created_at": "2026-06-06T00:00:00Z",
   "updated_at": "2026-06-06T00:00:00Z"

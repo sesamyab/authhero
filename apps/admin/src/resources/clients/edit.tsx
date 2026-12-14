@@ -33,15 +33,10 @@ export function transformClient(data: Record<string, unknown>) {
   if (isPlainObject(out.client_metadata)) {
     const stringified: Record<string, string> = {};
     for (const [k, v] of Object.entries(out.client_metadata)) {
-      if (k === "disable_sign_ups") continue;
-      // A cleared legal link or an inherited login version falls back to
-      // the tenant default.
-      if (
-        (k === "tos_uri" ||
-          k === "policy_uri" ||
-          k === "universal_login_version") &&
-        (v === "" || v == null)
-      )
+      // `universal_login_version` picked /u or /u2 and was removed with /u.
+      if (k === "disable_sign_ups" || k === "universal_login_version") continue;
+      // A cleared legal link falls back to the tenant default.
+      if ((k === "tos_uri" || k === "policy_uri") && (v === "" || v == null))
         continue;
       if (typeof v === "boolean") stringified[k] = v ? "true" : "false";
       else if (v != null) stringified[k] = String(v);

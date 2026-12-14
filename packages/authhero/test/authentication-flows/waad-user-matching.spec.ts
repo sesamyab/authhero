@@ -212,7 +212,7 @@ function expectRefused(response: Response) {
     response.headers.get("location") ?? "",
     "http://localhost",
   );
-  expect(location.pathname).toBe("/u/login/identifier");
+  expect(location.pathname).toBe("/u2/login");
   expect(location.searchParams.get("error")).toBe("access_denied");
 }
 

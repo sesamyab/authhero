@@ -98,9 +98,7 @@ describe("SAML IdP: signed requests and the HTTP-POST binding", () => {
       RelayState: "rs",
     });
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toMatch(
-      /^\/u\/login\/identifier\?state=/,
-    );
+    expect(response.headers.get("location")).toMatch(/^\/u2\/login\?state=/);
   });
 
   it("parses AuthnRequests with other namespace prefixes", async () => {

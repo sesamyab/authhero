@@ -18,7 +18,7 @@ Authhero consists of several npm packages that provide different authentication-
 
 - **Management API (`management-api`)**: Exposes endpoints for managing authentication data, compatible with Auth0's `/api/v2`.
 - **Auth API (`auth-api`)**: Implements OAuth2/OIDC endpoints for user authentication.
-- **Universal Auth (`universal-auth`)**: Provides a server-side rendered UI for login.
+- **Universal Login (`u2App`, mounted at `/u2`)**: The login pages, rendered with the `@authhero/widget` web component.
 - **SAML App (`saml-app`)**: Handles SAML authentication endpoints.
 
 ## Creating a New Auth Server
@@ -33,19 +33,18 @@ const config = {
   // Serves the widget bundle (see `widgetHandler` in AuthHeroConfig).
   widgetHandler: params.widgetHandler,
 };
-const { managementApp, oauthApp, universalApp, u2App, samlApp } = init(config);
+const { managementApp, oauthApp, u2App, samlApp } = init(config);
 
 rootApp
-  // Mount the widget assets first and mount the universal login apps before oauthApp, so they skip oauthApp's per-request tenant middleware.
+  // Mount the widget assets first and mount the universal login app before oauthApp, so they skip oauthApp's per-request tenant middleware.
   .route("/", createWidgetAssetRoutes(config))
-  .route("/u", universalApp)
   .route("/u2", u2App)
   .route("/", oauthApp)
   .route("/api/v2", managementApp)
   .route("/", samlApp);
 ```
 
-The login pages load the widget from `/widget/*` and `/widget/client.js` (`/u/widget/*` is kept as an alias). Those routes are registered on the root `app` returned by `init()`. When you compose the routers yourself, as above, mount `createWidgetAssetRoutes` at the root (or serve `/widget/*` yourself). Without a `widgetHandler`, `/widget/authhero-widget.esm.js` returns `404 widget_not_configured`.
+The login pages load the widget from `/widget/*` and `/widget/client.js` (`/u/widget/*` is an alias, where `dist/assets` keeps the bundle). Those routes are registered on the root `app` returned by `init()`. When you compose the routers yourself, as above, mount `createWidgetAssetRoutes` at the root (or serve `/widget/*` yourself). Without a `widgetHandler`, `/widget/authhero-widget.esm.js` returns `404 widget_not_configured`.
 
 ## Data Adapters
 
@@ -109,7 +108,10 @@ pnpm clean
 Authhero supports email and SMS service adapters for sending authentication-related emails and codes. Provide them as part of your `DataAdapters`:
 
 ```typescript
-import { EmailServiceAdapter, SmsServiceAdapter } from "@authhero/adapter-interfaces";
+import {
+  EmailServiceAdapter,
+  SmsServiceAdapter,
+} from "@authhero/adapter-interfaces";
 
 const dataAdapter = {
   ...createAdapters(db),
@@ -170,52 +172,3 @@ Contributions are welcome! Feel free to open issues and submit pull requests to 
 ## License
 
 Authhero is open-source and available under the MIT License.
-
-## Using Tailwind CSS with authhero components
-
-There are two ways to use the Tailwind CSS styles with authhero components:
-
-### 1. Import the CSS file (for environments with filesystem access)
-
-```js
-// Import the CSS
-import "authhero/styles";
-
-// Then use the components
-import { Button, Form } from "authhero";
-```
-
-### 2. Inject CSS programmatically (for Cloudflare Workers and similar environments)
-
-For environments that don't support filesystem access, you can inject the CSS programmatically:
-
-```js
-// Import the helper function
-import { injectTailwindCSS } from "authhero";
-
-// Call this function once to inject the CSS into the document
-injectTailwindCSS();
-
-// Then use the components
-import { Button, Form } from "authhero";
-```
-
-You can also access the raw CSS string:
-
-```js
-import { tailwindCss } from "authhero";
-
-// Use the CSS string as needed
-// For example, in a Cloudflare Worker:
-const html = `
-  <!DOCTYPE html>
-  <html>
-    <head>
-      <style>${tailwindCss}</style>
-    </head>
-    <body>
-      <!-- Your content -->
-    </body>
-  </html>
-`;
-```

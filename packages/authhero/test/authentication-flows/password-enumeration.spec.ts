@@ -227,31 +227,6 @@ describe("password login - account enumeration", () => {
     expectIdentical(results);
     expect(results["unknown-user"]?.body).toContain("Wrong password");
   });
-
-  it("classic /u enter-password renders identically for every failure", async () => {
-    const results = await collect(async (scenario) => {
-      const { universalApp, oauthApp, env } = await getTestServer({
-        testTenantLanguage: "en",
-      });
-      await seed(env, scenario);
-      const state = await startLogin(oauthApp, env);
-      await setSessionUsername(env, state);
-      const response = await testClient(universalApp, env)[
-        "enter-password"
-      ].$post({
-        query: { state },
-        form: { password: GUESSED_PASSWORD },
-      });
-      return {
-        status: response.status,
-        body: normalize(await response.text(), state),
-      };
-    });
-
-    expectIdentical(results);
-    expect(results["unknown-user"]?.status).toBe(400);
-    expect(results["unknown-user"]?.body).toContain("Invalid password");
-  });
 });
 
 describe("password login - timing equalization", () => {

@@ -607,25 +607,25 @@ describe("disable_self_service_change_password", () => {
 });
 
 describe("disable_self_service_change_password per connection", () => {
-  it("follows the connection the login session names on the classic password page", async () => {
+  it("follows the connection the login session names on the password screen", async () => {
     // Two regular database connections; only the default one has the flag.
     const server = await setup({
       serverDbOptions: {},
       loginDbOptions: { disable_self_service_change_password: true },
     });
-    const universalClient = testClient(server.universalApp, server.env);
-
     for (const [query, expected] of [
       [{}, false],
       [{ connection: SERVER_DB }, true],
     ] as const) {
       const state = await server.startLogin("loginFirstClient", query);
       await server.setUsername(state, "someone@example.com");
-      const response = await universalClient["enter-password"].$get({
-        query: { state },
-      });
+      const response = await u2Screen(
+        server.u2App,
+        server.env,
+        "enter-password",
+      ).$get({ query: { state } });
       expect(response.status).toBe(200);
-      expect((await response.text()).includes("/u/forgot-password")).toBe(
+      expect((await response.text()).includes("reset-password/request")).toBe(
         expected,
       );
     }

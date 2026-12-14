@@ -324,7 +324,7 @@ function createScreenRouteHandler(screenId: string) {
     }
 
     // Override action URL to use the screen-api endpoint
-    // The screen handlers return /u/widget/:screenId but we want /u2/screen/:screenId
+    // Point the form at the screen-api endpoint, /u2/screen/:screenId
     const screen = {
       ...result.screen,
       action: `/u2/screen/${screenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(screenId, ctx.req.query("code"))}`,

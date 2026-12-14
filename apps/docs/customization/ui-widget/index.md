@@ -31,17 +31,9 @@ It uses a **server-driven UI (SDUI)** architecture where all authentication logi
 The widget tracks two key pieces of state:
 
 1. **`state`** (required) - The login session identifier, always passed as a query string parameter
-2. **`formId`** (required) - The form to render (e.g., `login`, `signup`, `mfa`)
+2. **`screenId`** (required) - The screen to render (e.g., `identifier`, `enter-password`, `signup`) or the ID of a form stored in the database
 
-The `formId` can be provided in two ways:
-
-- **Path-based**: `/u/flow/login/screen?state=abc123`
-- **Query-based**: `/u/flow/screen?form=login&state=abc123`
-
-This dual-mode support allows the widget to work in both:
-
-- **Hosted pages** where the form is known at page render time (path-based)
-- **SPAs** where the form and screen are controlled dynamically (query-based)
+Both are sent to the screen API: `/u2/screen/:screenId?state=abc123`. Set `api-url="/u2/screen/{screenId}"` and the widget replaces `{screenId}` with the current screen, so the same element works on hosted pages and in SPAs that drive the screen themselves.
 
 ## Documentation
 
@@ -107,7 +99,12 @@ pnpm add @authhero/widget
     <script type="module" src="/widget/authhero-widget.esm.js"></script>
   </head>
   <body>
-    <authhero-widget api-url="/u/flow/login/screen" auto-submit="true">
+    <authhero-widget
+      api-url="/u2/screen/{screenId}"
+      screen-id="identifier"
+      state="abc123"
+      auto-submit="true"
+    >
     </authhero-widget>
 
     <script>

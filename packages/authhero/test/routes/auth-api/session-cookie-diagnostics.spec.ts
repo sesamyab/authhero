@@ -6,6 +6,7 @@ import {
   LogTypes,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 
 type Env = Awaited<ReturnType<typeof getTestServer>>["env"];
 
@@ -49,10 +50,8 @@ const authorizeQuery = {
 
 describe("session cookie diagnostics on the login log", () => {
   it("records what /authorize received and the private-browsing probe", async () => {
-    const { universalApp, oauthApp, env, getSentEmails } =
-      await getTestServer();
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     // A stale session cookie plus the Lax last-used cookie, arriving through
     // a cross-site redirect: the shape of the Safari report in #1639.
@@ -74,17 +73,20 @@ describe("session cookie diagnostics on the login log", () => {
       "https://example.com",
     ).searchParams.get("state")!;
 
-    await universalClient.login.identifier.$post({
+    await u2Screen(u2App, env, "login/identifier").$post({
       query: { state },
       form: { username: "foo@example.com" },
     });
     const { code } = getSentEmails()[0].data;
-    const loginResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post(
-      { query: { state }, form: { code } },
-      { headers: { cookie: "authhero-private-browsing=0" } },
-    );
+    const loginResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
+      query: { state },
+      form: { code },
+      header: { cookie: "authhero-private-browsing=0" },
+    });
     expect(loginResponse.status).toBe(302);
 
     const { logs } = await env.data.logs.list("tenantId", {

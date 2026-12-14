@@ -164,7 +164,7 @@ describe("loginSessionMachine", () => {
     // Now needs a continuation (e.g., change-email page)
     actor.send({
       type: LoginSessionEventType.START_CONTINUATION,
-      scope: ["/u/account/change-email"],
+      scope: ["/u2/account/change-email"],
     });
     expect(actor.getSnapshot().value).toBe(
       LoginSessionState.AWAITING_CONTINUATION,

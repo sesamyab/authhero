@@ -8,13 +8,10 @@ const path = require("path");
  *
  * Assets structure:
  *   dist/assets/
- *     u/
- *       css/
- *         tailwind.css     - Tailwind CSS for universal login pages
- *       js/
- *         client.js        - Client-side JavaScript bundle
+ *     assets/
  *       brand/             - AuthHero default logo and favicon
  *       fonts/             - AuthHero default font (Familjen Grotesk)
+ *     u/
  *       widget/
  *         authhero-widget.esm.js  - Widget entry point
  *         index.esm.js            - Widget main bundle
@@ -23,8 +20,6 @@ const path = require("path");
 
 const ASSETS_DIR = path.resolve(__dirname, "dist/assets");
 const U_DIR = path.join(ASSETS_DIR, "u");
-const CSS_DIR = path.join(U_DIR, "css");
-const JS_DIR = path.join(U_DIR, "js");
 const WIDGET_DIR = path.join(U_DIR, "widget");
 
 // Ensure directories exist
@@ -71,8 +66,6 @@ console.log("Building assets directory...\n");
 // Create directory structure
 ensureDir(ASSETS_DIR);
 ensureDir(U_DIR);
-ensureDir(CSS_DIR);
-ensureDir(JS_DIR);
 
 // Clean and recreate widget directory to remove stale chunks from previous builds
 if (fs.existsSync(WIDGET_DIR)) {
@@ -80,28 +73,8 @@ if (fs.existsSync(WIDGET_DIR)) {
 }
 ensureDir(WIDGET_DIR);
 
-// Copy CSS files
-console.log("CSS files:");
-const tailwindSrc = path.resolve(__dirname, "dist/tailwind.css");
-
-if (copyFile(tailwindSrc, path.join(CSS_DIR, "tailwind.css"))) {
-  // Success
-} else {
-  console.log("  Warning: tailwind.css not found. Run build:tailwind first.");
-}
-
-// Copy JS files
-console.log("\nJS files:");
-const clientSrc = path.resolve(__dirname, "dist/client.js");
-
-if (copyFile(clientSrc, path.join(JS_DIR, "client.js"))) {
-  // Success
-} else {
-  console.log("  Warning: client.js not found. Run build:client first.");
-}
-
 // Copy the AuthHero default brand assets (logo, favicon, font)
-console.log("\nBrand files:");
+console.log("Brand files:");
 const brandSrc = path.resolve(__dirname, "src/assets/brand");
 // dist/assets is the static root, so /assets/brand/* lives in dist/assets/assets.
 const BRAND_DIR = path.join(path.dirname(U_DIR), "assets");

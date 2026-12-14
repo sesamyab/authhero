@@ -1363,7 +1363,7 @@ export async function startLoginSessionHook(
 
 /**
  * Mark a login session as returning from a hook
- * This should be called when the user returns via /u/continue after a form/page redirect
+ * This should be called when the user returns via /u2/continue after a form/page redirect
  *
  * Uses optimistic concurrency: re-fetches current state to prevent stale overwrites
  */
@@ -2114,7 +2114,7 @@ export async function createFrontChannelAuthResponse(
     }
 
     // Fail closed: a post-login action required MFA and it has not been
-    // completed. The legitimate resume (/u/continue) reaches the MFA check
+    // completed. The legitimate resume (/u2/continue) reaches the MFA check
     // above in AUTHENTICATED and is redirected to the challenge; any other
     // resume path (e.g. /authorize/resume while AWAITING_CONTINUATION) must
     // not issue a code or tokens. A browser session in which this same user

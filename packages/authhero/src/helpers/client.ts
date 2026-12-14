@@ -95,21 +95,12 @@ function enrichClient(
   tenant: Tenant,
   connections: Connection[],
 ): EnrichedClient {
-  const universalLoginUrl = getUniversalLoginUrl(env, undefined, "u2");
-  const legacyUniversalLoginUrl = getUniversalLoginUrl(env, undefined, "u");
+  const universalLoginUrl = getUniversalLoginUrl(env);
   return {
     ...client,
-    web_origins: [
-      ...(client.web_origins || []),
-      `${universalLoginUrl}login`,
-      `${legacyUniversalLoginUrl}login`,
-    ],
+    web_origins: [...(client.web_origins || []), `${universalLoginUrl}login`],
     allowed_logout_urls: [...(client.allowed_logout_urls || []), env.ISSUER],
-    callbacks: [
-      ...(client.callbacks || []),
-      `${universalLoginUrl}info`,
-      `${legacyUniversalLoginUrl}info`,
-    ],
+    callbacks: [...(client.callbacks || []), `${universalLoginUrl}info`],
     tenant,
     // `external` connections only namespace users created by actions
     // (issue #1802). They are never a way to log in, so login screens and

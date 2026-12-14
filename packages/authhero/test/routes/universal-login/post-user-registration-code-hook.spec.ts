@@ -6,6 +6,7 @@ import {
   CodeExecutor,
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 
 /**
  * End-to-end wiring test for `CodeHookDestination` (issue #950).
@@ -33,7 +34,7 @@ describe("universal-login post-user-registration code hook delivery", () => {
       },
     };
 
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer({
       mockEmail: true,
       outbox: true,
       codeExecutor,
@@ -52,7 +53,6 @@ describe("universal-login post-user-registration code hook delivery", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const authorizeResponse = await oauthClient.authorize.$get({
       query: {
@@ -76,13 +76,20 @@ describe("universal-login post-user-registration code hook delivery", () => {
 
     const newEmail = "code-hook-registrant@example.com";
 
-    const identifierPost = await universalClient.login.identifier.$post({
-      query: { state },
-      form: { username: newEmail },
-    });
-    expect(identifierPost.status).toBe(302);
+    const identifierPost = await u2Screen(u2App, env, "login/identifier").$post(
+      {
+        query: { state },
+        form: { username: newEmail },
+      },
+    );
+    // The email OTP challenge is rendered in place
+    expect(identifierPost.status).toBe(200);
 
-    const codeGet = await universalClient.login["email-otp-challenge"].$get({
+    const codeGet = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$get({
       query: { state },
     });
     expect(codeGet.status).toBe(200);
@@ -92,7 +99,11 @@ describe("universal-login post-user-registration code hook delivery", () => {
       throw new Error(`No OTP email sent to ${newEmail}`);
     }
 
-    const codePost = await universalClient.login["email-otp-challenge"].$post({
+    const codePost = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code: otpEmail.data.code },
     });

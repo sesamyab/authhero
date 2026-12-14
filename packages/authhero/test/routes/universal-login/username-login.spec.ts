@@ -7,8 +7,13 @@ import {
 } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
-
 import { u2Screen } from "../../helpers/u2-screen";
+
+/** The screen the /u2 widget page renders, from its container's data-screen */
+async function renderedScreen(response: Response) {
+  const html = await response.text();
+  return html.match(/data-screen="([^"]+)"/)?.[1];
+}
 /**
  * Helper to start an OAuth authorize flow and return the state parameter
  */
@@ -64,9 +69,9 @@ async function setupUsernameConnection(
   });
 }
 
-describe("username login - identifier-first flow (u/login/identifier)", () => {
+describe("username login - identifier-first flow (u2/login/identifier)", () => {
   it("should show 'Username or email address' placeholder when username identifier is active", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -77,22 +82,21 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
-    const identifierPage = await universalClient.login.identifier.$get({
+    const identifierPage = await u2Screen(u2App, env, "login/identifier").$get({
       query: { state },
     });
     expect(identifierPage.status).toBe(200);
 
     const html = await identifierPage.text();
     // The placeholder should reflect username support
-    expect(html).toContain("Email address or Username");
+    expect(html).toContain("Username or Email address");
   });
 
   it("should allow login with a username when username identifier is active", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -123,26 +127,30 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
     // Submit username (not email) to the identifier screen
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "johndoe" },
     });
 
-    // Should redirect to enter-password since this is a password user
-    expect(identifierResponse.status).toBe(302);
-    const location = identifierResponse.headers.get("location");
-    expect(location).toContain("/u/enter-password");
+    // Should continue to enter-password since this is a password user
+    expect(identifierResponse.status).toBe(200);
+    expect(await renderedScreen(identifierResponse)).toBe("enter-password");
 
     // Enter password
-    const passwordResponse = await universalClient["enter-password"].$post({
-      query: { state },
-      form: { password: "Password1!" },
-    });
+    const passwordResponse = await u2Screen(u2App, env, "enter-password").$post(
+      {
+        query: { state },
+        form: { password: "Password1!" },
+      },
+    );
 
     expect(passwordResponse.status).toBe(302);
     const redirectUri = new URL(passwordResponse.headers.get("location")!);
@@ -151,7 +159,7 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
   });
 
   it("should reject username login when username identifier is not active", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -162,12 +170,15 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
     // Submit a plain username (not email) to the identifier screen
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "johndoe" },
     });
@@ -175,11 +186,12 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     // Should be rejected with 400
     expect(identifierResponse.status).toBe(400);
     const html = await identifierResponse.text();
-    expect(html).toContain("Email is not valid.");
+    // Not an email, and no username connection takes it
+    expect(html).toContain("User account does not exist");
   });
 
   it("should validate username min length", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -191,12 +203,15 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
     // Submit a username that's too short
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "ab" },
     });
@@ -207,7 +222,7 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
   });
 
   it("should validate username max length", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -219,12 +234,15 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
     // Submit a username that's too long
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "verylongusername" },
     });
@@ -235,7 +253,7 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
   });
 
   it("should still allow email login when username identifier is active", async () => {
-    const { universalApp, oauthApp, env } = await getTestServer({
+    const { u2App, oauthApp, env } = await getTestServer({
       mockEmail: true,
       testTenantLanguage: "en",
     });
@@ -266,20 +284,23 @@ describe("username login - identifier-first flow (u/login/identifier)", () => {
     });
 
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const state = await startAuthorizeFlow(oauthClient);
 
     // Submit email (not username) - should still work
-    const identifierResponse = await universalClient.login.identifier.$post({
+    const identifierResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
       query: { state },
       form: { username: "emailuser@example.com" },
     });
 
-    // Email identifiers go through email-otp-challenge by default (email strategy)
-    expect(identifierResponse.status).toBe(302);
-    const location = identifierResponse.headers.get("location");
-    expect(location).toContain("/u/login/email-otp-challenge");
+    // Email identifiers go through the email connection by default (magic
+    // link on the test tenant)
+    expect(identifierResponse.status).toBe(200);
+    expect(await renderedScreen(identifierResponse)).toBe("magic-link-sent");
   });
 });
 

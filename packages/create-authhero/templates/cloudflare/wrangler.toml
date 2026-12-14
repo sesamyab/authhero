@@ -37,13 +37,13 @@ compatibility_flags = ["nodejs_compat"]
 crons = ["*/5 * * * *", "0 3 * * *"]
 
 # ════════════════════════════════════════════════════════════════════════════
-# Static Assets (CSS, JS, Widget)
+# Static Assets (Widget, brand)
 # ════════════════════════════════════════════════════════════════════════════
 # Serve static assets from the authhero package.
-# This includes the widget, CSS, and client-side JavaScript.
+# This includes the login widget and the default brand assets.
 # Assets are copied from node_modules/authhero/dist/assets to dist/assets
 # during the build process (see copy-assets.js).
-# Assets are served at their path: /widget/* (also /u/widget/*), /u/css/*, /u/js/*
+# Assets are served at their path: /u/widget/* (the app also maps /widget/* there), /assets/*
 [assets]
 directory = "./dist/assets"
 

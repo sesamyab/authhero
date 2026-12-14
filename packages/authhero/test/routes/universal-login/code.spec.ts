@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
+import { u2Screen } from "../../helpers/u2-screen";
 import {
   AuthorizationResponseType,
   AuthorizationResponseMode,
@@ -8,11 +9,10 @@ import {
 
 describe("code", () => {
   it("should login using a code", async () => {
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const authorizeResponse = await oauthClient.authorize.$get({
       query: {
@@ -38,26 +38,34 @@ describe("code", () => {
     // --------------------------------
     // enter email
     // --------------------------------
-    const enterEmailGetResponse = await universalClient.login.identifier.$get({
+    const enterEmailGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
       query: { state },
     });
     expect(enterEmailGetResponse.status).toBe(200);
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "foo@example.com" },
-      },
-    );
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "foo@example.com" },
+    });
 
-    expect(enterEmailPostResponse.status).toBe(302);
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // --------------------------------
     // Incorrect code
     // --------------------------------
-    const increctCodeResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const increctCodeResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code: "222222" },
     });
@@ -65,14 +73,16 @@ describe("code", () => {
     expect(increctCodeResponse.status).toBe(400);
 
     const incorrectCodeBody = await increctCodeResponse.text();
-    expect(incorrectCodeBody).toContain("Invalid code");
+    expect(incorrectCodeBody).toContain("The code you entered is invalid");
 
     // --------------------------------
     // enter correct code
     // --------------------------------
-    const enterCodeGetResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$get({
+    const enterCodeGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$get({
       query: { state },
     });
     expect(enterCodeGetResponse.status).toBe(200);
@@ -96,9 +106,11 @@ describe("code", () => {
     expect(magicLinkUrl.searchParams.get("client_id")).toBe("clientId");
     expect(magicLinkUrl.searchParams.get("connection")).toBe("email");
 
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -116,11 +128,10 @@ describe("code", () => {
   });
 
   it("should create a new account", async () => {
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const authorizeResponse = await oauthClient.authorize.$get({
       query: {
@@ -145,25 +156,33 @@ describe("code", () => {
     // --------------------------------
     // enter email
     // --------------------------------
-    const enterEmailGetResponse = await universalClient.login.identifier.$get({
+    const enterEmailGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
       query: { state },
     });
     expect(enterEmailGetResponse.status).toBe(200);
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "new-account@example.com" },
-      },
-    );
-    expect(enterEmailPostResponse.status).toBe(302);
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "new-account@example.com" },
+    });
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // --------------------------------
     // enter correct code
     // --------------------------------
-    const enterCodeGetResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$get({
+    const enterCodeGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$get({
       query: { state },
     });
     expect(enterCodeGetResponse.status).toBe(200);
@@ -171,9 +190,11 @@ describe("code", () => {
     const email = getSentEmails()[0];
     const { code } = email.data;
 
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });
@@ -191,11 +212,10 @@ describe("code", () => {
   });
 
   it("should login using a code with WEB_MESSAGE and CODE response types", async () => {
-    const { universalApp, oauthApp, env, getSentEmails } = await getTestServer({
+    const { u2App, oauthApp, env, getSentEmails } = await getTestServer({
       mockEmail: true,
     });
     const oauthClient = testClient(oauthApp, env);
-    const universalClient = testClient(universalApp, env);
 
     const authorizeResponse = await oauthClient.authorize.$get({
       query: {
@@ -221,26 +241,34 @@ describe("code", () => {
     // --------------------------------
     // enter email
     // --------------------------------
-    const enterEmailGetResponse = await universalClient.login.identifier.$get({
+    const enterEmailGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$get({
       query: { state },
     });
     expect(enterEmailGetResponse.status).toBe(200);
 
-    const enterEmailPostResponse = await universalClient.login.identifier.$post(
-      {
-        query: { state },
-        form: { username: "foo@example.com" },
-      },
-    );
+    const enterEmailPostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/identifier",
+    ).$post({
+      query: { state },
+      form: { username: "foo@example.com" },
+    });
 
-    expect(enterEmailPostResponse.status).toBe(302);
+    expect(enterEmailPostResponse.status).toBe(200);
 
     // --------------------------------
     // enter correct code
     // --------------------------------
-    const enterCodeGetResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$get({
+    const enterCodeGetResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$get({
       query: { state },
     });
     expect(enterCodeGetResponse.status).toBe(200);
@@ -248,9 +276,11 @@ describe("code", () => {
     const email = getSentEmails()[0];
     const { code } = email.data;
 
-    const enterCodePostResponse = await universalClient.login[
-      "email-otp-challenge"
-    ].$post({
+    const enterCodePostResponse = await u2Screen(
+      u2App,
+      env,
+      "login/email-otp-challenge",
+    ).$post({
       query: { state },
       form: { code },
     });

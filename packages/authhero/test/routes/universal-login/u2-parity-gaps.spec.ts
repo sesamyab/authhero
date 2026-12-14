@@ -1,7 +1,6 @@
 /**
  * #1733: the flows that used to send users to /u because /u2 had no screen
- * for them. The test client has no `universal_login_version`, i.e. it is a
- * client that still runs /u; these links now go to /u2 for every client.
+ * for them. These links now go to /u2.
  */
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
@@ -107,17 +106,15 @@ async function postScreen(
 }
 
 describe("/u2/error", () => {
-  it("renders the error page that /u/error renders", async () => {
+  it("renders the error page", async () => {
     const server = await getTestServer();
-    for (const app of [server.u2App, server.universalApp]) {
-      const response = await app.request(
-        "/error?error=access_denied&error_description=Not%20allowed",
-        { headers: { "tenant-id": "tenantId" } },
-        server.env,
-      );
-      expect(response.status).toBe(400);
-      expect(await response.text()).toContain("Not allowed");
-    }
+    const response = await server.u2App.request(
+      "/error?error=access_denied&error_description=Not%20allowed",
+      { headers: { "tenant-id": "tenantId" } },
+      server.env,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Not allowed");
   });
 
   it("is where the callback sends an unknown state", async () => {
@@ -276,23 +273,15 @@ describe("u2 signup with a pre-signup code", () => {
 
   const password = "MyStr0ng#Password1";
 
-  it("links the signup email to /u2/signup and verifies the address", async () => {
+  it("verifies the address with the code from a pre-signup email link", async () => {
     const server = await setup();
-    const { env, email, state, universalApp, getSentEmails } = server;
+    const { env, email, state, getSentEmails } = server;
 
-    // The pre-signup flow is still started from /u
-    const preSignup = await universalApp.request(
-      `/pre-signup?state=${encodeURIComponent(state)}`,
-      { method: "POST" },
-      env,
-    );
-    expect(preSignup.status).toBe(302);
+    // Pre-signup emails sent before /u was removed link to /u2/signup
+    const code = await mintCode(server, state);
     const signupUrl = new URL(
-      getSentEmails().find((e) => e.data.signupUrl)!.data.signupUrl,
+      `https://example.com/u2/signup?state=${encodeURIComponent(state)}&code=${code}`,
     );
-    expect(signupUrl.pathname).toBe("/u2/signup");
-    expect(signupUrl.searchParams.get("state")).toBe(state);
-    const code = signupUrl.searchParams.get("code")!;
 
     // The code is kept on the form action so the POST sees it
     const screen = await server.u2App.request(
@@ -577,17 +566,6 @@ describe("u2 signup with a pre-signup code", () => {
       q: `email:${email}`,
     });
     expect(users).toHaveLength(1);
-  });
-
-  it("keeps old /u/signup links from emails already sent working", async () => {
-    const server = await setup();
-    const code = await mintCode(server, server.state);
-    const response = await server.universalApp.request(
-      `/signup?state=${encodeURIComponent(server.state)}&code=${code}`,
-      {},
-      server.env,
-    );
-    expect(response.status).toBe(200);
   });
 });
 

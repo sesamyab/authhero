@@ -683,7 +683,6 @@ async function main() {
       allowed_logout_urls: c.allowed_logout_urls ?? [],
       web_origins: c.web_origins ?? [],
       connections: ["Username-Password-Authentication"],
-      client_metadata: { universal_login_version: "2" },
       ...(c.auth0_conformant !== undefined && {
         auth0_conformant: c.auth0_conformant,
       }),
@@ -1096,10 +1095,6 @@ export default function createApp(config: AppConfig) {
     .get("/u/widget/*", async (ctx) => {
       const file = ctx.req.path.replace("/u/widget/", "");
       return ctx.redirect(\`\${config.widgetUrl}/u/widget/\${file}\`);
-    })
-    .get("/u/*", async (ctx) => {
-      const file = ctx.req.path.replace("/u/", "");
-      return ctx.redirect(\`\${config.widgetUrl}/u/\${file}\`);
     });
 
   return app;
@@ -1154,10 +1149,6 @@ export default function createApp(config: AppConfig) {
     .get("/u/widget/*", async (ctx) => {
       const file = ctx.req.path.replace("/u/widget/", "");
       return ctx.redirect(\`\${config.widgetUrl}/u/widget/\${file}\`);
-    })
-    .get("/u/*", async (ctx) => {
-      const file = ctx.req.path.replace("/u/", "");
-      return ctx.redirect(\`\${config.widgetUrl}/u/\${file}\`);
     });
 
   return app;
