@@ -1,12 +1,8 @@
 import { isDeviceLoginSession } from "../../helpers/device-flow";
-import { resolveLoginRoutePrefix } from "../../helpers/login-version";
+import { resolveLoginEntryPath } from "../../helpers/login-version";
 import { HTTPException } from "hono/http-exception";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import {
-  LogTypes,
-  promptSettingSchema,
-  isDatabaseConnectionStrategy,
-} from "@authhero/adapter-interfaces";
+import { LogTypes } from "@authhero/adapter-interfaces";
 import { Context } from "hono";
 import { setSearchParams } from "../../utils/url";
 import { Bindings, Variables } from "../../types";
@@ -84,7 +80,7 @@ async function returnError(
         sessionTenant.tenantId,
       );
     } catch {
-      // fall back to /u/login/identifier
+      // fall back to the identifier screen
     }
   }
 
@@ -107,31 +103,12 @@ async function returnError(
     });
   }
 
-  let routePrefix = "/u";
-  let loginPath = "/login/identifier";
-  if (client) {
-    try {
-      if (resolveLoginRoutePrefix(client) === "/u2") {
-        routePrefix = "/u2";
-
-        const promptSettings = await ctx.env.data.promptSettings.get(
-          ctx.var.tenant_id,
-        );
-        const settings = promptSettingSchema.parse(promptSettings || {});
-        const hasPasswordConnection = client.connections.some((c) =>
-          isDatabaseConnectionStrategy(c.strategy),
-        );
-        if (settings.identifier_first === false && hasPasswordConnection) {
-          loginPath = "/login";
-        }
-      }
-    } catch {
-      // fall back to /u/login/identifier
-    }
-  }
+  const loginPath = client
+    ? await resolveLoginEntryPath(ctx.env.data, client)
+    : "/u2/login/identifier";
 
   const loginUrl = new URL(
-    `${routePrefix}${loginPath}`,
+    loginPath,
     getIssuer(ctx.env, ctx.var.custom_domain),
   );
   setSearchParams(loginUrl, {

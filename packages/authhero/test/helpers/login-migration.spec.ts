@@ -11,13 +11,25 @@ describe("login migration tooling", () => {
     const { env } = await getTestServer();
     const report = await auditLoginMigration(env.data, "tenantId");
 
-    expect(report.tenant_version).toBeUndefined();
+    expect(report.tenant_version).toBe("1");
     expect(report.unmigrated).toBe(report.clients.length);
     expect(report.checks.map((c) => c.id)).toEqual(
       expect.arrayContaining(["tenant_setting", "theme", "terms_url"]),
     );
     expect(report.checks.find((c) => c.id === "tenant_setting")?.status).toBe(
       "warn",
+    );
+  });
+
+  it("treats a tenant without a flag as on /u2", async () => {
+    const { env } = await getTestServer();
+    await env.data.tenants.update("tenantId", { flags: {} });
+    const report = await auditLoginMigration(env.data, "tenantId");
+
+    expect(report.tenant_version).toBeUndefined();
+    expect(report.unmigrated).toBe(0);
+    expect(report.checks.find((c) => c.id === "tenant_setting")?.status).toBe(
+      "ok",
     );
   });
 
@@ -53,9 +65,10 @@ describe("login migration tooling", () => {
       (await env.data.clients.get("tenantId", "clientId"))?.client_metadata,
     ).toEqual({ universal_login_version: "1" });
 
-    await setTenantLoginVersion(env.data, "tenantId", undefined);
+    // `rollback` pins the tenant to "1": an unset flag means /u2.
+    await setTenantLoginVersion(env.data, "tenantId", "1");
     tenant = await env.data.tenants.get("tenantId");
-    expect(tenant?.flags?.universal_login_version).toBeUndefined();
+    expect(tenant?.flags?.universal_login_version).toBe("1");
     expect(tenant?.flags?.enable_sso).toBe(true);
   });
 

@@ -690,7 +690,7 @@ export async function handleFormHook(
     throw new HTTPException(400, { message: "Missing tenant_id in context" });
   }
 
-  const routePrefix = client ? resolveLoginRoutePrefix(client) : "/u";
+  const routePrefix = client ? resolveLoginRoutePrefix(client) : "/u2";
 
   const form = await data.forms.get(tenant_id, form_id);
   if (!form) {

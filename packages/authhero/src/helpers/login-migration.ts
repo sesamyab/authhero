@@ -138,12 +138,13 @@ export async function auditLoginMigration(
   const checks: LoginMigrationCheck[] = [];
 
   checks.push(
-    tenantVersion === "2"
+    tenantVersion !== "1"
       ? { id: "tenant_setting", status: "ok", message: "Tenant uses /u2." }
       : {
           id: "tenant_setting",
           status: "warn",
-          message: `Tenant is on /u (flags.universal_login_version ${tenantVersion ?? "unset"}). Run \`flip\` to move it to /u2.`,
+          message:
+            "Tenant is on /u (flags.universal_login_version 1). Run `flip` to move it to /u2.",
         },
   );
 
@@ -315,8 +316,8 @@ export const MIGRATED_TENANT_BRANDING = {
 /**
  * Sets (or with `undefined`, removes) the tenant flag
  * `flags.universal_login_version`. Client overrides are left untouched.
- * Removing the flag restores the earlier routing only if the tenant had no
- * flag or "1" before; `from` in the result reports the previous value.
+ * An unset flag means /u2, so only "1" moves a tenant back to /u; `from` in
+ * the result reports the previous value.
  *
  * Setting "2" also locks the tenant's branding to light mode and hides the
  * dark mode toggle (`MIGRATED_TENANT_BRANDING`). Rolling back leaves the

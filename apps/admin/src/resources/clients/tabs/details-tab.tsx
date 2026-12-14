@@ -55,8 +55,8 @@ const EMAIL_VALIDATION_CHOICES = [
 const LOGIN_VERSION_INHERIT = "inherit";
 const LOGIN_VERSION_CHOICES = [
   { id: LOGIN_VERSION_INHERIT, name: "Inherit from tenant" },
-  { id: "1", name: "Classic (/u)" },
-  { id: "2", name: "New (/u2)" },
+  { id: "1", name: "Classic (/u, deprecated)" },
+  { id: "2", name: "Widget (/u2)" },
 ];
 
 // client_metadata keys that have dedicated inputs on this tab.
