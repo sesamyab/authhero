@@ -119,6 +119,28 @@ const describeAccountLinkedSubmit: DescribeSubmit = async (
   };
 };
 
+const describeAccountAppsSubmit: DescribeSubmit = async (
+  ctx,
+  tenantId,
+  data,
+) => {
+  const action = stringField(data, "action");
+  if (!action?.startsWith("revoke_grant:")) return undefined;
+  const grantId = action.slice("revoke_grant:".length);
+  // A failed lookup throws, so the submit fails closed. `null` means it
+  // doesn't exist; the screen refuses that (and another user's grant) itself.
+  const grant = grantId
+    ? await ctx.env.data.grants?.getById(tenantId, grantId)
+    : null;
+  return {
+    operation: "revoke-grant",
+    details: {
+      grant_id: grantId,
+      ...(grant ? { client_id: grant.clientID } : {}),
+    },
+  };
+};
+
 /**
  * u2 screen id (the registry key) → pre-screen screen.
  */
@@ -210,6 +232,11 @@ const SCREEN_GATES: Record<string, ScreenGate> = {
     name: "account-linked",
     user: "account",
     describeSubmit: describeAccountLinkedSubmit,
+  },
+  "account-apps": {
+    name: "account-apps",
+    user: "account",
+    describeSubmit: describeAccountAppsSubmit,
   },
   "account-passkeys": {
     name: "account-passkeys",

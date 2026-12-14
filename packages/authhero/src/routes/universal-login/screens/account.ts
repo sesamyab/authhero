@@ -21,6 +21,7 @@ import {
   resolveAccountUserOrContinuation,
 } from "./account-helpers";
 import { escapeHtml } from "../sanitization-utils";
+import { listUserGrants } from "../../../helpers/revoke-grant";
 import { PASSKEY_TYPES } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
 import { userIdParse } from "../../../utils/user-id";
@@ -249,6 +250,25 @@ export async function accountScreen(
           ? m.linkedAccountsCount({ count: String(linkedIdentities.length) })
           : m.linkedAccountsDetail(),
   });
+
+  if (ctx.env.data.grants) {
+    let appCount = 0;
+    try {
+      appCount = (await listUserGrants(ctx, tenant.id, user.user_id)).length;
+    } catch {
+      // Show the entry without a count if the grants can't be read.
+    }
+    navItems.push({
+      href: `${routePrefix}/account/apps?state=${stateParam}`,
+      label: m.authorizedAppsLabel(),
+      detail:
+        appCount === 1
+          ? m.authorizedAppsCountOne({ count: String(appCount) })
+          : appCount > 1
+            ? m.authorizedAppsCount({ count: String(appCount) })
+            : m.authorizedAppsDetail(),
+    });
+  }
 
   const navLinksHtml = navItems
     .map(

@@ -8,6 +8,10 @@ import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { resolveAccountUser } from "./account-helpers";
 import { escapeHtml } from "../sanitization-utils";
+import {
+  RICH_TEXT_ACTION_SCRIPT,
+  richTextActionAttrs,
+} from "./rich-text-actions";
 import { createTranslation } from "../../../i18n";
 import { userIdParse } from "../../../utils/user-id";
 
@@ -76,7 +80,7 @@ export async function accountLinkedScreen(
               <div style="font-size:13px;color:#6b7280">${escapeHtml(providerLabel)}</div>
               <div style="font-weight:500">${escapeHtml(email)}</div>
             </div>
-            <button type="submit" name="action" value="unlink_account:${escapeHtml(identity.provider)}:${escapeHtml(identity.user_id)}" style="padding:6px 16px;font-size:13px;color:#dc2626;border:1px solid #dc2626;border-radius:6px;background:transparent;cursor:pointer;white-space:nowrap">${escapeHtml(m.unlinkButtonText())}</button>
+            <button ${richTextActionAttrs({ action: `unlink_account:${identity.provider}:${identity.user_id}` })} style="padding:6px 16px;font-size:13px;color:#dc2626;border:1px solid #dc2626;border-radius:6px;background:transparent;cursor:pointer;white-space:nowrap">${escapeHtml(m.unlinkButtonText())}</button>
           </div>
         `;
       })
@@ -111,7 +115,12 @@ export async function accountLinkedScreen(
     messages,
   };
 
-  return { screen, branding };
+  return {
+    screen,
+    branding,
+    extraScript:
+      linkedIdentities.length > 0 ? RICH_TEXT_ACTION_SCRIPT : undefined,
+  };
 }
 
 /**

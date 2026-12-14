@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Connect social accounts",
       "linkedAccountsCountOne": "${count} linked account",
       "linkedAccountsCount": "${count} linked accounts",
+      "authorizedAppsLabel": "Authorized Apps",
+      "authorizedAppsDetail": "Apps you've given access to your account",
+      "authorizedAppsCountOne": "${count} app",
+      "authorizedAppsCount": "${count} apps",
       "deleteAccountLabel": "Delete Account",
       "deleteAccountDetail": "Permanently delete your account and data",
       "logoutText": "Log Out",
@@ -87,6 +91,17 @@
       "backToAccountText": "Back to Account",
       "unlinkSuccess": "Account unlinked successfully",
       "unlinkFailed": "Failed to unlink account"
+    },
+    "account-apps": {
+      "title": "Authorized Apps",
+      "description": "Applications you've given access to your account",
+      "noApps": "You haven't given any applications access to your account.",
+      "revokeButtonText": "Revoke access",
+      "backToAccountText": "Back to Account",
+      "lastUsed": "Last used ${date}",
+      "neverUsed": "Not used yet",
+      "revokeSuccess": "Access revoked. The application will need to ask for your permission again.",
+      "revokeFailed": "Failed to revoke access"
     },
     "account-security": {
       "title": "Security Settings",

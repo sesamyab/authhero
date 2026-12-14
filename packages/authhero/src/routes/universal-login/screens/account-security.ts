@@ -8,6 +8,10 @@ import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { resolveAccountUser } from "./account-helpers";
 import { escapeHtml } from "../sanitization-utils";
+import {
+  RICH_TEXT_ACTION_SCRIPT,
+  richTextActionAttrs,
+} from "./rich-text-actions";
 import { PASSKEY_TYPES } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
 
@@ -96,7 +100,7 @@ export async function accountSecurityScreen(
               <div style="font-weight:500;font-size:14px">${escapeHtml(typeLabel)}${detail}</div>
               ${createdAt ? `<div style="font-size:13px;color:#9ca3af;margin-top:2px">${escapeHtml(m.addedOn({ date: createdAt }))}</div>` : ""}
             </div>
-            <button type="submit" name="action" value="remove_enrollment" data-enrollment-id="${escapeHtml(enrollment.id)}" style="background:none;border:1px solid #fecaca;border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer;color:#dc2626" onclick="handleRemoveEnrollment(this)">${escapeHtml(m.removeButtonText())}</button>
+            <button ${richTextActionAttrs({ action: "remove_enrollment", enrollment_id: enrollment.id })} style="background:none;border:1px solid #fecaca;border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer;color:#dc2626">${escapeHtml(m.removeButtonText())}</button>
           </div>
         `;
       })
@@ -186,19 +190,7 @@ export async function accountSecurityScreen(
   };
 
   const extraScript =
-    enrollments.length > 0
-      ? `function handleRemoveEnrollment(btn) {
-  var f = btn.closest('form');
-  if (!f) {
-    var w = document.querySelector('authhero-widget');
-    if (w && w.shadowRoot) f = w.shadowRoot.querySelector('form');
-  }
-  if (f) {
-    var input = f.querySelector('[name="enrollment_id"]');
-    if (input) input.value = btn.getAttribute('data-enrollment-id');
-  }
-}`
-      : undefined;
+    enrollments.length > 0 ? RICH_TEXT_ACTION_SCRIPT : undefined;
 
   return { screen, branding, extraScript };
 }

@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Collega account social",
       "linkedAccountsCountOne": "${count} account collegato",
       "linkedAccountsCount": "${count} account collegati",
+      "authorizedAppsLabel": "App autorizzate",
+      "authorizedAppsDetail": "App con accesso al tuo account",
+      "authorizedAppsCountOne": "${count} applicazione",
+      "authorizedAppsCount": "${count} applicazioni",
       "deleteAccountLabel": "Elimina account",
       "deleteAccountDetail": "Elimina definitivamente il tuo account e i tuoi dati",
       "logoutText": "Esci",
@@ -87,6 +91,17 @@
       "backToAccountText": "Torna all'account",
       "unlinkSuccess": "Account scollegato",
       "unlinkFailed": "Impossibile scollegare l'account"
+    },
+    "account-apps": {
+      "title": "App autorizzate",
+      "description": "Applicazioni a cui hai dato accesso al tuo account",
+      "noApps": "Non hai dato a nessuna applicazione l'accesso al tuo account.",
+      "revokeButtonText": "Revoca accesso",
+      "backToAccountText": "Torna all'account",
+      "lastUsed": "Ultimo utilizzo ${date}",
+      "neverUsed": "Non ancora utilizzata",
+      "revokeSuccess": "Accesso revocato. L'applicazione dovrà chiedere di nuovo il tuo consenso.",
+      "revokeFailed": "Impossibile revocare l'accesso"
     },
     "account-security": {
       "title": "Impostazioni di sicurezza",

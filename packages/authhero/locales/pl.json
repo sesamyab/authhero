@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Połącz konta społecznościowe",
       "linkedAccountsCountOne": "${count} połączone konto",
       "linkedAccountsCount": "Połączone konta: ${count}",
+      "authorizedAppsLabel": "Autoryzowane aplikacje",
+      "authorizedAppsDetail": "Aplikacje z dostępem do Twojego konta",
+      "authorizedAppsCountOne": "${count} aplikacja",
+      "authorizedAppsCount": "Aplikacje: ${count}",
       "deleteAccountLabel": "Usuń konto",
       "deleteAccountDetail": "Trwale usuń swoje konto i dane",
       "logoutText": "Wyloguj się",
@@ -87,6 +91,17 @@
       "backToAccountText": "Wróć do konta",
       "unlinkSuccess": "Konto zostało odłączone",
       "unlinkFailed": "Nie udało się odłączyć konta"
+    },
+    "account-apps": {
+      "title": "Autoryzowane aplikacje",
+      "description": "Aplikacje, którym przyznano dostęp do Twojego konta",
+      "noApps": "Nie przyznano dostępu do konta żadnej aplikacji.",
+      "revokeButtonText": "Cofnij dostęp",
+      "backToAccountText": "Powrót do konta",
+      "lastUsed": "Ostatnio używana ${date}",
+      "neverUsed": "Jeszcze nieużywana",
+      "revokeSuccess": "Dostęp został cofnięty. Aplikacja będzie musiała ponownie poprosić o zgodę.",
+      "revokeFailed": "Nie udało się cofnąć dostępu"
     },
     "account-security": {
       "title": "Ustawienia bezpieczeństwa",

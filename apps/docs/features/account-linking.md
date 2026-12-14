@@ -9,13 +9,14 @@ AuthHero provides a self-service account management page where authenticated use
 
 ## Features
 
-| Feature | Route | Description |
-|---------|-------|-------------|
-| Account hub | `/u2/account` | Overview of profile, MFA, and linked accounts |
-| Edit profile | `/u2/account/profile` | Update name, phone, picture |
-| Security settings | `/u2/account/security` | View and remove MFA enrollments |
-| Linked accounts | `/u2/account/linked` | View and unlink linked identities |
-| Delete account | `/u2/account/delete` | Permanently delete the account |
+| Feature           | Route                  | Description                                   |
+| ----------------- | ---------------------- | --------------------------------------------- |
+| Account hub       | `/u2/account`          | Overview of profile, MFA, and linked accounts |
+| Edit profile      | `/u2/account/profile`  | Update name, phone, picture                   |
+| Security settings | `/u2/account/security` | View and remove MFA enrollments               |
+| Linked accounts   | `/u2/account/linked`   | View and unlink linked identities             |
+| Authorized apps   | `/u2/account/apps`     | View and revoke applications granted access   |
+| Delete account    | `/u2/account/delete`   | Permanently delete the account                |
 
 ## Opening the Account Page
 
@@ -29,17 +30,19 @@ If the user has a valid session cookie, they are redirected to `/u2/account`. If
 
 ### Query Parameters
 
-| Parameter | Required | Description |
-|-----------|----------|-------------|
-| `client_id` | Yes | The application's client ID |
-| `redirect_url` | No | URL to redirect to after the user is done |
-| `login_hint` | No | Pre-fill the email field if login is required |
-| `screen_hint` | No | Jump to a specific screen: `account`, `change-email`, `change-phone`, `change-password` |
+| Parameter      | Required | Description                                                                             |
+| -------------- | -------- | --------------------------------------------------------------------------------------- |
+| `client_id`    | Yes      | The application's client ID                                                             |
+| `redirect_url` | No       | URL to redirect to after the user is done                                               |
+| `login_hint`   | No       | Pre-fill the email field if login is required                                           |
+| `screen_hint`  | No       | Jump to a specific screen: `account`, `change-email`, `change-phone`, `change-password` |
 
 ### Example: Link from Your App
 
 ```html
-<a href="https://auth.example.com/account?client_id=abc123&redirect_url=https://app.example.com">
+<a
+  href="https://auth.example.com/account?client_id=abc123&redirect_url=https://app.example.com"
+>
   Manage Account
 </a>
 ```
@@ -62,6 +65,18 @@ The linked accounts screen at `/u2/account/linked` shows all identities linked t
 Users can unlink any non-primary identity. Unlinking removes the association but does not delete the linked account itself.
 
 For more details on how account linking works, see the [Account Linking](/auth0-comparison/account-linking) documentation.
+
+## Authorized Apps
+
+The authorized apps screen at `/u2/account/apps` lists the applications the user has given access to through the [consent screen](/features/authentication-flows#third-party-client-consent). Each entry shows:
+
+- The application name
+- The scopes the user granted
+- When the application last used its access (the most recent refresh token exchange)
+
+Users can revoke an application's access. Revoking removes the [grant](/entities/identity/users#oauth-grants) and revokes the refresh tokens the user holds for that application, so it has to ask for consent again. Access tokens already issued stay valid until they expire.
+
+The hub links to the page when the tenant's adapter stores grants. First-party clients never produce a grant, so they don't appear here.
 
 ## Two-Factor Authentication Management
 

@@ -12,6 +12,15 @@ type GrantBody = {
   scope: string[];
 };
 
+const device = {
+  last_ip: "",
+  initial_ip: "",
+  last_user_agent: "",
+  initial_user_agent: "",
+  initial_asn: "",
+  last_asn: "",
+};
+
 describe("management-api grants", () => {
   async function setup() {
     const { managementApp, env } = await getTestServer();
@@ -223,6 +232,120 @@ describe("management-api grants", () => {
       expect(response.status).toBe(404);
       const { grants } = await env.data.grants.list("otherTenant", {});
       expect(grants).toHaveLength(1);
+    });
+  });
+
+  describe("refresh token revocation", () => {
+    async function seedTokens(env: Awaited<ReturnType<typeof setup>>["env"]) {
+      await seedUsers(env.data, "tenantId", ["email|userA", "email|userB"]);
+      await env.data.clients.create("tenantId", {
+        client_id: "partnerClient",
+        name: "Partner",
+      });
+      const create = (id: string, user_id: string, client_id: string) =>
+        env.data.refreshTokens.create("tenantId", {
+          id,
+          login_id: "ls1",
+          user_id,
+          client_id,
+          device,
+          resource_servers: [],
+          rotating: false,
+        });
+      await create("rt-a-partner", "email|userA", "partnerClient");
+      await create("rt-a-first-party", "email|userA", "clientId");
+      await create("rt-b-partner", "email|userB", "partnerClient");
+    }
+
+    async function isRevoked(
+      env: Awaited<ReturnType<typeof setup>>["env"],
+      id: string,
+    ) {
+      return !!(await env.data.refreshTokens.get("tenantId", id))?.revoked_at;
+    }
+
+    it("DELETE /grants/{id} revokes the user's refresh tokens for that client", async () => {
+      const { env, managementClient, token } = await setup();
+      await seedTokens(env);
+      const grant = await env.data.grants.create("tenantId", {
+        user_id: "email|userA",
+        clientID: "partnerClient",
+        scope: ["read:articles"],
+      });
+
+      const response = await managementClient.grants[":id"].$delete(
+        { param: { id: grant.id }, header: { "tenant-id": "tenantId" } },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(204);
+      expect(await isRevoked(env, "rt-a-partner")).toBe(true);
+      expect(await isRevoked(env, "rt-a-first-party")).toBe(false);
+      expect(await isRevoked(env, "rt-b-partner")).toBe(false);
+    });
+
+    it("DELETE /grants?user_id= revokes the refresh tokens of every granted client", async () => {
+      const { env, managementClient, token } = await setup();
+      await seedTokens(env);
+      await env.data.grants.create("tenantId", {
+        user_id: "email|userA",
+        clientID: "partnerClient",
+        scope: ["read:articles"],
+      });
+
+      const response = await managementClient.grants.$delete(
+        {
+          query: { user_id: "email|userA" },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(204);
+      expect(await isRevoked(env, "rt-a-partner")).toBe(true);
+      // No grant for the first-party client, so its token stays.
+      expect(await isRevoked(env, "rt-a-first-party")).toBe(false);
+      expect(await isRevoked(env, "rt-b-partner")).toBe(false);
+    });
+
+    it("keeps the grant when token revocation fails, so the delete can be retried", async () => {
+      const { env, managementClient, token } = await setup();
+      await seedTokens(env);
+      const grant = await env.data.grants.create("tenantId", {
+        user_id: "email|userA",
+        clientID: "partnerClient",
+        scope: ["read:articles"],
+      });
+
+      const update = env.data.refreshTokens.update;
+      let failed = false;
+      env.data.refreshTokens.update = async (...args) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("storage unavailable");
+        }
+        return update(...args);
+      };
+
+      const remove = () =>
+        managementClient.grants[":id"].$delete(
+          { param: { id: grant.id }, header: { "tenant-id": "tenantId" } },
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+
+      // The error escapes the handler (the test app has no error mapping).
+      await expect(remove()).rejects.toThrow("storage unavailable");
+      expect(
+        await env.data.grants.getById("tenantId", grant.id),
+      ).not.toBeNull();
+      expect(await isRevoked(env, "rt-a-partner")).toBe(false);
+
+      const retry = await remove();
+      expect(retry.status).toBe(204);
+      expect(await env.data.grants.getById("tenantId", grant.id)).toBeNull();
+      expect(await isRevoked(env, "rt-a-partner")).toBe(true);
+      expect(await isRevoked(env, "rt-a-first-party")).toBe(false);
+      expect(await isRevoked(env, "rt-b-partner")).toBe(false);
     });
   });
 

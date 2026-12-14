@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Yhdistä sosiaalisen median tilejä",
       "linkedAccountsCountOne": "${count} linkitetty tili",
       "linkedAccountsCount": "${count} linkitettyä tiliä",
+      "authorizedAppsLabel": "Valtuutetut sovellukset",
+      "authorizedAppsDetail": "Sovellukset, joilla on pääsy tiliisi",
+      "authorizedAppsCountOne": "${count} sovellus",
+      "authorizedAppsCount": "${count} sovellusta",
       "deleteAccountLabel": "Poista tili",
       "deleteAccountDetail": "Poista tilisi ja tietosi pysyvästi",
       "logoutText": "Kirjaudu ulos",
@@ -87,6 +91,17 @@
       "backToAccountText": "Takaisin tiliin",
       "unlinkSuccess": "Tilin linkitys poistettu",
       "unlinkFailed": "Linkityksen poistaminen epäonnistui"
+    },
+    "account-apps": {
+      "title": "Valtuutetut sovellukset",
+      "description": "Sovellukset, joille olet antanut pääsyn tiliisi",
+      "noApps": "Et ole antanut millekään sovellukselle pääsyä tiliisi.",
+      "revokeButtonText": "Peruuta pääsy",
+      "backToAccountText": "Takaisin tiliin",
+      "lastUsed": "Viimeksi käytetty ${date}",
+      "neverUsed": "Ei vielä käytetty",
+      "revokeSuccess": "Pääsy peruutettu. Sovelluksen on pyydettävä lupaasi uudelleen.",
+      "revokeFailed": "Pääsyn peruuttaminen epäonnistui"
     },
     "account-security": {
       "title": "Suojausasetukset",

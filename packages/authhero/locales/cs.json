@@ -48,6 +48,10 @@
       "linkedAccountsDetail": "Propojit účty sociálních sítí",
       "linkedAccountsCountOne": "${count} propojený účet",
       "linkedAccountsCount": "Propojené účty: ${count}",
+      "authorizedAppsLabel": "Autorizované aplikace",
+      "authorizedAppsDetail": "Aplikace s přístupem k vašemu účtu",
+      "authorizedAppsCountOne": "${count} aplikace",
+      "authorizedAppsCount": "Aplikace: ${count}",
       "deleteAccountLabel": "Smazat účet",
       "deleteAccountDetail": "Trvale smazat váš účet a data",
       "logoutText": "Odhlásit se",
@@ -87,6 +91,17 @@
       "backToAccountText": "Zpět na účet",
       "unlinkSuccess": "Účet byl odpojen",
       "unlinkFailed": "Účet se nepodařilo odpojit"
+    },
+    "account-apps": {
+      "title": "Autorizované aplikace",
+      "description": "Aplikace, kterým jste udělili přístup ke svému účtu",
+      "noApps": "Žádné aplikaci jste neudělili přístup ke svému účtu.",
+      "revokeButtonText": "Odebrat přístup",
+      "backToAccountText": "Zpět na účet",
+      "lastUsed": "Naposledy použito ${date}",
+      "neverUsed": "Zatím nepoužito",
+      "revokeSuccess": "Přístup byl odebrán. Aplikace bude muset znovu požádat o vaše svolení.",
+      "revokeFailed": "Přístup se nepodařilo odebrat"
     },
     "account-security": {
       "title": "Nastavení zabezpečení",

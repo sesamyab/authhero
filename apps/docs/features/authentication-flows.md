@@ -184,6 +184,8 @@ When a third-party client requests a missing scope, AuthHero redirects the still
 
 Once a grant exists, future requests from the same client that ask for the same (or a subset of) those scopes skip the screen.
 
+Users can withdraw consent from the [authorized apps page](/features/account-linking#authorized-apps) at `/u2/account/apps`, and admins through `DELETE /api/v2/grants`. Either way the grant is removed and the refresh tokens the user holds for that client are revoked, so the client has to ask for consent again.
+
 ### Silent flow (`prompt=none`)
 
 Silent auth must not silently widen scopes for a third-party client. When the stored consent does not cover every non-basic requested scope, the silent flow returns the OIDC error `consent_required` instead of issuing tokens — same wire shape as Auth0:

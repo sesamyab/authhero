@@ -238,6 +238,12 @@ export const PRE_SCREEN_SCREENS: readonly PreScreenScreen[] = [
     description: "Linked identities (unlink an identity)",
   },
   {
+    name: "account-apps",
+    prompt: "account",
+    auth0: false,
+    description: "Authorized applications (revoke a grant)",
+  },
+  {
     name: "account-passkeys",
     prompt: "account",
     auth0: false,
@@ -301,6 +307,7 @@ export const PRE_SCREEN_OPERATIONS = [
   "enroll-passkey",
   "remove-passkey",
   "unlink-identity",
+  "revoke-grant",
   "delete-account",
 ] as const;
 export type PreScreenOperation = (typeof PRE_SCREEN_OPERATIONS)[number];
