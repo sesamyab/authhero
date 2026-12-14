@@ -1,6 +1,6 @@
 # Removal of the classic login (/u)
 
-AuthHero 1.0 removed the classic, server-rendered universal login at `/u`. Every application logs in through the widget login at `/u2`, which is also served at `/u`. The classic login was deprecated in the release before; see the [changelog](/changelog/) for that release.
+AuthHero 10.0 removed the classic, server-rendered universal login at `/u`. Every application logs in through the widget login at `/u2`, which is also served at `/u`. The classic login was deprecated in the release before; see the [changelog](/changelog/) for that release.
 
 ## What was removed
 

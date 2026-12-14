@@ -29,7 +29,7 @@ The page contains one web component, the AuthHero widget. The widget holds no lo
 
 All the decisions stay on the server. Whether to ask for a password or send a code, whether MFA is due, whether this user must accept new terms first: none of that logic is in the browser. So a flow can change without shipping new front-end code, and it cannot be tampered with from the browser's developer tools.
 
-There used to be an older set of pages under `/u/`, rendered entirely on the server. They were removed in 1.0, so every tenant now logs in through `/u2`.
+There used to be an older set of pages under `/u/`, rendered entirely on the server. They were removed in authhero 10.0, so every tenant now logs in through `/u2`.
 
 ## The screens
 

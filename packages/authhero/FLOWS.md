@@ -28,7 +28,7 @@ The page:
 - Handles social login redirects and link navigation
 - Redirects to the callback URL upon completion
 
-Database forms (form hooks and page hooks) render at `/u2/forms/:formId/nodes/:nodeId?state=<state>`. The classic server-rendered `/u` pages were removed in 1.0; `/u` now serves the same widget login as `/u2`.
+Database forms (form hooks and page hooks) render at `/u2/forms/:formId/nodes/:nodeId?state=<state>`. The classic server-rendered `/u` pages were removed in authhero 10.0; `/u` now serves the same widget login as `/u2`.
 
 ## Screen API
 
