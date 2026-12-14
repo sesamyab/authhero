@@ -525,14 +525,20 @@ const getRoot = defineRoute({
     // server-side session and use its stored parameters so this cannot relax
     // normal OAuth checks. Connect and device sessions have no redirect_uri;
     // an account session keeps the one GET /account validated, as the way
-    // back from its screens, and the caller may only repeat it.
+    // back from its screens, and the caller may only repeat it. A SAML login
+    // session (POST /samlp) is answered with a SAML response, not an OAuth
+    // one: it has no response_type, its audience is the service provider's
+    // entity ID rather than a resource server, and its redirect_uri is the
+    // ACS URL /samlp checked against the client's callbacks.
     const resumesOwnScreen =
       !!existingSession &&
       (((isConnectLoginSession(existingSession.state_data) ||
         isDeviceLoginSession(existingSession.state_data)) &&
         !existingSession.authParams.redirect_uri &&
         !redirect_uri) ||
-        (!!accountLoginSessionScreen(existingSession.state_data) &&
+        ((!!accountLoginSessionScreen(existingSession.state_data) ||
+          existingSession.authParams.response_mode ===
+            AuthorizationResponseMode.SAML_POST) &&
           !!existingSession.authParams.redirect_uri &&
           redirect_uri === existingSession.authParams.redirect_uri));
     if (

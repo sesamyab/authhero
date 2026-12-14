@@ -145,6 +145,114 @@ describe("authorize", () => {
     expect(redirectUri.searchParams.get("error")).toBeNull();
   });
 
+  it("should start a social login from a SAML login session, which stores no response_type", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const oauthClient = testClient(oauthApp, env);
+
+    await env.data.connections.create("tenantId", {
+      id: "google-oauth2",
+      name: "google-oauth2",
+      strategy: "google-oauth2",
+      options: {
+        client_id: "clientId",
+        client_secret: "clientSecret",
+      },
+    });
+
+    // The login session POST /samlp creates: no response_type, the SAML
+    // request in state and the ACS URL as redirect_uri.
+    const samlState = JSON.stringify({
+      requestId: "saml-request-id",
+      relayState: "relay",
+    });
+    const samlSession = await env.data.loginSessions.create("tenantId", {
+      csrf_token: "csrf-token",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      authParams: {
+        client_id: "clientId",
+        state: samlState,
+        response_mode: AuthorizationResponseMode.SAML_POST,
+        redirect_uri: "https://example.com/callback",
+        audience: "https://sp.example.com",
+      },
+    });
+
+    const response = await oauthClient.authorize.$get(
+      {
+        query: {
+          client_id: "clientId",
+          state: samlSession.id,
+          connection: "google-oauth2",
+        },
+      },
+      {
+        headers: {
+          origin: "https://example.com",
+        },
+      },
+    );
+
+    expect(response.status).toEqual(302);
+    const location = response.headers.get("location");
+    if (!location) throw new Error("No location header");
+    const redirectUri = new URL(location);
+    expect(redirectUri.pathname).toEqual("/o/oauth2/v2/auth");
+    expect(redirectUri.searchParams.get("error")).toBeNull();
+
+    // The SAML request stays on the session for the response after login.
+    const stored = await env.data.loginSessions.get("tenantId", samlSession.id);
+    expect(stored?.authParams.state).toEqual(samlState);
+    expect(stored?.authParams.response_mode).toEqual(
+      AuthorizationResponseMode.SAML_POST,
+    );
+  });
+
+  it("should not resume a SAML login session for a different redirect_uri", async () => {
+    const { oauthApp, env } = await getTestServer();
+    const oauthClient = testClient(oauthApp, env);
+
+    await env.data.connections.create("tenantId", {
+      id: "google-oauth2",
+      name: "google-oauth2",
+      strategy: "google-oauth2",
+      options: {
+        client_id: "clientId",
+        client_secret: "clientSecret",
+      },
+    });
+
+    const samlSession = await env.data.loginSessions.create("tenantId", {
+      csrf_token: "csrf-token",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      authParams: {
+        client_id: "clientId",
+        state: JSON.stringify({ requestId: "saml-request-id" }),
+        response_mode: AuthorizationResponseMode.SAML_POST,
+        redirect_uri: "https://example.com/callback",
+        audience: "https://sp.example.com",
+      },
+    });
+
+    const response = await oauthClient.authorize.$get(
+      {
+        query: {
+          client_id: "clientId",
+          state: samlSession.id,
+          connection: "google-oauth2",
+          redirect_uri: "http://localhost:3000/other",
+        },
+      },
+      {
+        headers: {
+          origin: "https://example.com",
+        },
+      },
+    );
+
+    const location = response.headers.get("location");
+    expect(location?.startsWith("https://accounts.google.com")).not.toBe(true);
+  });
+
   it("should return a redirect to the universal login", async () => {
     const { oauthApp, env } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);
