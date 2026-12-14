@@ -61,7 +61,7 @@ The primary login experience, using the `@authhero/widget` web component:
 Forms and flows configured via the Management API render through the same widget at `/u2/forms/:formId/nodes/:nodeId`.
 
 ::: info
-The older server-rendered login at `/u/` was removed in 1.0.
+The older server-rendered login at `/u/` was removed in 1.0. `/u/` now serves the same widget login as `/u2/`.
 :::
 
 ## How It All Fits Together

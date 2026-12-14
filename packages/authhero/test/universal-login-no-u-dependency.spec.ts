@@ -157,10 +157,12 @@ describe("universal login without /u", () => {
       widgetHandler: (c) => c.text(`widget:${c.req.path}`),
     });
     expect((await app.request("/widget/client.js")).status).toBe(200);
-    // The classic login is gone, including its asset routes.
-    expect((await app.request("/u/js/client.js", {}, env)).status).toBe(404);
-    expect((await app.request("/u/css/tailwind.css", {}, env)).status).toBe(
-      404,
+    // The classic login's asset routes are gone.
+    expect((await app.request("/u/js/client.js", {}, env)).status).not.toBe(
+      200,
+    );
+    expect((await app.request("/u/css/tailwind.css", {}, env)).status).not.toBe(
+      200,
     );
 
     const neutral = await app.request("/widget/authhero-widget.esm.js");
@@ -185,6 +187,50 @@ describe("universal login without /u", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
       `/u2/login/identifier?state=${encodeURIComponent(loginSession.id)}`,
+    );
+  });
+
+  it("serves the widget login on /u as well as /u2", async () => {
+    const { app, env } = await getTestServer();
+    const loginSession = await env.data.loginSessions.create("tenantId", {
+      csrf_token: "csrf",
+      authParams: { client_id: "clientId" },
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as any);
+    const state = encodeURIComponent(loginSession.id);
+    const headers = { "tenant-id": "tenantId" };
+
+    const identifier = await app.request(
+      `/u/login/identifier?state=${state}`,
+      { headers },
+      env,
+    );
+    expect(identifier.status).toBe(200);
+
+    // Same response on both prefixes (impersonate needs a user, so 400 here).
+    for (const path of ["/login/identifier", "/impersonate", "/signup"]) {
+      const u2 = await app.request(
+        `/u2${path}?state=${state}`,
+        { headers },
+        env,
+      );
+      const u = await app.request(`/u${path}?state=${state}`, { headers }, env);
+      expect(u.status).toBe(u2.status);
+      expect(u.headers.get("location")).toBe(u2.headers.get("location"));
+      if (u2.status === 200) {
+        expect(u.headers.get("content-type")).toContain("text/html");
+      }
+    }
+
+    // A hook redirect to /u/... lands on the same continuation as /u2/...
+    const res = await app.request(
+      `/u/continue?state=${state}`,
+      { headers },
+      env,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `/u2/login/identifier?state=${state}`,
     );
   });
 });

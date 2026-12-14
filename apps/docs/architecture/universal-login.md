@@ -22,7 +22,7 @@ The widget fetches screen configurations from the Auth API and renders the appro
 Forms and flows configured via the Management API (progressive profiling, custom consent, multi-step forms) render through the same widget at `/u2/forms/:formId/nodes/:nodeId`, and the screens are also available as JSON from `/u2/screen/:screenId`.
 
 ::: info
-The older server-rendered login at `/u/` was removed in 1.0. `/u2/` is the only universal login.
+The older server-rendered login at `/u/` was removed in 1.0. `/u2/` is the only universal login; `/u/` serves the same screens so old links and hooks keep working.
 :::
 
 ## "Last Used" Connection Badge
