@@ -66,9 +66,10 @@ export async function revokeClientRefreshTokens(
  * Remove a grant and revoke the refresh tokens the user holds for the
  * grant's client, so the client cannot keep using the withdrawn consent.
  *
- * The grant is removed first: a refresh token minted between the two steps
- * comes from a flow that had already passed the consent gate, and is swept by
- * the revocation that follows.
+ * The tokens are revoked before the grant is removed, so a failure leaves the
+ * grant in place and the revocation can be retried (already revoked tokens are
+ * skipped). A second sweep after the removal catches a refresh token minted
+ * between the two steps by a flow that had already passed the consent gate.
  *
  * Returns false when the grant could not be removed (it was already gone).
  */
@@ -78,10 +79,17 @@ export async function revokeGrant(
   grant: Grant,
 ): Promise<boolean> {
   if (!ctx.env.data.grants) return false;
+  let revokedRefreshTokens = await revokeClientRefreshTokens(
+    ctx,
+    tenant_id,
+    grant.user_id,
+    grant.clientID,
+  );
+
   const removed = await ctx.env.data.grants.remove(tenant_id, grant.id);
   if (!removed) return false;
 
-  const revokedRefreshTokens = await revokeClientRefreshTokens(
+  revokedRefreshTokens += await revokeClientRefreshTokens(
     ctx,
     tenant_id,
     grant.user_id,

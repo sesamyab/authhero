@@ -307,6 +307,46 @@ describe("management-api grants", () => {
       expect(await isRevoked(env, "rt-a-first-party")).toBe(false);
       expect(await isRevoked(env, "rt-b-partner")).toBe(false);
     });
+
+    it("keeps the grant when token revocation fails, so the delete can be retried", async () => {
+      const { env, managementClient, token } = await setup();
+      await seedTokens(env);
+      const grant = await env.data.grants.create("tenantId", {
+        user_id: "email|userA",
+        clientID: "partnerClient",
+        scope: ["read:articles"],
+      });
+
+      const update = env.data.refreshTokens.update;
+      let failed = false;
+      env.data.refreshTokens.update = async (...args) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("storage unavailable");
+        }
+        return update(...args);
+      };
+
+      const remove = () =>
+        managementClient.grants[":id"].$delete(
+          { param: { id: grant.id }, header: { "tenant-id": "tenantId" } },
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+
+      // The error escapes the handler (the test app has no error mapping).
+      await expect(remove()).rejects.toThrow("storage unavailable");
+      expect(
+        await env.data.grants.getById("tenantId", grant.id),
+      ).not.toBeNull();
+      expect(await isRevoked(env, "rt-a-partner")).toBe(false);
+
+      const retry = await remove();
+      expect(retry.status).toBe(204);
+      expect(await env.data.grants.getById("tenantId", grant.id)).toBeNull();
+      expect(await isRevoked(env, "rt-a-partner")).toBe(true);
+      expect(await isRevoked(env, "rt-a-first-party")).toBe(false);
+      expect(await isRevoked(env, "rt-b-partner")).toBe(false);
+    });
   });
 
   describe("DELETE /api/v2/grants?user_id=", () => {

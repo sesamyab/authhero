@@ -81,7 +81,7 @@ describe("consent — incremental authorization", () => {
       "openid read:articles write:articles",
     );
 
-    await u2App.request(
+    const response = await u2App.request(
       `/consent?state=${encodeURIComponent(loginSession.id)}`,
       {
         method: "POST",
@@ -94,6 +94,9 @@ describe("consent — incremental authorization", () => {
       },
       env,
     );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toContain("/authorize/resume");
 
     const stored = await env.data.grants.get(
       "tenantId",
