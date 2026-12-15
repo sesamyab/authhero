@@ -1,5 +1,13 @@
 # @authhero/docker
 
+## 1.4.166
+
+### Patch Changes
+
+- Updated dependencies [b29432e]
+  - @authhero/widget@0.45.7
+  - @authhero/admin@0.42.1
+
 ## 1.4.165
 
 ### Patch Changes

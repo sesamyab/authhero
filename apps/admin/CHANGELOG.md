@@ -1,5 +1,12 @@
 # @authhero/admin
 
+## 0.42.1
+
+### Patch Changes
+
+- Updated dependencies [b29432e]
+  - @authhero/widget@0.45.7
+
 ## 0.42.0
 
 ### Minor Changes
