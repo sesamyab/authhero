@@ -1,5 +1,18 @@
 # @authhero/admin
 
+## 0.42.0
+
+### Minor Changes
+
+- 737e27f: Edit metadata in a key-value table or as JSON. User metadata, app metadata, application metadata and organization metadata now share one editor: a table with a row per key for everyday edits, and a JSON tab to paste or copy the whole object. Nested objects and arrays are kept and shown read-only in the table. Invalid JSON and duplicate or missing keys are shown inline and block saving, and an empty value is saved as `{}`, never `null`. Organizations can now edit their metadata in the admin.
+
+### Patch Changes
+
+- 5a90507: The connection field of a token exchange profile shows the right user id for `oidc`, `okta`, `oauth2` and `samlp` connections, which includes the connection name.
+- Updated dependencies [f3106ea]
+  - @authhero/adapter-interfaces@4.44.0
+  - @authhero/widget@0.45.6
+
 ## 0.41.0
 
 ### Minor Changes

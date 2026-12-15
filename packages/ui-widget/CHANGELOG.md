@@ -1,5 +1,12 @@
 # @authhero/widget
 
+## 0.45.6
+
+### Patch Changes
+
+- Updated dependencies [f3106ea]
+  - @authhero/adapter-interfaces@4.44.0
+
 ## 0.45.5
 
 ### Patch Changes

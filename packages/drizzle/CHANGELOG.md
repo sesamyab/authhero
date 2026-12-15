@@ -1,5 +1,13 @@
 # @authhero/drizzle
 
+## 1.31.1
+
+### Patch Changes
+
+- Updated dependencies [f3106ea]
+  - @authhero/adapter-interfaces@4.44.0
+  - @authhero/proxy@0.11.31
+
 ## 1.31.0
 
 ### Minor Changes
