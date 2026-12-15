@@ -169,6 +169,7 @@ const SECRET_DESTINATIONS: Record<string, readonly string[]> = {
   apple: [],
   facebook: [],
   github: [],
+  "google-apps": [],
   "google-oauth2": [],
   vipps: [],
   windowslive: [],
@@ -176,10 +177,14 @@ const SECRET_DESTINATIONS: Record<string, readonly string[]> = {
 
 // For a strategy not listed above, any field that looks like a URL, host or
 // domain is treated as deciding where the secret is sent.
+// These URLs never receive a secret: `callback_url` is the redirect_uri the
+// browser returns to, and `icon_url` is the login button's image.
+const NON_DESTINATION_URLS: readonly string[] = ["callback_url", "icon_url"];
 const URL_LIKE_KEY = /(url|uri|endpoint|domain|issuer|host|realms?)$/i;
 const URL_LIKE_VALUE = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 function isUrlLike(key: string, ...values: unknown[]): boolean {
+  if (NON_DESTINATION_URLS.includes(key)) return false;
   return (
     URL_LIKE_KEY.test(key) ||
     values.some(
