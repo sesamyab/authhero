@@ -716,7 +716,12 @@ export function buildPageCss(opts: {
       border-radius: min(var(--ah-card-radius, 12px), 16px);
       box-shadow: 0 16px 48px rgba(0,0,0,0.28);
     }
-    .ah-lang-pop:not(:popover-open) { display: none; }
+    /* Hidden unless open. Written as two rules so a browser without the
+       Popover API (Chrome < 114), which drops any rule using
+       :popover-open, keeps the menu hidden instead of showing it over
+       the login form. */
+    .ah-lang-pop { display: none; }
+    .ah-lang-pop:popover-open { display: block; }
     @supports (anchor-name: --a) {
       .ah-lang-pop {
         inset: auto;

@@ -150,6 +150,17 @@ describe("renderLegalLinks", () => {
   });
 });
 
+describe("buildPageCss language menu without the Popover API", () => {
+  it("hides the menu in a rule that does not use :popover-open", () => {
+    // A browser without the Popover API drops any rule that uses
+    // :popover-open, so the hiding rule must not depend on it.
+    const css = buildPageCss({ widgetBackground: "#ffffff" });
+    expect(css).toMatch(/\.ah-lang-pop \{ display: none; \}/);
+    expect(css).toContain(".ah-lang-pop:popover-open { display: block; }");
+    expect(css).not.toContain(":not(:popover-open)");
+  });
+});
+
 describe("buildPageCss card radius", () => {
   it("lets the under row and the language menu follow the card's radius", () => {
     const css = buildPageCss({ widgetBackground: "#ffffff", cardRadius: 0 });
