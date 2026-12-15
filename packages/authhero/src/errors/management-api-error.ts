@@ -240,6 +240,24 @@ export const conflict = {
   other: (message: string) => managementError(409, message, "conflict"),
 };
 
+export const badRequest = {
+  // auth0. The same code as `notFound.connection`, but a 400 and with a
+  // trailing period: here the connection is named in a request body.
+  connection: () =>
+    managementError(
+      400,
+      "The connection does not exist.",
+      "inexistent_connection",
+    ),
+  /** Auth0 refuses any `user_id` in the body; AuthHero only a different one. */
+  userIdChange: () =>
+    managementError(
+      400,
+      "The user_id in the body must be the id of the user being updated.",
+      "invalid_body",
+    ),
+};
+
 export const authErrors = {
   missingAuthentication: () =>
     managementError(401, "Missing authentication", "missing_authentication"),

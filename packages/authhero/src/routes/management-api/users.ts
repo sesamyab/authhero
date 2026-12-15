@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import {
+  badRequest,
   conflict,
   managementValidationHook,
   notFound,
@@ -58,6 +59,7 @@ import {
   isUsernamePasswordProvider,
   resolveUsernamePasswordProvider,
 } from "../../utils/username-password-provider";
+import { isStoredBuiltInConnection } from "../../helpers/built-in-connection-name";
 import { getIssuer } from "../../variables";
 import {
   isUserInConnectionScope,
@@ -122,6 +124,11 @@ async function getConnectionByIdOrName(
   });
   return connections[0] ?? null;
 }
+
+// Fixed text, and the connection's name in the entry's `connection` field: log
+// stores differ in what they can filter on, but all of them match these two.
+const UNKNOWN_CONNECTION_LOG_DESCRIPTION =
+  "User created with unknown connection";
 
 // Auth0 parity: usernames are validated against the connection's own rules and
 // rejected with a 400 rather than sanitized, and stored lowercased. Only
@@ -594,6 +601,23 @@ const postRoot = defineRoute({
       connection,
     );
 
+    // Auth0 refuses a connection that doesn't exist. AuthHero accepts it, for
+    // user migrations, unless the tenant opted in to the check. The log entry
+    // below is marked by the same condition, so it lists what the flag refuses.
+    const isUnknownConnection =
+      !connectionRecord &&
+      !(await isStoredBuiltInConnection(
+        ctx.env.data.connections,
+        tenantId,
+        connection,
+      ));
+    if (isUnknownConnection) {
+      const tenant = await ctx.env.data.tenants.get(tenantId);
+      if (tenant?.flags?.reject_unknown_user_connections === true) {
+        throw badRequest.connection();
+      }
+    }
+
     // Database (username/password) users get the tenant's configured
     // username-password provider — never the connection's strategy field,
     // which legacy tenants persist as the "auth2" provider literal, and
@@ -752,7 +776,10 @@ const postRoot = defineRoute({
 
       await logMessage(ctx, tenantId, {
         type: LogTypes.SUCCESS_API_OPERATION,
-        description: "User created",
+        description: isUnknownConnection
+          ? UNKNOWN_CONNECTION_LOG_DESCRIPTION
+          : "User created",
+        ...(isUnknownConnection && { connection }),
         afterState: result,
         targetType: "user",
         targetId: result.user_id,
@@ -807,6 +834,10 @@ const patchByUser_id = defineRoute({
               .extend({
                 verify_email: z.boolean(),
                 password: z.string(),
+                user_id: z.string().openapi({
+                  description:
+                    "Ignored when it is the id in the path, so a whole user record can be sent back. A user's id cannot be changed: any other value gives a 400.",
+                }),
                 // PATCH is pass-through: a field the caller omits must stay
                 // untouched. `userInsertSchema` gives these create-time
                 // defaults (`email_verified: false`, metadata `{}`), and
@@ -844,8 +875,20 @@ const patchByUser_id = defineRoute({
     const { user_id } = ctx.req.valid("param");
     const tenantId = requireTenantId(ctx);
 
-    // verify_email is not persisted, connection is used to target a specific identity
-    const { verify_email, password, connection, ...userFields } = body;
+    // verify_email is not persisted, connection is used to target a specific
+    // identity. user_id is not an updatable field, so it is never passed on to
+    // the adapter; clients that send the whole record back include it.
+    const {
+      verify_email,
+      password,
+      connection,
+      user_id: bodyUserId,
+      ...userFields
+    } = body;
+    if (bodyUserId !== undefined && bodyUserId !== user_id) {
+      throw badRequest.userIdChange();
+    }
+
     const userToPatch = await data.users.get(tenantId, user_id);
 
     if (!userToPatch) {

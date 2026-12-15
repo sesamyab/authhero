@@ -161,6 +161,11 @@ export const tenantInsertSchema = z.object({
       // `groups` claim (RFC 9068 §2.2.3.1) with the names of the user's
       // groups and their ancestor groups to user access tokens.
       include_groups_claim: z.boolean().optional(),
+      // AuthHero extension — not part of Auth0, which always refuses. When
+      // enabled, `POST /api/v2/users` answers `400 inexistent_connection` for
+      // a `connection` the tenant has not stored. Default (false/undefined)
+      // accepts it, for user migrations, and marks the tenant log entry.
+      reject_unknown_user_connections: z.boolean().optional(),
       // The former `universal_login_version` flag (which picked /u or /u2)
       // was removed together with /u. Stored rows that still carry it parse:
       // the object strips unknown keys.

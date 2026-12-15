@@ -204,7 +204,7 @@ const PAGE_SIZE = 100;
  * served from the request's client bundle where one exists; further pages are
  * read only when that first page came back full.
  */
-async function listAllTenantConnections(
+export async function listAllTenantConnections(
   connections: Pick<ConnectionsAdapter, "list">,
   tenant_id: string,
 ): Promise<Connection[]> {

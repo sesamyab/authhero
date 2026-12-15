@@ -86,6 +86,27 @@ The flag lets the global `admin:organizations` permission skip the membership ch
 
 See [Organizations](/entities/identity/organizations) for more details on permission inheritance.
 
+### `reject_unknown_user_connections`
+
+AuthHero extension, off by default. By default `POST /api/v2/users` accepts a `connection` the tenant doesn't have, so users can be migrated before their connection is set up. With the flag on it answers `400 inexistent_connection`, as Auth0 does, and creates nothing.
+
+A connection is known when the tenant has one with that name or id. The built-in names `email`, `sms` and `Username-Password-Authentication` are also known when the tenant has a connection of that type under another name, because AuthHero itself stores those names. A tenant with no connection of the type gets the `400`.
+
+Before turning the flag on, check which unknown connections are in use. While the flag is off, the tenant log entry of each user created on one has the description `User created with unknown connection`, and the name in its `connection` field:
+
+```http
+GET /api/v2/logs?q=type:sapi description:"User created with unknown connection"
+```
+
+Add `connection:"<name>"` to see one of them. URL-encode the query. The log marks exactly the requests the flag would refuse. When no new entries appear, turn it on:
+
+```http
+PATCH /api/v2/tenants/settings
+Content-Type: application/json
+
+{ "flags": { "reject_unknown_user_connections": true } }
+```
+
 ## API Reference
 
 - [GET /api/v2/tenants](/api/endpoints#get-tenants)

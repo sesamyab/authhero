@@ -39,9 +39,20 @@ AuthHero verifies the subject token itself:
 ### User mapping
 
 - **`{ "type": "user_id" }`**: `sub` is an existing AuthHero `user_id`. Nothing is created. This is the simplest option when your backend already stores the AuthHero user id, for example the `sub` it received when the user logged in through AuthHero with OIDC.
-- **`{ "type": "connection", "connection": "<name>" }`**: `sub` is your own id for the user. AuthHero looks up, or creates, the user `<connection strategy>|<sub>` in that connection. Profile claims (`email`, `name`, `given_name`, `family_name`, `nickname`, `picture`, `phone_number`) are copied onto new users.
+- **`{ "type": "connection", "connection": "<name>" }`**: `sub` is your own id for the user. AuthHero looks up, or creates, that user in the connection, with the [user id](#user-ids) a login on the connection gives. Profile claims (`email`, `name`, `given_name`, `family_name`, `nickname`, `picture`, `phone_number`) are copied onto new users.
   - `create_if_not_exists` (default `true`): when `false`, unknown users are rejected.
   - `trust_email_verified` (default `false`): copy the token's `email_verified` onto new users. A verified email is what [account linking](./account-linking) keys on, so enabling it lets your token issuer attach new identities to existing accounts with the same address. Only enable it if your backend really verifies emails.
+
+#### User ids
+
+The user id depends on the connection's strategy:
+
+| Strategy                          | User id                                |
+| --------------------------------- | -------------------------------------- |
+| `oidc`, `okta`, `oauth2`, `samlp` | `{strategy}\|{connection name}\|{sub}` |
+| Every other strategy              | `{strategy}\|{sub}`                    |
+
+These are the ids logins give, so a user created by an exchange is the same user when they later log in on the connection with the same `sub`. That includes a connection with a strategy your deployment adds through `env.STRATEGIES`: the handler doesn't have to be registered yet when the exchange creates the user. Users created on an `oidc`, `okta` or `oauth2` connection before the connection was part of the id keep `{strategy}|{sub}`, and the exchange still finds them. See [User ID Formats](../entities/identity/users#user-id-formats).
 
 The connection doesn't need to be enabled on any application; the exchange finds it by name. For a dedicated database connection that only receives exchanged users, set `options.non_interactive`: it is then never used for password login, signup or password reset, and `/authorize?connection=` can't select it, whichever applications enable it (see [Non-interactive database connections](../entities/configuration/connections#non-interactive-database-connections)). The exchange creates users in it whether or not `disable_signup` or `non_interactive` is set, as Auth0 applies `disable_signup` only to public signup. To move exchanged users into another application with [session transfer](./session-transfer), enable the connection on that application. See [Connections](../entities/configuration/connections#several-database-connections-on-one-application).
 
@@ -195,7 +206,7 @@ exports.onExecuteCustomTokenExchange = async (event, api) => {
 The action must call exactly one of:
 
 - `api.authentication.setUserById(user_id)`: an existing user.
-- `api.authentication.setUserByConnection(connection, attributes, options)`: find or create `<connection strategy>|<attributes.user_id>`.
+- `api.authentication.setUserByConnection(connection, attributes, options)`: find or create the user `attributes.user_id` of the connection. The [user id](#user-ids) is built as for `sub` above.
   - `creationBehavior` is `create_if_not_exists` (the default) or `none`.
   - With `updateBehavior: "replace"`, name and picture fields are updated on an existing user. `email`, `email_verified`, `phone_number`, `phone_verified` and `username` are never changed on an existing user.
 

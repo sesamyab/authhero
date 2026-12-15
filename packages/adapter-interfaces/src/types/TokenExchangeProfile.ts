@@ -59,8 +59,9 @@ export type TokenExchangeJwtAlgorithm = z.infer<
 export const tokenExchangeUserMappingSchema = z.discriminatedUnion("type", [
   z.object({
     // The token's `sub` is the user's id within `connection`. The resulting
-    // AuthHero user_id is `<connection strategy>|<sub>`, the same scheme every
-    // other connection uses.
+    // AuthHero user_id is the one a login on the connection gives:
+    // `<strategy>|<connection>|<sub>` for oidc, okta, oauth2 and samlp, and
+    // `<strategy>|<sub>` for every other strategy.
     type: z.literal("connection"),
     connection: z.string().min(1),
     // Create the user on first exchange. When false, an unknown `sub` is

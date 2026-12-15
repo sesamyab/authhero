@@ -14,6 +14,29 @@ describe("tenants list q", () => {
   });
 });
 
+describe("tenant flags", () => {
+  it("round-trips reject_unknown_user_connections on create and update", async () => {
+    const { data } = await getTestServer();
+    await data.tenants.create({
+      id: "acme",
+      friendly_name: "Acme",
+      flags: { reject_unknown_user_connections: true, enable_sso: true },
+    });
+    expect((await data.tenants.get("acme"))?.flags).toEqual({
+      reject_unknown_user_connections: true,
+      enable_sso: true,
+    });
+
+    await data.tenants.update("acme", {
+      flags: { reject_unknown_user_connections: false, enable_sso: true },
+    });
+    expect((await data.tenants.get("acme"))?.flags).toEqual({
+      reject_unknown_user_connections: false,
+      enable_sso: true,
+    });
+  });
+});
+
 describe("tenants update", () => {
   it("clears sender_email with an explicit null", async () => {
     const { data } = await getTestServer();
