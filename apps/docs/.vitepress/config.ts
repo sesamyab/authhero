@@ -325,6 +325,7 @@ gtag('config', 'G-DNZWG3PF2L');`,
           collapsed: false,
           items: [
             { text: "Overview", link: "/features/" },
+            { text: "Feature Comparison", link: "/features/comparison" },
             {
               text: "Authentication Flows",
               link: "/features/authentication-flows",

@@ -7,6 +7,10 @@ description: Compare AuthHero with Auth0. Learn about the key differences includ
 
 AuthHero is designed as a modern, open-source alternative to Auth0 with enhanced features and full control over your authentication infrastructure. This section highlights the key differences and improvements.
 
+For a feature-by-feature list that also covers what AuthHero lacks, and other
+services such as Clerk, WorkOS and Keycloak, see the
+[Feature Comparison](/features/comparison).
+
 ## Overview
 
 | Feature                      | Auth0             | AuthHero                                 |
