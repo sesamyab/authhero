@@ -1,5 +1,23 @@
 # authhero
 
+## 10.1.0
+
+### Minor Changes
+
+- f3106ea: Add the tenant flag `flags.reject_unknown_user_connections`, off by default. With it on, `POST /api/v2/users` answers `400 inexistent_connection` ("The connection does not exist.") for a `connection` the tenant doesn't have, as Auth0 does. A connection can be named by name or id. `email`, `sms` and `Username-Password-Authentication` are accepted when the tenant has a connection of that type, whatever it is called.
+
+  With the flag off such a request still creates the user. Its tenant log entry now has the description `User created with unknown connection` instead of `User created`, and the requested name in `connection`, so `type:sapi description:"User created with unknown connection"` lists the requests the flag would refuse.
+
+### Patch Changes
+
+- f3106ea: A user's id cannot be changed through `PATCH /api/v2/users/{user_id}`. A `user_id` in the body that differs from the id in the path gives a 400. The same value is accepted and ignored, so clients can send the whole record back.
+- 5a90507: A user's provider cannot be changed through `PATCH /api/v2/users/{user_id}`. A `provider` in the body that differs from the stored one gives a 400. The same value is accepted and ignored, so clients can send the whole record back.
+- Updated dependencies [f3106ea]
+  - @authhero/adapter-interfaces@4.44.0
+  - @authhero/proxy@0.11.31
+  - @authhero/saml@0.7.7
+  - @authhero/widget@0.45.6
+
 ## 10.0.1
 
 ### Patch Changes

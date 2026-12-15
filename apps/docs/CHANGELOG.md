@@ -1,5 +1,11 @@
 # @authhero/docs
 
+## 1.60.0
+
+### Minor Changes
+
+- 6573a45: Add a feature comparison page covering AuthHero, Auth0, Clerk, WorkOS, Logto, FusionAuth, Ory, Keycloak, ZITADEL and Better Auth, including what AuthHero doesn't support
+
 ## 1.59.5
 
 ### Patch Changes
