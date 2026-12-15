@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  exchangedUserIdFormat,
   fromProfileCreateValues,
   fromProfileUpdateValues,
   toProfileFormValues,
@@ -8,6 +9,30 @@ import {
 } from "./formMapping";
 
 const JWKS = { keys: [{ kty: "RSA", kid: "k1", n: "abc", e: "AQAB" }] };
+
+describe("exchangedUserIdFormat", () => {
+  it.each(["samlp", "oidc", "okta", "oauth2"])(
+    "includes the connection name for %s",
+    (strategy) => {
+      expect(exchangedUserIdFormat({ name: "acme-login", strategy })).toBe(
+        `${strategy}|acme-login|<sub>`,
+      );
+    },
+  );
+
+  it.each(["waad", "google-oauth2", "acme"])(
+    "leaves the connection name out for %s",
+    (strategy) => {
+      expect(exchangedUserIdFormat({ name: "acme-login", strategy })).toBe(
+        `${strategy}|<sub>`,
+      );
+    },
+  );
+
+  it("shows a placeholder until a connection is chosen", () => {
+    expect(exchangedUserIdFormat()).toBe("<strategy>|<sub>");
+  });
+});
 
 describe("validateSubjectTokenType", () => {
   it("accepts https and urn URIs", () => {

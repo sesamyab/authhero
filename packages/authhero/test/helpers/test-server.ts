@@ -33,6 +33,8 @@ import { MockSmsService } from "./mock-sms-service";
 import { mockStrategy } from "./mock-strategy";
 
 type getEnvParams = {
+  // The database adapter behind the server. Defaults to kysely.
+  adapter?: "kysely" | "drizzle";
   testTenantLanguage?: string;
   emailValidation?: "enabled" | "enforced" | "disabled";
   mockEmail?: boolean;
@@ -126,12 +128,17 @@ async function getMigratedSchemaImage(): Promise<Buffer> {
 export async function getTestServer(
   args: getEnvParams = {},
 ): Promise<TestServer> {
-  const sqlite = new SQLite(await getMigratedSchemaImage());
-  const dialect = new SqliteDialect({ database: sqlite });
-  const db = new Kysely<Database>({ dialect });
-  // Schema is already present from the cached image — no migration call.
-
-  let data: DataAdapters = createAdapters(db);
+  let data: DataAdapters;
+  if (args.adapter === "drizzle") {
+    // Loaded on demand: nearly every spec imports this file and few use drizzle.
+    const drizzle = await import("../../../drizzle/test/helpers/test-server");
+    data = drizzle.getTestServer().data;
+  } else {
+    const sqlite = new SQLite(await getMigratedSchemaImage());
+    const dialect = new SqliteDialect({ database: sqlite });
+    // Schema is already present from the cached image — no migration call.
+    data = createAdapters(new Kysely<Database>({ dialect }));
+  }
 
   if (args.encryption) {
     const key = await loadEncryptionKey(

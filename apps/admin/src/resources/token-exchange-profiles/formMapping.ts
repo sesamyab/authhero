@@ -62,6 +62,20 @@ export type ProfileFormValues = {
   jwks_json?: string | null;
 } & Record<string, unknown>;
 
+// Mirrors CONNECTION_IN_USER_ID in authhero's federated-user-id helper.
+const CONNECTION_IN_USER_ID = ["samlp", "oidc", "okta", "oauth2"];
+
+/** The `user_id` a token's sub becomes in a connection, for the help text. */
+export function exchangedUserIdFormat(connection?: {
+  name?: string;
+  strategy?: string;
+}): string {
+  const strategy = connection?.strategy ?? "<strategy>";
+  return CONNECTION_IN_USER_ID.includes(strategy)
+    ? `${strategy}|${connection?.name ?? "<connection name>"}|<sub>`
+    : `${strategy}|<sub>`;
+}
+
 export function validateSubjectTokenType(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return undefined;
   if (!value.startsWith("https://") && !value.startsWith("urn:")) {

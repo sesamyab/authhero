@@ -209,6 +209,7 @@ from Auth0.
 | Header validation failure                                            | 400    | `Header validation error: …`     | `invalid_headers`       |
 | Action source fails static verification when AI generation is configured | 400 | `Action verification failed: …` | `action_verification_failed` |
 | `PATCH /users/{user_id}` with another `user_id` in the body          | 400    | `The user_id in the body must be the id of the user being updated.` | `invalid_body` |
+| `PATCH /users/{user_id}` with another `provider` in the body         | 400    | `The provider in the body must be the provider of the user being updated.` | `invalid_body` |
 
 The `inexistent_<resource>` codes are: `inexistent_invitation`,
 `inexistent_member`, `inexistent_session`, `inexistent_refresh_token`,
@@ -238,9 +239,9 @@ The `inexistent_<resource>` codes are: `inexistent_invitation`,
   [`reject_unknown_user_connections`](/entities/configuration/tenants#reject_unknown_user_connections)
   to get Auth0's response. The connection can be given by name, as in Auth0, or
   by id.
-- `PATCH /users/{user_id}` accepts and ignores a `user_id` in the body when it
-  is the id in the path, so a whole user record can be sent back. Auth0 rejects
-  the property. A user's id cannot be changed on either.
+- `PATCH /users/{user_id}` accepts and ignores a `user_id` or `provider` in the
+  body when it is the user's own, so a whole user record can be sent back. A
+  user's id and provider cannot be changed.
 
 ## Login flow error codes
 
