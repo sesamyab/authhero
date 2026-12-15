@@ -1,5 +1,11 @@
 # @authhero/widget
 
+## 0.45.7
+
+### Patch Changes
+
+- b29432e: Keep the language picker hidden in browsers without the Popover API (such as Chrome 109 on Windows 7/8.1). It used to show permanently, centred over the login form.
+
 ## 0.45.6
 
 ### Patch Changes
