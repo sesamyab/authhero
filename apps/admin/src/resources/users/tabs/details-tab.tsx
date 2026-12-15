@@ -7,6 +7,7 @@ import {
 } from "ra-core";
 import { Link2, Link2Off, Pencil, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetadataInput } from "@/components/MetadataInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,30 +79,6 @@ function UserHeader() {
       </div>
     </div>
   );
-}
-
-function jsonFormat(value: unknown): string {
-  if (value === undefined || value === null) return "{}";
-  if (typeof value === "string") {
-    try {
-      return JSON.stringify(JSON.parse(value), null, 2);
-    } catch {
-      return value;
-    }
-  }
-  if (typeof value === "object" && Object.keys(value).length === 0) {
-    return "{}";
-  }
-  return JSON.stringify(value, null, 2);
-}
-
-function jsonParse(value: string): unknown {
-  if (!value?.trim()) return {};
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }
 
 interface EditFieldDialogProps {
@@ -775,20 +752,16 @@ export function DetailsTab() {
           <CardTitle>Metadata</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <TextInput
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <MetadataInput
               source="user_metadata"
-              label="User metadata (JSON)"
-              multiline
-              format={(v: unknown) => jsonFormat(v)}
-              parse={(v: string) => jsonParse(v)}
+              label="User metadata"
+              helperText="Data the user can read and edit, such as preferences."
             />
-            <TextInput
+            <MetadataInput
               source="app_metadata"
-              label="App metadata (JSON)"
-              multiline
-              format={(v: unknown) => jsonFormat(v)}
-              parse={(v: string) => jsonParse(v)}
+              label="App metadata"
+              helperText="Data the user can't edit, such as roles or plan."
             />
           </div>
         </CardContent>

@@ -1,5 +1,6 @@
 import { TextInput } from "@/components/admin";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetadataInput } from "@/components/MetadataInput";
 
 export function DetailsTab() {
   return (
@@ -31,6 +32,19 @@ export function DetailsTab() {
               label="Page background color"
             />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Metadata</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <MetadataInput
+            source="metadata"
+            label="Organization metadata"
+            helperText="Custom data stored on the organization."
+          />
         </CardContent>
       </Card>
     </div>

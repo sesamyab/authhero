@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
 import { useInput, useRecordContext } from "ra-core";
-import { useFormContext } from "react-hook-form";
-import { Plus, Trash2 } from "lucide-react";
 import {
   BooleanInput,
   DateField,
@@ -10,9 +7,8 @@ import {
   TextInput,
 } from "@/components/admin";
 import { ClientSecretInput } from "../client-secret-input";
-import { Button } from "@/components/ui/button";
+import { MetadataInput } from "@/components/MetadataInput";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useClientShape } from "../use-client-shape";
 
@@ -55,111 +51,26 @@ const EMAIL_VALIDATION_CHOICES = [
 // client_metadata keys that have dedicated inputs on this tab.
 const KEPT_METADATA_KEYS = ["email_validation", "tos_uri", "policy_uri"];
 
-// Free-form key/value rows of client_metadata. `email_validation` is rendered
-// separately as a SelectInput above, so it's filtered out here. The legacy
-// `disable_sign_ups` key (now stored on the connection) is filtered out so
-// old records don't show it twice during a partial migration, and so is the
-// removed `universal_login_version` (dropped on save, see transformClient).
+// Free-form key/value rows of client_metadata. The keys with their own inputs
+// above are hidden here and kept as they are. So are the legacy
+// `disable_sign_ups` (now stored on the connection) and the removed
+// `universal_login_version`, so they don't show as rows; transformClient drops
+// both on save.
+const HIDDEN_METADATA_KEYS = [
+  ...KEPT_METADATA_KEYS,
+  "disable_sign_ups",
+  "universal_login_version",
+];
+
 export function ClientMetadataInput() {
-  const { field } = useInput({ source: "client_metadata" });
-  const { getValues } = useFormContext();
-  const record = useRecordContext();
-  const value: Record<string, unknown> =
-    field.value && typeof field.value === "object" ? field.value : {};
-
-  const reserved = new Set([
-    ...KEPT_METADATA_KEYS,
-    "disable_sign_ups",
-    "universal_login_version",
-  ]);
-
-  const [rows, setRows] = useState<Array<{ key: string; value: string }>>([]);
-
-  useEffect(() => {
-    const next = Object.entries(value)
-      .filter(([k]) => !reserved.has(k))
-      .map(([k, v]) => ({ key: k, value: v == null ? "" : String(v) }));
-    setRows(next);
-    // value is intentionally not in deps — we only seed the local rows from the
-    // form state once per record load; subsequent edits flow through commit().
-  }, [field.name, record?.id]);
-
-  const commit = (next: Array<{ key: string; value: string }>) => {
-    const out: Record<string, unknown> = {};
-    // Keys edited by their own inputs above are not rows; carry them over so
-    // editing a row doesn't drop them from the saved metadata. Read the live
-    // form value: `value` from this render can predate an edit made in one of
-    // those inputs.
-    const current = getValues("client_metadata");
-    const latest: Record<string, unknown> =
-      current && typeof current === "object" ? current : {};
-    for (const key of KEPT_METADATA_KEYS) {
-      if (key in latest) out[key] = latest[key];
-    }
-    for (const row of next) {
-      const k = row.key.trim();
-      if (k) out[k] = row.value;
-    }
-    field.onChange(out);
-  };
-
-  const handleChange = (
-    i: number,
-    field: "key" | "value",
-    newValue: string,
-  ) => {
-    const next = rows.map((row, idx) =>
-      idx === i ? { ...row, [field]: newValue } : row,
-    );
-    setRows(next);
-    commit(next);
-  };
-
-  const handleAdd = () => {
-    const next = [...rows, { key: "", value: "" }];
-    setRows(next);
-  };
-
-  const handleRemove = (i: number) => {
-    const next = rows.filter((_, idx) => idx !== i);
-    setRows(next);
-    commit(next);
-  };
-
   return (
-    <div className="flex flex-col gap-2">
-      <Label>Application Metadata</Label>
-      {rows.map((row, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <Input
-            value={row.key}
-            placeholder="Key"
-            onChange={(e) => handleChange(i, "key", e.target.value)}
-            className="max-w-xs"
-          />
-          <Input
-            value={row.value}
-            placeholder="Value"
-            onChange={(e) => handleChange(i, "value", e.target.value)}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Remove metadata entry"
-            onClick={() => handleRemove(i)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        </div>
-      ))}
-      <div>
-        <Button type="button" variant="outline" size="sm" onClick={handleAdd}>
-          <Plus className="h-4 w-4 mr-1" />
-          Add metadata
-        </Button>
-      </div>
-    </div>
+    <MetadataInput
+      source="client_metadata"
+      label="Application metadata"
+      helperText="Custom text values available on the application, for example in actions and hooks."
+      hiddenKeys={HIDDEN_METADATA_KEYS}
+      stringValuesOnly
+    />
   );
 }
 

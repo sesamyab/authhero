@@ -50,7 +50,7 @@ describe("ClientMetadataInput", () => {
 
     // The legal URLs have their own inputs, so they aren't metadata rows.
     expect(screen.getAllByPlaceholderText("Key")).toHaveLength(1);
-    fireEvent.click(screen.getByLabelText("Remove metadata entry"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove foo" }));
 
     expect(await submittedMetadata(onSubmit)).toEqual({
       email_validation: "enabled",
@@ -85,8 +85,11 @@ describe("ClientMetadataInput", () => {
     });
 
     expect(screen.getAllByPlaceholderText("Key")).toHaveLength(1);
-    fireEvent.click(screen.getByLabelText("Remove metadata entry"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove foo" }));
 
-    expect(await submittedMetadata(onSubmit)).toEqual({});
+    // Kept in the form value; transformClient drops it on save.
+    expect(await submittedMetadata(onSubmit)).toEqual({
+      universal_login_version: "2",
+    });
   });
 });
