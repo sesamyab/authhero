@@ -312,13 +312,8 @@ export function MetadataInput({
     setMode(next);
   };
 
-  // A stored null (or legacy JSON string) becomes an object without marking
-  // the form dirty, so saving never sends null. Reseed when the record changes.
+  // Reseed when the record changes.
   useEffect(() => {
-    const raw = getValues(source);
-    if (!isPlainObject(raw)) {
-      setValue(source, toMetadataObject(raw), { shouldDirty: false });
-    }
     reseed(mode);
   }, [source, record?.id]);
 
@@ -329,8 +324,14 @@ export function MetadataInput({
     withoutHidden(toMetadataObject(field.value), hiddenKeys),
   );
   useEffect(() => {
+    // A null (or legacy JSON string), stored or set by a reset, becomes an
+    // object without marking the form dirty, so saving never sends null.
+    // Depends on field.value too: a reset from {} to null keeps visibleJson.
+    if (!isPlainObject(field.value)) {
+      setValue(source, toMetadataObject(field.value), { shouldDirty: false });
+    }
     if (visibleJson !== shownRef.current && !errorRef.current) reseed(mode);
-  }, [visibleJson]);
+  }, [visibleJson, field.value]);
 
   const commit = (visibleValue: MetadataObject) => {
     shownRef.current = JSON.stringify(visibleValue);

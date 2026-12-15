@@ -139,6 +139,13 @@ describe("rowsToObject keys", () => {
 });
 
 describe("MetadataInput", () => {
+  it("turns a reset to null into an empty object", async () => {
+    renderEditor({});
+    act(() => form.reset({ metadata: null }));
+    await waitFor(() => expect(value()).toEqual({}));
+    expect(form.formState.isDirty).toBe(false);
+  });
+
   it("follows the form value when it is reset from outside", async () => {
     renderEditor({ plan: "basic", note: "old" });
     act(() => form.reset({ metadata: { plan: "pro", note: "old" } }));
