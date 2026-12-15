@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { testClient } from "hono/testing";
+import { z } from "@hono/zod-openapi";
 import bcryptjs from "bcryptjs";
 import { Strategy } from "@authhero/adapter-interfaces";
 import { getAdminToken } from "../../helpers/token";
@@ -242,5 +243,60 @@ describe("POST /api/v2/connections/:id/try", () => {
     expect(
       usersForSub.users.find((u) => u.user_id === "mock-strategy|foo"),
     ).toBeUndefined();
+  });
+
+  it("uses a callback URL override saved after an earlier try", async () => {
+    const { managementApp, oauthApp, env } = await getTestServer({
+      persistentCache: true,
+    });
+    // As on Cloudflare, whose Cache API can't delete by prefix.
+    if (!env.data.cache) throw new Error("expected a persistent cache");
+    env.data.cache.deleteByPrefix = async () => 0;
+    const headers = {
+      "tenant-id": "tenantId",
+      authorization: `Bearer ${await getAdminToken()}`,
+      "content-type": "application/json",
+    };
+    const options = { client_id: "google-client", domain: "example.com" };
+    const connection = await env.data.connections.create("tenantId", {
+      id: "con_workspace",
+      name: "workspace",
+      strategy: Strategy.GOOGLE_APPS,
+      options: { ...options, client_secret: "google-secret" },
+    });
+
+    const upstreamRedirectUri = async () => {
+      const response = await managementApp.request(
+        `/connections/${connection.id}/try`,
+        { method: "POST", headers, body: "{}" },
+        env,
+      );
+      expect(response.status).toBe(200);
+      const { authorize_url } = z
+        .object({ authorize_url: z.string() })
+        .parse(await response.json());
+      const { pathname, search } = new URL(authorize_url);
+      const authorize = await oauthApp.request(`${pathname}${search}`, {}, env);
+      expect(authorize.status).toBe(302);
+      return new URL(authorize.headers.get("location") ?? "").searchParams.get(
+        "redirect_uri",
+      );
+    };
+
+    expect(await upstreamRedirectUri()).toMatch(/\/login\/callback$/);
+
+    const callback_url = "https://pinned.example.com/callback";
+    const patched = await managementApp.request(
+      `/connections/${connection.id}`,
+      {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ options: { ...options, callback_url } }),
+      },
+      env,
+    );
+    expect(patched.status).toBe(200);
+
+    expect(await upstreamRedirectUri()).toBe(callback_url);
   });
 });

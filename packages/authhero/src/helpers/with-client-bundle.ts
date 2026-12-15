@@ -13,6 +13,7 @@ import {
   Tenant,
   Theme,
 } from "@authhero/adapter-interfaces";
+import { isTryConnectionClientId } from "../constants";
 import { Bindings, Variables } from "../types";
 import {
   ClientBundle,
@@ -61,6 +62,10 @@ export function withClientBundle(
     const tenantId = ctx.var.tenant_id;
     const clientId = ctx.var.client_id;
     if (!tenantId || !clientId) return null;
+    // "Try connection" must test the connection as it is saved now. A saved
+    // connection can't evict the bundle on Cloudflare (no prefix deletes), so
+    // the bundle could serve the previous settings until its TTL runs out.
+    if (isTryConnectionClientId(clientId)) return null;
 
     // If the request's (tenant_id, client_id) has changed since we last
     // computed the bundle (unusual but possible across redirects within a
