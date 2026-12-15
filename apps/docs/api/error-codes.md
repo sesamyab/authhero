@@ -208,6 +208,7 @@ from Auth0.
 | Any other conflict, e.g. deleting an action still bound to a trigger | 409    | Describes the conflict           | `conflict`              |
 | Header validation failure                                            | 400    | `Header validation error: …`     | `invalid_headers`       |
 | Action source fails static verification when AI generation is configured | 400 | `Action verification failed: …` | `action_verification_failed` |
+| `PATCH /users/{user_id}` with another `user_id` in the body          | 400    | `The user_id in the body must be the id of the user being updated.` | `invalid_body` |
 
 The `inexistent_<resource>` codes are: `inexistent_invitation`,
 `inexistent_member`, `inexistent_session`, `inexistent_refresh_token`,
@@ -233,6 +234,13 @@ The `inexistent_<resource>` codes are: `inexistent_invitation`,
   migrations. For non-database users it uses the supplied `provider`, or the
   connection value when no provider is supplied. Auth0 rejects an unknown
   connection with `400 inexistent_connection` and `The connection does not exist.`.
+  Set the tenant flag
+  [`reject_unknown_user_connections`](/entities/configuration/tenants#reject_unknown_user_connections)
+  to get Auth0's response. The connection can be given by name, as in Auth0, or
+  by id.
+- `PATCH /users/{user_id}` accepts and ignores a `user_id` in the body when it
+  is the id in the path, so a whole user record can be sent back. Auth0 rejects
+  the property. A user's id cannot be changed on either.
 
 ## Login flow error codes
 

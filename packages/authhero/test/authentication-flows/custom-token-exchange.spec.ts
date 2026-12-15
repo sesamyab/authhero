@@ -6,6 +6,8 @@ import {
 } from "@authhero/adapter-interfaces";
 import { signJWT, parseJWT } from "../../src/utils/jwt";
 import { LocalCodeExecutor } from "../../src/hooks/code-executor/local";
+import { getAdminToken } from "../helpers/token";
+import { mockStrategy } from "../helpers/mock-strategy";
 import { getTestServer } from "../helpers/test-server";
 
 const TENANT_ID = "tenantId";
@@ -1626,4 +1628,129 @@ describe("custom token exchange into a connection without public signup", () => 
     });
     expect(await env.data.users.get(TENANT_ID, "auth0|acme-92")).toBeNull();
   });
+});
+
+// A deployment can add its own strategies through `env.STRATEGIES`. Users may
+// be created on such a connection before the handler exists, so the ids the
+// exchange gives must be the ones a later login on the connection gives.
+describe("custom token exchange on a custom connection type", () => {
+  const CUSTOM_STRATEGY = "acme";
+  const CUSTOM_CONNECTION = "acme-login";
+  const SUB = "member-42";
+  const USER_ID = `${CUSTOM_STRATEGY}|${SUB}`;
+
+  async function seedCustomConnection(server: {
+    env: Env;
+    managementApp: Awaited<ReturnType<typeof getTestServer>>["managementApp"];
+  }) {
+    const response = await server.managementApp.request(
+      "/connections",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${await getAdminToken()}`,
+          "tenant-id": TENANT_ID,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: CUSTOM_CONNECTION,
+          strategy: CUSTOM_STRATEGY,
+          options: {},
+        }),
+      },
+      server.env,
+    );
+    expect(response.status).toBe(201);
+  }
+
+  /** Signs in on the custom connection through /authorize and the callback. */
+  async function login(oauthApp: OauthApp, env: Env, code: string) {
+    const authorize = await oauthApp.request(
+      `/authorize?${new URLSearchParams({
+        client_id: "clientId",
+        redirect_uri: "https://example.com/callback",
+        response_type: "token id_token",
+        scope: "openid",
+        state: "state",
+        nonce: "nonce",
+        connection: CUSTOM_CONNECTION,
+      })}`,
+      { headers: { "tenant-id": TENANT_ID } },
+      env,
+    );
+    // The mock handler's identity provider, so the custom handler ran.
+    expect(authorize.headers.get("location")).toBe(
+      "https://example.com/authorize",
+    );
+
+    const callback = await oauthApp.request(
+      `/login/callback?${new URLSearchParams({ state: "code", code })}`,
+      { headers: { "tenant-id": TENANT_ID } },
+      env,
+    );
+    const resume = callback.headers.get("location") ?? "";
+    expect(resume).toMatch(/^\/authorize\/resume/);
+    const response = await oauthApp.request(
+      resume,
+      { headers: { "tenant-id": TENANT_ID } },
+      env,
+    );
+    const redirect = new URL(response.headers.get("location") ?? "");
+    return new URLSearchParams(redirect.hash.slice(1)).get("access_token");
+  }
+
+  async function customUserIds(env: Env): Promise<string[]> {
+    const { users } = await env.data.users.list(TENANT_ID, { per_page: 100 });
+    return users
+      .filter((user) => user.user_id !== "email|userId")
+      .map((user) => user.user_id);
+  }
+
+  it.each([
+    ["the same email", "member@acme.test"],
+    ["another email", "changed@acme.test"],
+    ["no email", ""],
+  ])(
+    "gives the user a login with the same sub and %s finds",
+    async (_label, loginEmail) => {
+      const server = await getTestServer();
+      const { oauthApp, env } = server;
+      const keypair = await generateKeypair();
+      await seedClient(env);
+      await seedCustomConnection(server);
+      await seedJwtProfile(env, keypair, {
+        user_mapping: {
+          type: "connection",
+          connection: CUSTOM_CONNECTION,
+          create_if_not_exists: true,
+          trust_email_verified: false,
+        },
+      });
+
+      expect(env.STRATEGIES).not.toHaveProperty(CUSTOM_STRATEGY);
+      const { status, body } = await exchange(oauthApp, env, {
+        subject_token: await signSubjectToken(keypair, {
+          sub: SUB,
+          email: "member@acme.test",
+        }),
+      });
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(USER_ID);
+      expect(await customUserIds(env)).toEqual([USER_ID]);
+
+      env.STRATEGIES = { ...env.STRATEGIES, [CUSTOM_STRATEGY]: mockStrategy };
+      const accessToken = await login(
+        oauthApp,
+        env,
+        `unverified:${SUB}:${loginEmail}`,
+      );
+
+      expect(parseJWT(accessToken!)?.payload.sub).toBe(USER_ID);
+      expect(await customUserIds(env)).toEqual([USER_ID]);
+      expect(await env.data.users.get(TENANT_ID, USER_ID)).toMatchObject({
+        provider: CUSTOM_STRATEGY,
+        connection: CUSTOM_CONNECTION,
+      });
+    },
+  );
 });

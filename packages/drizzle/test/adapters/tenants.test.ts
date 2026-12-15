@@ -117,6 +117,26 @@ describe("tenants adapter", () => {
     expect(fetched!.enabled_locales).toEqual(["en", "sv"]);
   });
 
+  it("round-trips reject_unknown_user_connections on create and update", async () => {
+    await data.tenants.create({
+      id: "t1",
+      name: "Flags",
+      flags: { reject_unknown_user_connections: true, enable_sso: true },
+    });
+    expect((await data.tenants.get("t1"))!.flags).toEqual({
+      reject_unknown_user_connections: true,
+      enable_sso: true,
+    });
+
+    await data.tenants.update("t1", {
+      flags: { reject_unknown_user_connections: false, enable_sso: true },
+    });
+    expect((await data.tenants.get("t1"))!.flags).toEqual({
+      reject_unknown_user_connections: false,
+      enable_sso: true,
+    });
+  });
+
   it("should handle transactions", async () => {
     await data.tenants.create({ id: "t1", name: "Transaction Test" });
 
