@@ -202,21 +202,50 @@ describe("connections: secrets and the fields that decide where they are sent", 
       options: {
         client_id: "client",
         client_secret: "s",
-        callback_url: "https://auth.example.com/callback",
+        token_endpoint: "https://idp.example.com/token",
       },
     });
 
     const response = await request("PATCH", `/${connection.id}`, {
       options: {
         client_id: "client",
-        callback_url: "https://attacker.example/callback",
+        token_endpoint: "https://other.example.com/token",
       },
     });
     expect(response.status).toBe(400);
     expect(((await response.json()) as ErrorBody).message).toBe(
-      "options.client_secret must be provided when options.callback_url changes",
+      "options.client_secret must be provided when options.token_endpoint changes",
     );
   });
+
+  it.each(["google-apps", "oidc", "custom-provider"])(
+    "keeps the stored secret when the callback or icon URL of a %s connection changes",
+    async (strategy) => {
+      const { request, create, stored } = await setup();
+      const options = { client_id: "client", domain: "example.com" };
+      const connection = await create({
+        name: "callback-conn",
+        strategy,
+        options: { ...options, client_secret: "stored-secret" },
+      });
+
+      for (const host of ["first", "second"]) {
+        const callback_url = `https://${host}.example.com/login/callback`;
+        const response = await request("PATCH", `/${connection.id}`, {
+          options: {
+            ...options,
+            callback_url,
+            icon_url: `https://${host}.example.com/icon.png`,
+          },
+        });
+        expect(response.status).toBe(200);
+        expect(await stored(connection.id)).toMatchObject({
+          callback_url,
+          client_secret: "stored-secret",
+        });
+      }
+    },
+  );
 
   it("requires the upstream migration secret again when its token endpoint changes", async () => {
     const { request, create, stored } = await setup();
