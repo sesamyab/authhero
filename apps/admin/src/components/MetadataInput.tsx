@@ -98,11 +98,13 @@ export function rowsToObject(
   const hidden = new Set(options.hiddenKeys ?? []);
   const rowErrors: Record<number, string> = {};
   const seen = new Map<string, number>();
-  const out: MetadataObject = {};
+  // Entries, not assignments: `out["__proto__"] = x` would set the prototype.
+  const out: Array<[string, unknown]> = [];
 
   for (const row of rows) {
-    const key = row.key.trim();
-    if (!key) {
+    // Keys are kept exactly as typed or stored, never trimmed.
+    const key = row.key;
+    if (!key.trim()) {
       const blank =
         row.kind === "string"
           ? row.value === ""
@@ -129,15 +131,15 @@ export function rowsToObject(
         rowErrors[row.id] = "Enter a number";
         continue;
       }
-      out[key] = n;
+      out.push([key, n]);
     } else {
-      out[key] = row.value;
+      out.push([key, row.value]);
     }
   }
 
   return Object.keys(rowErrors).length
     ? { rowErrors }
-    : { value: out, rowErrors };
+    : { value: Object.fromEntries(out), rowErrors };
 }
 
 export function formatJson(value: MetadataObject): string {
@@ -159,6 +161,10 @@ export function parseJsonObject(
   if (!isPlainObject(parsed)) {
     return { error: 'Metadata must be a JSON object, like {"key": "value"}' };
   }
+  const duplicate = findDuplicateKey(text);
+  if (duplicate !== undefined) {
+    return { error: `The key "${duplicate}" is used more than once` };
+  }
   const hidden = (options.hiddenKeys ?? []).filter((k) => k in parsed);
   if (hidden.length) {
     return {
@@ -175,17 +181,55 @@ export function parseJsonObject(
   return { value: parsed };
 }
 
+/**
+ * The first key that appears twice in one object of valid JSON text, at any
+ * depth. JSON.parse keeps only the last one, so this reads the text itself.
+ */
+export function findDuplicateKey(text: string): string | undefined {
+  // One entry per open container: the keys seen so far, or null for an array.
+  const stack: Array<Set<string> | null> = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") {
+      stack.push(new Set());
+      expectKey = true;
+    } else if (c === "[") {
+      stack.push(null);
+      expectKey = false;
+    } else if (c === "}" || c === "]") {
+      stack.pop();
+      expectKey = false;
+    } else if (c === ",") {
+      expectKey = stack[stack.length - 1] != null;
+    } else if (c === '"') {
+      let end = i + 1;
+      while (text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      if (expectKey) {
+        const key = JSON.parse(text.slice(i, end + 1)) as string;
+        const keys = stack[stack.length - 1]!;
+        if (keys.has(key)) return key;
+        keys.add(key);
+        expectKey = false;
+      }
+      i = end;
+    }
+  }
+  return undefined;
+}
+
 /** The visible value merged back with the hidden keys of the current one. */
 export function mergeHidden(
   visible: MetadataObject,
   current: MetadataObject,
   hiddenKeys: readonly string[] = [],
 ): MetadataObject {
-  const out: MetadataObject = {};
-  for (const key of hiddenKeys) {
-    if (key in current) out[key] = current[key];
-  }
-  return { ...out, ...visible };
+  return Object.fromEntries([
+    ...hiddenKeys
+      .filter((key) => Object.hasOwn(current, key))
+      .map((key): [string, unknown] => [key, current[key]]),
+    ...Object.entries(visible),
+  ]);
 }
 
 function withoutHidden(
@@ -254,7 +298,12 @@ export function MetadataInput({
     void trigger(source);
   };
 
+  // The visible value the editor last loaded or committed, as JSON. When the
+  // form value differs, it changed from outside (a refetch or a reset).
+  const shownRef = useRef<string>("");
+
   const reseed = (next: Mode) => {
+    shownRef.current = JSON.stringify(visible());
     setRows(toRows(current(), options));
     setRowErrors({});
     setJsonText(formatJson(visible()));
@@ -273,7 +322,18 @@ export function MetadataInput({
     reseed(mode);
   }, [source, record?.id]);
 
+  // Follow the form value when it changes from outside, so rows built from an
+  // older value are never committed over it. Input with an error is a draft
+  // the user is still fixing: keep it rather than discard it silently.
+  const visibleJson = JSON.stringify(
+    withoutHidden(toMetadataObject(field.value), hiddenKeys),
+  );
+  useEffect(() => {
+    if (visibleJson !== shownRef.current && !errorRef.current) reseed(mode);
+  }, [visibleJson]);
+
   const commit = (visibleValue: MetadataObject) => {
+    shownRef.current = JSON.stringify(visibleValue);
     field.onChange(mergeHidden(visibleValue, current(), hiddenKeys));
   };
 

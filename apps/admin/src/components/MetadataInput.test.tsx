@@ -11,6 +11,7 @@ import { FormProvider, useForm, type UseFormReturn } from "react-hook-form";
 import { RecordContextProvider } from "ra-core";
 import type { ReactNode } from "react";
 import {
+  findDuplicateKey,
   MetadataInput,
   newRow,
   parseJsonObject,
@@ -114,7 +115,42 @@ describe("metadata helpers", () => {
   });
 });
 
+describe("findDuplicateKey", () => {
+  it("finds keys JSON.parse would silently drop, at any depth", () => {
+    expect(findDuplicateKey('{"plan":"basic","plan":"pro"}')).toBe("plan");
+    expect(findDuplicateKey('{"a":{"b":1,"b":2}}')).toBe("b");
+    expect(findDuplicateKey('{"a":{"b":1},"c":{"b":2}}')).toBeUndefined();
+    expect(findDuplicateKey('{"a":["a","a"],"b":"a"}')).toBeUndefined();
+    expect(findDuplicateKey('{"q\\"":1,"q\\"":2}')).toBe('q"');
+    expect(parseJsonObject('{"plan":"basic","plan":"pro"}').error).toMatch(
+      /used more than once/,
+    );
+  });
+});
+
+describe("rowsToObject keys", () => {
+  it("keeps keys exactly as stored, including __proto__ and spaces", () => {
+    const stored = JSON.parse('{"__proto__":{"x":1}," plan ":"pro"}');
+    const result = rowsToObject(toRows(stored)).value!;
+    expect(Object.keys(result)).toEqual(["__proto__", " plan "]);
+    expect(JSON.stringify(result)).toBe(JSON.stringify(stored));
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
+});
+
 describe("MetadataInput", () => {
+  it("follows the form value when it is reset from outside", async () => {
+    renderEditor({ plan: "basic", note: "old" });
+    act(() => form.reset({ metadata: { plan: "pro", note: "old" } }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Value 1")).toHaveProperty("value", "pro"),
+    );
+    fireEvent.change(screen.getByLabelText("Value 2"), {
+      target: { value: "new" },
+    });
+    expect(value()).toEqual({ plan: "pro", note: "new" });
+  });
+
   it("edits a string value and keeps nested values", () => {
     renderEditor(nested);
     expect(screen.getAllByText(/Edit it on the JSON tab/)).toHaveLength(3);
