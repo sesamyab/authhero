@@ -838,6 +838,10 @@ const patchByUser_id = defineRoute({
                   description:
                     "Ignored when it is the id in the path, so a whole user record can be sent back. A user's id cannot be changed: any other value gives a 400.",
                 }),
+                provider: z.string().openapi({
+                  description:
+                    "Ignored when it is the user's provider, or that of the identity picked with `connection`. A user's provider cannot be changed: any other value gives a 400.",
+                }),
                 // PATCH is pass-through: a field the caller omits must stay
                 // untouched. `userInsertSchema` gives these create-time
                 // defaults (`email_verified: false`, metadata `{}`), and
@@ -876,13 +880,15 @@ const patchByUser_id = defineRoute({
     const tenantId = requireTenantId(ctx);
 
     // verify_email is not persisted, connection is used to target a specific
-    // identity. user_id is not an updatable field, so it is never passed on to
-    // the adapter; clients that send the whole record back include it.
+    // identity. user_id and provider are not updatable fields, so they are
+    // never passed on to the adapter; clients that send the whole record back
+    // include them.
     const {
       verify_email,
       password,
       connection,
       user_id: bodyUserId,
+      provider: bodyProvider,
       ...userFields
     } = body;
     if (bodyUserId !== undefined && bodyUserId !== user_id) {
@@ -995,6 +1001,16 @@ const patchByUser_id = defineRoute({
         targetUserId = linkedUserWithConnection.user_id;
         targetUser = linkedUserWithConnection;
       }
+    }
+
+    // A whole record sent back carries the primary's provider, also when
+    // `connection` picks another identity, so either one counts as unchanged.
+    if (
+      bodyProvider !== undefined &&
+      bodyProvider !== targetUser.provider &&
+      bodyProvider !== userToPatch.provider
+    ) {
+      throw badRequest.providerChange();
     }
 
     // Same Auth0-parity username rules as create, applied against the identity

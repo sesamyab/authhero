@@ -25,6 +25,7 @@ import { Strategy, isDatabaseConnectionStrategy } from "@/utils/Strategy";
 import {
   DEFAULT_MAX_LIFETIME_SECONDS,
   TOKEN_EXCHANGE_ALGORITHMS,
+  exchangedUserIdFormat,
   validateJwksJson,
   validateSubjectTokenType,
   type ProfileFormValues,
@@ -123,7 +124,8 @@ function ConnectionSelect() {
   const selectedName: unknown = useWatch({
     name: "jwt_verification.user_mapping.connection",
   });
-  const strategy = (data ?? []).find((c) => c.name === selectedName)?.strategy;
+  const selected = (data ?? []).find((c) => c.name === selectedName);
+  const strategy = selected?.strategy;
   const isPasswordless =
     strategy === Strategy.EMAIL || strategy === Strategy.SMS;
   // The connections list carries no enabled clients, so the tenant's
@@ -141,7 +143,7 @@ function ConnectionSelect() {
         isPending={isPending}
         translateChoice={false}
         validate={required()}
-        helperText={`The token's sub becomes the user's id in this connection: the user_id is ${strategy ?? "<strategy>"}|<sub>.`}
+        helperText={`The token's sub becomes the user's id in this connection: the user_id is ${exchangedUserIdFormat(selected)}.`}
       />
       {(isPasswordless || isLoginDatabase) && (
         <Alert>

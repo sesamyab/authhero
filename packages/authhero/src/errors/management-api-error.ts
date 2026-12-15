@@ -256,6 +256,13 @@ export const badRequest = {
       "The user_id in the body must be the id of the user being updated.",
       "invalid_body",
     ),
+  /** As `userIdChange`: Auth0 refuses any `provider`, AuthHero a different one. */
+  providerChange: () =>
+    managementError(
+      400,
+      "The provider in the body must be the provider of the user being updated.",
+      "invalid_body",
+    ),
 };
 
 export const authErrors = {
