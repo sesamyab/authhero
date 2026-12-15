@@ -30,14 +30,21 @@ function Harness({
   children: ReactNode;
 }) {
   form = useForm<Record<string, unknown>>({ defaultValues: record });
+  // Reading isDirty during render subscribes to it, as a Save button would;
+  // without a subscriber react-hook-form doesn't recompute it.
+  const { isDirty } = form.formState;
   return (
     <RecordContextProvider value={{ id: "r1", ...record }}>
-      <FormProvider {...form}>{children}</FormProvider>
+      <FormProvider {...form}>
+        {children}
+        <output data-testid="dirty">{String(isDirty)}</output>
+      </FormProvider>
     </RecordContextProvider>
   );
 }
 
 const value = () => form.getValues("metadata");
+const dirty = () => screen.getByTestId("dirty").textContent;
 
 function renderEditor(
   metadata: unknown,
@@ -149,14 +156,38 @@ describe("MetadataInput", () => {
     await screen.findByLabelText("Key 1");
     // Nothing was committed: same content, same key order, not dirty.
     expect(JSON.stringify(value())).toBe(JSON.stringify(stored));
-    expect(form.formState.isDirty).toBe(false);
+    expect(dirty()).toBe("false");
+  });
+
+  it("is dirty after an edit and pristine again once it is undone", async () => {
+    renderEditor({ a: "1" });
+    fireEvent.change(screen.getByLabelText("Value 1"), {
+      target: { value: "2" },
+    });
+    await waitFor(() => expect(dirty()).toBe("true"));
+    fireEvent.change(screen.getByLabelText("Value 1"), {
+      target: { value: "1" },
+    });
+    await waitFor(() => expect(dirty()).toBe("false"));
+  });
+
+  it("is pristine again after adding and removing a row on a null value", async () => {
+    renderEditor(null);
+    await waitFor(() => expect(value()).toEqual({}));
+    fireEvent.click(screen.getByRole("button", { name: "Add row" }));
+    fireEvent.change(screen.getByLabelText("Key 1"), {
+      target: { value: "a" },
+    });
+    await waitFor(() => expect(dirty()).toBe("true"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove a" }));
+    await waitFor(() => expect(dirty()).toBe("false"));
   });
 
   it("turns a reset to null into an empty object", async () => {
     renderEditor({});
     act(() => form.reset({ metadata: null }));
     await waitFor(() => expect(value()).toEqual({}));
-    expect(form.formState.isDirty).toBe(false);
+    expect(dirty()).toBe("false");
   });
 
   it("follows the form value when it is reset from outside", async () => {
@@ -201,7 +232,7 @@ describe("MetadataInput", () => {
   it("stores null as an empty object", async () => {
     renderEditor(null);
     await waitFor(() => expect(value()).toEqual({}));
-    expect(form.formState.isDirty).toBe(false);
+    expect(dirty()).toBe("false");
   });
 
   it("shows a duplicate key and leaves the value alone", async () => {

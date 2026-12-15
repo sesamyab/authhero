@@ -273,7 +273,7 @@ export function MetadataInput({
     source,
     validate: () => errorRef.current,
   });
-  const { getValues, setValue, trigger } = useFormContext();
+  const { getValues, resetField, trigger } = useFormContext();
   const record = useRecordContext();
   const id = useId();
 
@@ -328,7 +328,10 @@ export function MetadataInput({
     // object without marking the form dirty, so saving never sends null.
     // Depends on field.value too: a reset from {} to null keeps visibleJson.
     if (!isPlainObject(field.value)) {
-      setValue(source, toMetadataObject(field.value), { shouldDirty: false });
+      // resetField moves the baseline too, so adding and then removing a
+      // row returns the form to pristine. The value is not an object yet, so
+      // there is no edit here to lose.
+      resetField(source, { defaultValue: toMetadataObject(field.value) });
     }
     if (visibleJson !== shownRef.current && !errorRef.current) reseed(mode);
   }, [visibleJson, field.value]);
