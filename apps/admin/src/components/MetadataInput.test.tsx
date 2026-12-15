@@ -139,6 +139,19 @@ describe("rowsToObject keys", () => {
 });
 
 describe("MetadataInput", () => {
+  it("leaves an untouched value exactly as loaded", async () => {
+    const stored = { ...nested, " spaced ": "x", n: 1.5, empty: "" };
+    renderEditor(stored);
+    await openJsonTab();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Table" }), {
+      button: 0,
+    });
+    await screen.findByLabelText("Key 1");
+    // Nothing was committed: same content, same key order, not dirty.
+    expect(JSON.stringify(value())).toBe(JSON.stringify(stored));
+    expect(form.formState.isDirty).toBe(false);
+  });
+
   it("turns a reset to null into an empty object", async () => {
     renderEditor({});
     act(() => form.reset({ metadata: null }));
