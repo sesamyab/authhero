@@ -137,6 +137,7 @@ describe("mergeConfig", () => {
           domain: "parent.example",
           domain_aliases: ["alias.example"],
           enforced_domains: ["parent.example"],
+          hrd_skip_plus_addresses: true,
           api_enable_users: true,
           admin_access_token: "cp-access",
           admin_refresh_token: "cp-refresh",
@@ -165,6 +166,7 @@ describe("mergeConfig", () => {
           expect(options.domain).toBe("acme.example");
           expect(options.domain_aliases).toBeUndefined();
           expect(options.enforced_domains).toBeUndefined();
+          expect(options.hrd_skip_plus_addresses).toBeUndefined();
         }
       }
     },

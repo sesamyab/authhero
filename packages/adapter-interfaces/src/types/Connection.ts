@@ -48,6 +48,10 @@ export const connectionOptionsSchema = z.object({
   icon_url: z.string().optional(),
   // Email domains that route to this connection via Home Realm Discovery
   domain_aliases: z.array(z.string()).optional(),
+  // AuthHero extension: emails with a plus in the local part
+  // (`user+tag@example.com`) are not routed to this connection by Home Realm
+  // Discovery. Ignored for domains with an enforced Google Workspace sign-in.
+  hrd_skip_plus_addresses: z.boolean().optional(),
   // Per-connection redirect_uri sent to the upstream IdP. When unset, the
   // strategy falls back to the legacy `${authUrl}callback`. Lets operators
   // migrate connections to a new callback path (e.g. `/login/callback`)

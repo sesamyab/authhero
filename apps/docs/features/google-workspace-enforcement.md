@@ -77,7 +77,7 @@ The user is refused, and not sent on, when the connection isn't enabled on the a
 
 `hd` and `login_hint` in the request to Google only make it easier to pick the right account; a user can change them. What counts is the ID token that comes back to the **Workspace connection**: its `hd` must be one of that connection's domains.
 
-[Home Realm Discovery](./home-realm-discovery.md) works as before: whoever types an address in the connection's domains goes straight to it.
+[Home Realm Discovery](./home-realm-discovery.md) works as before: whoever types an address in the connection's domains goes straight to it. That includes plus-addresses such as `anna+test@acme.example`: the option that lets them [skip Home Realm Discovery](./home-realm-discovery.md#plus-addresses) is ignored for enforced domains.
 
 A refused user sees _"Your organization requires you to sign in with your Google Workspace account."_ API clients get `access_denied`, or `invalid_grant` from a grant that exchanges a token. The tenant's log has the reason, starting with `Google Workspace sign-in required:`.
 

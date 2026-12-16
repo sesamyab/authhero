@@ -438,6 +438,92 @@ describe("Google Workspace enforcement", () => {
     });
   });
 
+  describe("plus-addresses that skip home realm discovery", () => {
+    const PLUS = "anna+test@acme.example";
+
+    async function enterEmail(server: TestServer, email: string) {
+      const started = await authorize(server);
+      const state =
+        new URL(
+          started.headers.get("location") ?? "",
+          "http://localhost:3000",
+        ).searchParams.get("state") ?? "";
+      const response = await u2Screen(
+        server.u2App,
+        server.env,
+        "login/identifier",
+      ).$post({ query: { state }, form: { username: email } });
+      const location = response.headers.get("location");
+      return { state, url: location ? new URL(location) : undefined };
+    }
+
+    /** Another connection, with the exception, takes the domain as well. */
+    const claimDomain = (server: TestServer) =>
+      server.env.data.connections.update(TENANT, "mock-strategy", {
+        options: {
+          client_id: "mockClientId",
+          client_secret: "mockClientSecret",
+          domain_aliases: ["acme.example"],
+          hrd_skip_plus_addresses: true,
+        },
+      });
+
+    it("go to Google Workspace all the same when the domain is enforced", async () => {
+      const server = await setup(
+        { hrd_skip_plus_addresses: true, enforced_domains: ["acme.example"] },
+        { mockEmail: true },
+      );
+      const { url } = await enterEmail(server, PLUS);
+      expect(url?.searchParams.get("client_id")).toBe("workspace-client");
+      expect(url?.searchParams.get("login_hint")).toBe(PLUS);
+      expect(await server.getSentEmails()).toEqual([]);
+
+      // The exception works again once the domain isn't enforced.
+      await server.env.data.connections.update(TENANT, `con_${WORKSPACE}`, {
+        options: workspaceConnection({ hrd_skip_plus_addresses: true }).options,
+      });
+      expect((await enterEmail(server, PLUS)).url).toBeUndefined();
+      expect(await server.getSentEmails()).toHaveLength(1);
+    });
+
+    it("keep their route, and are refused, when only another connection claims the enforced domain", async () => {
+      const server = await setup();
+      await claimDomain(server);
+      // The application doesn't have the Workspace connection.
+      await server.env.data.clientConnections.updateByClient(
+        TENANT,
+        "clientId",
+        ["email", "mock-strategy"],
+      );
+      const { url } = await enterEmail(server, PLUS);
+      expect(url?.searchParams.get("login_hint")).toBe(PLUS);
+      await expectDenied(
+        server,
+        await callback(server, "code", `asserts-verified:7:${PLUS}`),
+      );
+    });
+
+    it("are refused with an emailed code when no connection could be picked", async () => {
+      const server = await setup(
+        { hrd_skip_plus_addresses: true, enforced_domains: ["acme.example"] },
+        { mockEmail: true },
+      );
+      await claimDomain(server);
+      const { state, url } = await enterEmail(server, PLUS);
+      expect(url).toBeUndefined();
+      const otp = (await server.getSentEmails()).at(-1)?.data.code ?? "";
+      expect(otp).not.toBe("");
+      const response = await u2Screen(
+        server.u2App,
+        server.env,
+        "login/email-otp-challenge",
+      ).$post({ query: { state }, form: { code: otp } });
+      expect(await response.text()).toContain(REQUIRED);
+      expect(response.headers.get("location")).toBeNull();
+      await expectDenied(server, { response });
+    });
+  });
+
   describe("other ways in", () => {
     it("refuses another identity provider, even one that verifies the email", async () => {
       const server = await setup();

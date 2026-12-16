@@ -117,6 +117,16 @@ function claimString(claims: unknown, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** Whether accounts with this email have to sign in through Google Workspace. */
+export async function isWorkspaceEnforcedEmail(
+  ctx: Ctx,
+  tenantId: string,
+  email: string,
+): Promise<boolean> {
+  const policy = await getWorkspacePolicy(ctx, tenantId);
+  return !!policy && protectedDomains(policy, [emailDomain(email)]).length > 0;
+}
+
 /** Which of these domains are enforced. */
 function protectedDomains(
   policy: WorkspacePolicy,

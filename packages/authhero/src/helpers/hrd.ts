@@ -19,6 +19,23 @@ export function getHrdDomains(
     .filter((domain): domain is string => !!domain);
 }
 
+/**
+ * Whether the connection leaves this email to the normal login steps
+ * (`options.hrd_skip_plus_addresses`). Asked about the connection that
+ * {@link findHrdConnection} found, so the exception can only take a route away:
+ * a domain of several connections stays ambiguous. The caller has to rule out
+ * domains with an enforced sign-in first.
+ */
+export function skipsHrdForPlusAddress(
+  connection: Pick<Connection, "options">,
+  email: string,
+): boolean {
+  return (
+    connection.options?.hrd_skip_plus_addresses === true &&
+    email.slice(0, Math.max(email.lastIndexOf("@"), 0)).includes("+")
+  );
+}
+
 export function findHrdConnection(
   email: string,
   connections: readonly Connection[],

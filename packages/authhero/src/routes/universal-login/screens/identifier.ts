@@ -28,7 +28,11 @@ import {
   resolveClientDatabaseConnection,
   resolveClientDatabaseConnectionName,
 } from "../../../helpers/database-connection-scope";
-import { findHrdConnection } from "../../../helpers/hrd";
+import {
+  findHrdConnection,
+  skipsHrdForPlusAddress,
+} from "../../../helpers/hrd";
+import { isWorkspaceEnforcedEmail } from "../../../helpers/workspace-enforcement";
 import { connectionAuth } from "../../../authentication-flows/connection";
 import { getLoginStrategy } from "../common";
 import { sendLoginOtp } from "./login-otp";
@@ -532,7 +536,13 @@ export const identifierScreenDefinition: ScreenDefinition = {
           client.connections,
           ctx.env.STRATEGIES,
         );
-        if (hrdConnection) {
+        // The connection can leave plus-addresses to the steps below, but not
+        // those of a domain that has to sign in through Google Workspace.
+        const skipHrd =
+          !!hrdConnection &&
+          skipsHrdForPlusAddress(hrdConnection, normalized) &&
+          !(await isWorkspaceEnforcedEmail(ctx, client.tenant.id, normalized));
+        if (hrdConnection && !skipHrd) {
           const loginSession = await ctx.env.data.loginSessions.get(
             client.tenant.id,
             state,
