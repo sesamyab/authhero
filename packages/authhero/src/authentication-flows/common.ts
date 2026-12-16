@@ -8,6 +8,7 @@ import {
   AuthParams,
   LoginSession,
   LoginSessionAuthStrategy,
+  Strategy,
   LoginSessionState,
   LogType,
   LogTypes,
@@ -103,6 +104,11 @@ import {
 } from "../helpers/connection";
 import { resolveRefreshTokenExpiry } from "../helpers/refresh-token-lifetime";
 import { resolveRequestedOrganization } from "../helpers/requested-organization";
+import {
+  enforceWorkspacePolicy,
+  workspaceSessionAuthentication,
+  WorkspaceSignIn,
+} from "../helpers/workspace-enforcement";
 
 /**
  * Minimal client properties actually used by createAuthTokens.
@@ -128,6 +134,11 @@ export interface CreateAuthTokensParams {
   amr?: string[];
   user?: User;
   session_id?: string;
+  /**
+   * The Google Workspace sign-in behind a grant, where `session_id` can't show
+   * it (a refresh token outlives its session).
+   */
+  workspaceSignIn?: WorkspaceSignIn;
   refresh_token?: string;
   authStrategy?: { strategy: string; strategy_type: string };
   /** The connection name used for authentication (e.g., "email", "google-oauth2") */
@@ -303,6 +314,15 @@ export async function createAuthTokens(
     throw new JSONHTTPException(403, {
       error: "access_denied",
       error_description: "User is blocked",
+    });
+  }
+
+  // The same backstop for accounts of an enforced Google Workspace domain.
+  if (user) {
+    await enforceWorkspacePolicy(ctx, client.tenant.id, {
+      user,
+      signIn: params.workspaceSignIn,
+      sessionId: session_id,
     });
   }
 
@@ -911,6 +931,10 @@ export async function createRefreshToken(
   params: CreateRefreshTokenParams,
 ): Promise<CreatedRefreshToken> {
   const { client, scope, login_id } = params;
+  const workspaceSignIn = await enforceWorkspacePolicy(ctx, client.tenant.id, {
+    user: params.user,
+    sessionId: params.session_id,
+  });
   // Mirror createAuthTokens: fall back to default_audience, then to the
   // userinfo aud so audience-less flows can still mint a refresh token.
   const iss = getIssuer(ctx.env, ctx.var.custom_domain);
@@ -932,8 +956,12 @@ export async function createRefreshToken(
     login_id,
     session_id: params.session_id,
     organization: params.organization,
-    auth_connection: params.auth_connection,
-    auth_strategy: params.auth_strategy,
+    // The token outlives its session, so it has to show by itself that the
+    // user signed in as their domain requires.
+    auth_connection: workspaceSignIn?.connection ?? params.auth_connection,
+    auth_strategy: workspaceSignIn
+      ? { strategy: Strategy.GOOGLE_APPS, strategy_type: "enterprise" }
+      : params.auth_strategy,
     client_id: client.client_id,
     idle_expires_at: idleExpiresAt
       ? capExpiry(idleExpiresAt, params.max_expires_at)
@@ -969,6 +997,8 @@ export interface CreateSessionParams {
   user: User;
   client: EnrichedClient;
   loginSession: LoginSession;
+  /** Set when the user just signed in through a `google-apps` connection. */
+  workspaceSignIn?: WorkspaceSignIn;
 }
 
 /**
@@ -977,7 +1007,7 @@ export interface CreateSessionParams {
  */
 async function createNewSession(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
-  { user, client, loginSession }: CreateSessionParams,
+  { user, client, loginSession, workspaceSignIn }: CreateSessionParams,
 ) {
   // Create a new session with tenant-configured lifetimes
   const idleExpiresAt = lifetimeToIso(client.tenant.idle_session_lifetime);
@@ -999,6 +1029,11 @@ async function createNewSession(
       last_asn: "",
     },
     clients: [client.client_id],
+    // Recorded whether or not a domain is enforced now, so that turning it on
+    // later doesn't end the sessions that already comply.
+    ...(workspaceSignIn
+      ? { authentication: workspaceSessionAuthentication(workspaceSignIn) }
+      : {}),
   });
 
   return session;
@@ -1014,6 +1049,8 @@ export interface AuthenticateLoginSessionParams {
   authConnection?: string;
   /** Strategy metadata persisted so /authorize/resume can rehydrate it */
   authStrategy?: { strategy: string; strategy_type: string };
+  /** Set when the user just signed in through a `google-apps` connection. */
+  workspaceSignIn?: WorkspaceSignIn;
 }
 
 /**
@@ -1037,6 +1074,7 @@ export async function authenticateLoginSession(
     existingSessionId,
     authConnection,
     authStrategy,
+    workspaceSignIn,
   }: AuthenticateLoginSessionParams,
 ): Promise<string> {
   // Re-fetch current state to prevent stale overwrites
@@ -1079,6 +1117,13 @@ export async function authenticateLoginSession(
     });
   }
 
+  // Before a session is created for the account, or handed to this login.
+  await enforceWorkspacePolicy(ctx, client.tenant.id, {
+    user,
+    signIn: workspaceSignIn,
+    sessionId: existingSessionId,
+  });
+
   // Determine the session ID - either use existing or create new.
   // `authenticatedAt` tracks when the user actually authenticated: for a fresh
   // session it's now, but for a reused (SSO) session it must stay pinned to the
@@ -1100,6 +1145,7 @@ export async function authenticateLoginSession(
         user,
         client,
         loginSession,
+        workspaceSignIn,
       });
       session_id = newSession.id;
       authenticatedAt = newSession.authenticated_at;
@@ -1144,6 +1190,7 @@ export async function authenticateLoginSession(
       user,
       client,
       loginSession,
+      workspaceSignIn,
     });
     session_id = newSession.id;
     authenticatedAt = newSession.authenticated_at;
@@ -1223,6 +1270,7 @@ export async function finalizeAuthenticatedSession(
     existingSessionId: params.existingSessionId,
     authConnection,
     authStrategy,
+    workspaceSignIn: params.workspaceSignIn,
   });
 
   // If the authorize request came in on a different host (e.g. a tenant
@@ -1652,6 +1700,11 @@ export async function createFrontChannelAuthResponse(
       });
     }
 
+    // Tickets come from a password or a code, never from Google Workspace.
+    if (user) {
+      await enforceWorkspacePolicy(ctx, client.tenant.id, { user });
+    }
+
     // Call post-login hooks before returning the ticket
     // This ensures logging and metadata updates happen immediately
     if (user && !params.skipHooks) {
@@ -1801,6 +1854,16 @@ export async function createFrontChannelAuthResponse(
     if (!session_id) {
       throw new JSONHTTPException(500, {
         message: `Login session in ${currentState} state but has no session_id`,
+      });
+    }
+
+    // authenticateLoginSession checked the account it signed in. The account
+    // may be another one by now (linked, or impersonated), and the policy may
+    // have been turned on since.
+    if (user) {
+      await enforceWorkspacePolicy(ctx, client.tenant.id, {
+        user,
+        sessionId: session_id,
       });
     }
   }
@@ -2450,6 +2513,10 @@ export async function createFrontChannelAuthResponse(
         return hookResult;
       }
       samlUser = hookResult;
+      await enforceWorkspacePolicy(ctx, client.tenant.id, {
+        user: samlUser,
+        sessionId: session_id,
+      });
     }
 
     return samlCallback(
@@ -2800,8 +2867,12 @@ export async function completeLogin(
       return hookResult;
     }
 
-    // Use the updated user
+    // Use the updated user. The hooks may have linked it to a protected one.
     user = hookResult;
+    await enforceWorkspacePolicy(ctx, params.client.tenant.id, {
+      user,
+      sessionId: params.session_id,
+    });
   }
 
   // Resolve the connection used for authentication. No user fallback: this

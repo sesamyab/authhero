@@ -4,6 +4,7 @@ import type {
   LoginSession,
 } from "@authhero/adapter-interfaces";
 import type { EnrichedClient } from "../helpers/client";
+import type { WorkspaceSignIn } from "../helpers/workspace-enforcement";
 
 export interface GrantFlowResult {
   user?: User;
@@ -26,6 +27,8 @@ export interface GrantFlowResult {
   /** The connection name used for authentication (e.g., "email", "google-oauth2") */
   authConnection?: string;
   authStrategy?: { strategy: string; strategy_type: string };
+  /** The Google Workspace sign-in behind the grant, when it is known to it. */
+  workspaceSignIn?: WorkspaceSignIn;
   /**
    * Set when the refresh-token grant was asked for a session_transfer_token
    * (`audience=urn:{domain}:session_transfer`). The token endpoint returns

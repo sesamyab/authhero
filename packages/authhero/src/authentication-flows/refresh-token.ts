@@ -28,6 +28,11 @@ import {
 } from "../utils/refresh-token-format";
 import { ulid } from "../utils/ulid";
 import { tryUpstreamRemint } from "./refresh-token-migration";
+import {
+  checkWorkspacePolicy,
+  refreshTokenSignIn,
+  WORKSPACE_SIGN_IN_REQUIRED,
+} from "../helpers/workspace-enforcement";
 import { userCanAccessOrganization } from "../helpers/scopes-permissions";
 import { touchSessionUsedAt } from "../helpers/session-usage";
 import { resolvePrimaryUser } from "../helpers/users";
@@ -307,6 +312,31 @@ export async function refreshTokenGrant(
   // minted before it existed.
   const sessionId: string | undefined =
     refreshToken.session_id ?? loginSession?.session_id;
+
+  // The account's domain requires a Google Workspace sign-in, and this token
+  // was not issued for one. The token is refused, not revoked: it works again
+  // if the domain is no longer enforced.
+  const workspace = await checkWorkspacePolicy(ctx, client.tenant.id, {
+    user,
+    signIn: refreshTokenSignIn({
+      ...refreshToken,
+      auth_connection:
+        refreshToken.auth_connection ?? loginSession?.auth_connection,
+      auth_strategy: refreshToken.auth_strategy ?? loginSession?.auth_strategy,
+    }),
+    sessionId,
+  });
+  if (workspace.status === "denied") {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
+      description: `Google Workspace sign-in required: ${workspace.reason}`,
+      ...(await resolveFailureLogFields()),
+    });
+    throw new JSONHTTPException(invalidGrantStatus, {
+      error: "invalid_grant",
+      error_description: WORKSPACE_SIGN_IN_REQUIRED,
+    });
+  }
 
   // The organization the refresh token itself is bound to: its own column, or
   // the login session for rows minted before the column existed.
@@ -705,6 +735,8 @@ export async function refreshTokenGrant(
     refresh_token: outgoingWireToken,
     commit,
     session_id: sessionId,
+    workspaceSignIn:
+      workspace.status === "satisfied" ? workspace.signIn : undefined,
     login_id: refreshToken.login_id,
     // Carry the connection the user originally authenticated with so the
     // credentials-exchange hook sees it. We pass it via authConnection (not

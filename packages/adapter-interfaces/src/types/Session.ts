@@ -6,7 +6,7 @@ export const sessionAuthenticationMethodSchema = z.object({
   name: z
     .string()
     .describe(
-      'Authentication method name, e.g. "mfa" for a completed second factor',
+      'Authentication method name, e.g. "mfa" for a completed second factor or "federated" for a Google Workspace sign-in',
     ),
   timestamp: z.string().describe("When the method was completed (ISO 8601)"),
   type: z
@@ -14,6 +14,16 @@ export const sessionAuthenticationMethodSchema = z.object({
     .optional()
     .describe(
       'For "mfa": the authentication method type used, e.g. "totp", "phone", "passkey"',
+    ),
+  connection: z
+    .string()
+    .optional()
+    .describe('For "federated": the connection the user signed in through'),
+  hosted_domain: z
+    .string()
+    .optional()
+    .describe(
+      'For "federated": the hosted domain (`hd`) of the validated Google ID token',
     ),
 });
 
@@ -44,7 +54,7 @@ export const sessionInsertSchema = z.object({
   authentication: sessionAuthenticationSchema
     .optional()
     .describe(
-      "Authentication methods completed in this session (currently MFA only)",
+      "Authentication methods completed in this session (MFA and Google Workspace sign-ins)",
     ),
   session_transfer: sessionTransferProvenanceSchema
     .optional()

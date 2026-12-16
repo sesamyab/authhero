@@ -43,6 +43,7 @@ Content-Type: application/json
 | Option                     | Description                                                                                                                                                                       |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `domain`                   | Required. Only Google Workspace accounts of this domain can sign in and are synced. `tenant_domain` and `domain_aliases` add more domains.                                        |
+| `enforced_domains`         | Domains whose accounts can only sign in through this connection. See [Google Workspace Enforcement](./google-workspace-enforcement.md). Default none.                             |
 | `map_user_id_to_id`        | Build the `user_id` from Google's stable id instead of the email. **Recommended for new connections.** Can only be set when the connection is created. See [User ids](#user-ids). |
 | `api_enable_users`         | Ask the administrator for read access to the directory's users. Needed for directory sync. Default `false`.                                                                       |
 | `api_enable_groups`        | Ask for read access to groups and their members too. Needs `api_enable_users`.                                                                                                    |

@@ -8,7 +8,12 @@ import { managementError } from "../errors/management-api-error";
 import { Bindings, Variables } from "../types";
 import { getAuthUrl } from "../variables";
 import { getTenantCustomDomain } from "./custom-domain";
-import { consentTarget, googleWorkspaceDomains } from "./google-workspace";
+import { listAllTenantConnections } from "./database-connection-scope";
+import {
+  consentTarget,
+  enforcedDomains,
+  googleWorkspaceDomains,
+} from "./google-workspace";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 type ConnectionOptions = Connection["options"];
@@ -39,6 +44,13 @@ export async function resolveGoogleWorkspaceOptions(
       "options.api_enable_groups needs options.api_enable_users",
     );
   }
+
+  resolved.enforced_domains = await resolveEnforcedDomains(
+    ctx,
+    tenantId,
+    resolved,
+    previous,
+  );
 
   if (!previous) return resolved;
 
@@ -85,6 +97,64 @@ export async function resolveGoogleWorkspaceOptions(
     delete resolved.admin_refresh_token;
   }
   return resolved;
+}
+
+/**
+ * `enforced_domains` to store. Options are replaced as a whole on an update,
+ * so a client that doesn't know the field would turn the enforcement off
+ * without noticing: leaving it out keeps it, and `[]` turns it off.
+ */
+async function resolveEnforcedDomains(
+  ctx: Ctx,
+  tenantId: string,
+  options: ConnectionOptions,
+  previous?: Connection,
+): Promise<string[] | undefined> {
+  if (options.enforced_domains === undefined) {
+    if (!previous?.options.enforced_domains) return undefined;
+    options = {
+      ...options,
+      enforced_domains: previous.options.enforced_domains,
+    };
+  }
+  const enforced = enforcedDomains(options);
+
+  const own = googleWorkspaceDomains(options);
+  const foreign = enforced.filter((domain) => !own.has(domain));
+  if (foreign.length > 0) {
+    throw badRequest(
+      `options.enforced_domains can only have the connection's own domains: ${foreign.join(", ")}`,
+    );
+  }
+
+  if (enforced.length > 0) {
+    const taken = (
+      await listAllTenantConnections(ctx.env.data.connections, tenantId)
+    ).find(
+      (it) =>
+        it.strategy === Strategy.GOOGLE_APPS &&
+        it.id !== previous?.id &&
+        enforcedDomains(it.options).some((domain) => enforced.includes(domain)),
+    );
+    if (taken) {
+      throw badRequest(
+        `A domain in options.enforced_domains is already enforced by the connection ${taken.name}`,
+      );
+    }
+  }
+  return enforced;
+}
+
+/** Only `google-apps` connections enforce domains; anywhere else it would do nothing. */
+export function assertEnforcementSupported(
+  strategy: string,
+  options: ConnectionOptions | undefined,
+): void {
+  if (strategy !== Strategy.GOOGLE_APPS && options?.enforced_domains?.length) {
+    throw badRequest(
+      "options.enforced_domains is only supported on google-apps connections",
+    );
+  }
 }
 
 /**

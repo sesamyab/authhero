@@ -20,6 +20,7 @@ import type {
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { getLoginPath } from "./types";
 import { getAuthCookie } from "../../../utils/cookies";
+import { isSessionAllowedByWorkspacePolicy } from "../../../helpers/workspace-enforcement";
 import { RedirectException } from "../../../errors/redirect-exception";
 import { escapeHtml } from "../sanitization-utils";
 import { fetchAll } from "../../../utils/fetchAll";
@@ -187,7 +188,11 @@ export async function connectTenantSelectScreen(
   const session = authCookie
     ? await ctx.env.data.sessions.get(tenant.id, authCookie)
     : null;
-  if (!session || session.revoked_at) {
+  if (
+    !session ||
+    session.revoked_at ||
+    !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
+  ) {
     throw new RedirectException(
       `${loginPath}?state=${encodeURIComponent(state)}`,
     );
@@ -294,7 +299,11 @@ async function handleConnectTenantSelectSubmit(
   const session = authCookie
     ? await ctx.env.data.sessions.get(tenant.id, authCookie)
     : null;
-  if (!session || session.revoked_at) {
+  if (
+    !session ||
+    session.revoked_at ||
+    !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
+  ) {
     return {
       error: m.notAuthenticated(),
       screen: await connectTenantSelectScreen(context),

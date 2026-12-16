@@ -14,6 +14,7 @@ import { HTTPException } from "hono/http-exception";
 import { passwordlessGrant } from "../../../authentication-flows/passwordless";
 import { createFrontChannelAuthResponse } from "../../../authentication-flows/common";
 import { getPrimaryUsernamePasswordUser } from "../../../utils/username-password-provider";
+import { WorkspaceSignInRequiredError } from "../../../helpers/workspace-enforcement";
 import { loginOtpResendResult } from "./login-otp";
 
 /**
@@ -230,7 +231,18 @@ export const smsOtpChallengeScreenDefinition: ScreenDefinition = {
               }
             }
           }
-        } catch {
+        } catch (e: unknown) {
+          // The code was right and is used up: trying it again would hide why
+          // the login can't go on.
+          if (e instanceof WorkspaceSignInRequiredError) {
+            return {
+              error: e.message,
+              screen: await smsOtpChallengeScreen({
+                ...context,
+                errors: { code: e.message },
+              }),
+            };
+          }
           // If resuming fails, fall through to normal OTP validation
         }
       }
@@ -294,6 +306,8 @@ export const smsOtpChallengeScreenDefinition: ScreenDefinition = {
         const rawMessage = (e as Error).message;
         if (e instanceof HTTPException && e.status === 429) {
           errorMessage = m.tooManyRequests();
+        } else if (e instanceof WorkspaceSignInRequiredError) {
+          errorMessage = e.message;
         } else if (rawMessage) {
           try {
             const parsed = JSON.parse(rawMessage);

@@ -191,4 +191,94 @@ describe("Home Realm Discovery (HRD)", () => {
     );
     expect(url.searchParams.get("login_hint")).toBe("alice@acme.com");
   });
+
+  describe("plus-addresses (hrd_skip_plus_addresses)", () => {
+    async function submit(
+      email: string,
+      connections: { id: string; skip?: boolean; domain: string }[],
+    ) {
+      const { u2App, oauthApp, env } = await getTestServer({
+        mockEmail: true,
+      });
+      for (const { id, skip, domain } of connections) {
+        const options = {
+          client_id: "mockClientId",
+          client_secret: "mockClientSecret",
+          domain_aliases: [domain],
+          ...(skip === undefined ? {} : { hrd_skip_plus_addresses: skip }),
+        };
+        if (id === "mock-strategy") {
+          await env.data.connections.update("tenantId", id, { options });
+        } else {
+          await env.data.connections.create("tenantId", {
+            id,
+            name: id,
+            strategy: "mock-strategy",
+            options,
+          });
+        }
+      }
+      const state = await startAuthorizeFlow(testClient(oauthApp, env));
+      const response = await u2Screen(u2App, env, "login/identifier").$post({
+        query: { state },
+        form: { username: email },
+      });
+      const location = response.headers.get("location");
+      if (location) {
+        const url = new URL(location);
+        return { hint: url.searchParams.get("login_hint") };
+      }
+      return {
+        screen: /data-screen="([^"]+)"/.exec(await response.text())?.[1],
+        login: await env.data.loginSessions.get("tenantId", state),
+      };
+    }
+    const one = (skip?: boolean) => [
+      { id: "mock-strategy", domain: "acme.example", skip },
+    ];
+    const EMAIL_SCREEN = /^(email-otp-challenge|magic-link-sent)$/;
+
+    it.each([undefined, false])("routes them when it is %s", async (skip) => {
+      expect(await submit("alice+test@acme.example", one(skip))).toEqual({
+        hint: "alice+test@acme.example",
+      });
+    });
+
+    it("continues with the email steps when it is true", async () => {
+      const result = await submit("Alice+Test@acme.example", one(true));
+      expect(result.hint).toBeUndefined();
+      expect(result.screen).toMatch(EMAIL_SCREEN);
+      // The address is used as it was entered, with its tag.
+      expect(result.login?.authParams.username).toBe("alice+test@acme.example");
+    });
+
+    it("still routes ordinary addresses when it is true", async () => {
+      expect(await submit("alice@acme.example", one(true))).toEqual({
+        hint: "alice@acme.example",
+      });
+    });
+
+    it("only applies to the connection that has it", async () => {
+      const connections = [
+        { id: "mock-strategy", domain: "acme.example", skip: true },
+        { id: "other", domain: "other.example" },
+      ];
+      expect(await submit("bo+test@other.example", connections)).toEqual({
+        hint: "bo+test@other.example",
+      });
+      expect(
+        (await submit("alice+test@acme.example", connections)).screen,
+      ).toMatch(EMAIL_SCREEN);
+    });
+
+    it("doesn't settle a domain that two connections claim", async () => {
+      const connections = [
+        { id: "mock-strategy", domain: "acme.example", skip: true },
+        { id: "other", domain: "acme.example" },
+      ];
+      for (const email of ["alice@acme.example", "alice+test@acme.example"]) {
+        expect((await submit(email, connections)).screen).toMatch(EMAIL_SCREEN);
+      }
+    });
+  });
 });

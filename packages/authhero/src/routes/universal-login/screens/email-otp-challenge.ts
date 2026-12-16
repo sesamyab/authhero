@@ -17,6 +17,7 @@ import { passwordlessGrant } from "../../../authentication-flows/passwordless";
 import { createFrontChannelAuthResponse } from "../../../authentication-flows/common";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../../errors/json-http-exception";
+import { WorkspaceSignInRequiredError } from "../../../helpers/workspace-enforcement";
 import { getPrimaryUsernamePasswordUser } from "../../../utils/username-password-provider";
 import { enterPasswordScreen } from "./enter-password";
 import { loginOtpResendResult } from "./login-otp";
@@ -312,7 +313,18 @@ export const emailOtpChallengeScreenDefinition: ScreenDefinition = {
               }
             }
           }
-        } catch {
+        } catch (e: unknown) {
+          // The code was right and is used up: trying it again would hide why
+          // the login can't go on.
+          if (e instanceof WorkspaceSignInRequiredError) {
+            return {
+              error: e.message,
+              screen: await emailOtpChallengeScreen({
+                ...context,
+                errors: { code: e.message },
+              }),
+            };
+          }
           // If resuming fails, fall through to normal OTP validation
         }
       }
@@ -353,7 +365,10 @@ export const emailOtpChallengeScreenDefinition: ScreenDefinition = {
         // observability as errors.
         let errorMessage: string = m.unexpectedError() as string;
         let isUserSafe = false;
-        if (e instanceof JSONHTTPException) {
+        if (e instanceof WorkspaceSignInRequiredError) {
+          isUserSafe = true;
+          errorMessage = e.message;
+        } else if (e instanceof JSONHTTPException) {
           try {
             const parsed = JSON.parse((e as Error).message);
             // userSafe errors are all wrong/used/expired code failures; their

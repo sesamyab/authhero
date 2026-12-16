@@ -48,7 +48,8 @@ export function withoutDirectoryAccess({
  * The options a connection falls back to when it doesn't set them itself. A
  * Google client can be shared, but the domains of a `google-apps` connection
  * say whose employees can sign in: inherited aliases would let the parent's
- * into every tenant.
+ * into every tenant. Enforcing a domain, and letting plus-addresses skip it in
+ * home realm discovery, is each tenant's own choice as well.
  */
 export function fallbackConnectionOptions(
   parent: Connection,
@@ -59,6 +60,8 @@ export function fallbackConnectionOptions(
     domain: _domain,
     tenant_domain: _tenantDomain,
     domain_aliases: _domainAliases,
+    enforced_domains: _enforcedDomains,
+    hrd_skip_plus_addresses: _hrdSkipPlusAddresses,
     ...shared
   } = options;
   return shared;

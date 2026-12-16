@@ -23,7 +23,7 @@ HRD runs when the user submits the identifier screen (`/u2/login/identifier`):
 
 1. If the identifier is an email address, AuthHero takes the domain after the last `@`. Leading and trailing whitespace is removed and case is ignored.
 2. It goes through the connections enabled on the application and keeps those whose `options.domain_aliases` contains that domain. The comparison is case-insensitive.
-3. If **exactly one** connection matches, the user is redirected to that connection's identity provider. The email is stored on the login session and sent to the IdP as `login_hint`.
+3. If **exactly one** connection matches, and it doesn't [leave plus-addresses out](#plus-addresses), the user is redirected to that connection's identity provider. The email is stored on the login session and sent to the IdP as `login_hint`.
 4. If no connection matches, or several do, the login continues as normal (password, code or signup).
 
 Some consequences:
@@ -50,9 +50,24 @@ Custom strategies registered through `env.STRATEGIES` are supported as well.
 
 `domain_aliases` is **ignored** on `Username-Password-Authentication` and other database connections, and on `email`, `sms` and `adfs` connections. The admin UI hides the field for those strategies.
 
-HRD only chooses the connection. For a `waad` connection, set Realms to the directory ID or domain so that only accounts of that directory can sign in; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
+HRD only chooses the connection. It does not stop anyone from signing in another way. To require a company's Google Workspace connection for its domain, see [Google Workspace Enforcement](./google-workspace-enforcement.md). For a `waad` connection, set Realms to the directory ID or domain so that only accounts of that directory can sign in; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
 
 `login_hint` is forwarded to the IdP by the `oidc`, `okta`, `oauth2`, `google-oauth2`, `waad` and `windowslive` strategies. Other strategies redirect without it.
+
+### Plus-addresses
+
+By default `alice+test@acme.com` is routed like `alice@acme.com`. Identity providers often don't know such addresses, which gets in the way of, for example, test accounts that sign in with an emailed code. Set `options.hrd_skip_plus_addresses: true` on a connection to leave them out: an email with a `+` before the `@` then continues with the normal login steps of the application (password, code or signup).
+
+- It is **off by default**. Not set and `false` mean the same.
+- It applies **per connection**. Other connections keep routing plus-addresses, and the connection's ordinary addresses are still routed to it.
+- It only takes a route away. A domain that several connections list stays ambiguous for every address.
+- **An enforced domain takes precedence.** When the tenant [enforces Google Workspace sign-in](./google-workspace-enforcement.md) for the domain, the option is ignored there: plus-addresses are routed as if it were off, and any other sign-in is refused.
+
+::: warning These accounts are outside the identity provider
+A plus-address usually delivers to the mailbox of the person in front of the `+`, so someone who can read mail in the domain can create an account with one, and that account doesn't go through the company's identity provider. Don't treat the email domain alone as proof of a sign-in there.
+:::
+
+See [Let plus-addresses skip HRD](#let-plus-addresses-skip-hrd) for how to turn it on.
 
 ### Login buttons
 
@@ -135,6 +150,30 @@ Content-Type: application/json
 As in Auth0, a `PATCH` that includes `options` replaces the whole object. Read the connection first with `GET /api/v2/connections/{connection_id}` and send back every option you want to keep. The one exception is secrets such as `client_secret`: they are left out of `GET` responses, so AuthHero keeps the stored value when a `PATCH` doesn't include one.
 :::
 
+#### Let plus-addresses skip HRD
+
+Add `hrd_skip_plus_addresses` to the connection's options, and send the other options along, as above:
+
+```http
+PATCH /api/v2/connections/{connection_id}
+Authorization: Bearer {management_api_token}
+Content-Type: application/json
+
+{
+  "options": {
+    "client_id": "acme-client-id",
+    "discovery_url": "https://login.acme.com/.well-known/openid-configuration",
+    "scope": "openid profile email",
+    "domain_aliases": ["acme.com", "acme.se"],
+    "hrd_skip_plus_addresses": true
+  }
+}
+```
+
+To turn it off, send `false` or leave it out of the next `options`. The admin UI has no field for it. With [multi-tenancy](../customization/multi-tenancy/index.md), a tenant's `google-apps` connection doesn't inherit it from the parent tenant's; other connections inherit it like the rest of their options.
+
+#### Show the connection as a button
+
 To show the connection as a button as well, set `show_as_button` at the top level of the connection, not inside `options`:
 
 ```http
@@ -153,6 +192,7 @@ Content-Type: application/json
 | Eligible connections         | Enterprise connections, including SAML and ADFS | Redirect-based enterprise (including SAML) **and social** connections; ADFS not supported |
 | `login_hint` sent to the IdP | Yes                                             | Yes, for `oidc`, `okta`, `oauth2`, `google-oauth2`, `waad` and `windowslive`              |
 | Hidden from the button row   | Yes, unless shown as a button                   | Yes, unless `show_as_button: true`                                                        |
+| Exception for plus-addresses | No                                              | Opt-in per connection, `options.hrd_skip_plus_addresses`                                  |
 | Matching                     | Exact domain                                    | Exact domain, case-insensitive; no wildcards or subdomain matching                        |
 
 The differences that matter when migrating from Auth0:

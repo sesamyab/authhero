@@ -26,6 +26,10 @@ import { getMissingConsentScopes } from "../helpers/consent";
 import { resolvePrimaryUser } from "../helpers/users";
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
 import { postLoginActionsForSilentAuth } from "../hooks/index";
+import {
+  checkWorkspacePolicy,
+  WORKSPACE_SIGN_IN_REQUIRED,
+} from "../helpers/workspace-enforcement";
 
 // OAuth 2.0 Multiple Response Type Encoding Practices §3: the default
 // response_mode is `query` only for `response_type=code`; every other
@@ -235,6 +239,16 @@ export async function silentAuth({
   }
 
   ctx.set("user_id", user.user_id);
+
+  // A session that does not show the sign-in the account's domain requires,
+  // such as one from before the domain was enforced, is no session.
+  const workspace = await checkWorkspacePolicy(ctx, client.tenant.id, {
+    user,
+    sessionId: session.id,
+  });
+  if (workspace.status === "denied") {
+    return handleLoginRequired(WORKSPACE_SIGN_IN_REQUIRED);
+  }
 
   // MFA gate (#1668): when the tenant requires MFA, only a session that
   // completed MFA may get tokens without interaction. This also refuses
@@ -459,6 +473,15 @@ export async function silentAuth({
         : {}),
     });
     return handleInteractionRequired(actions.status, actions.description);
+  }
+  // The actions may have made the account a protected one, by linking the user
+  // or changing its email.
+  const afterActions = await checkWorkspacePolicy(ctx, client.tenant.id, {
+    user: actions.user,
+    sessionId: session.id,
+  });
+  if (afterActions.status === "denied") {
+    return handleLoginRequired(WORKSPACE_SIGN_IN_REQUIRED);
   }
   user = actions.user;
 

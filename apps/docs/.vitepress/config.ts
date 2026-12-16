@@ -346,6 +346,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
               text: "Home Realm Discovery",
               link: "/features/home-realm-discovery",
             },
+            {
+              text: "Google Workspace Enforcement",
+              link: "/features/google-workspace-enforcement",
+            },
             { text: "Actions", link: "/features/actions" },
             { text: "Hooks", link: "/features/hooks" },
             {

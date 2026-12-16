@@ -16,6 +16,7 @@ import { setTenantId } from "../../helpers/set-tenant-id";
 import { defineRoute } from "../../utils/define-route";
 import { accountScreenPath } from "../../helpers/account-state";
 import { createLoginSessionWithData } from "../../state-machines/login-session-data";
+import { isSessionAllowedByWorkspacePolicy } from "../../helpers/workspace-enforcement";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["oauth"],
@@ -121,6 +122,19 @@ const getRoot = defineRoute({
 
     // If SSO is disabled for this client, ignore any existing session
     if (client.sso_disabled) {
+      validSession = undefined;
+    }
+
+    // Nor may one be used that lacks the Google Workspace sign-in the
+    // account's domain requires.
+    if (
+      validSession &&
+      !(await isSessionAllowedByWorkspacePolicy(
+        ctx,
+        client.tenant.id,
+        validSession,
+      ))
+    ) {
       validSession = undefined;
     }
 

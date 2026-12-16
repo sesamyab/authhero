@@ -32,6 +32,20 @@ export function googleWorkspaceDomains(
 }
 
 /**
+ * The domains whose accounts can only sign in through the connection
+ * (`options.enforced_domains`), lowercased. See workspace-enforcement.ts.
+ */
+export function enforcedDomains(options: ConnectionOptions): string[] {
+  return [
+    ...new Set(
+      (options.enforced_domains ?? [])
+        .map((domain) => domain.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/**
  * Whether the email is in one of the connection's domains. Exact match, so
  * `example.com` does not cover `sub.example.com`.
  */
