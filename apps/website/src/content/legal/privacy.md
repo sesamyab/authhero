@@ -55,7 +55,7 @@ We do not sell personal data.
 
 ## Transfers outside the EU/EEA
 
-We aim to store and process data within the EU/EEA. If data is transferred outside it, we use safeguards such as the EU Commission's Standard Contractual Clauses together with supplementary measures where needed. You can ask us for information about the safeguards we use.
+If personal data is transferred outside the EU/EEA, we use safeguards such as the EU Commission's Standard Contractual Clauses together with supplementary measures where needed. You can ask us for information about the safeguards we use.
 
 ## Cookies
 
