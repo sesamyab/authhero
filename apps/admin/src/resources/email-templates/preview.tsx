@@ -22,14 +22,33 @@ interface BrandingRecord {
   colors?: { primary?: string; page_background?: string };
 }
 
-function buildPreviewVars(
+/**
+ * The logo a sent email shows, mirroring the server's `emailLogoUrl`: only an
+ * absolute http(s) URL, else null. A relative path such as the built-in
+ * `/assets/brand/authhero-logo.svg` has no base in a mail client, so real
+ * emails drop it and show only the tenant name. Null, not "": an empty string
+ * is truthy in Liquid, so `{% if branding.logo %}` would render an empty <img>.
+ */
+export function emailPreviewLogo(
+  logoUrl: string | null | undefined,
+): string | null {
+  const url = logoUrl?.trim();
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try {
+    return new URL(url).hostname ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildPreviewVars(
   tenant: TenantRecord | undefined,
   branding: BrandingRecord | undefined,
 ): Record<string, unknown> {
   const friendlyName =
     tenant?.friendly_name || tenant?.name || tenant?.id || "Your tenant";
   const supportUrl = tenant?.support_url || "https://support.example.com";
-  const logo = branding?.logo_url || "";
+  const logo = emailPreviewLogo(branding?.logo_url);
   const primaryColor = branding?.colors?.primary || "#18181b";
 
   return {

@@ -186,13 +186,22 @@ export async function fetchPreviewHtml({
 /**
  * Make server-relative URLs in the rendered page (`/u/widget/...`) resolve
  * against the API origin instead of the admin's, by adding a `<base>`.
+ * A template that sets its own `<base href>` keeps it: the browser uses the
+ * first one, and the login page resolves the template's URLs against it.
+ * Tags inside HTML comments are ignored, as the browser ignores them.
  */
 export function withApiBase(html: string, apiUrl: string): string {
+  // Blank out comments (an unclosed one runs to the end) without changing
+  // the length, so a match's index is its position in the original HTML.
+  const markup = html.replace(/<!--[\s\S]*?(?:-->|$)/g, (m) =>
+    " ".repeat(m.length),
+  );
+  if (/<base\b[^>]*\bhref\s*=/i.test(markup)) return html;
   const base = `<base href="${apiUrl.replace(/"/g, "&quot;")}/">`;
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (m) => `${m}${base}`);
-  }
-  return base + html;
+  const head = /<head\b[^>]*>/i.exec(markup);
+  if (!head) return base + html;
+  const at = head.index + head[0].length;
+  return html.slice(0, at) + base + html.slice(at);
 }
 
 /**
@@ -235,7 +244,10 @@ export async function openFullPreview(
     win.document.close();
     const iframe = win.document.createElement("iframe");
     iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-    iframe.srcdoc = html;
+    // The tab is about:blank, so server-relative URLs (`/assets/brand/...`,
+    // `/u/widget/...`) need the API origin as their base, as in the inline
+    // preview.
+    iframe.srcdoc = withApiBase(html, getApiUrl());
     win.document.body.appendChild(iframe);
   } catch (err) {
     win.document.body.innerHTML =

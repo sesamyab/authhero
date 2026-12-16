@@ -353,6 +353,27 @@ describe("previewClient", () => {
       expect(headers.get("Content-Type")).toBe("application/json");
     });
 
+    it("resolves server-relative URLs in the new tab against the API origin", async () => {
+      (getSelectedDomainFromStorage as Mock).mockReturnValue(
+        "auth.example.com",
+      );
+      (formatDomain as Mock).mockReturnValue("auth.example.com");
+      (isSingleTenantForDomain as Mock).mockReturnValue(true);
+      (buildUrlWithProtocol as Mock).mockReturnValue(
+        "https://auth.example.com",
+      );
+      mockAuthorizedHttpClient.mockResolvedValue({
+        body: '<html><head><title>x</title></head><body><img src="/assets/brand/authhero-logo.svg"></body></html>',
+      });
+
+      await openFullPreview({ tenantId });
+
+      const iframe = mockWindow.document.createElement.mock.results[0]!.value;
+      expect(iframe.srcdoc).toBe(
+        '<html><head><base href="https://auth.example.com/"><title>x</title></head><body><img src="/assets/brand/authhero-logo.svg"></body></html>',
+      );
+    });
+
     it("sends screen, body, branding, and theme options in the request body", async () => {
       (getSelectedDomainFromStorage as Mock).mockReturnValue(
         "auth.example.com",
@@ -428,7 +449,9 @@ describe("previewClient", () => {
         "sandbox",
         "allow-scripts allow-forms allow-popups",
       );
-      expect(mockIframe.srcdoc).toBe(previewHtml);
+      expect(mockIframe.srcdoc).toBe(
+        `<base href="https://auth.example.com/">${previewHtml}`,
+      );
       expect(mockWindow.document.body.appendChild).toHaveBeenCalledWith(
         mockIframe,
       );
@@ -463,7 +486,9 @@ describe("previewClient", () => {
 
       await openFullPreview({ tenantId });
 
-      expect(mockIframe.srcdoc).toBe(previewHtml);
+      expect(mockIframe.srcdoc).toBe(
+        `<base href="https://auth.example.com/">${previewHtml}`,
+      );
     });
 
     it("throws an error if the response body is not a string", async () => {
@@ -661,6 +686,51 @@ describe("preview helpers", () => {
     );
     expect(withApiBase("<div></div>", "https://a.b")).toBe(
       '<base href="https://a.b/"><div></div>',
+    );
+  });
+
+  it("withApiBase keeps a template's own <base href>", () => {
+    const html =
+      '<html><head><base href="https://cdn.example.com/"><title>x</title></head></html>';
+    expect(withApiBase(html, "https://a.b")).toBe(html);
+  });
+
+  it("withApiBase still adds a base when the template's <base> has no href", () => {
+    expect(
+      withApiBase(
+        '<html><head><base target="_top"></head></html>',
+        "https://a.b",
+      ),
+    ).toBe(
+      '<html><head><base href="https://a.b/"><base target="_top"></head></html>',
+    );
+  });
+
+  it("withApiBase ignores a <base href> inside an HTML comment", () => {
+    expect(
+      withApiBase(
+        '<html><head><!-- <base href="https://old.example/"> --></head></html>',
+        "https://a.b",
+      ),
+    ).toBe(
+      '<html><head><base href="https://a.b/"><!-- <base href="https://old.example/"> --></head></html>',
+    );
+  });
+
+  it("withApiBase inserts into the real <head>, not one inside a comment", () => {
+    expect(
+      withApiBase(
+        "<!-- layout: <head> --><html><head><title>x</title></head></html>",
+        "https://a.b",
+      ),
+    ).toBe(
+      '<!-- layout: <head> --><html><head><base href="https://a.b/"><title>x</title></head></html>',
+    );
+  });
+
+  it("withApiBase does not mistake <header> for <head>", () => {
+    expect(withApiBase("<header>x</header>", "https://a.b")).toBe(
+      '<base href="https://a.b/"><header>x</header>',
     );
   });
 
