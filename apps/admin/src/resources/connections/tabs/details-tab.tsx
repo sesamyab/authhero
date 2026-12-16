@@ -422,12 +422,19 @@ export function DetailsTab() {
         )}
 
         {isHrdEligibleStrategy(strategy) && (
-          <TextArrayInput
-            source="options.domain_aliases"
-            label="Domain aliases"
-            placeholder="Type a domain, e.g. acme.com, and press Enter"
-            helperText="Email domains routed to this connection via Home Realm Discovery."
-          />
+          <>
+            <TextArrayInput
+              source="options.domain_aliases"
+              label="Domain aliases"
+              placeholder="Type a domain, e.g. acme.com, and press Enter"
+              helperText="Email domains routed to this connection via Home Realm Discovery."
+            />
+            <BooleanInput
+              source="options.hrd_skip_plus_addresses"
+              label="Skip HRD for plus-addresses"
+              helperText="Emails like user+stuff@domain skip Home Realm Discovery and continue in the application's normal email flow. An active Google Workspace requirement still takes precedence."
+            />
+          </>
         )}
 
         <BooleanInput

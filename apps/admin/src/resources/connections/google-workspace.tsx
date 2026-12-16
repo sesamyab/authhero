@@ -110,7 +110,8 @@ export function GoogleWorkspaceConfiguration() {
       <BooleanInput
         source="options.map_user_id_to_id"
         label="Use Google's user ID"
-        disabled
+        // Not `disabled`: the form leaves disabled values out of the saved options.
+        readOnly
         helperText="Chosen when the connection was created"
       />
       <BooleanInput
