@@ -48,8 +48,10 @@ async function selectStrategy(name: string) {
   fireEvent.click(within(list).getByText(name));
 }
 
-function save() {
-  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+async function save() {
+  const button = screen.getByRole("button", { name: /save/i });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
 }
 
 it("submits only the entered strategy for Custom", async () => {
@@ -58,7 +60,7 @@ it("submits only the entered strategy for Custom", async () => {
   fireEvent.change(screen.getByLabelText(/Custom strategy/), {
     target: { value: " Example-v2 " },
   });
-  save();
+  await save();
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0]).toBe("connections");
   expect(create.mock.calls[0][1].data).toEqual({
@@ -73,23 +75,26 @@ it.each(["", "   "])("rejects a blank custom strategy %j", async (value) => {
   fireEvent.change(screen.getByLabelText(/Custom strategy/), {
     target: { value },
   });
-  save();
+  await save();
   expect(await screen.findByText(/required/i)).toBeTruthy();
   expect(create).not.toHaveBeenCalled();
 });
 
-it("discards custom input when switching to Google Workspace and keeps its options", async () => {
+it("directs google-apps to Google Workspace and submits its options", async () => {
   const create = renderCreate();
   await selectStrategy("Custom");
   fireEvent.change(screen.getByLabelText(/Custom strategy/), {
-    target: { value: "unused" },
+    target: { value: " google-apps " },
   });
+  await save();
+  expect(await screen.findByText(/Select Google Workspace from/)).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
   await selectStrategy("Google Workspace");
   expect(screen.queryByLabelText(/Custom strategy/)).toBeNull();
   fireEvent.change(screen.getByLabelText(/Google Workspace domain/), {
     target: { value: "example.org" },
   });
-  save();
+  await save();
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][1].data).toEqual({
     name: "example",

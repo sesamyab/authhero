@@ -1,7 +1,7 @@
 import { Create, TextInput, SelectInput } from "@/components/admin";
 import { SimpleForm } from "@/components/SimpleForm";
 import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
-import { maxLength, regex, required } from "ra-core";
+import { maxLength, required } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Strategy, DATABASE_CONNECTION_STRATEGY } from "@/utils/Strategy";
 import { GoogleWorkspaceCreateFields } from "./google-workspace";
@@ -30,6 +30,14 @@ const createStrategyChoices = [
   { id: CUSTOM_STRATEGY, name: "Custom" },
 ];
 
+function validateCustomStrategy(value: string) {
+  const strategy = value.trim();
+  if (!strategy) return "ra.validation.required";
+  if (strategy === CUSTOM_STRATEGY) return "This strategy value is reserved.";
+  const builtIn = strategyChoices.find(({ id }) => id === strategy);
+  if (builtIn) return `Select ${builtIn.name} from the strategy list.`;
+}
+
 function StrategyFields() {
   const strategy: unknown = useWatch({ name: "strategy" });
   if (strategy === CUSTOM_STRATEGY) {
@@ -37,11 +45,7 @@ function StrategyFields() {
       <TextInput
         source="customStrategy"
         label="Custom strategy"
-        validate={[
-          required(),
-          regex(/\S/, "ra.validation.required"),
-          maxLength(64),
-        ]}
+        validate={[required(), validateCustomStrategy, maxLength(64)]}
         helperText="Custom strategies can be used with Custom Token Exchange. Interactive login requires a registered connector."
       />
     );
