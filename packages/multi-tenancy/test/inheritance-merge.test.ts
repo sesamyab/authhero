@@ -136,6 +136,7 @@ describe("mergeConfig", () => {
           client_secret: "cp-secret",
           domain: "parent.example",
           domain_aliases: ["alias.example"],
+          enforced_domains: ["parent.example"],
           api_enable_users: true,
           admin_access_token: "cp-access",
           admin_refresh_token: "cp-refresh",
@@ -163,6 +164,7 @@ describe("mergeConfig", () => {
         if (override === "fields") {
           expect(options.domain).toBe("acme.example");
           expect(options.domain_aliases).toBeUndefined();
+          expect(options.enforced_domains).toBeUndefined();
         }
       }
     },

@@ -17,6 +17,7 @@ import { passwordlessGrant } from "../../../authentication-flows/passwordless";
 import { createFrontChannelAuthResponse } from "../../../authentication-flows/common";
 import { HTTPException } from "hono/http-exception";
 import { JSONHTTPException } from "../../../errors/json-http-exception";
+import { WorkspaceSignInRequiredError } from "../../../helpers/workspace-enforcement";
 import { getPrimaryUsernamePasswordUser } from "../../../utils/username-password-provider";
 import { enterPasswordScreen } from "./enter-password";
 import { loginOtpResendResult } from "./login-otp";
@@ -353,7 +354,10 @@ export const emailOtpChallengeScreenDefinition: ScreenDefinition = {
         // observability as errors.
         let errorMessage: string = m.unexpectedError() as string;
         let isUserSafe = false;
-        if (e instanceof JSONHTTPException) {
+        if (e instanceof WorkspaceSignInRequiredError) {
+          isUserSafe = true;
+          errorMessage = e.message;
+        } else if (e instanceof JSONHTTPException) {
           try {
             const parsed = JSON.parse((e as Error).message);
             // userSafe errors are all wrong/used/expired code failures; their

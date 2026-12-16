@@ -168,6 +168,8 @@ export interface JwtPayload {
   azp?: string;
   gty?: string;
   jti?: string;
+  /** The browser session the token was issued under. */
+  sid?: string;
   tenant_id?: string;
   org_id?: string;
   org_name?: string;

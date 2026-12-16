@@ -10,6 +10,10 @@ import { getLoginPath } from "./types";
 import { getAuthCookie } from "../../../utils/cookies";
 import { RedirectException } from "../../../errors/redirect-exception";
 import { resolvePrimaryUser } from "../../../helpers/users";
+import {
+  checkWorkspacePolicy,
+  isSessionAllowedByWorkspacePolicy,
+} from "../../../helpers/workspace-enforcement";
 
 /**
  * Load the user a session or login session points at, following `linked_to`.
@@ -46,7 +50,11 @@ export async function resolveAccountUser(
     : null;
 
   // If no valid session, redirect to login
-  if (!session || session.revoked_at) {
+  if (
+    !session ||
+    session.revoked_at ||
+    !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
+  ) {
     throw new RedirectException(
       `${loginPath}?state=${encodeURIComponent(state)}`,
     );
@@ -109,7 +117,15 @@ export async function resolveAccountUserOrContinuation(
     const user = loginSession.user_id
       ? await getAccountUser(context, loginSession.user_id)
       : null;
-    if (!user) {
+    if (
+      !user ||
+      (
+        await checkWorkspacePolicy(ctx, tenant.id, {
+          user,
+          sessionId: loginSession.session_id,
+        })
+      ).status === "denied"
+    ) {
       throw new RedirectException(
         `${await getLoginPath(context)}?state=${encodeURIComponent(state)}`,
       );

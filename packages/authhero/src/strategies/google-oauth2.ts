@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { Bindings, Variables } from "../types";
 import { parseJWT } from "../utils/jwt";
 import { idTokenSchema } from "../types/IdToken";
+import { getWorkspacePolicy } from "../helpers/workspace-enforcement";
 import { getConnectionCallbackUrl } from "./index";
 
 export const displayName = "Google";
@@ -36,11 +37,22 @@ export async function getRedirect(
   const code = nanoid();
   const code_verifier = generateCodeVerifier();
 
+  // Where the tenant enforces a Google Workspace domain, users with several
+  // Google accounts need to be able to pick the one for work, and the ID token
+  // has to have the claims that tell them apart.
+  const selectAccount = !!(
+    ctx.var.tenant_id && (await getWorkspacePolicy(ctx, ctx.var.tenant_id))
+  );
+  const scopes = options.scope?.split(" ") ?? ["email", "profile"];
+
   const authorizationUrl = await google.createAuthorizationURL(
     code,
     code_verifier,
-    options.scope?.split(" ") ?? ["email", "profile"],
+    selectAccount ? [...new Set(["openid", "email", ...scopes])] : scopes,
   );
+  if (selectAccount) {
+    authorizationUrl.searchParams.set("prompt", "select_account");
+  }
 
   if (loginHint) {
     authorizationUrl.searchParams.set("login_hint", loginHint);

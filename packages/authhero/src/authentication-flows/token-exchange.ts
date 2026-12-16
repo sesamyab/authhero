@@ -14,6 +14,10 @@ import {
 } from "../utils/jwt";
 import { getIssuer } from "../variables";
 import { resolvePrimaryUser } from "../helpers/users";
+import {
+  checkWorkspacePolicy,
+  WORKSPACE_SIGN_IN_REQUIRED,
+} from "../helpers/workspace-enforcement";
 
 export const SUBJECT_TOKEN_TYPE_ACCESS_TOKEN =
   "urn:ietf:params:oauth:token-type:access_token";
@@ -192,6 +196,20 @@ export async function tokenExchangeGrant(
 
   ctx.set("user_id", user.user_id);
 
+  // The exchanged token has no session of its own, so the subject token's has
+  // to show that the user signed in as their domain requires.
+  const workspace = await checkWorkspacePolicy(ctx, client.tenant.id, {
+    user,
+    sessionId: subjectPayload.sid,
+  });
+  if (workspace.status === "denied") {
+    failLog(`Google Workspace sign-in required: ${workspace.reason}`);
+    throw new JSONHTTPException(invalidGrantStatus, {
+      error: "invalid_grant",
+      error_description: WORKSPACE_SIGN_IN_REQUIRED,
+    });
+  }
+
   // Resolve the target audience. Defaults to the subject token's audience —
   // for the typical authhero shape (one inherited resource server per
   // tenant), this means the only thing changing is `org_id`.
@@ -280,6 +298,8 @@ export async function tokenExchangeGrant(
     organization,
     // Stamp the exchanging client as the actor on the new token.
     actClient: { client_id: client.client_id },
+    workspaceSignIn:
+      workspace.status === "satisfied" ? workspace.signIn : undefined,
   };
 }
 

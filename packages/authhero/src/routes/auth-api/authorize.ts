@@ -43,6 +43,7 @@ import { resumeLoginSession } from "../../authentication-flows/resume";
 import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../../helpers/cimd";
+import { isSessionAllowedByWorkspacePolicy } from "../../helpers/workspace-enforcement";
 import { isDeviceLoginSession } from "../../helpers/device-flow";
 import { isConnectLoginSession } from "../../helpers/dcr/connect-state";
 import { accountLoginSessionScreen } from "../../helpers/account-state";
@@ -1017,6 +1018,21 @@ const getRoot = defineRoute({
         max_age: max_age ? parseInt(max_age, 10) : undefined,
       });
       return finish(silentAuthResponse);
+    }
+
+    // A session that does not show the Google Workspace sign-in the account's
+    // domain requires is ignored, so the user signs in again. Silent auth
+    // above decides this itself: it also has to clear the cookie.
+    if (
+      validSession &&
+      !(await isSessionAllowedByWorkspacePolicy(
+        ctx,
+        client.tenant.id,
+        validSession,
+      ))
+    ) {
+      validSession = undefined;
+      transferLoggedIn = false;
     }
 
     // If there's only one connection and it's a OIDC provider, we can redirect

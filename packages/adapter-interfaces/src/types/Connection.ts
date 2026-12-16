@@ -270,6 +270,10 @@ export const connectionOptionsSchema = z.object({
   // sign in or be synced.
   domain: z.string().optional(),
   tenant_domain: z.string().optional(),
+  // AuthHero extension: the domains (a subset of the connection's own) whose
+  // accounts can only sign in through this connection. Empty or absent turns
+  // the enforcement off.
+  enforced_domains: z.array(z.string()).optional(),
   // Ask for read access to the directory's users (and groups) when an
   // administrator goes through the setup. Groups need users.
   api_enable_users: z.boolean().optional(),

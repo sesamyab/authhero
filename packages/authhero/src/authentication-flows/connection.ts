@@ -32,6 +32,10 @@ import {
   matchesWithinConnection,
 } from "../helpers/federated-user-id";
 import { isEntraEmailTrusted } from "../helpers/entra-directory";
+import {
+  routeFederatedAccount,
+  WorkspaceSignIn,
+} from "../helpers/workspace-enforcement";
 import { finalizeAuthenticatedSession } from "./common";
 import { isDeviceLoginSession } from "../helpers/device-flow";
 import { isConnectLoginSession } from "../helpers/dcr/connect-state";
@@ -349,6 +353,29 @@ export async function connectionCallback(
         raw: null,
       };
 
+  // Before anything is looked up or created for the account: one that has to
+  // sign in through its Google Workspace connection gets no user and no
+  // session here. `login_hint` only preselects it, that connection's own
+  // callback is what checks who comes back.
+  const workspaceConnection = await routeFederatedAccount(ctx, client, {
+    connection,
+    email: userinfo.email,
+    claims: raw,
+  });
+  if (workspaceConnection) {
+    return connectionAuth(
+      ctx,
+      client,
+      workspaceConnection.name,
+      {
+        ...loginSession.authParams,
+        state: loginSession.id,
+        username: userinfo.email,
+      },
+      loginSession,
+    );
+  }
+
   const { sub, external_id, ...normalizedProfile } = userinfo;
 
   ctx.set("user_id", sub);
@@ -431,10 +458,16 @@ export async function connectionCallback(
       : {}),
   });
 
+  const workspaceSignIn: WorkspaceSignIn | undefined =
+    connection.strategy === Strategy.GOOGLE_APPS && typeof raw?.hd === "string"
+      ? { connection: connection.name, hosted_domain: raw.hd.toLowerCase() }
+      : undefined;
+
   return finalizeAuthenticatedSession(ctx, {
     client,
     loginSession,
     user,
+    workspaceSignIn,
     authConnection: connection.name,
     authStrategy: {
       strategy: connection.strategy,

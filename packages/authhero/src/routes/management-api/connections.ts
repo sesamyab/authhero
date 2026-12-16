@@ -46,6 +46,7 @@ import {
   stripConnectionSecrets,
 } from "../../helpers/connection-secrets";
 import {
+  assertEnforcementSupported,
   assertGoogleWorkspaceIdentity,
   resolveGoogleWorkspaceOptions,
   withSetupUrls,
@@ -385,6 +386,7 @@ const patchById = defineRoute({
       }
 
       const strategy = body.strategy ?? connectionBefore?.strategy;
+      if (strategy) assertEnforcementSupported(strategy, mergedOptions);
       let resolved = mergedOptions;
       if (strategy === Strategy.SAMLP) {
         resolved = await resolveSamlConnectionOptions(
@@ -496,6 +498,7 @@ const postRoot = defineRoute({
     let options = body.options
       ? normalizeSecretWrites(body.options)
       : body.options;
+    assertEnforcementSupported(body.strategy, options);
     if (body.strategy === "samlp" && options) {
       options = await resolveSamlConnectionOptions(ctx, options);
     }

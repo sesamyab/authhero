@@ -4,10 +4,12 @@ import { Connection } from "@authhero/adapter-interfaces";
 import { generateCodeVerifier, Google } from "../oauth2-client";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import {
+  enforcedDomains,
   googleWorkspaceClaimsError,
   googleWorkspaceDomains,
   googleWorkspaceSubject,
 } from "../helpers/google-workspace";
+import { googleIdTokenError } from "../helpers/workspace-enforcement";
 import { Bindings, Variables } from "../types";
 import { idTokenSchema } from "../types/IdToken";
 import { parseJWT } from "../utils/jwt";
@@ -92,7 +94,12 @@ export async function validateAuthorizationCodeAndGetUserWithRaw(
   const raw: Record<string, unknown> = { ...idToken.payload };
   const claims = idTokenSchema.parse(idToken.payload);
 
-  const refused = googleWorkspaceClaimsError(connection.options, raw);
+  const refused =
+    googleWorkspaceClaimsError(connection.options, raw) ??
+    // The sign-in is proof for the enforced domains, so it is held to more.
+    (enforcedDomains(connection.options).length > 0
+      ? googleIdTokenError(raw, connection.options.client_id)
+      : undefined);
   if (refused || !claims.email) {
     throw new JSONHTTPException(400, {
       error: "access_denied",

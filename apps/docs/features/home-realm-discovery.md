@@ -50,7 +50,7 @@ Custom strategies registered through `env.STRATEGIES` are supported as well.
 
 `domain_aliases` is **ignored** on `Username-Password-Authentication` and other database connections, and on `email`, `sms` and `adfs` connections. The admin UI hides the field for those strategies.
 
-HRD only chooses the connection. For a `waad` connection, set Realms to the directory ID or domain so that only accounts of that directory can sign in; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
+HRD only chooses the connection. It does not stop anyone from signing in another way. To require a company's Google Workspace connection for its domain, see [Google Workspace Enforcement](./google-workspace-enforcement.md). For a `waad` connection, set Realms to the directory ID or domain so that only accounts of that directory can sign in; see [Microsoft Entra ID](/entities/configuration/connections#microsoft-entra-id).
 
 `login_hint` is forwarded to the IdP by the `oidc`, `okta`, `oauth2`, `google-oauth2`, `waad` and `windowslive` strategies. Other strategies redirect without it.
 
