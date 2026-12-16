@@ -73,6 +73,10 @@ const toggleLabel = /Skip HRD for plus-addresses/;
 
 async function toggleAndSave() {
   fireEvent.click(await screen.findByRole("switch", { name: toggleLabel }));
+  await save();
+}
+
+async function save() {
   const button = screen.getByRole("button", { name: /save/i });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   fireEvent.click(button);
@@ -99,6 +103,28 @@ it.each([
     });
     // Left out, so the server keeps the stored secret.
     expect(options).not.toHaveProperty("client_secret");
+  },
+  15_000,
+);
+
+it.each([undefined, false, true])(
+  "leaves hrd_skip_plus_addresses %j as stored when another field is saved",
+  async (stored) => {
+    const update = renderEdit({
+      ...storedOptions,
+      hrd_skip_plus_addresses: stored,
+    });
+    await screen.findByRole("switch", { name: toggleLabel });
+    fireEvent.change(screen.getByLabelText(/Display name/), {
+      target: { value: "Acme" },
+    });
+    await save();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+
+    const { options } = update.mock.calls[0][1].data;
+    // Absent stays absent, so an inherited value still applies.
+    expect(options.hrd_skip_plus_addresses).toBe(stored);
+    expect("hrd_skip_plus_addresses" in options).toBe(stored !== undefined);
   },
   15_000,
 );
