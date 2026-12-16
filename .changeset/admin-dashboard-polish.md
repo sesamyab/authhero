@@ -11,7 +11,7 @@ Polish the dashboard for 1.0.
 - Dates are shown as readable local dates and times instead of ISO timestamps; recent activity such as logs shows relative times, and hovering a date shows the exact moment, including UTC.
 - IDs are shown in monospace with a copy button, and labels spell ID, IP, URL and URI in capitals. Create pages use the singular name ("Create application"), and a user's page is headed by their name or email instead of their ID.
 - The Team page gets search, paging, an error state and guards against removing yourself or the last member. Tenant settings validate their fields and gain the default application, logout URLs, non-persistent session lifetimes and device flow settings.
-- The browser tab names the section of the admin you are in ("Users · AuthHero Admin").
+- The browser tab names the section of the admin you are in ("Users - AuthHero Admin").
 - Custom pages share one header style, and icon buttons and form fields have accessible names.
 - List pages have one Export menu (CSV of all matching rows, JSON of the page or selection) instead of separate Export and JSON buttons.
 - Titles, sidebar entries, tabs and field labels use sentence case; the first tab is Details and the last Raw JSON on every record page.
