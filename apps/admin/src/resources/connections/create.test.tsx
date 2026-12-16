@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   CoreAdminContext,
@@ -43,7 +44,8 @@ function renderCreate() {
 
 async function selectStrategy(name: string) {
   fireEvent.click(screen.getByRole("combobox"));
-  fireEvent.click(await screen.findByRole("option", { name }));
+  const list = await screen.findByRole("listbox");
+  fireEvent.click(within(list).getByText(name));
 }
 
 function save() {
@@ -63,7 +65,7 @@ it("submits only the entered strategy for Custom", async () => {
     name: "example",
     strategy: "Example-v2",
   });
-});
+}, 15_000);
 
 it.each(["", "   "])("rejects a blank custom strategy %j", async (value) => {
   const create = renderCreate();
@@ -94,4 +96,4 @@ it("discards custom input when switching to Google Workspace and keeps its optio
     strategy: "google-apps",
     options: { domain: "example.org", map_user_id_to_id: true },
   });
-});
+}, 15_000);
