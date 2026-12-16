@@ -231,7 +231,18 @@ export const smsOtpChallengeScreenDefinition: ScreenDefinition = {
               }
             }
           }
-        } catch {
+        } catch (e: unknown) {
+          // The code was right and is used up: trying it again would hide why
+          // the login can't go on.
+          if (e instanceof WorkspaceSignInRequiredError) {
+            return {
+              error: e.message,
+              screen: await smsOtpChallengeScreen({
+                ...context,
+                errors: { code: e.message },
+              }),
+            };
+          }
           // If resuming fails, fall through to normal OTP validation
         }
       }

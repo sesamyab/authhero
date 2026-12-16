@@ -313,7 +313,18 @@ export const emailOtpChallengeScreenDefinition: ScreenDefinition = {
               }
             }
           }
-        } catch {
+        } catch (e: unknown) {
+          // The code was right and is used up: trying it again would hide why
+          // the login can't go on.
+          if (e instanceof WorkspaceSignInRequiredError) {
+            return {
+              error: e.message,
+              screen: await emailOtpChallengeScreen({
+                ...context,
+                errors: { code: e.message },
+              }),
+            };
+          }
           // If resuming fails, fall through to normal OTP validation
         }
       }

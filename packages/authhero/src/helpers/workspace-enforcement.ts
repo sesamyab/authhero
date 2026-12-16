@@ -14,6 +14,7 @@ import { listAllTenantConnections } from "./database-connection-scope";
 import { enforcedDomains, googleWorkspaceDomains } from "./google-workspace";
 import { logMessage } from "./logging";
 import { emailDomain } from "./self-service-connections";
+import { isSessionLive } from "./session-transfer";
 import { resolvePrimaryUser } from "./users";
 
 /**
@@ -210,7 +211,8 @@ async function sessionSignIns(
 ): Promise<WorkspaceSignIn[]> {
   const { data } = ctx.env;
   const session = await data.sessions.get(tenantId, sessionId);
-  if (!session || session.revoked_at) return [];
+  // Adapters also return expired sessions.
+  if (!isSessionLive(session)) return [];
 
   if (session.user_id !== primaryId) {
     const user = await data.users.get(tenantId, session.user_id);

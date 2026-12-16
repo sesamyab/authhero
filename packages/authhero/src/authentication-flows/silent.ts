@@ -474,15 +474,14 @@ export async function silentAuth({
     });
     return handleInteractionRequired(actions.status, actions.description);
   }
-  // The actions may have linked the user to a protected account.
-  if (actions.user.user_id !== user.user_id) {
-    const linked = await checkWorkspacePolicy(ctx, client.tenant.id, {
-      user: actions.user,
-      sessionId: session.id,
-    });
-    if (linked.status === "denied") {
-      return handleLoginRequired(WORKSPACE_SIGN_IN_REQUIRED);
-    }
+  // The actions may have made the account a protected one, by linking the user
+  // or changing its email.
+  const afterActions = await checkWorkspacePolicy(ctx, client.tenant.id, {
+    user: actions.user,
+    sessionId: session.id,
+  });
+  if (afterActions.status === "denied") {
+    return handleLoginRequired(WORKSPACE_SIGN_IN_REQUIRED);
   }
   user = actions.user;
 

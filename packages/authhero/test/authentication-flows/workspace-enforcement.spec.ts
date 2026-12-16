@@ -5,6 +5,7 @@ import {
   AuthorizationResponseMode,
   AuthorizationResponseType,
   ConnectionInsert,
+  LoginSessionState,
   LogTypes,
   Strategy,
 } from "@authhero/adapter-interfaces";
@@ -648,6 +649,44 @@ describe("Google Workspace enforcement", () => {
       expect(await silent(server, cookie)).toContain("login_required");
     });
 
+    it("asks for a sign-in when an action makes the account a protected one", async () => {
+      const server = await setup();
+      const { session } = await createSession(server, "email|userId");
+      const cookie = `tenantId-auth-token=${session.id}`;
+      expect(await silent(server, cookie)).toContain('"code"');
+
+      server.env.hooks = {
+        onExecutePostLogin: async () => {
+          await server.env.data.users.update(TENANT, "email|userId", {
+            email: ANNA,
+          });
+        },
+      };
+      const response = await silent(server, cookie);
+      expect(response).toContain("login_required");
+      expect(response).not.toContain('"code"');
+    });
+
+    it.each(["email", "sms"])(
+      "says why a login that waited on the %s code screen can't go on",
+      async (channel) => {
+        const server = await setup();
+        await createUser(server, "email|anna", ANNA);
+        const { login } = await createSession(server, "email|anna");
+        await server.env.data.loginSessions.update(TENANT, login.id, {
+          state: LoginSessionState.AUTHENTICATED,
+          user_id: "email|anna",
+          authParams: { ...login.authParams, username: ANNA },
+        });
+        const response = await u2Screen(
+          server.u2App,
+          server.env,
+          `login/${channel}-otp-challenge`,
+        ).$post({ query: { state: login.id }, form: { code: "123456" } });
+        expect(await response.text()).toContain(REQUIRED);
+      },
+    );
+
     it("does not touch sessions of unprotected accounts", async () => {
       const server = await setup();
       const { session } = await createSession(server, "email|userId");
@@ -804,6 +843,21 @@ describe("Google Workspace enforcement", () => {
         server.env,
       );
     expect((await exchange(sid)).status).toBe(200);
+    // An expired session shows nothing, even while its row is still there.
+    const past = new Date(Date.now() - 1000).toISOString();
+    for (const field of ["expires_at", "idle_expires_at"]) {
+      const live = await data.sessions.get(TENANT, sid ?? "");
+      await data.sessions.update(TENANT, sid ?? "", { [field]: past });
+      expect((await exchange(sid)).status).toBe(403);
+      await data.sessions.update(TENANT, sid ?? "", {
+        expires_at:
+          live?.expires_at ?? new Date(Date.now() + 1e6).toISOString(),
+        idle_expires_at:
+          live?.idle_expires_at ?? new Date(Date.now() + 1e6).toISOString(),
+      });
+      expect((await exchange(sid)).status).toBe(200);
+    }
+
     const refused = await exchange();
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({
