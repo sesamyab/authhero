@@ -1,5 +1,21 @@
 # authhero
 
+## 10.2.0
+
+### Minor Changes
+
+- 3a5654f: Require the accounts of a domain to sign in through the company's Google Workspace connection. Off by default: list the domains in `options.enforced_domains` on the `google-apps` connection. The Google button then lets users choose an account and sends a Workspace account to its connection, and every other way into a protected account is refused, also through linked identities, existing sessions and refresh tokens. See the docs page "Google Workspace Enforcement" for what happens to existing sessions when you turn it on.
+- bad3ac4: Let plus-addresses (`user+tag@example.com`) skip Home Realm Discovery for a connection, so that they continue with the application's normal login steps. Off by default: set `options.hrd_skip_plus_addresses: true` on the connection. Domains with an enforced Google Workspace sign-in ignore the option.
+
+### Patch Changes
+
+- Updated dependencies [3a5654f]
+- Updated dependencies [bad3ac4]
+  - @authhero/adapter-interfaces@4.45.0
+  - @authhero/proxy@0.11.32
+  - @authhero/saml@0.7.8
+  - @authhero/widget@0.45.8
+
 ## 10.1.2
 
 ### Patch Changes
