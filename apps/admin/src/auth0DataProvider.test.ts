@@ -279,6 +279,45 @@ describe("getList", () => {
   });
 });
 
+describe("getList for logs", () => {
+  const log = { log_id: "log_1", type: "s", date: "2026-12-16T08:00:00Z" };
+
+  it("asks for the total by default", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      logs: [log],
+      total: 42,
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    const result = await provider.getList("logs", {
+      pagination: { page: 1, perPage: 8 },
+      sort: { field: "date", order: "DESC" },
+      filter: {},
+    });
+    expect(new URL(calls[0].url).searchParams.get("include_totals")).toBe(
+      "true",
+    );
+    expect(result.total).toBe(42);
+  });
+
+  it("skips the count when meta.includeTotals is false", async () => {
+    const { client, calls } = createHttpClient(() => ({ logs: [log] }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    const result = await provider.getList("logs", {
+      pagination: { page: 1, perPage: 1 },
+      sort: { field: "date", order: "DESC" },
+      filter: { type: "s" },
+      meta: { includeTotals: false },
+    });
+    expect(new URL(calls[0].url).searchParams.get("include_totals")).toBe(
+      "false",
+    );
+    expect(result).toEqual({
+      data: [{ ...log, id: "log_1" }],
+      pageInfo: { hasNextPage: true, hasPreviousPage: false },
+    });
+  });
+});
+
 describe("getList for the virtual resource-server-scopes resource", () => {
   const scopes = [
     { value: "read:users", description: "Read users" },

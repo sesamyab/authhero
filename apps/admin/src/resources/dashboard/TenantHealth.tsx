@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useDataProvider } from "ra-core";
+import { useGetList, useGetOne } from "ra-core";
+import {
+  DASHBOARD_QUERY_OPTIONS,
+  useCustomDomains,
+  useTenantSettings,
+} from "./queries";
 import { ChevronRight } from "lucide-react";
 import { differenceInDays } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -138,16 +142,18 @@ function HealthSummary({
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }
 
-const listParams = {
-  pagination: { page: 1, perPage: 100 },
-  sort: { field: "id", order: "ASC" as const },
-  filter: {},
-};
+/** A check's answer: its query, and the row it makes once loaded. */
+interface Source {
+  query: { isPending: boolean; isError: boolean };
+  check: () => HealthCheck;
+}
 
 /**
  * How the tenant's security and delivery setup stands, each row linking to
  * the page that changes it. A check the admin can't read (most often a
- * missing permission) is left out rather than shown as a problem.
+ * missing permission) is left out rather than shown as a problem. Settings
+ * and custom domains come from the dashboard's shared queries, so this card
+ * adds no request for them.
  */
 export function TenantHealth({
   settingUp = false,
@@ -155,41 +161,48 @@ export function TenantHealth({
   /** The tenant is still working through Get started. */
   settingUp?: boolean;
 } = {}) {
-  const dataProvider = useDataProvider();
-  const [checks, setChecks] = useState<HealthCheck[]>();
+  const domains = useCustomDomains();
+  const settings = useTenantSettings();
+  const email = useGetOne<Rec & { id: string }>(
+    "email-providers",
+    { id: "email-providers" },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const attack = useGetOne<Rec & { id: string }>(
+    "attack-protection",
+    { id: "attack-protection" },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const keys = useGetList<Rec & { id: string }>(
+    "signing-keys",
+    {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "id", order: "ASC" },
+      filter: { type: "jwt_signing" },
+    },
+    DASHBOARD_QUERY_OPTIONS,
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    const loads: Promise<HealthCheck>[] = [
-      dataProvider
-        .getList("custom-domains", listParams)
-        .then((r) => customDomainCheck(r.data as Rec[])),
-      dataProvider
-        .getOne("email-providers", { id: "email-providers" })
-        .then((r) => emailProviderCheck(r.data as Rec)),
-      dataProvider
-        .getOne("mfa", { id: "mfa" })
-        .then((r) => mfaCheck(r.data as Rec)),
-      dataProvider
-        .getOne("attack-protection", { id: "attack-protection" })
-        .then((r) => attackProtectionCheck(r.data as Rec)),
-      dataProvider
-        .getList("signing-keys", {
-          ...listParams,
-          filter: { type: "jwt_signing" },
-        })
-        .then((r) => signingKeyCheck(r.data as Rec[])),
-    ];
-    Promise.allSettled(loads).then((results) => {
-      if (cancelled) return;
-      setChecks(
-        results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])),
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [dataProvider]);
+  const sources: Source[] = [
+    {
+      query: domains,
+      check: () => customDomainCheck((domains.data ?? []) as Rec[]),
+    },
+    { query: email, check: () => emailProviderCheck(email.data as Rec) },
+    { query: settings, check: () => mfaCheck(settings.data as Rec) },
+    {
+      query: attack,
+      check: () => attackProtectionCheck(attack.data as Rec),
+    },
+    {
+      query: keys,
+      check: () => signingKeyCheck((keys.data ?? []) as Rec[]),
+    },
+  ];
+  // Shown once every answer is in, so rows don't jump into place.
+  const checks = sources.some((s) => s.query.isPending)
+    ? undefined
+    : sources.filter((s) => !s.query.isError).map((s) => s.check());
 
   if (checks && checks.length === 0) return null;
 
