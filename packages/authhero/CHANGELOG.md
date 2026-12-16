@@ -1,5 +1,12 @@
 # authhero
 
+## 10.1.2
+
+### Patch Changes
+
+- c97f658: Changing `options.callback_url` or `options.icon_url` on a connection no longer requires the client secret to be entered again. No secret is sent to either URL. This affected Google Workspace (`google-apps`) connections and connections with a custom strategy.
+- e35b284: "Try connection" always uses the connection's saved settings, such as a new `options.callback_url`. It could run with the previous settings for up to 15 minutes after a change when the cache can't delete by prefix, as on Cloudflare.
+
 ## 10.1.1
 
 ### Patch Changes
