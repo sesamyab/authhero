@@ -4,7 +4,7 @@ import { composeDocumentTitle } from "./DocumentTitle";
 describe("composeDocumentTitle", () => {
   it("puts the section before the app name", () => {
     expect(composeDocumentTitle("Users", "Acme Console")).toBe(
-      "Users · Acme Console",
+      "Users - Acme Console",
     );
   });
 

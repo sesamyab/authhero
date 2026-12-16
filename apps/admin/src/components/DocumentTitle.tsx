@@ -7,12 +7,12 @@ import {
 } from "ra-core";
 import { getAppName } from "@/utils/runtimeConfig";
 
-/** "<section> · <app name>", or the app name alone without a section. */
+/** "<section> - <app name>", or the app name alone without a section. */
 export function composeDocumentTitle(
   section: string | null | undefined,
   appName: string,
 ): string {
-  return section ? `${section} · ${appName}` : appName;
+  return section ? `${section} - ${appName}` : appName;
 }
 
 /**
