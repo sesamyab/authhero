@@ -19,7 +19,7 @@ This is an AuthHero feature. Auth0 has no such option.
 
 You need a `google-apps` connection for the company, enabled on the applications its people use. See [Set up the connection](./directory-sync.md#set-up-the-connection); directory sync itself is not needed.
 
-Then list the domains to enforce in `options.enforced_domains`:
+Then list the domains to enforce in `options.enforced_domains`. A `PATCH` replaces `options` as a whole, so read the connection first with `GET /api/v2/connections/{id}`, and send back all of its options with `enforced_domains` added. This example is complete only for a connection that has no other options, such as those for directory sync:
 
 ```http
 PATCH /api/v2/connections/{id}
@@ -37,9 +37,13 @@ Content-Type: application/json
 
 - A domain must be one of the connection's own: `domain`, `tenant_domain` or `domain_aliases`. List each one. Domains that are not listed, and subdomains, are not enforced.
 - Only one connection in a tenant can enforce a domain. A second one is refused with a `400`.
-- `PATCH` replaces `options` as a whole, but leaving `enforced_domains` out **keeps** the stored value, so that an older client can't turn enforcement off by accident. Send `[]` to turn it off.
+- Leaving `enforced_domains` out of a later `PATCH` **keeps** the stored value, so that an older client can't turn enforcement off by accident. Send `[]` to turn it off. Secrets such as `client_secret` are kept as well.
 - It is only available on `google-apps` connections.
 - A tenant doesn't inherit the enforced domains of a parent tenant's connection when it has a connection of its own.
+
+::: warning Connections with directory sync
+Keep `api_enable_users`, `api_enable_groups` and the connection's domains as they are. Without `api_enable_users` the request is refused while directory sync is configured; if it isn't configured yet, the administrator's consent is deleted. Changing the domains deletes the consent too.
+:::
 
 Before you turn it on:
 
