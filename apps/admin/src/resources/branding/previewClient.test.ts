@@ -706,6 +706,34 @@ describe("preview helpers", () => {
     );
   });
 
+  it("withApiBase ignores a <base href> inside an HTML comment", () => {
+    expect(
+      withApiBase(
+        '<html><head><!-- <base href="https://old.example/"> --></head></html>',
+        "https://a.b",
+      ),
+    ).toBe(
+      '<html><head><base href="https://a.b/"><!-- <base href="https://old.example/"> --></head></html>',
+    );
+  });
+
+  it("withApiBase inserts into the real <head>, not one inside a comment", () => {
+    expect(
+      withApiBase(
+        "<!-- layout: <head> --><html><head><title>x</title></head></html>",
+        "https://a.b",
+      ),
+    ).toBe(
+      '<!-- layout: <head> --><html><head><base href="https://a.b/"><title>x</title></head></html>',
+    );
+  });
+
+  it("withApiBase does not mistake <header> for <head>", () => {
+    expect(withApiBase("<header>x</header>", "https://a.b")).toBe(
+      '<base href="https://a.b/"><header>x</header>',
+    );
+  });
+
   it("fetchPreviewHtml sends the colour scheme as branding.dark_mode", async () => {
     const client = vi.fn().mockResolvedValue({ body: "<html></html>" });
     (isSingleTenantForDomain as Mock).mockReturnValue(true);
