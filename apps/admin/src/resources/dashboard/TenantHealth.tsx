@@ -105,7 +105,10 @@ export function signingKeyCheck(keys: Rec[], now = new Date()): HealthCheck {
 }
 
 /** How many checks need attention, or that none do. */
-export function healthSummary(checks: HealthCheck[]): {
+export function healthSummary(
+  checks: HealthCheck[],
+  { settingUp = false }: { settingUp?: boolean } = {},
+): {
   tone: StatusTone;
   label: string;
 } {
@@ -113,14 +116,25 @@ export function healthSummary(checks: HealthCheck[]): {
     (c) => c.tone === "warning" || c.tone === "danger",
   ).length;
   if (open === 0) return { tone: "success", label: "All good" };
+  // A tenant still being set up has not turned these on yet; that is a
+  // to-do, not a problem. Something broken (danger) still says so.
+  if (settingUp && !checks.some((c) => c.tone === "danger")) {
+    return { tone: "neutral", label: `${open} recommended` };
+  }
   return {
     tone: checks.some((c) => c.tone === "danger") ? "danger" : "warning",
     label: `${open} need${open === 1 ? "s" : ""} attention`,
   };
 }
 
-function HealthSummary({ checks }: { checks: HealthCheck[] }) {
-  const { tone, label } = healthSummary(checks);
+function HealthSummary({
+  checks,
+  settingUp,
+}: {
+  checks: HealthCheck[];
+  settingUp?: boolean;
+}) {
+  const { tone, label } = healthSummary(checks, { settingUp });
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }
 
@@ -135,7 +149,12 @@ const listParams = {
  * the page that changes it. A check the admin can't read (most often a
  * missing permission) is left out rather than shown as a problem.
  */
-export function TenantHealth() {
+export function TenantHealth({
+  settingUp = false,
+}: {
+  /** The tenant is still working through Get started. */
+  settingUp?: boolean;
+} = {}) {
   const dataProvider = useDataProvider();
   const [checks, setChecks] = useState<HealthCheck[]>();
 
@@ -178,7 +197,9 @@ export function TenantHealth() {
     <Card className="gap-2">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="text-base font-semibold">Tenant health</CardTitle>
-        {checks ? <HealthSummary checks={checks} /> : null}
+        {checks ? (
+          <HealthSummary checks={checks} settingUp={settingUp} />
+        ) : null}
       </CardHeader>
       <CardContent className="px-3">
         {!checks ? (

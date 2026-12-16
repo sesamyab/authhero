@@ -17,6 +17,7 @@ Polish the dashboard for 1.0.
 - Titles, sidebar entries, tabs and field labels use sentence case; the first tab is Details and the last Raw JSON on every record page.
 - Connections, applications, actions, custom domains and log streams can be filtered (strategy, type, trigger, status).
 - The dashboard shows linked stat cards (users, active users, logins, applications) with the change from the previous 30 days, one activity chart with a 7, 30 or 90 day switch, a tenant health checklist, tenant info with Try login, and recent activity in the Logs table. The chart now really loads 90 days.
+- A new tenant's dashboard is calmer: the chart and recent activity say there is no activity yet, the applications card counts the tenant's own applications (as Get started does), tenant health calls open items recommended, and the header's Create application stays away while Get started shows. A tenants list that fails to load says so with a retry instead of showing an empty table.
 - The Logs table shows each event with a Success, Failed, Warning or Info badge, links the user, and names the application.
 - States are coloured badges (green, amber, red, grey); inline messages share one Notice style and toasts are plain cards with a coloured icon.
 - Buttons follow one rule: black for the main action (Create on every list), white for the rest, solid red only to confirm a delete. View switches (Form/JSON, Table/JSON, Light/Dark) are one small pill switch.

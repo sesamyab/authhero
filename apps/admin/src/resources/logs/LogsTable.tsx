@@ -149,15 +149,22 @@ const DEFAULT_HIDDEN_COLUMNS = [
 export interface LogsTableProps {
   bulkActionButtons?: ReactNode | false;
   storeKey?: string;
+  /** What shows when there are no entries; the table's default otherwise. */
+  empty?: ReactNode;
 }
 
-export function LogsTable({ bulkActionButtons, storeKey }: LogsTableProps) {
+export function LogsTable({
+  bulkActionButtons,
+  storeKey,
+  empty,
+}: LogsTableProps) {
   return (
     <DataTable
       rowClick="show"
       hiddenColumns={DEFAULT_HIDDEN_COLUMNS}
       bulkActionButtons={bulkActionButtons}
       storeKey={storeKey}
+      {...(empty ? { empty } : {})}
     >
       <DataTable.Col source="type" label="Event" disableSort>
         <LogEventCell />

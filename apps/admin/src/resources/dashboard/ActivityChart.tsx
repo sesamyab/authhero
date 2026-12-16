@@ -121,6 +121,8 @@ export function ActivityChart({
     Logins: s.logins ?? 0,
     Signups: s.signups ?? 0,
   }));
+  // A new tenant has only zeros: say so instead of drawing flat lines.
+  const empty = data.every((d) => d.Logins === 0 && d.Signups === 0);
   const visible = SERIES.filter((s) => !hidden.has(s.key));
   const max = Math.max(0, ...data.flatMap((d) => visible.map((s) => d[s.key])));
   const ticks = niceTicks(max);
@@ -153,6 +155,13 @@ export function ActivityChart({
           <p className="py-16 text-center text-sm text-muted-foreground">
             Statistics are not available for this tenant right now.
           </p>
+        ) : empty ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-1 py-16 text-center">
+            <p className="text-sm font-medium">No activity yet</p>
+            <p className="text-sm text-muted-foreground">
+              Logins and signups will show here once people start signing in.
+            </p>
+          </div>
         ) : (
           <>
             {/* Absolute, so the chart takes the card's height without

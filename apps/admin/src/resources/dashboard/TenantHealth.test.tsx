@@ -100,4 +100,15 @@ describe("healthSummary", () => {
       label: "2 need attention",
     });
   });
+
+  it("calls open items recommended while the tenant is being set up", () => {
+    expect(
+      healthSummary([check("warning"), check("warning")], { settingUp: true }),
+    ).toEqual({ tone: "neutral", label: "2 recommended" });
+    // Something broken still says so.
+    expect(
+      healthSummary([check("warning"), check("danger")], { settingUp: true })
+        .tone,
+    ).toBe("danger");
+  });
 });

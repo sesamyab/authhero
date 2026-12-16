@@ -15,6 +15,8 @@ import { CreationLimitMeter } from "./creation-limit";
 import { useTenantCreationLimit } from "./deployment";
 import { IdField } from "@/components/IdField";
 import { ExportMenu } from "@/components/ExportMenu";
+import { ErrorState } from "@/components/states/ErrorState";
+import { PageHeader } from "@/components/PageHeader";
 
 /**
  * The tenant to show the setup page of: a user's first and only tenant while
@@ -187,7 +189,8 @@ const filters = [
  * that matches nothing keeps the list and its "no results".
  */
 function TenantsListContent() {
-  const { isPending, error, data, total, filterValues } = useListContext();
+  const { isPending, isFetching, error, data, total, filterValues, refetch } =
+    useListContext();
   const rowCount: number = data?.length ?? 0;
   const { loading, can } = useManagementPermissions();
   const canCreate = can("create:tenants");
@@ -204,6 +207,21 @@ function TenantsListContent() {
   // A search keeps the list, which renders its own loading state. Loading
   // shows only if it takes long.
   if ((isPending || loading) && !isFiltered && !error) return <Loading />;
+  // A failed load is not "no tenants": without this a new user whose list
+  // could not be read sees an empty table instead of a reason and a retry.
+  if (error && !isFiltered) {
+    return (
+      <div className="flex flex-col gap-4 py-2">
+        <PageHeader className="my-0" title="Tenants" />
+        <ErrorState
+          title="Your tenants could not be loaded"
+          error={error}
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      </div>
+    );
+  }
   const isEmpty = total === 0 || (total === undefined && rowCount === 0);
   if (!error && isEmpty && !isFiltered) {
     return <TenantsEmptyState canCreate={canCreate} />;

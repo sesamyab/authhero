@@ -222,21 +222,35 @@ function StepProgress({ steps }: { steps: Step[] }) {
 export function GettingStarted({
   progress,
   loading,
+  onShownChange,
 }: {
   progress: GettingStartedProgress;
   loading: boolean;
+  /** Told whether the card shows, so the page can calm down around it. */
+  onShownChange?: (shown: boolean) => void;
 }) {
   const tenantId = useTenantId();
   const setup = useTenantSetupState();
   const [dismissed, setDismissed] = useState(() => readDismissed(tenantId));
 
-  if (loading || setup === undefined || dismissed) return null;
   // What cannot be read is not shown as left to do. The user count comes from
   // the dashboard, which leaves it unset when its request failed.
-  if (setup === "hidden" || progress.users === undefined) return null;
-  const steps = gettingStartedSteps(progress, setup);
-  const remaining = steps.filter((step) => !step.done).length;
-  if (remaining === 0) return null;
+  const steps =
+    loading ||
+    dismissed ||
+    setup === undefined ||
+    setup === "hidden" ||
+    progress.users === undefined
+      ? undefined
+      : gettingStartedSteps(progress, setup);
+  const remaining = steps?.filter((step) => !step.done).length ?? 0;
+  const shown = !!steps && remaining > 0;
+
+  useEffect(() => {
+    onShownChange?.(shown);
+  }, [shown, onShownChange]);
+
+  if (!steps || !shown) return null;
 
   const dismiss = () => {
     setDismissed(true);

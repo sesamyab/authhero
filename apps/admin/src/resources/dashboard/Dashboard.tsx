@@ -6,7 +6,7 @@ import { format, subDays } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { GettingStarted } from "./GettingStarted";
+import { GettingStarted, isOwnApplication } from "./GettingStarted";
 import { PageHeader } from "@/components/PageHeader";
 import {
   AppWindow,
@@ -15,6 +15,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { TableEmpty } from "@/components/TableEmpty";
 import { ActivityChart, type DailyStats } from "./ActivityChart";
 import { TenantHealth } from "./TenantHealth";
 import { TenantInfo } from "./TenantInfo";
@@ -100,7 +101,16 @@ function RecentActivity() {
         disableSyncWithLocation
         storeKey="dashboard.logs"
       >
-        <LogsTable bulkActionButtons={false} storeKey="dashboard.logs" />
+        <LogsTable
+          bulkActionButtons={false}
+          storeKey="dashboard.logs"
+          empty={
+            <TableEmpty
+              title="No activity yet"
+              description="Logins, signups and changes to this tenant will show here."
+            />
+          }
+        />
       </ListBase>
     </section>
   );
@@ -111,9 +121,13 @@ export function Dashboard() {
   const [stats, setStats] = useState<DailyStats[]>([]);
   const [counts, setCounts] = useState<{
     users?: number;
+    /** Applications the tenant created itself. */
     clients?: number;
+    /** Applications created with the tenant, such as its Default App. */
+    builtInClients?: number;
     activeUsers?: number;
   }>({});
+  const [settingUp, setSettingUp] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statsUnavailable, setStatsUnavailable] = useState(false);
 
@@ -126,7 +140,7 @@ export function Dashboard() {
         // Settled together, so a failing statistics request (analytics not
         // configured, for one) does not cost the counts, which the
         // getting-started card needs.
-        const [statsRes, usersRes, clientsRes, activeRes] =
+        const [statsRes, usersRes, clientsRes, activeRes, settingsRes] =
           await Promise.allSettled([
             dataProvider.getList("stats/daily", {
               pagination: { page: 1, perPage: 100 },
@@ -143,13 +157,17 @@ export function Dashboard() {
               filter: {},
             }),
             dataProvider.getList("clients", {
-              pagination: { page: 1, perPage: 1 },
+              pagination: { page: 1, perPage: 100 },
               sort: { field: "id", order: "ASC" },
               filter: {},
             }),
             dataProvider.getOne<{ id: string; count: number }>(
               "stats/active-users",
               { id: "count" },
+            ),
+            dataProvider.getOne<{ id: string; default_client_id?: string }>(
+              "settings",
+              { id: "settings" },
             ),
           ]);
         if (cancelled) return;
@@ -160,13 +178,31 @@ export function Dashboard() {
           // rather than drawing an empty month.
           setStatsUnavailable(true);
         }
+        // Counted as the getting-started card counts them, so a new tenant
+        // does not show "2 applications" next to "Create an application".
+        let clients: number | undefined;
+        let builtInClients: number | undefined;
+        if (clientsRes.status === "fulfilled") {
+          const total = clientsRes.value.total ?? clientsRes.value.data.length;
+          if (settingsRes.status === "fulfilled") {
+            const defaultClientId = settingsRes.value.data.default_client_id;
+            builtInClients = clientsRes.value.data.filter(
+              (c) =>
+                !isOwnApplication(
+                  c as { client_id?: string; app_type?: string },
+                  defaultClientId,
+                ),
+            ).length;
+            clients = total - builtInClients;
+          } else {
+            clients = total;
+          }
+        }
         setCounts({
           users:
             usersRes.status === "fulfilled" ? usersRes.value.total : undefined,
-          clients:
-            clientsRes.status === "fulfilled"
-              ? clientsRes.value.total
-              : undefined,
+          clients,
+          builtInClients,
           activeUsers:
             activeRes.status === "fulfilled"
               ? activeRes.value.data.count
@@ -195,12 +231,19 @@ export function Dashboard() {
         title="Dashboard"
         description="An overview of this tenant: totals, recent activity and setup"
         actions={
-          <Button asChild>
-            <Link to="/clients/create">Create application</Link>
-          </Button>
+          // Get started leads with the same step; one way in is enough.
+          settingUp ? undefined : (
+            <Button asChild>
+              <Link to="/clients/create">Create application</Link>
+            </Button>
+          )
         }
       />
-      <GettingStarted loading={loading} progress={{ users: counts.users }} />
+      <GettingStarted
+        loading={loading}
+        progress={{ users: counts.users }}
+        onShownChange={setSettingUp}
+      />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatsCard
           title="Users"
@@ -241,6 +284,11 @@ export function Dashboard() {
           icon={AppWindow}
           to="/clients"
           value={counts.clients}
+          hint={
+            counts.builtInClients
+              ? `Plus ${counts.builtInClients} created with the tenant`
+              : undefined
+          }
           loading={loading}
         />
       </div>
@@ -253,7 +301,7 @@ export function Dashboard() {
           />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          <TenantHealth />
+          <TenantHealth settingUp={settingUp} />
           <TenantInfo />
         </div>
       </div>
