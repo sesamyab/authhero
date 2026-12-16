@@ -49,6 +49,7 @@ export function EndEditor() {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Target URL</Label>
             <Input
+              aria-label="Target URL"
               placeholder="https://example.com/done"
               value={(redirectTarget.value as string | undefined) ?? ""}
               onChange={(e) =>
@@ -59,6 +60,7 @@ export function EndEditor() {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Delay (seconds)</Label>
             <Input
+              aria-label="Delay (seconds)"
               type="number"
               min={0}
               value={

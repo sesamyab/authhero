@@ -10,7 +10,7 @@ import {
   useRefresh,
 } from "ra-core";
 import { useParams } from "react-router-dom";
-import { Filter, Plus, Trash2 } from "lucide-react";
+import { Filter, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,6 +36,10 @@ import {
 } from "@/components/admin";
 import { DateAgo } from "@/common/DateAgo";
 import { SelectionList } from "@/components/SelectionList";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 /**
  * Shared implementation of the role and user "Permissions" edit tabs, which
@@ -157,8 +161,10 @@ function AddPermissionButton({
         const servers = await serversPromise;
         setResourceServers(servers.data);
       }
-    } catch {
-      notify("Error loading resource servers", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading resource servers", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -224,8 +230,11 @@ function AddPermissionButton({
             (s) => s.permission_name && !existingNames.has(s.permission_name),
           ),
         );
-      } catch {
-        if (!cancelled) notify("Error loading permissions", { type: "error" });
+      } catch (error) {
+        if (!cancelled)
+          notify(withErrorMessage("Error loading permissions", error), {
+            type: "error",
+          });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -270,8 +279,10 @@ function AddPermissionButton({
       notify(`${selected.size} permission(s) added`, { type: "success" });
       handleClose();
       refresh();
-    } catch {
-      notify("Error adding permissions", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding permissions", error), {
+        type: "error",
+      });
     }
   };
 
@@ -373,72 +384,30 @@ function AddPermissionButton({
 function RemovePermissionCell({ resource }: { resource: "roles" | "users" }) {
   const record = useRecordContext<PermissionRecord>();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
   const { id: subjectId } = useParams();
-  const [open, setOpen] = useState(false);
-
-  if (!record) return null;
-
-  const handleRemove = async () => {
-    if (!subjectId) return;
-    try {
-      const id = encodeURIComponent(
-        `${record.resource_server_identifier}:${record.permission_name}`,
-      );
-      await dataProvider.delete(`${resource}/${subjectId}/permissions`, {
-        id,
-        previousData: record,
-      });
-      notify("Permission removed", { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error removing permission", { type: "error" });
-    }
-  };
-
+  if (!record || !subjectId) return null;
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove permission"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove permission</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm">
-            Remove permission &quot;{record.permission_name}&quot; from &quot;
-            {record.resource_server_name ?? record.resource_server_identifier}
-            &quot;? This cannot be undone.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleRemove}>
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove permission"
+      title="Remove permission?"
+      content={`Remove permission "${record.permission_name}" from "${record.resource_server_name ?? record.resource_server_identifier}"? This cannot be undone.`}
+      success="Permission removed"
+      errorPrefix="Error removing permission"
+      onConfirm={() =>
+        dataProvider.delete(`${resource}/${subjectId}/permissions`, {
+          id: encodeURIComponent(
+            `${record.resource_server_identifier}:${record.permission_name}`,
+          ),
+          previousData: record,
+        })
+      }
+    />
   );
 }
 
 function AssignedCell() {
   const record = useRecordContext<PermissionRecord>();
-  if (!record?.created_at) return <>-</>;
+  if (!record?.created_at) return <>—</>;
   return <DateAgo date={record.created_at} />;
 }
 
@@ -501,24 +470,22 @@ export function PermissionsTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <AddPermissionButton
-          resource={resource}
-          target={target}
-          subjectNoun={subjectNoun}
-          withOrgScope={withOrgScope}
-        />
-      </div>
+      <TabToolbar
+        actions={
+          <AddPermissionButton
+            resource={resource}
+            target={target}
+            subjectNoun={subjectNoun}
+            withOrgScope={withOrgScope}
+          />
+        }
+      />
       <ReferenceManyField
         reference="permissions"
         target={target}
         sort={{ field: "permission_name", order: "ASC" }}
         pagination={<ListPagination />}
-        empty={
-          <p className="text-sm text-muted-foreground py-4">
-            No permissions assigned
-          </p>
-        }
+        empty={<EmptyState compact title="No permissions assigned" />}
       >
         <PermissionsToolbar />
         <DataTable rowClick={false} bulkActionButtons={false}>

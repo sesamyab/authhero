@@ -19,7 +19,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -27,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2 } from "lucide-react";
 import { RetentionTab } from "./RetentionTab";
@@ -39,6 +37,8 @@ import {
   rangeDays,
   resolveInterval,
 } from "./analyticsTime";
+import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/states/ErrorState";
 
 // Ordered alphabetically by label — this drives the resource dropdown.
 const RESOURCES: Array<{
@@ -49,19 +49,19 @@ const RESOURCES: Array<{
 }> = [
   {
     value: "active-users",
-    label: "Active Users",
+    label: "Active users",
     metric: "active_users",
     dims: ["time", "connection", "client_id", "user_type"],
   },
   {
     value: "codes-sent",
-    label: "Codes Sent",
+    label: "Codes sent",
     metric: "codes_sent",
     dims: ["time", "connection", "client_id", "user_type", "event"],
   },
   {
     value: "email-verifications",
-    label: "Email Verifications",
+    label: "Email verifications",
     metric: "email_verifications",
     dims: ["time", "connection", "client_id", "user_type", "event"],
   },
@@ -85,19 +85,19 @@ const RESOURCES: Array<{
   },
   {
     value: "password-changes",
-    label: "Password Changes",
+    label: "Password changes",
     metric: "password_changes",
     dims: ["time", "connection", "client_id", "user_type", "event"],
   },
   {
     value: "password-migrations",
-    label: "Password Migrations",
+    label: "Password migrations",
     metric: "password_migrations",
     dims: ["time", "connection", "client_id", "user_type"],
   },
   {
     value: "refresh-tokens",
-    label: "Refresh Tokens",
+    label: "Refresh tokens",
     metric: "refresh_tokens",
     dims: ["time", "client_id", "event"],
   },
@@ -196,6 +196,13 @@ function pivotForTimeSeries(
   };
 }
 
+const DIMENSION_LABELS: Record<string, string> = {
+  connection: "Connection",
+  client_id: "Application",
+  user_type: "User type",
+  event: "Event",
+};
+
 export function AnalyticsPage() {
   const [resource, setResource] = useState<AnalyticsResource>("logins");
   const [range, setRange] = useState<TimeRange>(() => presetRange(7));
@@ -232,7 +239,7 @@ export function AnalyticsPage() {
   const from = useMemo(() => range.from.toISOString(), [range]);
   const to = useMemo(() => range.to.toISOString(), [range]);
 
-  const { data, loading, error } = useAnalyticsQuery(resource, {
+  const { data, loading, error, reload } = useAnalyticsQuery(resource, {
     from,
     to,
     interval: effectiveInterval,
@@ -251,17 +258,14 @@ export function AnalyticsPage() {
   }, [data, resourceMeta.metric, dimColumns]);
 
   return (
-    <div className="p-4 flex flex-col gap-4">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Analytics</h2>
-        <p className="text-sm text-muted-foreground">
-          Time-series metrics for users, logins, signups, sessions, tokens, and
-          more — filter by client, connection, user, or user type.
-        </p>
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Analytics"
+        description="Time-series metrics for users, logins, signups, sessions, tokens, and more — filter by client, connection, user, or user type."
+      />
 
       <Tabs defaultValue="overview">
-        <TabsList>
+        <TabsList data-variant="segmented" aria-label="View">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="retention">Retention</TabsTrigger>
         </TabsList>
@@ -321,114 +325,89 @@ export function AnalyticsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-
-                <div className="flex items-center gap-1">
-                  {resourceMeta.dims
-                    .filter((d) => d !== "time")
-                    .map((d) => {
-                      const active = groupBy.includes(d);
-                      return (
-                        <Button
-                          key={d}
-                          size="sm"
-                          variant={active ? "default" : "outline"}
-                          onClick={() =>
-                            setGroupBy((prev) =>
-                              active
-                                ? prev.filter((p) => p !== d)
-                                : [...prev, d],
-                            )
-                          }
-                        >
-                          {d}
-                        </Button>
-                      );
-                    })}
-                </div>
               </div>
 
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="flex flex-col gap-1">
-                  <Label
-                    htmlFor="analytics-filter-client-id"
-                    className="text-xs text-muted-foreground"
-                  >
-                    Client ID
-                  </Label>
-                  <Input
-                    id="analytics-filter-client-id"
-                    className="w-44"
-                    placeholder="Filter by client ID"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label
-                    htmlFor="analytics-filter-connection"
-                    className="text-xs text-muted-foreground"
-                  >
-                    Connection
-                  </Label>
-                  <Input
-                    id="analytics-filter-connection"
-                    className="w-44"
-                    placeholder="Filter by connection"
-                    value={connection}
-                    onChange={(e) => setConnection(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label
-                    htmlFor="analytics-filter-user-id"
-                    className="text-xs text-muted-foreground"
-                  >
-                    User ID
-                  </Label>
-                  <Input
-                    id="analytics-filter-user-id"
-                    className="w-44"
-                    placeholder="Filter by user ID"
-                    value={userId}
-                    onChange={(e) => setUserId(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label
-                    htmlFor="analytics-filter-user-type"
-                    className="text-xs text-muted-foreground"
-                  >
-                    User type
-                  </Label>
-                  <Select value={userType} onValueChange={setUserType}>
-                    <SelectTrigger
-                      id="analytics-filter-user-type"
-                      className="w-44"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {USER_TYPE_OPTIONS.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Input
+                  aria-label="Client ID"
+                  className="w-44"
+                  placeholder="Client ID"
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                />
+                <Input
+                  aria-label="Connection"
+                  className="w-44"
+                  placeholder="Connection"
+                  value={connection}
+                  onChange={(e) => setConnection(e.target.value)}
+                />
+                <Input
+                  aria-label="User ID"
+                  className="w-44"
+                  placeholder="User ID"
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
+                />
+                <Select value={userType} onValueChange={setUserType}>
+                  <SelectTrigger aria-label="User type" className="w-44">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {USER_TYPE_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {hasFilters && (
                   <Button variant="ghost" size="sm" onClick={clearFilters}>
                     Clear filters
                   </Button>
                 )}
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">
+                  Break down by
+                </span>
+                {resourceMeta.dims
+                  .filter((d) => d !== "time")
+                  .map((d) => {
+                    const active = groupBy.includes(d);
+                    return (
+                      <Button
+                        key={d}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-pressed={active}
+                        className={
+                          active
+                            ? "border-primary bg-accent hover:bg-accent"
+                            : "text-muted-foreground"
+                        }
+                        onClick={() =>
+                          setGroupBy((prev) =>
+                            active ? prev.filter((p) => p !== d) : [...prev, d],
+                          )
+                        }
+                      >
+                        {DIMENSION_LABELS[d] ?? d}
+                      </Button>
+                    );
+                  })}
+              </div>
             </CardContent>
           </Card>
 
           {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error.message}</AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Could not load analytics"
+              error={error}
+              onRetry={reload}
+              retrying={loading}
+            />
           )}
 
           <Card>

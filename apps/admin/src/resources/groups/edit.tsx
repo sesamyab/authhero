@@ -1,6 +1,4 @@
-import { useRecordContext } from "ra-core";
-import { Edit, SimpleForm } from "@/components/admin";
-import { Badge } from "@/components/ui/badge";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
@@ -8,25 +6,18 @@ import { DetailsTab } from "./tabs/details-tab";
 import { MembersTab } from "./tabs/members-tab";
 import { NestingTab } from "./tabs/nesting-tab";
 import { RolesTab } from "./tabs/roles-tab";
-import { GROUP_TYPE_LABELS, GroupRecord } from "./types";
-
-function GroupEditTitle() {
-  const record = useRecordContext<GroupRecord>();
-  if (!record) return null;
-  return (
-    <span className="flex flex-wrap items-center gap-3">
-      <span className="[overflow-wrap:anywhere]">{record.name}</span>
-      <Badge variant="secondary">
-        {GROUP_TYPE_LABELS[record.type] ?? record.type}
-      </Badge>
-    </span>
-  );
-}
+import { GROUP_TYPE_LABELS } from "./types";
+import { Edit } from "@/components/ResourcePage";
+import { BadgeField } from "@/components/BadgeField";
 
 export function GroupEdit() {
   return (
-    <Edit mutationMode="pessimistic" title={<GroupEditTitle />}>
-      <SimpleForm className="max-w-none">
+    <Edit
+      meta={{
+        badges: <BadgeField source="type" labels={GROUP_TYPE_LABELS} />,
+      }}
+    >
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>

@@ -1,28 +1,22 @@
 import { useWatch } from "react-hook-form";
 import {
-  Edit,
-  SimpleForm,
   TextInput,
   SelectInput,
   BooleanInput,
   NumberInput,
 } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { SecretInput } from "@/common/SecretInput";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { CustomProviderNotice } from "../hooks/custom-provider-notice";
+import { SingletonEdit } from "@/components/ResourcePage";
 
 function FactorRow({ source, label }: { source: string; label: string }) {
   return (
-    <div className="flex items-center justify-between rounded-md border px-3 py-2">
+    <div className="flex items-center justify-between rounded-md border bg-card px-3 py-2">
       <span className="text-sm font-medium">{label}</span>
       <BooleanInput source={source} label="" />
     </div>
@@ -31,14 +25,11 @@ function FactorRow({ source, label }: { source: string; label: string }) {
 
 function FactorsTab() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>MFA policy and factors</CardTitle>
-        <CardDescription>
-          Choose when MFA is required and which factors users may enroll.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <FormSections>
+      <FormSection
+        title="MFA policy and factors"
+        description="Choose when MFA is required and which factors users may enroll."
+      >
         <SelectInput
           source="mfa.policy"
           label="MFA policy"
@@ -76,7 +67,7 @@ function FactorsTab() {
           <FactorRow source="mfa.factors.recovery_code" label="Recovery code" />
           <FactorRow source="mfa.factors.duo" label="Duo" />
         </div>
-        <div className="flex flex-col gap-3 rounded-md border px-3 py-3">
+        <div className="flex flex-col gap-3">
           <BooleanInput
             source="mfa.allow_remember_browser"
             label="Let users remember a device"
@@ -87,11 +78,13 @@ function FactorsTab() {
             label="Remember a device for (days)"
             min={1}
             max={365}
-            helperText="How long a remembered device skips MFA. Default: 30. Lowering it also shortens devices remembered earlier."
+            placeholder="30 (default)"
+            className="max-w-xs"
+            helperText="How long a remembered device skips MFA. Lowering it also shortens devices remembered earlier."
           />
         </div>
-      </CardContent>
-    </Card>
+      </FormSection>
+    </FormSections>
   );
 }
 
@@ -100,14 +93,11 @@ function SmsProviderTab() {
     | string
     | undefined;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>SMS provider</CardTitle>
-        <CardDescription>
-          Configure the provider used to deliver SMS factor codes.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <FormSections>
+      <FormSection
+        title="SMS provider"
+        description="Configure the provider used to deliver SMS factor codes."
+      >
         <CustomProviderNotice triggerId="custom-phone-provider" />
         <SelectInput
           source="mfa.sms_provider.provider"
@@ -120,36 +110,38 @@ function SmsProviderTab() {
           ]}
         />
         {provider === "twilio" || !provider ? (
-          <div className="flex flex-col gap-3 rounded-md border p-3">
-            <div className="text-sm font-medium">Twilio</div>
-            <TextInput source="mfa.twilio.sid" label="Account SID" />
-            <SecretInput source="mfa.twilio.auth_token" label="Auth token" />
-            <TextInput
-              source="mfa.twilio.from"
-              label="From number"
-              helperText="E.164 format, e.g. +15551234567"
-            />
-            <TextInput
-              source="mfa.twilio.messaging_service_sid"
-              label="Messaging service SID"
-            />
+          <div className="flex flex-col gap-4 border-l-2 pl-4">
+            <div className="text-sm font-semibold">Twilio</div>
+            <FieldPair>
+              <TextInput source="mfa.twilio.sid" label="Account SID" />
+              <SecretInput source="mfa.twilio.auth_token" label="Auth token" />
+            </FieldPair>
+            <FieldPair>
+              <TextInput
+                source="mfa.twilio.from"
+                label="From number"
+                placeholder="+15551234567"
+                helperText="In E.164 format."
+              />
+              <TextInput
+                source="mfa.twilio.messaging_service_sid"
+                label="Messaging service SID"
+              />
+            </FieldPair>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </FormSection>
+    </FormSections>
   );
 }
 
 function GuardianPageTab() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Guardian MFA page</CardTitle>
-        <CardDescription>
-          Optional custom HTML for the hosted Guardian MFA enrollment screen.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <FormSections>
+      <FormSection
+        title="Guardian MFA page"
+        description="Optional custom HTML for the hosted Guardian MFA enrollment screen."
+      >
         <BooleanInput
           source="guardian_mfa_page.enabled"
           label="Use custom page"
@@ -159,15 +151,15 @@ function GuardianPageTab() {
           label="Custom HTML"
           multiline
         />
-      </CardContent>
-    </Card>
+      </FormSection>
+    </FormSections>
   );
 }
 
 export function MfaEdit() {
   return (
-    <Edit mutationMode="pessimistic" redirect={false}>
-      <SimpleForm className="max-w-none">
+    <SingletonEdit title="Multi-factor authentication">
+      <SimpleForm>
         <UrlTabs defaultValue="factors" className="w-full">
           <TabsList>
             <TabsTrigger value="factors">Factors &amp; policy</TabsTrigger>
@@ -189,6 +181,6 @@ export function MfaEdit() {
           </TabsContent>
         </UrlTabs>
       </SimpleForm>
-    </Edit>
+    </SingletonEdit>
   );
 }

@@ -7,12 +7,8 @@ import {
 } from "ra-core";
 import { useWatch, useFormContext } from "react-hook-form";
 import { Plus, Pencil, Trash2 } from "lucide-react";
-import {
-  BooleanInput,
-  Edit,
-  SelectInput,
-  SimpleForm,
-} from "@/components/admin";
+import { BooleanInput, SelectInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
@@ -22,7 +18,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,16 +38,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PartialsTab } from "./tabs/partials-tab";
+import { SingletonEdit } from "@/components/ResourcePage";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { useConfirm } from "@/components/useConfirm";
+import { EmptyState } from "@/components/states/EmptyState";
+import { FormSection, FormSections } from "@/components/FormSection";
+import { ViewSwitch } from "@/components/ViewSwitch";
+import { Notice } from "@/components/Notice";
 
 const PROMPT_SCREENS = [
   { id: "login", name: "Login" },
@@ -102,20 +103,20 @@ const LANGUAGES = [
 const LOGIN_FLOW_OPTIONS = [
   {
     value: "identifier-password",
-    label: "Identifier + Password",
+    label: "Identifier + password",
     description:
       "A single login screen prompts users for their user identifier and their password.",
   },
   {
     value: "identifier-first",
-    label: "Identifier First",
+    label: "Identifier first",
     description:
       "An initial login screen prompts users for their user identifier, then a different screen prompts users for their password.",
     isDefault: true,
   },
   {
     value: "identifier-first-biometrics",
-    label: "Identifier First + Biometrics",
+    label: "Identifier first + biometrics",
     description:
       "When possible, users will be able to choose to sign-in using face or fingerprint recognition instead of a password.",
     enterprise: true,
@@ -166,8 +167,8 @@ function LoginFlowInput() {
 
   return (
     <div className="flex flex-col gap-2">
-      <Label className="text-sm font-medium">Login Flow</Label>
       <RadioGroup
+        aria-label="Login flow"
         value={current}
         onValueChange={handleChange}
         className="gap-2"
@@ -198,7 +199,7 @@ function LoginFlowInput() {
                     </Badge>
                   )}
                   {option.enterprise && (
-                    <Badge className="text-xs">enterprise</Badge>
+                    <Badge variant="secondary">enterprise</Badge>
                   )}
                 </div>
                 <span className="text-xs text-muted-foreground">
@@ -356,8 +357,10 @@ function CustomTextEditDialog({
       setJsonError(null);
       setViewMode("form");
       setLoaded(true);
-    } catch {
-      notify("Error loading custom text", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading custom text", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -477,8 +480,10 @@ function CustomTextEditDialog({
       }
       try {
         textsToSave = JSON.parse(jsonValue) as PromptTexts;
-      } catch {
-        notify("Invalid JSON format", { type: "error" });
+      } catch (error) {
+        notify(withErrorMessage("Invalid JSON format", error), {
+          type: "error",
+        });
         return;
       }
     }
@@ -503,8 +508,10 @@ function CustomTextEditDialog({
       notify("Custom text updated", { type: "success" });
       onSaved();
       onOpenChange(false);
-    } catch {
-      notify("Error updating custom text", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error updating custom text", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -565,16 +572,14 @@ function CustomTextEditDialog({
         </DialogHeader>
 
         <div className="flex items-center justify-end pb-2">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
+          <ViewSwitch
             value={viewMode}
-            onValueChange={handleViewModeChange}
-          >
-            <ToggleGroupItem value="form">Form</ToggleGroupItem>
-            <ToggleGroupItem value="json">JSON</ToggleGroupItem>
-          </ToggleGroup>
+            onChange={handleViewModeChange}
+            options={[
+              { value: "form", label: "Form" },
+              { value: "json", label: "JSON" },
+            ]}
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto pr-1">
@@ -712,11 +717,7 @@ function CustomTextEditDialog({
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {jsonError && (
-                <Alert variant="destructive">
-                  <AlertDescription>{jsonError}</AlertDescription>
-                </Alert>
-              )}
+              {jsonError && <Notice tone="danger">{jsonError}</Notice>}
               <Textarea
                 value={jsonValue}
                 onChange={(e) => handleJsonChange(e.target.value)}
@@ -745,6 +746,7 @@ function CustomTextEditDialog({
 
 function CustomTextTab() {
   const record = useRecordContext<PromptsRecord>();
+  const { confirm, confirmDialog } = useConfirm();
   const dataProvider = useDataProvider();
   const notify = useNotify();
   const refresh = useRefresh();
@@ -774,8 +776,10 @@ function CustomTextTab() {
       setEditEntry({ prompt: newPrompt, language: newLanguage });
       setEditOpen(true);
       refresh();
-    } catch {
-      notify("Error creating custom text", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error creating custom text", error), {
+        type: "error",
+      });
     } finally {
       setCreating(false);
     }
@@ -783,24 +787,25 @@ function CustomTextTab() {
 
   const handleDelete = useCallback(
     async (entry: CustomTextEntry) => {
-      if (
-        !window.confirm(
-          `Delete custom text for ${getScreenName(entry.prompt)} (${getLanguageName(entry.language)})?`,
-        )
-      ) {
-        return;
-      }
+      const ok = await confirm({
+        title: `Delete custom text for ${getScreenName(entry.prompt)} (${getLanguageName(entry.language)})?`,
+        content: "The screen goes back to its default text.",
+        confirmLabel: "Delete",
+      });
+      if (!ok) return;
       try {
         await dataProvider.delete("custom-text", {
           id: `${entry.prompt}:${entry.language}`,
         });
         notify("Custom text deleted", { type: "success" });
         refresh();
-      } catch {
-        notify("Error deleting custom text", { type: "error" });
+      } catch (error) {
+        notify(withErrorMessage("Error deleting custom text", error), {
+          type: "error",
+        });
       }
     },
-    [dataProvider, notify, refresh],
+    [confirm, dataProvider, notify, refresh],
   );
 
   return (
@@ -818,52 +823,52 @@ function CustomTextTab() {
       </div>
 
       {entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4">
-          No custom text configured yet.
-        </p>
+        <EmptyState
+          compact
+          title="No custom text yet"
+          description="Override the default wording of a login screen in one language."
+        />
       ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Screen</TableHead>
-                <TableHead>Language</TableHead>
-                <TableHead className="w-24 text-right">Actions</TableHead>
+        <FramedTable>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Screen</TableHead>
+              <TableHead>Language</TableHead>
+              <TableHead className="w-24 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {entries.map((entry) => (
+              <TableRow key={`${entry.prompt}:${entry.language}`}>
+                <TableCell>{getScreenName(entry.prompt)}</TableCell>
+                <TableCell>{getLanguageName(entry.language)}</TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Edit"
+                    onClick={() => {
+                      setEditEntry(entry);
+                      setEditOpen(true);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Delete"
+                    onClick={() => handleDelete(entry)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={`${entry.prompt}:${entry.language}`}>
-                  <TableCell>{getScreenName(entry.prompt)}</TableCell>
-                  <TableCell>{getLanguageName(entry.language)}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Edit"
-                      onClick={() => {
-                        setEditEntry(entry);
-                        setEditOpen(true);
-                      }}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Delete"
-                      onClick={() => handleDelete(entry)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+            ))}
+          </TableBody>
+        </FramedTable>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -923,29 +928,37 @@ function CustomTextTab() {
         }}
         onSaved={refresh}
       />
+      {confirmDialog}
     </div>
   );
 }
 
 function SettingsTab() {
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
-      <SelectInput
-        source="universal_login_experience"
-        label="Universal Login Experience"
-        choices={[
-          { id: "new", name: "New Universal Login" },
-          { id: "classic", name: "Classic Universal Login" },
-        ]}
-        helperText="Choose between the new or classic Universal Login experience"
-      />
-      <LoginFlowInput />
-      <BooleanInput
-        source="show_last_used_connection"
-        label='Show "Last used" badge'
-        helperText="Highlight the social connection the user last logged in with on the login screen. The badge appears on the user's next visit after their first login with this enabled."
-      />
-    </div>
+    <FormSections>
+      <FormSection title="Universal Login">
+        <SelectInput
+          source="universal_login_experience"
+          label="Universal Login experience"
+          choices={[
+            { id: "new", name: "New Universal Login" },
+            { id: "classic", name: "Classic Universal Login" },
+          ]}
+          helperText="Choose between the new or classic Universal Login experience"
+        />
+        <BooleanInput
+          source="show_last_used_connection"
+          label='Show "Last used" badge'
+          helperText="Highlight the social connection the user last logged in with on the login screen. The badge appears on the user's next visit after their first login with this enabled."
+        />
+      </FormSection>
+      <FormSection
+        title="Login flow"
+        description="How the first login screen asks for the user's identity."
+      >
+        <LoginFlowInput />
+      </FormSection>
+    </FormSections>
   );
 }
 
@@ -954,7 +967,7 @@ function PromptsFormContent() {
     <UrlTabs defaultValue="settings" className="w-full">
       <TabsList>
         <TabsTrigger value="settings">Settings</TabsTrigger>
-        <TabsTrigger value="custom-text">Custom Text</TabsTrigger>
+        <TabsTrigger value="custom-text">Custom text</TabsTrigger>
         <TabsTrigger value="partials">Partials</TabsTrigger>
         <TabsTrigger value="raw">Raw JSON</TabsTrigger>
       </TabsList>
@@ -981,15 +994,10 @@ export function PromptsEdit() {
   };
 
   return (
-    <Edit
-      mutationMode="pessimistic"
-      redirect={false}
-      title="Prompts"
-      transform={transform}
-    >
-      <SimpleForm className="max-w-none">
+    <SingletonEdit wide title="Prompts" transform={transform}>
+      <SimpleForm>
         <PromptsFormContent />
       </SimpleForm>
-    </Edit>
+    </SingletonEdit>
   );
 }

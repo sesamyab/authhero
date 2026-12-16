@@ -1,4 +1,7 @@
-import { DeleteButton } from "@/components/admin/delete-button";
+import {
+  ConfirmDeleteButton,
+  type ConfirmDeleteButtonProps,
+} from "@/components/ConfirmDeleteButton";
 import { useInheritedRow } from "./InheritedFieldset";
 
 /**
@@ -6,8 +9,8 @@ import { useInheritedRow } from "./InheritedFieldset";
  * that is enforced: the server refuses to delete it (`protect-synced`), so the
  * button would only lead to an error.
  */
-export function InheritedDeleteButton() {
+export function InheritedDeleteButton(props: ConfirmDeleteButtonProps) {
   const row = useInheritedRow();
   if (row.inherited && row.enforce) return null;
-  return <DeleteButton />;
+  return <ConfirmDeleteButton {...props} />;
 }

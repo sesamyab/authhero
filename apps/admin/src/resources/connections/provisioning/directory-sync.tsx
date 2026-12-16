@@ -15,16 +15,18 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import type { AuthHeroDataProvider } from "@/auth0DataProvider";
 import { httpStatusOf } from "@/utils/httpStatus";
 import { RootAttributesWarning } from "../google-workspace";
+import { LoadingState } from "@/components/states/LoadingState";
+import { DateTime } from "@/components/DateTime";
 
 type SynchronizeGroups = "all" | "selected" | "off";
 
@@ -121,7 +123,7 @@ export function DirectorySync({
     );
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <LoadingState />;
   }
   if (loadError) {
     return <p className="text-sm text-destructive">{loadError}</p>;
@@ -172,7 +174,7 @@ export function DirectorySync({
               >
                 {config.last_synchronization_status}
               </Badge>
-              {new Date(config.last_synchronization_at).toLocaleString()}
+              <DateTime value={config.last_synchronization_at} />
             </>
           ) : (
             <span className="text-muted-foreground">Not synchronized yet</span>
@@ -353,7 +355,7 @@ function SelectedGroups({
     <section className="flex flex-col gap-2">
       <h3 className="font-medium">Selected groups</h3>
       {groups.length > 0 && (
-        <Table>
+        <FramedTable>
           <TableHeader>
             <TableRow>
               <TableHead>Google group id</TableHead>
@@ -385,7 +387,7 @@ function SelectedGroups({
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
       <div className="flex gap-2 max-w-xl">
         <Input

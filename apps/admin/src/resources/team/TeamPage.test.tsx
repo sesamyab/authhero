@@ -18,7 +18,7 @@ import {
 import { CoreAdminContext, TestMemoryRouter, testDataProvider } from "ra-core";
 import type { TeamRequestRecord } from "../../auth0DataProvider";
 import { describeTeamRequest, visibleTeamRequests } from "./TeamRequestsCard";
-import { TeamPage } from "./TeamPage";
+import { TeamPage, isValidEmail } from "./TeamPage";
 import { memberInitials, memberLabel } from "./memberDisplay";
 
 beforeAll(() => {
@@ -230,9 +230,7 @@ describe("TeamPage", () => {
     });
 
     await waitFor(() =>
-      expect(
-        screen.getByText("No team members yet. Invite someone to get started."),
-      ).toBeTruthy(),
+      expect(screen.getByText("No team members yet")).toBeTruthy(),
     );
     expect(screen.queryByTestId("team-requests")).toBeNull();
   });
@@ -364,5 +362,100 @@ describe("TeamPage", () => {
     expect(createTeamInvitation.mock.calls[0]![0]).toMatchObject({
       email: "new@example.com",
     });
+  });
+  it("tells a failed load apart from an empty team, and retries", async () => {
+    listTeamMembers
+      .mockRejectedValueOnce(
+        Object.assign(new Error("HTTP 500"), {
+          body: { message: "Control plane unreachable" },
+        }),
+      )
+      .mockResolvedValue({
+        members: [{ user_id: "u1", email: "a@example.com", roles: [] }],
+        start: 0,
+        limit: 25,
+        total: 1,
+      });
+    renderPage();
+
+    expect(await screen.findByText("Control plane unreachable")).toBeTruthy();
+    expect(screen.queryByText("No team members yet")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("a@example.com")).toBeTruthy();
+  });
+
+  it("explains a server without the team API instead of an error", async () => {
+    listTeamMembers.mockRejectedValue(
+      Object.assign(new Error("Not found"), { status: 404 }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("Team management is not available here"),
+    ).toBeTruthy();
+  });
+
+  it("does not offer to remove the only member", async () => {
+    listTeamMembers.mockResolvedValue({
+      members: [{ user_id: "u1", email: "a@example.com", roles: [] }],
+      start: 0,
+      limit: 25,
+      total: 1,
+    });
+    renderPage();
+    const remove = await screen.findByRole("button", {
+      name: "The team needs at least one member",
+    });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("asks before removing a member", async () => {
+    const removeTeamMembers = vi.fn(async () => ({ requested: false }));
+    listTeamMembers.mockResolvedValue({
+      members: [
+        { user_id: "u1", email: "a@example.com", roles: [] },
+        { user_id: "u2", email: "b@example.com", roles: [] },
+      ],
+      start: 0,
+      limit: 25,
+      total: 2,
+    });
+    renderPage({ removeTeamMembers });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove b@example.com" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(removeTeamMembers).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove b@example.com" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removeTeamMembers).toHaveBeenCalledWith(["u2"]));
+  });
+
+  it("does not send an invitation to a malformed address", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Invite member"));
+    fireEvent.change(
+      await screen.findByPlaceholderText("colleague@example.com"),
+      { target: { value: "not-an-email" } },
+    );
+    fireEvent.click(screen.getByText("Send invitation"));
+    expect(
+      await screen.findByText("Enter a valid email address."),
+    ).toBeTruthy();
+    expect(createTeamInvitation).not.toHaveBeenCalled();
+  });
+});
+
+describe("isValidEmail", () => {
+  it("accepts an address and rejects the rest", () => {
+    expect(isValidEmail(" a@example.com ")).toBe(true);
+    expect(isValidEmail("a@example")).toBe(false);
+    expect(isValidEmail("a b@example.com")).toBe(false);
+    expect(isValidEmail("")).toBe(false);
   });
 });

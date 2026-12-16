@@ -7,12 +7,11 @@ import {
 } from "ra-core";
 import { Copy, Download, KeyRound, RefreshCw, ShieldOff } from "lucide-react";
 import { DataTable, List } from "@/components/admin";
-import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import {
   Dialog,
@@ -26,6 +25,11 @@ import type {
   AuthHeroDataProvider,
   SigningKeyType,
 } from "../../auth0DataProvider";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { IdValue } from "@/components/IdField";
+import { ExportMenu } from "@/components/ExportMenu";
+import { useSearchParams } from "react-router-dom";
+import { StatusBadge } from "@/components/StatusBadge";
 
 interface SigningKeyRecord {
   id: string;
@@ -63,12 +67,8 @@ function daysUntil(date: string): number {
 
 function KidCell() {
   const record = useRecordContext<SigningKeyRecord>();
-  if (!record?.kid) return <>-</>;
-  return (
-    <span className="font-mono text-xs" title={record.kid}>
-      {record.kid.length > 24 ? `${record.kid.slice(0, 24)}…` : record.kid}
-    </span>
-  );
+  if (!record?.kid) return <>—</>;
+  return <IdValue value={record.kid} maxLength={24} />;
 }
 
 function StatusCell() {
@@ -78,10 +78,12 @@ function StatusCell() {
     const scheduled =
       record.revoked_at && new Date(record.revoked_at) > new Date();
     return (
-      <Badge variant="destructive">{scheduled ? "Retiring" : "Revoked"}</Badge>
+      <StatusBadge tone={scheduled ? "warning" : "danger"}>
+        {scheduled ? "Retiring" : "Revoked"}
+      </StatusBadge>
     );
   }
-  if (record.current) return <Badge>Current</Badge>;
+  if (record.current) return <StatusBadge tone="success">Current</StatusBadge>;
   if (record.next) return <Badge variant="secondary">Next</Badge>;
   if (record.previous) return <Badge variant="outline">Previous</Badge>;
   return <Badge variant="outline">Active</Badge>;
@@ -114,9 +116,9 @@ function ScopeCell() {
 
 function ExpiresCell() {
   const record = useRecordContext<SigningKeyRecord>();
-  if (!record?.expires_at) return <>-</>;
+  if (!record?.expires_at) return <>—</>;
   if (record.expired) {
-    return <Badge variant="destructive">Expired</Badge>;
+    return <StatusBadge tone="danger">Expired</StatusBadge>;
   }
   const days = daysUntil(record.expires_at);
   return (
@@ -131,7 +133,7 @@ function ExpiresCell() {
 
 function CurrentSinceCell() {
   const record = useRecordContext<SigningKeyRecord>();
-  if (!record?.current_since) return <>-</>;
+  if (!record?.current_since) return <>—</>;
   const since = new Date(record.current_since);
   if (since > new Date()) {
     return <span>activates in {daysUntil(record.current_since)} days</span>;
@@ -141,7 +143,7 @@ function CurrentSinceCell() {
 
 function RevokedAtCell() {
   const record = useRecordContext<SigningKeyRecord>();
-  if (!record?.revoked_at) return <>-</>;
+  if (!record?.revoked_at) return <>—</>;
   return <DateAgo date={record.revoked_at} />;
 }
 
@@ -248,8 +250,10 @@ function RenewKeyCell({ type }: { type: SigningKeyType }) {
       notify("Certificate renewed", { type: "success" });
       setOpen(false);
       refresh();
-    } catch {
-      notify("Failed to renew certificate", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to renew certificate", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -326,8 +330,10 @@ function RevokeKeyCell({ type }: { type: SigningKeyType }) {
       notify("Signing key revoked", { type: "success" });
       setOpen(false);
       refresh();
-    } catch {
-      notify("Failed to revoke signing key", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to revoke signing key", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -407,8 +413,10 @@ function RotateSigningKeyButton({ type }: { type: SigningKeyType }) {
       notify("Signing key rotated", { type: "success" });
       setOpen(false);
       refresh();
-    } catch {
-      notify("Failed to rotate signing key", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to rotate signing key", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -418,7 +426,7 @@ function RotateSigningKeyButton({ type }: { type: SigningKeyType }) {
     <>
       <Button type="button" onClick={() => setOpen(true)}>
         <KeyRound className="mr-1 h-4 w-4" />
-        Rotate {isSaml ? "SAML certificate" : "Signing Key"}
+        Rotate {isSaml ? "SAML certificate" : "signing key"}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -490,16 +498,48 @@ function RotateSigningKeyButton({ type }: { type: SigningKeyType }) {
   );
 }
 
-function SigningKeyTable({ type }: { type: SigningKeyType }) {
+const KEY_TYPES: Array<{ value: SigningKeyType; label: string }> = [
+  { value: "jwt_signing", label: "JWT signing" },
+  { value: "saml_encryption", label: "SAML" },
+];
+
+export function SigningKeysList() {
+  const [searchParams] = useSearchParams();
+  const requested = searchParams.get("key_type");
+  const type: SigningKeyType =
+    KEY_TYPES.find((t) => t.value === requested)?.value ?? "jwt_signing";
+
   return (
     <List
+      // A new list per type, so paging and selection start over.
+      key={type}
+      title="Signing keys"
+      description="The keys this tenant signs tokens and encrypts SAML assertions with."
       filter={{ type }}
+      emptyState={{
+        title:
+          type === "saml_encryption"
+            ? "No SAML certificates yet"
+            : "No signing keys yet",
+        action: <RotateSigningKeyButton type={type} />,
+      }}
       sort={{ field: "current_since", order: "DESC" }}
       actions={
-        <div className="flex items-center gap-2">
+        <>
           <RotateSigningKeyButton type={type} />
-          <JsonActionsButton size="default" />
-        </div>
+          <ExportMenu />
+        </>
+      }
+      views={
+        <UrlTabs defaultValue="jwt_signing" param="key_type">
+          <TabsList>
+            {KEY_TYPES.map((t) => (
+              <TabsTrigger key={t.value} value={t.value}>
+                {t.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </UrlTabs>
       }
     >
       <DataTable rowClick={false} bulkActionButtons={false}>
@@ -530,22 +570,5 @@ function SigningKeyTable({ type }: { type: SigningKeyType }) {
         </DataTable.Col>
       </DataTable>
     </List>
-  );
-}
-
-export function SigningKeysList() {
-  return (
-    <UrlTabs defaultValue="jwt_signing" param="key_type" className="w-full">
-      <TabsList>
-        <TabsTrigger value="jwt_signing">JWT signing</TabsTrigger>
-        <TabsTrigger value="saml_encryption">SAML</TabsTrigger>
-      </TabsList>
-      <TabsContent value="jwt_signing" className="mt-4">
-        <SigningKeyTable type="jwt_signing" />
-      </TabsContent>
-      <TabsContent value="saml_encryption" className="mt-4">
-        <SigningKeyTable type="saml_encryption" />
-      </TabsContent>
-    </UrlTabs>
   );
 }

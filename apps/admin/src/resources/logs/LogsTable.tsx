@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { DataTable, SelectInput, TextInput } from "@/components/admin";
 import { useRecordContext } from "ra-core";
-import { LogIcon } from "./LogIcon";
-import { LogType } from "./LogType";
+import { Link } from "react-router-dom";
+import { LogStatusBadge } from "./LogStatusBadge";
 import { LogTypes, getLogTypeDescription } from "@/lib/logs";
 import { DateAgo } from "@/common/DateAgo";
+import { IdField } from "@/components/IdField";
 
 // Curated subset shown in the filter dropdown — labels resolve from the shared
 // description map so adding/renaming codes only happens in adapter-interfaces.
@@ -79,21 +80,32 @@ export const logFilters = [
   />,
 ];
 
-export const logFiltersWithSearch = [
-  <TextInput key="q" source="q" placeholder="Search" label="Search" alwaysOn />,
-  ...logFilters,
-];
-
-function LogIconCell() {
+/** The outcome badge and what happened, on one line that truncates. */
+function LogEventCell() {
   const record = useRecordContext<{ type: string }>();
   if (!record) return null;
-  return <LogIcon type={record.type} />;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <LogStatusBadge type={record.type} />
+      <span className="truncate">{getLogTypeDescription(record.type)}</span>
+    </span>
+  );
 }
 
-function LogTypeCell() {
-  const record = useRecordContext<{ type: string }>();
-  if (!record) return null;
-  return <LogType type={record.type as never} />;
+/** The user's name, linking to the user; the ID when there is no name. */
+function LogUserCell() {
+  const record = useRecordContext<{ user_id?: string; user_name?: string }>();
+  if (!record?.user_id) return <>{record?.user_name || "—"}</>;
+  return (
+    <Link
+      to={`/users/${encodeURIComponent(record.user_id)}`}
+      // The row opens the log entry; this link opens the user instead.
+      onClick={(e) => e.stopPropagation()}
+      className="underline-offset-2 hover:underline"
+    >
+      {record.user_name || record.user_id}
+    </Link>
+  );
 }
 
 function LogDateCell() {
@@ -117,9 +129,9 @@ function IsMobileCell() {
 
 // Columns hidden by default; users opt in via the Columns selector.
 const DEFAULT_HIDDEN_COLUMNS = [
+  "description",
   "ip",
   "user_id",
-  "client_name",
   "client_id",
   "connection",
   "connection_id",
@@ -137,31 +149,38 @@ const DEFAULT_HIDDEN_COLUMNS = [
 export interface LogsTableProps {
   bulkActionButtons?: ReactNode | false;
   storeKey?: string;
+  /** What shows when there are no entries; the table's default otherwise. */
+  empty?: ReactNode;
 }
 
-export function LogsTable({ bulkActionButtons, storeKey }: LogsTableProps) {
+export function LogsTable({
+  bulkActionButtons,
+  storeKey,
+  empty,
+}: LogsTableProps) {
   return (
     <DataTable
       rowClick="show"
       hiddenColumns={DEFAULT_HIDDEN_COLUMNS}
       bulkActionButtons={bulkActionButtons}
       storeKey={storeKey}
+      {...(empty ? { empty } : {})}
     >
-      <DataTable.Col label="">
-        <LogIconCell />
-      </DataTable.Col>
-      <DataTable.Col source="type" label="Type" disableSort>
-        <LogTypeCell />
-      </DataTable.Col>
-      <DataTable.Col source="date" label="When">
-        <LogDateCell />
+      <DataTable.Col source="type" label="Event" disableSort>
+        <LogEventCell />
       </DataTable.Col>
       <DataTable.Col source="description" />
       <DataTable.Col source="ip" label="IP" />
-      <DataTable.Col source="user_name" label="User" />
-      <DataTable.Col source="user_id" label="User ID" />
-      <DataTable.Col source="client_name" label="Client" />
-      <DataTable.Col source="client_id" label="Client ID" />
+      <DataTable.Col source="user_name" label="User">
+        <LogUserCell />
+      </DataTable.Col>
+      <DataTable.Col source="user_id" label="User ID">
+        <IdField source="user_id" />
+      </DataTable.Col>
+      <DataTable.Col source="client_name" label="Application" />
+      <DataTable.Col source="client_id" label="Client ID">
+        <IdField source="client_id" />
+      </DataTable.Col>
       <DataTable.Col source="connection" label="Connection" />
       <DataTable.Col source="connection_id" label="Connection ID" />
       <DataTable.Col source="audience" label="Audience" />
@@ -177,6 +196,14 @@ export function LogsTable({ bulkActionButtons, storeKey }: LogsTableProps) {
       </DataTable.Col>
       <DataTable.Col source="user_agent" label="User agent" />
       <DataTable.Col source="log_id" label="Log ID" />
+      <DataTable.Col
+        source="date"
+        label="When"
+        headerClassName="text-right"
+        cellClassName="text-right whitespace-nowrap text-muted-foreground"
+      >
+        <LogDateCell />
+      </DataTable.Col>
     </DataTable>
   );
 }

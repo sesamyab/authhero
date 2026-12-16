@@ -20,7 +20,7 @@ function StatusBadge() {
   if (record.enabled === false) {
     return <Badge variant="outline">Disabled</Badge>;
   }
-  return <Badge>Customized</Badge>;
+  return <Badge variant="secondary">Customized</Badge>;
 }
 
 function SubjectField() {
@@ -34,6 +34,7 @@ function SubjectField() {
 export function EmailTemplatesList() {
   return (
     <List
+      description="The emails sent to users, such as verification codes and password resets. Each starts from a default you can override."
       sort={{ field: "label", order: "ASC" }}
       pagination={false}
       perPage={50}

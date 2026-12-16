@@ -33,7 +33,10 @@ function renderList({
   permissions,
   url = "/tenants",
   creationLimit = null,
+  listError,
 }: {
+  /** The tenants request fails with this. */
+  listError?: Error;
   tenants?: {
     id: string;
     friendly_name?: string;
@@ -51,6 +54,7 @@ function renderList({
   const getTenantCreationLimit = vi.fn(() => Promise.resolve(creationLimit));
   const dataProvider = testDataProvider({
     getList: vi.fn((_resource: string, params: { filter?: { q?: string } }) => {
+      if (listError) return Promise.reject(listError);
       const q = params.filter?.q;
       const data = q ? tenants.filter((t) => t.id.includes(q)) : tenants;
       return Promise.resolve({ data, total: data.length });
@@ -85,6 +89,16 @@ describe("TenantsList empty state", () => {
     expect(screen.getByText("Welcome to AuthHero")).toBeTruthy();
   });
 
+  it("says a failed load failed, not that there are no tenants", async () => {
+    renderList({
+      permissions: ["create:tenants"],
+      listError: new Error("Service unavailable"),
+    });
+    await screen.findByText("Your tenants could not be loaded");
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
+    expect(screen.queryByText(/Welcome to|Nothing here yet/)).toBeNull();
+  });
+
   it("explains who can give access to a user without create:tenants", async () => {
     renderList({ permissions: [] });
     await screen.findByText(/Ask an admin of your organization/);
@@ -113,8 +127,9 @@ describe("TenantsList empty state", () => {
       permissions: ["create:tenants"],
       url: `/tenants?filter=${encodeURIComponent(JSON.stringify({ q: "zzz" }))}`,
     });
-    // The list's own empty result, so the list has rendered.
-    expect(await screen.findByText(/No results/)).toBeTruthy();
+    // The table's "no matches" state, so the list has rendered.
+    expect(await screen.findByText("No matches")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
     expect(screen.queryByText(/No tenants yet|Welcome to/)).toBeNull();
   });
 });

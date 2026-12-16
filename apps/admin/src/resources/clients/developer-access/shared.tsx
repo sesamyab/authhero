@@ -3,11 +3,11 @@ import { useNotify } from "ra-core";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import type {
   AppPreset,
   ClientRegistrationTokenRecord,
 } from "@/auth0DataProvider";
+import { StatusBadge, statusTone } from "@/components/StatusBadge";
 
 export const PRESET_LABELS: Record<AppPreset, string> = {
   native: "Native app",
@@ -36,25 +36,15 @@ export function formatDate(iso: string | undefined): string {
   });
 }
 
-const STATUS_VARIANT: Record<
-  ClientRegistrationTokenRecord["status"],
-  "default" | "secondary" | "destructive" | "outline"
-> = {
-  active: "default",
-  used: "secondary",
-  expired: "outline",
-  revoked: "destructive",
-};
-
 export function TokenStatusBadge({
   status,
 }: {
   status: ClientRegistrationTokenRecord["status"];
 }) {
   return (
-    <Badge variant={STATUS_VARIANT[status]} className="capitalize">
+    <StatusBadge tone={statusTone(status)} className="capitalize">
       {status}
-    </Badge>
+    </StatusBadge>
   );
 }
 
@@ -84,7 +74,12 @@ export function OneTimeLink({
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Input readOnly value={url} onFocus={(e) => e.target.select()} />
+        <Input
+          readOnly
+          aria-label="Link"
+          value={url}
+          onFocus={(e) => e.target.select()}
+        />
         <Button type="button" variant="outline" onClick={copy}>
           {copied ? (
             <Check className="h-4 w-4" />

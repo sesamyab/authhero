@@ -12,13 +12,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
+import { LoadingState } from "@/components/states/LoadingState";
 
 /**
  * Effective access (#1883 phase 2, an AuthHero extension): every role and
@@ -209,7 +210,7 @@ export function EffectiveAccessTab() {
     <>
       group{" "}
       <Link
-        className="underline"
+        className="font-medium hover:underline"
         to={createPath({ resource: "groups", id: groupId, type: "edit" })}
       >
         {groupNames.get(groupId) ?? groupId}
@@ -220,7 +221,7 @@ export function EffectiveAccessTab() {
 
   const roleLink = (roleId: string) => (
     <Link
-      className="underline"
+      className="font-medium hover:underline"
       to={createPath({ resource: "roles", id: roleId, type: "edit" })}
     >
       {roleNames.get(roleId) ?? roleId}
@@ -309,7 +310,7 @@ export function EffectiveAccessTab() {
           {error}
         </p>
       ) : loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <LoadingState />
       ) : (
         <>
           <section className="space-y-2">
@@ -319,7 +320,7 @@ export function EffectiveAccessTab() {
                 The user has no roles in this scope
               </p>
             ) : (
-              <Table>
+              <FramedTable>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Role</TableHead>
@@ -338,7 +339,7 @@ export function EffectiveAccessTab() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </FramedTable>
             )}
           </section>
 
@@ -349,7 +350,7 @@ export function EffectiveAccessTab() {
                 The user has no permissions in this scope
               </p>
             ) : (
-              <Table>
+              <FramedTable>
                 <TableHeader>
                   <TableRow>
                     <TableHead>API</TableHead>
@@ -376,7 +377,7 @@ export function EffectiveAccessTab() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </FramedTable>
             )}
           </section>
         </>

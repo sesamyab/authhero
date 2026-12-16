@@ -1,11 +1,23 @@
 import { BooleanInput, TextInput } from "@/components/admin";
+import { FormSection, FormSections } from "@/components/FormSection";
+import { validateUrl } from "../validators";
 
 export function ErrorPageTab() {
   return (
-    <div className="flex flex-col gap-3">
-      <TextInput source="error_page.url" label="Error Page URL" />
-      <TextInput source="error_page.html" label="Error Page HTML" multiline />
-      <BooleanInput source="error_page.show_log_link" label="Show Log Link" />
-    </div>
+    <FormSections>
+      <FormSection
+        title="Error page"
+        description="Shown when an error cannot be sent back to the application. Point to your own page, or give the HTML to show."
+      >
+        <TextInput
+          source="error_page.url"
+          placeholder="https://example.com/error"
+          label="Error page URL"
+          validate={validateUrl}
+        />
+        <TextInput source="error_page.html" label="Error page HTML" multiline />
+        <BooleanInput source="error_page.show_log_link" label="Show log link" />
+      </FormSection>
+    </FormSections>
   );
 }

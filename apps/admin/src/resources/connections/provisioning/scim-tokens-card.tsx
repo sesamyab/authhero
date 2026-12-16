@@ -1,18 +1,16 @@
 import { useState } from "react";
 import { useDataProvider, useNotify } from "ra-core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, TriangleAlert } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 import type {
   AuthHeroDataProvider,
   ScimTokenRecord,
 } from "@/auth0DataProvider";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Card,
   CardContent,
@@ -29,13 +27,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { Confirm } from "@/components/admin/confirm";
 import {
   SCIM_RESOURCES,
@@ -54,6 +52,9 @@ import {
   preventFormSubmit,
   writeErrorMessage,
 } from "./scim-ui";
+import { LoadingState } from "@/components/states/LoadingState";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Notice } from "@/components/Notice";
 
 export function scimTokensQueryKey(
   tenantId: string | undefined,
@@ -65,16 +66,12 @@ export function scimTokensQueryKey(
 function TokenSecret({ secret }: { secret: string }) {
   return (
     <div className="flex flex-col gap-3">
-      <Alert variant="destructive">
-        <TriangleAlert className="h-4 w-4" />
-        <AlertTitle>Copy the token now</AlertTitle>
-        <AlertDescription>
-          It is shown only this once and cannot be retrieved later. Paste it
-          into the identity provider as the SCIM bearer token (called Secret
-          Token in Microsoft Entra ID). If it is lost, create a new token and
-          revoke this one.
-        </AlertDescription>
-      </Alert>
+      <Notice tone="warning" title="Copy the token now">
+        It is shown only this once and cannot be retrieved later. Paste it into
+        the identity provider as the SCIM bearer token (called Secret Token in
+        Microsoft Entra ID). If it is lost, create a new token and revoke this
+        one.
+      </Notice>
       <div className="flex gap-2">
         <Input
           readOnly
@@ -379,7 +376,7 @@ export function ScimTokensCard({
       </CardHeader>
       <CardContent>
         {tokens.isPending ? (
-          <p className="text-sm text-muted-foreground">Loading tokens…</p>
+          <LoadingState label="Loading tokens" />
         ) : tokens.isError ? (
           <ScimFailureNotice
             error={tokens.error}
@@ -393,7 +390,7 @@ export function ScimTokensCard({
             No tokens yet. The identity provider needs one to connect.
           </div>
         ) : (
-          <Table>
+          <FramedTable>
             <TableHeader>
               <TableRow>
                 <TableHead>Token ID</TableHead>
@@ -426,7 +423,7 @@ export function ScimTokensCard({
                         <span className="flex items-center gap-2">
                           {formatDateTime(token.valid_until)}
                           {expired && (
-                            <Badge variant="destructive">Expired</Badge>
+                            <StatusBadge tone="danger">Expired</StatusBadge>
                           )}
                         </span>
                       ) : (
@@ -449,7 +446,7 @@ export function ScimTokensCard({
                 );
               })}
             </TableBody>
-          </Table>
+          </FramedTable>
         )}
       </CardContent>
 

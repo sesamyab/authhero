@@ -18,14 +18,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { GroupRecord, allRows } from "../types";
+import { useConfirm } from "@/components/useConfirm";
+import { LoadingState } from "@/components/states/LoadingState";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { IdValue } from "@/components/IdField";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface RoleRecord {
   id: string;
@@ -112,8 +118,8 @@ function AddRolesDialog({
       notify(`${ids.length} role(s) added`, { type: "success" });
       handleClose();
       onAdded();
-    } catch {
-      notify("Error adding roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding roles", error), { type: "error" });
     }
   };
 
@@ -174,6 +180,7 @@ function AddRolesDialog({
  */
 export function RolesTab() {
   const record = useRecordContext<GroupRecord>();
+  const { confirm, confirmDialog } = useConfirm();
   const dataProvider = useDataProvider();
   const notify = useNotify();
   const [scope, setScope] = useState(TENANT_SCOPE);
@@ -211,9 +218,11 @@ export function RolesTab() {
           allRows({ field: "name", order: "ASC" }),
         );
         roles = data;
-      } catch {
+      } catch (error) {
         if (!isLatest()) return;
-        notify("Error loading roles", { type: "error" });
+        notify(withErrorMessage("Error loading roles", error), {
+          type: "error",
+        });
         roles = [];
       }
       if (!isLatest()) return;
@@ -244,6 +253,12 @@ export function RolesTab() {
 
   const handleRemove = async (role: RoleRecord) => {
     if (!current) return;
+    const ok = await confirm({
+      title: "Remove this role from the group?",
+      content: "Members lose the permissions the role grants.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     const { groupId: forGroup, scope: forScope } = current;
     try {
       await dataProvider.delete(rolesPath(forGroup, forScope), {
@@ -252,8 +267,8 @@ export function RolesTab() {
       });
       notify("Role removed", { type: "success" });
       load(forGroup, forScope);
-    } catch {
-      notify("Error removing role", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error removing role", error), { type: "error" });
     }
   };
 
@@ -261,7 +276,24 @@ export function RolesTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <TabToolbar
+        actions={
+          current ? (
+            <AddRolesDialog
+              key={current.scope}
+              groupId={current.groupId}
+              scope={current.scope}
+              assigned={new Set(roles.map((r) => r.id))}
+              onAdded={() => load(current.groupId, current.scope)}
+            />
+          ) : (
+            <Button type="button" disabled>
+              <Plus className="h-4 w-4 mr-1" />
+              Add roles
+            </Button>
+          )
+        }
+      >
         <Select value={scope} onValueChange={setScope}>
           <SelectTrigger className="w-72">
             <SelectValue placeholder="Scope" />
@@ -275,46 +307,34 @@ export function RolesTab() {
             ))}
           </SelectContent>
         </Select>
-        {current ? (
-          <AddRolesDialog
-            key={current.scope}
-            groupId={current.groupId}
-            scope={current.scope}
-            assigned={new Set(roles.map((r) => r.id))}
-            onAdded={() => load(current.groupId, current.scope)}
-          />
-        ) : (
-          <Button type="button" disabled>
-            <Plus className="h-4 w-4 mr-1" />
-            Add roles
-          </Button>
-        )}
-      </div>
+      </TabToolbar>
       <p className="text-sm text-muted-foreground">
         {scope === TENANT_SCOPE
           ? "Tenant roles are added to every token of the group's members."
           : "Organization roles are added only to tokens issued for this organization, and only for members of the group who belong to it."}
       </p>
       {!current ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <LoadingState />
       ) : roles.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4">No roles assigned</p>
+        <EmptyState compact title="No roles assigned" />
       ) : (
-        <Table>
+        <FramedTable>
           <TableHeader>
             <TableRow>
+              <TableHead>ID</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead>ID</TableHead>
               <TableHead className="w-12" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {roles.map((role) => (
               <TableRow key={role.id}>
+                <TableCell>
+                  <IdValue value={role.id} />
+                </TableCell>
                 <TableCell>{role.name}</TableCell>
-                <TableCell>{role.description || "-"}</TableCell>
-                <TableCell className="font-mono text-xs">{role.id}</TableCell>
+                <TableCell>{role.description || "—"}</TableCell>
                 <TableCell>
                   <Button
                     type="button"
@@ -329,8 +349,9 @@ export function RolesTab() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
+      {confirmDialog}
     </div>
   );
 }

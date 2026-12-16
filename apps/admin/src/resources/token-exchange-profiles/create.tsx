@@ -1,4 +1,5 @@
-import { Create, SimpleForm } from "@/components/admin";
+import { Create } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { fromProfileCreateValues, type ProfileFormValues } from "./formMapping";
 import { ProfileFields } from "./profile-fields";
 
@@ -8,10 +9,7 @@ export function TokenExchangeProfileCreate() {
       redirect="edit"
       transform={(data: ProfileFormValues) => fromProfileCreateValues(data)}
     >
-      <SimpleForm
-        className="max-w-none"
-        defaultValues={{ mode: "jwt", keys_source: "jwks_uri" }}
-      >
+      <SimpleForm defaultValues={{ mode: "jwt", keys_source: "jwks_uri" }}>
         <ProfileFields />
       </SimpleForm>
     </Create>

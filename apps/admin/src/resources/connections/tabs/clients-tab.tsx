@@ -1,6 +1,8 @@
 import { useCreatePath, useGetMany, useRecordContext } from "ra-core";
 import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
+import { LoadingState } from "@/components/states/LoadingState";
+import { EmptyState } from "@/components/states/EmptyState";
 
 interface ConnectionRecord {
   id: string;
@@ -27,14 +29,16 @@ export function ClientsTab() {
 
   if (enabledIds.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
-        No clients have this connection enabled.
-      </p>
+      <EmptyState
+        compact
+        title="No applications use this connection"
+        description="Turn the connection on for an application on that application's Connections tab."
+      />
     );
   }
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading clients…</p>;
+    return <LoadingState label="Loading clients" />;
   }
 
   const enabledSet = new Set(enabledIds);

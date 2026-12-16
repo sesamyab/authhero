@@ -27,6 +27,7 @@ function HiddenFields() {
       {items.map((row, idx) => (
         <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
           <Input
+            aria-label="Key"
             placeholder="Key"
             value={row.key}
             onChange={(e) => {
@@ -36,6 +37,7 @@ function HiddenFields() {
             }}
           />
           <Input
+            aria-label="Value"
             placeholder="Value"
             value={row.value}
             onChange={(e) => {

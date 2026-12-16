@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { useRecordContext } from "ra-core";
-import { Show } from "@/components/admin";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import type {
   ActionExecutionLogEntry,
   ActionExecutionResult,
@@ -10,6 +9,11 @@ import type {
 } from "@authhero/adapter-interfaces";
 
 import { getTriggerName } from "../hooks/hookConstants";
+import { Show } from "@/components/ResourcePage";
+import { DateTime } from "@/components/DateTime";
+import { IdValue } from "@/components/IdField";
+import { StatusBadge, statusTone } from "@/components/StatusBadge";
+import { BadgeField } from "@/components/BadgeField";
 
 interface ExecutionRecord {
   id?: string;
@@ -38,21 +42,6 @@ function PlainOrDash({ value }: { value?: string | null }) {
   return <>{value}</>;
 }
 
-function statusVariant(
-  status?: ActionExecutionStatus,
-): "default" | "secondary" | "destructive" | "outline" {
-  switch (status) {
-    case "final":
-      return "default";
-    case "partial":
-      return "secondary";
-    case "canceled":
-      return "destructive";
-    default:
-      return "outline";
-  }
-}
-
 function durationMs(started_at: string, ended_at: string): number | null {
   const start = Date.parse(started_at);
   const end = Date.parse(ended_at);
@@ -79,37 +68,25 @@ function ExecutionDetails() {
         </CardHeader>
         <CardContent className="flex flex-col">
           <Row label="ID">
-            <span className="font-mono text-xs">{record.id}</span>
+            <IdValue value={String(record.id)} />
           </Row>
           <Row label="Trigger">
             <PlainOrDash value={getTriggerName(record.trigger_id)} />
           </Row>
           <Row label="Status">
             {record.status ? (
-              <Badge variant={statusVariant(record.status)}>
+              <StatusBadge tone={statusTone(record.status)}>
                 {record.status}
-              </Badge>
+              </StatusBadge>
             ) : (
               <PlainOrDash />
             )}
           </Row>
           <Row label="Created at">
-            <PlainOrDash
-              value={
-                record.created_at
-                  ? new Date(record.created_at).toLocaleString()
-                  : undefined
-              }
-            />
+            <DateTime value={record.created_at} />
           </Row>
           <Row label="Updated at">
-            <PlainOrDash
-              value={
-                record.updated_at
-                  ? new Date(record.updated_at).toLocaleString()
-                  : undefined
-              }
-            />
+            <DateTime value={record.updated_at} />
           </Row>
         </CardContent>
       </Card>
@@ -123,22 +100,18 @@ function ExecutionDetails() {
               <CardTitle className="flex items-center gap-2">
                 <span>{result.action_name}</span>
                 {result.error ? (
-                  <Badge variant="destructive">error</Badge>
+                  <StatusBadge tone="danger">error</StatusBadge>
                 ) : (
-                  <Badge variant="default">success</Badge>
+                  <StatusBadge tone="success">success</StatusBadge>
                 )}
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col">
               <Row label="Started at">
-                <PlainOrDash
-                  value={new Date(result.started_at).toLocaleString()}
-                />
+                <DateTime value={result.started_at} />
               </Row>
               <Row label="Ended at">
-                <PlainOrDash
-                  value={new Date(result.ended_at).toLocaleString()}
-                />
+                <DateTime value={result.ended_at} />
               </Row>
               <Row label="Duration">
                 <PlainOrDash
@@ -172,7 +145,7 @@ function ExecutionDetails() {
 
 export function ActionExecutionShow() {
   return (
-    <Show>
+    <Show meta={{ badges: <BadgeField source="status" status /> }}>
       <ExecutionDetails />
     </Show>
   );

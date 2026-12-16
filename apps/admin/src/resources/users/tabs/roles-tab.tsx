@@ -19,13 +19,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
+import { useConfirm } from "@/components/useConfirm";
+import { LoadingState } from "@/components/states/LoadingState";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface RoleRecord {
   id: string;
@@ -113,8 +118,8 @@ function useUserRoles(userId: string | undefined) {
         map.set(`${r.id}-${r.organization_id ?? "global"}`, r);
       }
       setRows(Array.from(map.values()));
-    } catch {
-      notify("Error loading roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading roles", error), { type: "error" });
     } finally {
       setLoading(false);
     }
@@ -213,8 +218,10 @@ function AddRoleDialog({ userId, onAdded }: AddRoleDialogProps) {
         }
         const assignedSet = new Set(assigned.map((r) => r.id));
         setAvailable(allRoles.filter((r) => !assignedSet.has(r.id)));
-      } catch {
-        notify("Error loading roles", { type: "error" });
+      } catch (error) {
+        notify(withErrorMessage("Error loading roles", error), {
+          type: "error",
+        });
       } finally {
         setLoading(false);
       }
@@ -250,8 +257,8 @@ function AddRoleDialog({ userId, onAdded }: AddRoleDialogProps) {
       );
       handleClose();
       onAdded();
-    } catch {
-      notify("Error adding roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding roles", error), { type: "error" });
     }
   };
 
@@ -282,7 +289,7 @@ function AddRoleDialog({ userId, onAdded }: AddRoleDialogProps) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={GLOBAL_ID}>
-                  Global (No organization)
+                  Global (no organization)
                 </SelectItem>
                 {userOrgs.map((o) => (
                   <SelectItem key={o.id} value={o.id}>
@@ -333,9 +340,16 @@ export function RolesTab() {
   const dataProvider = useDataProvider();
   const notify = useNotify();
   const { rows, loading, reload } = useUserRoles(userId);
+  const { confirm, confirmDialog } = useConfirm();
 
   const handleRemove = async (row: UserRoleRow) => {
     if (!userId) return;
+    const ok = await confirm({
+      title: "Remove this role from the user?",
+      content: "The user loses the permissions the role grants.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     try {
       if (row.role_context === "global") {
         await dataProvider.delete(`users/${userId}/roles`, {
@@ -353,8 +367,8 @@ export function RolesTab() {
       }
       notify("Role removed", { type: "success" });
       reload();
-    } catch {
-      notify("Error removing role", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error removing role", error), { type: "error" });
     }
   };
 
@@ -362,15 +376,15 @@ export function RolesTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <AddRoleDialog userId={userId} onAdded={reload} />
-      </div>
+      <TabToolbar
+        actions={<AddRoleDialog userId={userId} onAdded={reload} />}
+      />
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <LoadingState />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4">No roles assigned</p>
+        <EmptyState compact title="No roles assigned" />
       ) : (
-        <Table>
+        <FramedTable>
           <TableHeader>
             <TableRow>
               <TableHead>Role</TableHead>
@@ -384,7 +398,7 @@ export function RolesTab() {
             {rows.map((row) => (
               <TableRow key={`${row.id}-${row.organization_id ?? "global"}`}>
                 <TableCell>{row.name}</TableCell>
-                <TableCell>{row.description || "-"}</TableCell>
+                <TableCell>{row.description || "—"}</TableCell>
                 <TableCell
                   className={
                     row.role_context === "global"
@@ -409,8 +423,9 @@ export function RolesTab() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
+      {confirmDialog}
     </div>
   );
 }

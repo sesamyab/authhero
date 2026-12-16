@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/card";
 import { useConfigSyncStatus } from "@/hooks/useConfigSyncStatus";
 import { getBasePath } from "@/utils/runtimeConfig";
+import { StatusBadge } from "@/components/StatusBadge";
 
 function formatTimestamp(value?: string | null): string {
   if (!value) return "never";
@@ -59,9 +60,9 @@ export function SyncStatusCard({
           Config sync
           {synced ? (
             status.drifted ? (
-              <Badge variant="destructive">Out of date</Badge>
+              <StatusBadge tone="warning">Out of date</StatusBadge>
             ) : (
-              <Badge variant="outline">In sync</Badge>
+              <StatusBadge tone="success">In sync</StatusBadge>
             )
           ) : detached ? (
             <Badge variant="secondary">Detached</Badge>

@@ -99,7 +99,7 @@ describe("BrandingPreview", () => {
       expect.objectContaining({ screen: "login", colorScheme: "light" }),
     );
 
-    fireEvent.click(getByRole("button", { name: /dark/i }));
+    fireEvent.click(getByRole("radio", { name: /dark/i }));
     await flush();
     const call = fetchPreviewHtml.mock.lastCall![0];
     expect(call.colorScheme).toBe("dark");
@@ -142,7 +142,7 @@ describe("BrandingPreview", () => {
     expect(fetchPreviewHtml).toHaveBeenLastCalledWith(
       expect.objectContaining({ colorScheme: "dark" }),
     );
-    fireEvent.click(getByRole("button", { name: /light/i }));
+    fireEvent.click(getByRole("radio", { name: /light/i }));
     expect(onChange).toHaveBeenCalledWith("light");
   });
 

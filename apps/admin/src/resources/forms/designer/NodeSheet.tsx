@@ -21,6 +21,7 @@ import { StepEditor } from "./editors/StepEditor";
 import { FlowNodeEditor } from "./editors/FlowNodeEditor";
 import { RouterEditor } from "./editors/RouterEditor";
 import { useNodeOperations } from "./hooks/useNodeOperations";
+import { DESTRUCTIVE_OUTLINE } from "@/components/ConfirmDeleteButton";
 
 interface NodeSheetProps {
   selectedNodeId: string | null;
@@ -92,13 +93,9 @@ function SheetBody({ selectedNodeId, onClose }: SheetBodyProps) {
       </SheetHeader>
       <div className="flex-1 overflow-y-auto px-4 py-4">
         <Tabs defaultValue="properties" className="w-full">
-          <TabsList className="w-full">
-            <TabsTrigger value="properties" className="flex-1">
-              Properties
-            </TabsTrigger>
-            <TabsTrigger value="json" className="flex-1">
-              JSON
-            </TabsTrigger>
+          <TabsList data-variant="segmented" aria-label="View">
+            <TabsTrigger value="properties">Properties</TabsTrigger>
+            <TabsTrigger value="json">JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="properties" className="mt-4">
             <Suspense fallback={null}>{body}</Suspense>
@@ -112,8 +109,9 @@ function SheetBody({ selectedNodeId, onClose }: SheetBodyProps) {
         <SheetFooter className="border-t">
           <Button
             type="button"
-            variant="destructive"
+            variant="outline"
             size="sm"
+            className={DESTRUCTIVE_OUTLINE}
             onClick={() => {
               removeNode(selectedNodeId);
               onClose();

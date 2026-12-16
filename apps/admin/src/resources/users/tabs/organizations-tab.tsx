@@ -24,6 +24,11 @@ import {
 import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { DateAgo } from "@/common/DateAgo";
 import { SelectionList } from "@/components/SelectionList";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { IdField } from "@/components/IdField";
+import { TabToolbar } from "@/components/TabToolbar";
+import { EmptyState } from "@/components/states/EmptyState";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 interface OrganizationRecord {
   id: string;
@@ -79,8 +84,10 @@ function AddOrganizationButton() {
           ),
         );
       setAvailable(filtered);
-    } catch {
-      notify("Error loading organizations", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading organizations", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -114,8 +121,10 @@ function AddOrganizationButton() {
       });
       handleClose();
       refresh();
-    } catch {
-      notify("Error adding user to organizations", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding user to organizations", error), {
+        type: "error",
+      });
     }
   };
 
@@ -201,8 +210,8 @@ function ManageRolesCell() {
       ]);
       setAllRoles(allRes.data);
       setAssigned(assignedRes.data);
-    } catch {
-      notify("Error loading roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading roles", error), { type: "error" });
     } finally {
       setLoading(false);
     }
@@ -239,8 +248,8 @@ function ManageRolesCell() {
       });
       setSelected(new Set());
       load();
-    } catch {
-      notify("Error adding roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding roles", error), { type: "error" });
     }
   };
 
@@ -253,8 +262,8 @@ function ManageRolesCell() {
       );
       notify("Role removed", { type: "success" });
       load();
-    } catch {
-      notify("Error removing role", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error removing role", error), { type: "error" });
     }
   };
 
@@ -375,116 +384,74 @@ function RemoveOrganizationCell() {
   const record = useRecordContext<OrganizationRecord>();
   const { id: userId } = useParams();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-
   if (!record || !userId) return null;
-
   const orgLabel = record.display_name || record.name || record.id;
-
-  const handleRemove = async () => {
-    setBusy(true);
-    try {
-      await dataProvider.delete("user-organizations", {
-        id: record.id,
-        previousData: {
-          id: record.id,
-          user_id: userId,
-          organization_id: record.id,
-        },
-      });
-      notify(`Removed user from ${orgLabel}`, { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error removing user from organization", { type: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove from organization"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent onClick={(e) => e.stopPropagation()}>
-          <DialogHeader>
-            <DialogTitle>Remove from {orgLabel}?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            The user will lose access to this organization and any roles
-            assigned within it.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleRemove}
-              disabled={busy}
-            >
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove from organization"
+      title={`Remove from ${orgLabel}?`}
+      content="The user will lose access to this organization and any roles assigned within it."
+      success={`Removed user from ${orgLabel}`}
+      errorPrefix="Error removing user from organization"
+      onConfirm={() =>
+        dataProvider.delete("user-organizations", {
+          id: record.id,
+          previousData: {
+            id: record.id,
+            user_id: userId,
+            organization_id: record.id,
+          },
+        })
+      }
+    />
   );
 }
 
 function MetadataCell() {
   const record = useRecordContext<OrganizationRecord>();
   const count = record?.metadata ? Object.keys(record.metadata).length : 0;
-  return <>{count > 0 ? `${count} properties` : "-"}</>;
+  return <>{count > 0 ? `${count} properties` : "—"}</>;
 }
 
 function JoinedCell() {
   const record = useRecordContext<OrganizationRecord>();
-  if (!record?.created_at) return <>-</>;
+  if (!record?.created_at) return <>—</>;
   return <DateAgo date={record.created_at} />;
 }
 
 export function OrganizationsTab() {
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <AddOrganizationButton />
-      </div>
       <ReferenceManyField
         reference="user-organizations"
         target="user_id"
         sort={{ field: "name", order: "ASC" }}
         pagination={<ListPagination />}
         empty={
-          <p className="text-sm text-muted-foreground py-4">
-            User is not in any organization
-          </p>
+          <EmptyState
+            compact
+            title="Not in any organization"
+            action={<AddOrganizationButton />}
+          />
         }
       >
-        <div className="flex justify-end mb-2">
-          <JsonActionsButton />
-        </div>
+        <TabToolbar
+          actions={
+            <>
+              <AddOrganizationButton />
+              <JsonActionsButton />
+            </>
+          }
+        />
         <DataTable
           rowClick={(_, __, record) => `/organizations/${record.id}`}
           bulkActionButtons={false}
         >
+          <DataTable.Col source="id" label="Organization ID">
+            <IdField source="id" />
+          </DataTable.Col>
           <DataTable.Col source="name" label="Organization name" />
           <DataTable.Col source="display_name" label="Display name" />
-          <DataTable.Col source="id" label="Organization ID" />
           <DataTable.Col label="Metadata">
             <MetadataCell />
           </DataTable.Col>

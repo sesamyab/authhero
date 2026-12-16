@@ -1,6 +1,6 @@
 import { BooleanInput, SelectInput } from "@/components/admin";
 import { useWatch } from "react-hook-form";
-import { Separator } from "@/components/ui/separator";
+import { FormSection, FormSections } from "@/components/FormSection";
 
 function PasskeyOptions() {
   const passkeyEnabled = useWatch({
@@ -22,12 +22,12 @@ function PasskeyOptions() {
       />
       <BooleanInput
         source="options.passkey_options.progressive_enrollment_enabled"
-        label="Progressive Enrollment"
+        label="Progressive enrollment"
         helperText="Prompt existing users to enroll a passkey on login"
       />
       <BooleanInput
         source="options.passkey_options.local_enrollment_enabled"
-        label="Local Enrollment"
+        label="Local enrollment"
         helperText="Allow users to enroll a passkey from their profile"
       />
     </>
@@ -36,22 +36,21 @@ function PasskeyOptions() {
 
 export function AuthenticationMethodsTab() {
   return (
-    <>
-      <h3 className="text-base font-semibold mt-2 mb-2">Password</h3>
-      <BooleanInput
-        source="options.authentication_methods.password.enabled"
-        label="Enable Password Authentication"
-        defaultValue={true}
-      />
-
-      <Separator className="my-4" />
-
-      <h3 className="text-base font-semibold mt-2 mb-2">Passkey</h3>
-      <BooleanInput
-        source="options.authentication_methods.passkey.enabled"
-        label="Enable Passkey Authentication"
-      />
-      <PasskeyOptions />
-    </>
+    <FormSections>
+      <FormSection title="Password">
+        <BooleanInput
+          source="options.authentication_methods.password.enabled"
+          label="Enable password authentication"
+          defaultValue={true}
+        />
+      </FormSection>
+      <FormSection title="Passkey">
+        <BooleanInput
+          source="options.authentication_methods.passkey.enabled"
+          label="Enable passkey authentication"
+        />
+        <PasskeyOptions />
+      </FormSection>
+    </FormSections>
   );
 }

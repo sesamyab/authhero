@@ -3,13 +3,6 @@ import { useDataProvider, useNotify, useRecordContext } from "ra-core";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -20,18 +13,20 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import type {
   AuthHeroDataProvider,
   ClientRegistrationTokenRecord,
 } from "@/auth0DataProvider";
 import { OneTimeLink, TokenStatusBadge, formatDate } from "./shared";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { FormSection } from "@/components/FormSection";
 
 const DAY = 24 * 60 * 60;
 
@@ -123,8 +118,8 @@ export function DeveloperAccessTab() {
         type: "success",
       });
       await load();
-    } catch {
-      notify("Could not revoke", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Could not revoke", error), { type: "error" });
     }
   };
 
@@ -138,101 +133,97 @@ export function DeveloperAccessTab() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Developer access</CardTitle>
-          <CardDescription>
+      <FormSection
+        title="Developer access"
+        description={
+          <>
             Give the app&apos;s developer a link to change its name, logo,
             callback, logout and web origin URLs. They can&apos;t change
             anything else, and they don&apos;t get an account.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {invite && (
-            <p className="text-sm">
-              Registered through the invite{" "}
-              <span className="font-medium">{invite.name ?? invite.id}</span> on{" "}
-              {formatDate(invite.used_at ?? invite.created_at)}.
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => setDialogOpen(true)}>
-              Generate edit link
+          </>
+        }
+      >
+        {invite && (
+          <p className="text-sm">
+            Registered through the invite{" "}
+            <span className="font-medium">{invite.name ?? invite.id}</span> on{" "}
+            {formatDate(invite.used_at ?? invite.created_at)}.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={() => setDialogOpen(true)}>
+            Generate edit link
+          </Button>
+          {active.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => revoke(active.map((t) => t.id))}
+            >
+              Revoke all developer access
             </Button>
-            {active.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => revoke(active.map((t) => t.id))}
-              >
-                Revoke all developer access
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          )}
+        </div>
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Links and tokens</CardTitle>
-          <CardDescription>
+      <FormSection
+        title="Links and tokens"
+        description={
+          <>
             Edit links and registration access tokens that can read or update
             this app.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : tokens.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Kind</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead />
+          </>
+        }
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : tokens.length === 0 ? (
+          <p className="text-sm text-muted-foreground">None.</p>
+        ) : (
+          <FramedTable>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Kind</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Created</TableHead>
+                <TableHead>Expires</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {tokens.map((token) => (
+                <TableRow key={token.id}>
+                  <TableCell>
+                    {(token.source && SOURCE_LABELS[token.source]) ??
+                      (token.type === "rat"
+                        ? "Registration access token"
+                        : "Initial access token")}
+                  </TableCell>
+                  <TableCell>
+                    <TokenStatusBadge status={token.status} />
+                  </TableCell>
+                  <TableCell>{formatDate(token.created_at)}</TableCell>
+                  <TableCell>
+                    {token.expires_at ? formatDate(token.expires_at) : "Never"}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {token.type === "rat" && token.status === "active" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => revoke([token.id])}
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tokens.map((token) => (
-                  <TableRow key={token.id}>
-                    <TableCell>
-                      {(token.source && SOURCE_LABELS[token.source]) ??
-                        (token.type === "rat"
-                          ? "Registration access token"
-                          : "Initial access token")}
-                    </TableCell>
-                    <TableCell>
-                      <TokenStatusBadge status={token.status} />
-                    </TableCell>
-                    <TableCell>{formatDate(token.created_at)}</TableCell>
-                    <TableCell>
-                      {token.expires_at
-                        ? formatDate(token.expires_at)
-                        : "Never"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {token.type === "rat" && token.status === "active" && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => revoke([token.id])}
-                        >
-                          Revoke
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))}
+            </TableBody>
+          </FramedTable>
+        )}
+      </FormSection>
 
       <Dialog open={dialogOpen} onOpenChange={closeDialog}>
         <DialogContent className="sm:max-w-lg">

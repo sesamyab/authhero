@@ -1,5 +1,6 @@
 import { useInput } from "ra-core";
 import { BooleanInput, SelectInput } from "@/components/admin";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
@@ -25,7 +26,7 @@ function CustomTokenExchangeToggle() {
             field.onChange(checked ? [CUSTOM_AUTHENTICATION] : [])
           }
         />
-        <Label htmlFor="custom-token-exchange">Custom Token Exchange</Label>
+        <Label htmlFor="custom-token-exchange">Custom token exchange</Label>
       </div>
       <p className="text-sm text-muted-foreground">
         Let this application exchange subject tokens at /oauth/token through the
@@ -48,32 +49,37 @@ const TOKEN_ENDPOINT_AUTH_METHOD_CHOICES = [
 
 export function AdvancedTab() {
   return (
-    <>
-      <p className="text-sm text-muted-foreground mb-2">
-        These settings control OAuth/OIDC protocol conformance behavior.
-      </p>
-      <SelectInput
-        source="token_endpoint_auth_method"
-        label="Token Endpoint Authentication Method"
-        choices={TOKEN_ENDPOINT_AUTH_METHOD_CHOICES}
-        helperText="How the client authenticates to the /oauth/token endpoint. SPA and Native apps should use 'None'. Confidential clients (Regular Web, M2M) typically use Basic or Post. JWT-based methods (private_key_jwt) require a configured jwks_uri."
-      />
-      <BooleanInput
-        source="oidc_conformant"
-        label="OIDC Conformant"
-        helperText="When enabled, the client strictly follows the OIDC specification. Affects token claims, scopes, and other protocol behaviors."
-      />
-      <BooleanInput
-        source="is_first_party"
-        label="First Party Application"
-        helperText="First-party applications are trusted and don't require user consent for standard scopes."
-      />
-      <BooleanInput
-        source="sso_disabled"
-        label="SSO Disabled"
-        helperText="When enabled, this client won't reuse existing SSO sessions. Users must authenticate every time."
-      />
-      <CustomTokenExchangeToggle />
-    </>
+    <FormSections>
+      <FormSection title="Authentication">
+        <SelectInput
+          source="token_endpoint_auth_method"
+          label="Token endpoint authentication method"
+          choices={TOKEN_ENDPOINT_AUTH_METHOD_CHOICES}
+          helperText="How the application authenticates at /oauth/token. SPAs and native apps use None; web apps and machine-to-machine apps usually Basic or Post. JWT methods need a jwks_uri."
+        />
+        <BooleanInput
+          source="is_first_party"
+          label="First party application"
+          helperText="Trusted applications that don't ask users for consent to standard scopes."
+        />
+        <BooleanInput
+          source="sso_disabled"
+          label="SSO disabled"
+          helperText="Don't reuse an existing sign-in; users sign in every time."
+        />
+      </FormSection>
+
+      <FormSection
+        title="Protocol"
+        description="How closely this application follows the OAuth and OIDC specifications."
+      >
+        <BooleanInput
+          source="oidc_conformant"
+          label="OIDC conformant"
+          helperText="Follow the OIDC specification strictly. Affects token claims, scopes and other protocol behavior."
+        />
+        <CustomTokenExchangeToggle />
+      </FormSection>
+    </FormSections>
   );
 }

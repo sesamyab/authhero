@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SearchField } from "@/components/SearchField";
 import type { RaRecord } from "ra-core";
 import {
   useDataProvider,
@@ -7,11 +8,10 @@ import {
   useRefresh,
 } from "ra-core";
 import { useParams } from "react-router-dom";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +39,11 @@ import {
   definedScopesByAudience,
   type ScopeOption,
 } from "./clientGrantScopes";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { TabToolbar } from "@/components/TabToolbar";
+import { EmptyState } from "@/components/states/EmptyState";
+import { StatusBadge } from "@/components/StatusBadge";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 interface ResourceServer extends RaRecord {
   identifier: string;
@@ -102,8 +107,10 @@ function AddClientGrantButton() {
         },
       );
       setResourceServers(data);
-    } catch {
-      notify("Error loading resource servers", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading resource servers", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -144,8 +151,10 @@ function AddClientGrantButton() {
         setAvailable(
           allScopes.filter((s) => s.value && !existingScopes.has(s.value)),
         );
-      } catch {
-        notify("Error loading scopes", { type: "error" });
+      } catch (error) {
+        notify(withErrorMessage("Error loading scopes", error), {
+          type: "error",
+        });
       } finally {
         setLoading(false);
       }
@@ -203,8 +212,10 @@ function AddClientGrantButton() {
       }
       handleClose();
       refresh();
-    } catch {
-      notify("Error creating/updating client grant", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error creating/updating client grant", error), {
+        type: "error",
+      });
     }
   };
 
@@ -247,7 +258,8 @@ function AddClientGrantButton() {
             {selectedServerId && (
               <>
                 {available.length > 5 && (
-                  <Input
+                  <SearchField
+                    aria-label="Search scopes"
                     placeholder="Search scopes"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -366,7 +378,7 @@ function ScopesCell({
 
 function CreatedCell() {
   const record = useRecordContext<ClientGrantRecord>();
-  if (!record?.created_at) return <>-</>;
+  if (!record?.created_at) return <>—</>;
   return <DateAgo date={record.created_at} />;
 }
 
@@ -399,8 +411,10 @@ function EditClientGrantCell() {
       );
       const server = data.find((s) => s.identifier === record.audience);
       setAllScopes(buildScopeOptions(server, record.scope));
-    } catch {
-      notify("Error loading scopes", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading scopes", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -441,8 +455,10 @@ function EditClientGrantCell() {
       }
       handleClose();
       refresh();
-    } catch {
-      notify("Error updating client grant", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error updating client grant", error), {
+        type: "error",
+      });
     }
   };
 
@@ -474,7 +490,8 @@ function EditClientGrantCell() {
               Unchecking all scopes removes the grant.
             </p>
             {allScopes.length > 5 && (
-              <Input
+              <SearchField
+                aria-label="Search scopes"
                 placeholder="Search scopes"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -523,7 +540,9 @@ function EditClientGrantCell() {
                             <div className="flex items-center gap-2 text-sm font-medium">
                               {s.value}
                               {s.undefinedOnResourceServer && (
-                                <Badge variant="destructive">Not defined</Badge>
+                                <StatusBadge tone="warning">
+                                  Not defined
+                                </StatusBadge>
                               )}
                             </div>
                             {s.undefinedOnResourceServer ? (
@@ -564,63 +583,26 @@ function EditClientGrantCell() {
 function RemoveClientGrantCell() {
   const record = useRecordContext<ClientGrantRecord>();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [open, setOpen] = useState(false);
-
   if (!record) return null;
-
-  const handleRemove = async () => {
-    try {
-      await dataProvider.delete("client-grants", {
-        id: record.id,
-        previousData: record,
-      });
-      notify("Client grant removed", { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error removing client grant", { type: "error" });
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove client grant"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove client grant</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm">
-            Remove this client grant for <strong>{record.audience}</strong>?
-          </p>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="button" variant="destructive" onClick={handleRemove}>
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove client grant"
+      title="Remove client grant?"
+      content={
+        <>
+          This application can no longer get tokens for{" "}
+          <strong>{record.audience}</strong>.
+        </>
+      }
+      success="Client grant removed"
+      errorPrefix="Error removing client grant"
+      onConfirm={() =>
+        dataProvider.delete("client-grants", {
+          id: record.id,
+          previousData: record,
+        })
+      }
+    />
   );
 }
 
@@ -659,23 +641,28 @@ export function ClientGrantsTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <AddClientGrantButton />
-      </div>
       <ReferenceManyField
         reference="client-grants"
         target="client_id"
         sort={{ field: "audience", order: "ASC" }}
         pagination={<ListPagination />}
         empty={
-          <p className="text-sm text-muted-foreground py-4">
-            No client grants configured
-          </p>
+          <EmptyState
+            compact
+            title="No client grants"
+            description="Grant this application access to an API so it can request tokens for it."
+            action={<AddClientGrantButton />}
+          />
         }
       >
-        <div className="flex justify-end mb-2">
-          <JsonActionsButton />
-        </div>
+        <TabToolbar
+          actions={
+            <>
+              <AddClientGrantButton />
+              <JsonActionsButton />
+            </>
+          }
+        />
         <DataTable rowClick={false} bulkActionButtons={false}>
           <DataTable.Col source="audience" label="Resource server" />
           <DataTable.Col label="Scopes">

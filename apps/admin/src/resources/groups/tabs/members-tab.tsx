@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { SearchField } from "@/components/SearchField";
 import {
   useCreatePath,
   useDataProvider,
@@ -9,7 +10,6 @@ import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -18,14 +18,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { GroupRecord, allRows } from "../types";
+import { useConfirm } from "@/components/useConfirm";
+import { LoadingState } from "@/components/states/LoadingState";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { DateTime } from "@/components/DateTime";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface MemberRecord {
   id: string;
@@ -90,8 +96,10 @@ function AddMembersDialog({
         },
       );
       setResults(data);
-    } catch {
-      notify("Error searching for users", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error searching for users", error), {
+        type: "error",
+      });
     } finally {
       setSearching(false);
     }
@@ -117,8 +125,10 @@ function AddMembersDialog({
       notify(`Added ${selected.size} member(s)`, { type: "success" });
       handleClose();
       onAdded();
-    } catch {
-      notify("Error adding members", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding members", error), {
+        type: "error",
+      });
     }
   };
 
@@ -137,7 +147,8 @@ function AddMembersDialog({
             <DialogTitle>Add members</DialogTitle>
           </DialogHeader>
           <div className="flex gap-2">
-            <Input
+            <SearchField
+              aria-label="Search by email"
               placeholder="Search by email"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -150,6 +161,7 @@ function AddMembersDialog({
             />
             <Button
               type="button"
+              variant="outline"
               onClick={doSearch}
               disabled={searching || !search.trim()}
             >
@@ -215,6 +227,7 @@ function AddMembersDialog({
 
 export function MembersTab() {
   const record = useRecordContext<GroupRecord>();
+  const { confirm, confirmDialog } = useConfirm();
   const dataProvider = useDataProvider();
   const notify = useNotify();
   const createPath = useCreatePath();
@@ -236,8 +249,10 @@ export function MembersTab() {
       // Child groups come back in the same list (#1883 phase 2); they are
       // managed on the Nesting tab.
       setMembers(data.filter((member) => member.member_type !== "group"));
-    } catch {
-      notify("Error loading members", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading members", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -285,6 +300,12 @@ export function MembersTab() {
 
   const handleRemove = async (userId: string) => {
     if (!groupId) return;
+    const ok = await confirm({
+      title: "Remove this member from the group?",
+      content: "The user loses the roles the group grants.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     try {
       await dataProvider.delete(`groups/${groupId}/members`, {
         id: userId,
@@ -292,8 +313,10 @@ export function MembersTab() {
       });
       notify("Member removed", { type: "success" });
       load();
-    } catch {
-      notify("Error removing member", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error removing member", error), {
+        type: "error",
+      });
     }
   };
 
@@ -302,13 +325,15 @@ export function MembersTab() {
   return (
     <div className="flex flex-col gap-4">
       {editable ? (
-        <div>
-          <AddMembersDialog
-            groupId={groupId}
-            memberIds={new Set(members.map((m) => m.id))}
-            onAdded={load}
-          />
-        </div>
+        <TabToolbar
+          actions={
+            <AddMembersDialog
+              groupId={groupId}
+              memberIds={new Set(members.map((m) => m.id))}
+              onAdded={load}
+            />
+          }
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           Members of this group are provisioned by its connection, over SCIM or
@@ -316,12 +341,12 @@ export function MembersTab() {
         </p>
       )}
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <LoadingState />
       ) : members.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4">No members</p>
+        <EmptyState compact title="No members" />
       ) : (
         <>
-          <Table>
+          <FramedTable>
             <TableHeader>
               <TableRow>
                 <TableHead>User</TableHead>
@@ -345,11 +370,9 @@ export function MembersTab() {
                       {member.id}
                     </Link>
                   </TableCell>
-                  <TableCell>{emails[member.id] || "-"}</TableCell>
+                  <TableCell>{emails[member.id] || "—"}</TableCell>
                   <TableCell>
-                    {member.created_at
-                      ? new Date(member.created_at).toLocaleString()
-                      : "-"}
+                    <DateTime value={member.created_at} />
                   </TableCell>
                   {editable && (
                     <TableCell>
@@ -367,7 +390,7 @@ export function MembersTab() {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </FramedTable>
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
               {members.length} member{members.length === 1 ? "" : "s"}
@@ -400,6 +423,7 @@ export function MembersTab() {
           </div>
         </>
       )}
+      {confirmDialog}
     </div>
   );
 }

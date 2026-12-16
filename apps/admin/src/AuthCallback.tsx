@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Notice } from "@/components/Notice";
 import { Loader2 } from "lucide-react";
 import { getSelectedDomainFromStorage } from "./utils/domainUtils";
 import { createAuth0Client } from "./authProvider";
@@ -118,12 +118,9 @@ export function AuthCallback({ onAuthComplete }: AuthCallbackProps) {
   return (
     <div className="flex flex-col items-center justify-center h-screen gap-3">
       {error ? (
-        <Alert variant="destructive" className="max-w-xl">
-          <AlertDescription>
-            {error}
-            <div className="mt-2 text-sm">Redirecting to application...</div>
-          </AlertDescription>
-        </Alert>
+        <Notice tone="danger" title={error} className="max-w-xl">
+          Redirecting to the application…
+        </Notice>
       ) : (
         <>
           <Loader2 className="h-8 w-8 animate-spin" />

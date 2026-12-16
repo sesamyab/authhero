@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { AppPreset, AuthHeroDataProvider } from "@/auth0DataProvider";
 import { APP_PRESETS, OneTimeLink, PRESET_LABELS, isAppPreset } from "./shared";
+import { withErrorMessage } from "@/utils/errorMessage";
 
 const PRESET_DESCRIPTIONS: Record<AppPreset, string> = {
   native:
@@ -126,8 +127,10 @@ export function InviteDeveloperButton({
       await dataProvider.revokeClientRegistrationToken(minted.id);
       notify("Invite revoked", { type: "success" });
       close(false);
-    } catch {
-      notify("Could not revoke the invite", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Could not revoke the invite", error), {
+        type: "error",
+      });
     }
   };
 

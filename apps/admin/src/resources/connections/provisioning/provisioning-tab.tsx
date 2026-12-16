@@ -1,11 +1,11 @@
 import { useRecordContext } from "ra-core";
 import { Lock } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useInheritedRow } from "@/components/inheritance/InheritedFieldset";
 import { Strategy } from "@/utils/Strategy";
 import { DirectorySync } from "./directory-sync";
 import { ScimProvisioning } from "./scim-provisioning";
 import { supportsScim } from "./scim-support";
+import { Notice } from "@/components/Notice";
 
 interface ConnectionRecord {
   id?: string;
@@ -38,15 +38,12 @@ export function ProvisioningTab() {
   return (
     <div className="flex flex-col gap-4">
       {row.inherited && (
-        <Alert className="border-sky-600/30 bg-sky-50 text-sky-950 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100">
-          <Lock className="h-4 w-4" />
-          <AlertDescription className="block text-sky-900 dark:text-sky-200">
-            Inherited from <strong>{row.from ?? "a parent tenant"}</strong>.{" "}
-            {readOnly
-              ? "The parent allows no changes here, so provisioning can't be turned on or changed."
-              : "Provisioning settings and tokens belong to this tenant and are not synced from the parent."}
-          </AlertDescription>
-        </Alert>
+        <Notice icon={<Lock />}>
+          Inherited from <strong>{row.from ?? "a parent tenant"}</strong>.{" "}
+          {readOnly
+            ? "The parent allows no changes here, so provisioning can't be turned on or changed."
+            : "Provisioning settings and tokens belong to this tenant and are not synced from the parent."}
+        </Notice>
       )}
       {record.strategy === Strategy.GOOGLE_APPS ? (
         <DirectorySync connectionId={record.id} readOnly={readOnly} />

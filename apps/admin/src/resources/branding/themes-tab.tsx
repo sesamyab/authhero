@@ -9,18 +9,10 @@ import {
 import { useFormContext, useWatch } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
 import { useRecordContext } from "ra-core";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Moon,
-  RotateCcw,
-} from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ChevronDown, ChevronRight, Moon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BooleanInput } from "@/components/admin";
 import { SelectInput } from "./select-input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ColorInput, type ColorInputProps } from "./color-input";
 import { useInheritedThemeBadge } from "./inherited-field";
 import { AssetUrlInput } from "./asset-url-input";
@@ -38,6 +30,8 @@ import {
   isValidColor,
   type ThemeColors,
 } from "./theme-colors";
+import { ViewSwitch } from "@/components/ViewSwitch";
+import { Notice } from "@/components/Notice";
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
 
@@ -189,13 +183,10 @@ function TabLink({
 function DarkModeOffNotice() {
   if (useDarkModeOn()) return null;
   return (
-    <Alert className="border-violet-200 bg-violet-50 text-violet-950 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-100 [&>svg]:text-violet-600 dark:[&>svg]:text-violet-300">
-      <Moon className="h-4 w-4" />
-      <AlertDescription className="block text-violet-900/80 dark:text-violet-200/80 [&_a]:text-violet-950 dark:[&_a]:text-violet-100">
-        The login page is always light, so the dark values below aren&apos;t
-        used yet. Change it under <TabLink tab="style">Style</TabLink>.
-      </AlertDescription>
-    </Alert>
+    <Notice tone="neutral" icon={<Moon />}>
+      The login page is always light, so the dark values below aren&apos;t used
+      yet. Change it under <TabLink tab="style">Style</TabLink>.
+    </Notice>
   );
 }
 
@@ -329,21 +320,18 @@ function ContrastWarnings({ scheme }: { scheme: Scheme }) {
   const warnings = contrastWarnings(palette);
   if (!warnings.length) return null;
   return (
-    <Alert className="border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-50">
-      <AlertTriangle className="h-4 w-4" />
-      <AlertDescription className="text-sky-900 dark:text-sky-100">
-        <div className="font-medium">
-          Low contrast in the {scheme} palette (WCAG)
-        </div>
-        <ul className="mt-1 list-disc pl-5">
-          {warnings.map((w) => (
-            <li key={w.label}>
-              {w.label}: {w.ratio.toFixed(1)}:1 (needs {w.min}:1)
-            </li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
+    <Notice tone="warning">
+      <div className="font-medium">
+        Low contrast in the {scheme} palette (WCAG)
+      </div>
+      <ul className="mt-1 list-disc pl-5">
+        {warnings.map((w) => (
+          <li key={w.label}>
+            {w.label}: {w.ratio.toFixed(1)}:1 (needs {w.min}:1)
+          </li>
+        ))}
+      </ul>
+    </Notice>
   );
 }
 
@@ -766,18 +754,14 @@ export function ThemesTab({
             settings control colors, fonts, and layout.
           </p>
         </div>
-        <ToggleGroup
-          type="single"
+        <ViewSwitch
           value={view}
-          onValueChange={(value) => {
-            if (value === "form" || value === "raw") setView(value);
-          }}
-          variant="outline"
-          size="sm"
-        >
-          <ToggleGroupItem value="form">Form</ToggleGroupItem>
-          <ToggleGroupItem value="raw">JSON</ToggleGroupItem>
-        </ToggleGroup>
+          onChange={setView}
+          options={[
+            { value: "form", label: "Form" },
+            { value: "raw", label: "JSON" },
+          ]}
+        />
       </div>
 
       <DarkModeOffNotice />

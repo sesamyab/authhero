@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
   useDataProvider,
@@ -6,7 +7,6 @@ import {
   useRefresh,
 } from "ra-core";
 import { Link2, Link2Off, Pencil, Search } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MetadataInput } from "@/components/MetadataInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,64 +22,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { FramedTable } from "@/components/FramedTable";
 import { TextInput } from "@/components/admin";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { Strategy } from "@/utils/Strategy";
 import type { UserIdentity, UserRecord } from "./types";
-
-function getInitials(record: UserRecord): string {
-  const name =
-    record.name ||
-    [record.given_name, record.family_name].filter(Boolean).join(" ") ||
-    record.nickname ||
-    record.email ||
-    record.username ||
-    "";
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function UserHeader() {
-  const record = useRecordContext<UserRecord>();
-  if (!record) return null;
-  const displayName =
-    record.name ||
-    [record.given_name, record.family_name].filter(Boolean).join(" ") ||
-    record.nickname ||
-    record.email ||
-    record.username ||
-    String(record.id);
-  const subtitle =
-    record.email && record.email !== displayName ? record.email : undefined;
-
-  // authhero always returns a `picture` (a generated avatar when the user has
-  // none), so we render it directly; the fallback only covers a failed load.
-  return (
-    <div className="flex items-center gap-4">
-      <Avatar className="size-20">
-        <AvatarImage src={record.picture} alt={displayName} />
-        <AvatarFallback className="text-xl">
-          {getInitials(record)}
-        </AvatarFallback>
-      </Avatar>
-      <div className="flex flex-col">
-        <h2 className="text-xl font-semibold">{displayName}</h2>
-        {subtitle && (
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
-        )}
-      </div>
-    </div>
-  );
-}
+import { withErrorMessage } from "@/utils/errorMessage";
+import { DateTime } from "@/components/DateTime";
+import { StatusBadge } from "@/components/StatusBadge";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 interface EditFieldDialogProps {
   open: boolean;
@@ -187,7 +144,7 @@ function IdentityRow({
   onEdit,
 }: {
   label: string;
-  value?: string;
+  value?: ReactNode;
   verified?: boolean | null;
   onEdit?: () => void;
 }) {
@@ -197,9 +154,9 @@ function IdentityRow({
       <div className="flex items-center gap-2">
         <span className="text-sm">{value || "—"}</span>
         {value && verified !== null && verified !== undefined && (
-          <Badge variant={verified ? "default" : "secondary"}>
+          <StatusBadge tone={verified ? "success" : "warning"}>
             {verified ? "Verified" : "Unverified"}
-          </Badge>
+          </StatusBadge>
         )}
         {onEdit && (
           <Button
@@ -231,78 +188,55 @@ function IdentityCard() {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle>Identity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <IdentityRow
-              label="Email"
-              value={record.email}
-              verified={record.email ? !!record.email_verified : null}
-              onEdit={() =>
-                setEditing({
-                  field: "email",
-                  label: "Email",
-                  verifiedField: "email_verified",
-                })
-              }
-            />
-            <IdentityRow
-              label="Username"
-              value={record.username}
-              onEdit={() =>
-                setEditing({ field: "username", label: "Username" })
-              }
-            />
-            <IdentityRow
-              label="Phone Number"
-              value={record.phone_number}
-              verified={record.phone_number ? !!record.phone_verified : null}
-              onEdit={() =>
-                setEditing({
-                  field: "phone_number",
-                  label: "Phone Number",
-                  verifiedField: "phone_verified",
-                })
-              }
-            />
-            <IdentityRow
-              label="User ID"
-              value={record.user_id ?? String(record.id)}
-            />
-            <IdentityRow
-              label="Signed Up"
-              value={
-                record.created_at
-                  ? new Date(record.created_at).toLocaleString()
-                  : undefined
-              }
-            />
-            <IdentityRow
-              label="Primary Identity Provider"
-              value={record.connection}
-            />
-            <IdentityRow
-              label="Latest Login"
-              value={
-                record.last_login
-                  ? new Date(record.last_login).toLocaleString()
-                  : "Never"
-              }
-            />
-            <IdentityRow
-              label="Linked Accounts"
-              value={
-                linkedCount === 0
-                  ? "None"
-                  : `${linkedCount} account${linkedCount !== 1 ? "s" : ""}`
-              }
-            />
-          </div>
-        </CardContent>
-      </Card>
+      <FormSection title="Identity">
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          <IdentityRow
+            label="Email"
+            value={record.email}
+            verified={record.email ? !!record.email_verified : null}
+            onEdit={() =>
+              setEditing({
+                field: "email",
+                label: "Email",
+                verifiedField: "email_verified",
+              })
+            }
+          />
+          <IdentityRow
+            label="Username"
+            value={record.username}
+            onEdit={() => setEditing({ field: "username", label: "Username" })}
+          />
+          <IdentityRow
+            label="Phone number"
+            value={record.phone_number}
+            verified={record.phone_number ? !!record.phone_verified : null}
+            onEdit={() =>
+              setEditing({
+                field: "phone_number",
+                label: "Phone number",
+                verifiedField: "phone_verified",
+              })
+            }
+          />
+          <IdentityRow
+            label="Primary identity provider"
+            value={record.connection}
+          />
+          <IdentityRow
+            label="Latest login"
+            value={<DateTime value={record.last_login} empty="Never" />}
+          />
+          <IdentityRow
+            label="Linked accounts"
+            value={
+              linkedCount === 0
+                ? "None"
+                : `${linkedCount} account${linkedCount !== 1 ? "s" : ""}`
+            }
+          />
+        </div>
+      </FormSection>
       {editing && (
         <EditFieldDialog
           open
@@ -319,57 +253,23 @@ function IdentityCard() {
 function UnlinkIdentityButton({ identity }: { identity: UserIdentity }) {
   const record = useRecordContext<UserRecord>();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [open, setOpen] = useState(false);
-
   if (!record || identity.provider === "auth0") return null;
-
-  const handleUnlink = async () => {
-    try {
-      await dataProvider.delete(
-        `users/${record.id}/identities/${identity.provider}`,
-        { id: identity.user_id },
-      );
-      notify("Identity unlinked", { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error unlinking identity", { type: "error" });
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Unlink identity"
-        onClick={() => setOpen(true)}
-      >
-        <Link2Off className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Unlink identity</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to unlink {identity.provider}/
-              {identity.user_id}? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleUnlink}>
-              Unlink
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Unlink identity"
+      icon={<Link2Off className="h-4 w-4" />}
+      title="Unlink identity?"
+      content={`Unlink ${identity.provider}/${identity.user_id} from this user? This cannot be undone.`}
+      confirmLabel="Unlink"
+      success="Identity unlinked"
+      errorPrefix="Error unlinking identity"
+      onConfirm={() =>
+        dataProvider.delete(
+          `users/${record.id}/identities/${identity.provider}`,
+          { id: identity.user_id },
+        )
+      }
+    />
   );
 }
 
@@ -379,7 +279,7 @@ function IdentitiesTable() {
   if (identities.length === 0) return null;
 
   return (
-    <Table>
+    <FramedTable>
       <TableHeader>
         <TableRow>
           <TableHead>Connection</TableHead>
@@ -399,7 +299,9 @@ function IdentitiesTable() {
               {identities.length > 1 &&
                 record?.user_id ===
                   `${identity.provider}|${identity.user_id}` && (
-                  <Badge className="ml-2">Primary</Badge>
+                  <Badge variant="secondary" className="ml-2">
+                    Primary
+                  </Badge>
                 )}
             </TableCell>
             <TableCell>{identity.isSocial ? "Yes" : "No"}</TableCell>
@@ -409,7 +311,7 @@ function IdentitiesTable() {
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+    </FramedTable>
   );
 }
 
@@ -454,8 +356,10 @@ function LinkUserButton() {
         filter: isEmailAddress(term) ? { email: term } : { q: term },
       });
       setResults(data.filter((u) => u.id !== record.id));
-    } catch {
-      notify("Error searching for users", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error searching for users", error), {
+        type: "error",
+      });
     } finally {
       setSearching(false);
     }
@@ -470,8 +374,8 @@ function LinkUserButton() {
       notify("User linked", { type: "success" });
       handleClose();
       refresh();
-    } catch {
-      notify("Error linking users", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error linking users", error), { type: "error" });
     }
   };
 
@@ -496,6 +400,7 @@ function LinkUserButton() {
           </DialogHeader>
           <div className="flex gap-2">
             <Input
+              aria-label="Search by email"
               placeholder="Search by email"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -506,7 +411,11 @@ function LinkUserButton() {
                 }
               }}
             />
-            <Button onClick={search} disabled={searching || !searchText.trim()}>
+            <Button
+              variant="outline"
+              onClick={search}
+              disabled={searching || !searchText.trim()}
+            >
               <Search className="h-4 w-4 mr-1" />
               Search
             </Button>
@@ -604,29 +513,25 @@ function PasswordChangeSection() {
       notify("Password updated", { type: "success" });
       handleClose();
       refresh();
-    } catch {
-      notify("Error updating password", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error updating password", error), {
+        type: "error",
+      });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Password</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <p className="text-sm text-muted-foreground">
-          This user has a password connection. You can update their password
-          here.
-        </p>
-        <div>
-          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-            Change password
-          </Button>
-        </div>
-      </CardContent>
+    <FormSection title="Password">
+      <p className="text-sm text-muted-foreground">
+        This user has a password connection. You can update their password here.
+      </p>
+      <div>
+        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          Change password
+        </Button>
+      </div>
 
       <Dialog
         open={open}
@@ -689,85 +594,71 @@ function PasswordChangeSection() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </FormSection>
   );
 }
 
 export function DetailsTab() {
   return (
-    <div className="flex flex-col gap-6">
-      <UserHeader />
+    <FormSections>
       <IdentityCard />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>User profile</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <TextInput source="given_name" />
-            <TextInput source="family_name" />
-            <TextInput source="nickname" />
-          </div>
+      <FormSection title="User profile">
+        <FieldPair>
           <TextInput source="name" />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <TextInput source="birthdate" type="date" label="Birthdate" />
-          </div>
-          <TextInput source="picture" />
-        </CardContent>
-      </Card>
+          <TextInput source="nickname" />
+        </FieldPair>
+        <FieldPair>
+          <TextInput source="given_name" />
+          <TextInput source="family_name" />
+        </FieldPair>
+        <FieldPair>
+          <TextInput source="birthdate" type="date" label="Birthdate" />
+          <TextInput
+            source="picture"
+            placeholder="https://example.com/avatar.png"
+          />
+        </FieldPair>
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Address</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+      <FormSection title="Address">
+        <FieldPair>
           <TextInput source="address.street_address" label="Street address" />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <TextInput source="address.locality" label="City / locality" />
-            <TextInput source="address.region" label="State / region" />
-            <TextInput source="address.postal_code" label="Postal code" />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <TextInput source="address.country" label="Country" />
-            <TextInput source="address.formatted" label="Formatted address" />
-          </div>
-        </CardContent>
-      </Card>
+          <TextInput source="address.locality" label="City / locality" />
+        </FieldPair>
+        <FieldPair>
+          <TextInput source="address.postal_code" label="Postal code" />
+          <TextInput source="address.region" label="State / region" />
+        </FieldPair>
+        <FieldPair>
+          <TextInput source="address.country" label="Country" />
+          <TextInput source="address.formatted" label="Formatted address" />
+        </FieldPair>
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Identities</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <IdentitiesTable />
-          <div>
-            <LinkUserButton />
-          </div>
-        </CardContent>
-      </Card>
+      <FormSection title="Identities">
+        <IdentitiesTable />
+        <div>
+          <LinkUserButton />
+        </div>
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Metadata</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <MetadataInput
-              source="user_metadata"
-              label="User metadata"
-              helperText="Data the user can read and edit, such as preferences."
-            />
-            <MetadataInput
-              source="app_metadata"
-              label="App metadata"
-              helperText="Data the user can't edit, such as roles or plan."
-            />
-          </div>
-        </CardContent>
-      </Card>
+      <FormSection title="Metadata">
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
+          <MetadataInput
+            source="user_metadata"
+            label="User metadata"
+            helperText="Data the user can read and edit, such as preferences."
+          />
+          <MetadataInput
+            source="app_metadata"
+            label="App metadata"
+            helperText="Data the user can't edit, such as roles or plan."
+          />
+        </div>
+      </FormSection>
 
       <PasswordChangeSection />
-    </div>
+    </FormSections>
   );
 }

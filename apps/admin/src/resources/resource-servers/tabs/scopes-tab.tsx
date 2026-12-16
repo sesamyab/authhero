@@ -1,22 +1,9 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { RaRecord } from "ra-core";
-import {
-  useDataProvider,
-  useNotify,
-  useRecordContext,
-  useRefresh,
-} from "ra-core";
-import { Plus, Trash2 } from "lucide-react";
+import { useDataProvider, useRecordContext } from "ra-core";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isLockedInheritedRow } from "@/lib/syncedRows";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DataTable,
   FilterForm,
@@ -25,6 +12,9 @@ import {
   SearchInput,
 } from "@/components/admin";
 import { JsonActionsButton } from "@/components/JsonActionsButton";
+import { TabToolbar } from "@/components/TabToolbar";
+import { EmptyState } from "@/components/states/EmptyState";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 interface ScopeRecord extends RaRecord {
   resource_server_id: string;
@@ -35,63 +25,25 @@ interface ScopeRecord extends RaRecord {
 function RemoveScopeCell() {
   const record = useRecordContext<ScopeRecord>();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [open, setOpen] = useState(false);
-
   if (!record) return null;
-
-  const handleRemove = async () => {
-    try {
-      await dataProvider.delete("resource-server-scopes", {
-        id: record.id,
-        previousData: record,
-      });
-      notify("Scope removed", { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error removing scope", { type: "error" });
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove scope"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove scope</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm">
-            Remove the scope <strong>{record.value}</strong>?
-          </p>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="button" variant="destructive" onClick={handleRemove}>
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove scope"
+      title="Remove scope?"
+      content={
+        <>
+          Remove the scope <strong>{record.value}</strong>?
+        </>
+      }
+      success="Scope removed"
+      errorPrefix="Error removing scope"
+      onConfirm={() =>
+        dataProvider.delete("resource-server-scopes", {
+          id: record.id,
+          previousData: record,
+        })
+      }
+    />
   );
 }
 
@@ -110,33 +62,41 @@ export function ScopesTab() {
   const editPath = (scope: ScopeRecord) =>
     `/resource-servers/${rsId}/scopes/${encodeURIComponent(scope.value)}/edit`;
 
+  const addScope = (
+    <Button asChild type="button">
+      <Link to={`/resource-servers/${rsId}/scopes/create`}>
+        <Plus className="h-4 w-4 mr-1" />
+        Add scope
+      </Link>
+    </Button>
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      {!isSystem && (
-        <div>
-          <Button asChild type="button">
-            <Link to={`/resource-servers/${rsId}/scopes/create`}>
-              <Plus className="h-4 w-4 mr-1" />
-              Add scope
-            </Link>
-          </Button>
-        </div>
-      )}
       <ReferenceManyField
         reference="resource-server-scopes"
         target="resource_server_id"
         sort={{ field: "value", order: "ASC" }}
         pagination={<ListPagination />}
         empty={
-          <p className="text-sm text-muted-foreground py-4">
-            No scopes defined
-          </p>
+          <EmptyState
+            compact
+            title="No scopes defined"
+            description="Scopes are the permissions applications can request for this API."
+            action={isSystem ? null : addScope}
+          />
         }
       >
-        <FilterForm filters={[<SearchInput key="q" source="q" alwaysOn />]} />
-        <div className="flex justify-end mb-2">
-          <JsonActionsButton />
-        </div>
+        <TabToolbar
+          actions={
+            <>
+              {isSystem ? null : addScope}
+              <JsonActionsButton />
+            </>
+          }
+        >
+          <FilterForm filters={[<SearchInput key="q" source="q" alwaysOn />]} />
+        </TabToolbar>
         <DataTable
           rowClick={(_id, _r, scope) => editPath(scope as ScopeRecord)}
           bulkActionButtons={false}

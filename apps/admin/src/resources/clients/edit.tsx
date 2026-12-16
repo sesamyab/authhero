@@ -1,4 +1,4 @@
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { DetailsTab } from "./tabs/details-tab";
@@ -12,7 +12,7 @@ import { SessionTransferTab } from "./tabs/session-transfer-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { CimdBanner } from "./cimd";
 import { ClientLoginButton } from "./login-button";
-import { DeleteButton } from "@/components/admin/delete-button";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { useClientShape } from "./use-client-shape";
 import { useRecordContext } from "ra-core";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,7 @@ import {
   DeveloperAccessTab,
   isInvitedClient,
 } from "./developer-access/developer-access-tab";
+import { Edit } from "@/components/ResourcePage";
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -92,7 +93,7 @@ function ClientTabs() {
         <TabsTrigger value="details">Details</TabsTrigger>
         {shape.showSso && <TabsTrigger value="sso">SSO</TabsTrigger>}
         {shape.showClientGrants && (
-          <TabsTrigger value="grants">Client Grants</TabsTrigger>
+          <TabsTrigger value="grants">Client grants</TabsTrigger>
         )}
         {shape.isInteractive && (
           <>
@@ -103,9 +104,9 @@ function ClientTabs() {
         <TabsTrigger value="advanced">Advanced</TabsTrigger>
         {shape.isInteractive && (
           <>
-            <TabsTrigger value="refresh">Refresh Tokens</TabsTrigger>
-            <TabsTrigger value="session-transfer">Session Transfer</TabsTrigger>
-            <TabsTrigger value="developer-access">Developer Access</TabsTrigger>
+            <TabsTrigger value="refresh">Refresh tokens</TabsTrigger>
+            <TabsTrigger value="session-transfer">Session transfer</TabsTrigger>
+            <TabsTrigger value="developer-access">Developer access</TabsTrigger>
           </>
         )}
         <TabsTrigger value="raw">Raw JSON</TabsTrigger>
@@ -166,17 +167,17 @@ function InvitedBadge() {
 export function ClientEdit() {
   return (
     <Edit
-      mutationMode="pessimistic"
+      meta={{ idLabel: "Client ID" }}
       transform={transformClient as never}
       actions={
         <div className="flex justify-end items-center gap-2">
           <InvitedBadge />
           <ClientLoginButton />
-          <DeleteButton />
+          <ConfirmDeleteButton />
         </div>
       }
     >
-      <SimpleForm className="max-w-none">
+      <SimpleForm>
         <CimdBanner />
         <ClientTabs />
       </SimpleForm>

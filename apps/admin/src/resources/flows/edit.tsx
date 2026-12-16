@@ -5,16 +5,11 @@ import {
   useFormContext,
   useWatch,
 } from "react-hook-form";
-import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 
-import {
-  BooleanInput,
-  Edit,
-  SelectInput,
-  SimpleForm,
-  TextInput,
-} from "@/components/admin";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { BooleanInput, SelectInput, TextInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -35,6 +30,8 @@ import type {
   FlowActionStep,
   RedirectAction,
 } from "@authhero/adapter-interfaces";
+import { Edit } from "@/components/ResourcePage";
+import { Notice } from "@/components/Notice";
 
 const ACTION_TYPE_CHOICES = [
   { id: "REDIRECT", name: "Redirect" },
@@ -363,7 +360,7 @@ function ActionCard({
   };
 
   return (
-    <Card>
+    <Card className="bg-muted/40 shadow-none">
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-muted-foreground">
@@ -433,21 +430,10 @@ function ActionsField() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div>
-        <h3 className="text-base font-semibold">Actions</h3>
-        <p className="text-sm text-muted-foreground">
-          Steps to execute in sequence when this flow runs.
-        </p>
-      </div>
-
-      <Alert>
-        <Info className="h-4 w-4" />
-        <AlertTitle>Tip</AlertTitle>
-        <AlertDescription>
-          To redirect users to the change-email page, add a Redirect action with
-          target &quot;Change email&quot;.
-        </AlertDescription>
-      </Alert>
+      <Notice tone="neutral">
+        To redirect users to the change-email page, add a Redirect action with
+        target &quot;Change email&quot;.
+      </Notice>
 
       <div className="flex flex-col gap-3">
         {fields.map((field, index) => (
@@ -486,16 +472,25 @@ function ActionsField() {
 
 export function FlowEdit() {
   return (
-    <Edit mutationMode="pessimistic" transform={transformFlow}>
-      <SimpleForm className="max-w-none">
+    <Edit wide transform={transformFlow}>
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="details" className="mt-4">
-            <TextInput source="name" required />
-            <ActionsField />
+            <FormSections>
+              <FormSection title="Flow">
+                <TextInput source="name" required />
+              </FormSection>
+              <FormSection
+                title="Actions"
+                description="Steps to execute in sequence when this flow runs."
+              >
+                <ActionsField />
+              </FormSection>
+            </FormSections>
           </TabsContent>
           <TabsContent value="raw" className="mt-4">
             <RawJsonTab />

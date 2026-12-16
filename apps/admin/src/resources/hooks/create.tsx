@@ -8,6 +8,7 @@ import {
   ReferenceInput,
   AutocompleteInput,
 } from "@/components/admin";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { required, useCreatePath } from "ra-core";
@@ -102,8 +103,17 @@ function BindingOptions() {
       {type === "url" && (
         <BooleanInput source="synchronous" label="Synchronous" />
       )}
-      <NumberInput source="priority" label="Priority" />
-      <BooleanInput source="metadata.inheritable" label="Inheritable" />
+      <NumberInput
+        source="priority"
+        label="Priority"
+        placeholder="0 (default)"
+        className="max-w-48"
+      />
+      <BooleanInput
+        source="metadata.inheritable"
+        label="Inheritable"
+        helperText="On the control plane: every tenant runs this hook too."
+      />
       {type === "template" && templateId === "account-linking" && (
         <BooleanInput
           source="metadata.copy_user_metadata"
@@ -162,10 +172,21 @@ export function HooksCreate() {
         Back to Triggers
       </Link>
       <SimpleForm defaultValues={{ enabled: true, priority: 0 }}>
-        <TypeField />
-        <TriggerField />
-        <TypeSpecificFields />
-        <BindingOptions />
+        <FormSections>
+          <FormSection
+            title="What runs"
+            description="The kind of hook, and the trigger it runs on."
+          >
+            <FieldPair>
+              <TypeField />
+              <TriggerField />
+            </FieldPair>
+            <TypeSpecificFields />
+          </FormSection>
+          <FormSection title="Options">
+            <BindingOptions />
+          </FormSection>
+        </FormSections>
       </SimpleForm>
     </Create>
   );

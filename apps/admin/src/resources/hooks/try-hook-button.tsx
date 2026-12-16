@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { AuthHeroDataProvider } from "../../auth0DataProvider";
+import { withErrorMessage } from "@/utils/errorMessage";
 
 interface UserSummary {
   id: string | number;
@@ -64,8 +65,10 @@ export function TryHookButton() {
         filter: { q: search },
       });
       setResults(data);
-    } catch {
-      notify("Error searching for users", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error searching for users", error), {
+        type: "error",
+      });
     } finally {
       setSearching(false);
     }
@@ -122,6 +125,7 @@ export function TryHookButton() {
           </p>
           <div className="flex gap-2">
             <Input
+              aria-label="Search users by email"
               placeholder="Search users by email"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

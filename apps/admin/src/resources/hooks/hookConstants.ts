@@ -17,19 +17,19 @@ export interface HookTemplateMeta {
  */
 export const hookTemplates: Record<string, HookTemplateMeta> = {
   "ensure-username": {
-    name: "Ensure Username",
+    name: "Ensure username",
     description:
       "Automatically assigns a username to users who sign in without one",
     trigger_ids: ["post-user-login"],
   },
   "set-preferred-username": {
-    name: "Set Preferred Username",
+    name: "Set preferred username",
     description:
       "Sets the preferred_username claim on tokens based on the username from the primary or linked user",
     trigger_ids: ["credentials-exchange"],
   },
   "account-linking": {
-    name: "Account Linking",
+    name: "Account linking",
     description:
       "Links a user to an existing primary account with the same verified email. Idempotent — safe to run on every login.",
     trigger_ids: [
@@ -59,19 +59,19 @@ export function getTemplateChoicesForTrigger(triggerId?: string) {
 export const triggerChoices = [
   {
     id: "validate-registration-username",
-    name: "Validate Registration Username",
+    name: "Validate registration username",
   },
-  { id: "pre-user-registration", name: "Pre User Registration" },
-  { id: "post-user-registration", name: "Post User Registration" },
-  { id: "post-user-login", name: "Post User Login" },
-  { id: "credentials-exchange", name: "Credentials Exchange" },
-  { id: "pre-user-update", name: "Pre User Update" },
-  { id: "post-user-update", name: "Post User Update" },
-  { id: "pre-user-deletion", name: "Pre User Deletion" },
-  { id: "post-user-deletion", name: "Post User Deletion" },
-  { id: "pre-screen", name: "Pre Screen" },
-  { id: "custom-email-provider", name: "Custom Email Provider" },
-  { id: "custom-phone-provider", name: "Custom Phone Provider" },
+  { id: "pre-user-registration", name: "Pre user registration" },
+  { id: "post-user-registration", name: "Post user registration" },
+  { id: "post-user-login", name: "Post user login" },
+  { id: "credentials-exchange", name: "Credentials exchange" },
+  { id: "pre-user-update", name: "Pre user update" },
+  { id: "post-user-update", name: "Post user update" },
+  { id: "pre-user-deletion", name: "Pre user deletion" },
+  { id: "post-user-deletion", name: "Post user deletion" },
+  { id: "pre-screen", name: "Pre screen" },
+  { id: "custom-email-provider", name: "Custom email provider" },
+  { id: "custom-phone-provider", name: "Custom phone provider" },
 ];
 
 /** Display names shared by hooks and Actions, including Auth0's post-login alias. */

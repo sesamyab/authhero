@@ -164,7 +164,8 @@ export const SelectInput = (props: SelectInputProps) => {
   const renderEmptyItemOption = useCallback(() => {
     return typeof emptyText === "string"
       ? emptyText === ""
-        ? " " // em space, forces the display of an empty line of normal height
+        ? // Say that nothing is chosen yet rather than show a blank field.
+          "Select…"
         : translate(emptyText, { _: emptyText })
       : emptyText;
   }, [emptyText, translate]);

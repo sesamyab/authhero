@@ -1,11 +1,11 @@
-import { useInput, useRecordContext } from "ra-core";
+import { useInput } from "ra-core";
 import {
   BooleanInput,
-  DateField,
   SelectInput,
   TextArrayInput,
   TextInput,
 } from "@/components/admin";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { ClientSecretInput } from "../client-secret-input";
 import { MetadataInput } from "@/components/MetadataInput";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -67,7 +67,6 @@ export function ClientMetadataInput() {
     <MetadataInput
       source="client_metadata"
       label="Application metadata"
-      helperText="Custom text values available on the application, for example in actions and hooks."
       hiddenKeys={HIDDEN_METADATA_KEYS}
       stringValuesOnly
     />
@@ -89,7 +88,7 @@ function GrantTypesInput() {
 
   return (
     <div className="flex flex-col gap-2">
-      <Label>Grant Types</Label>
+      <Label>Grant types</Label>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         {GRANT_TYPE_CHOICES.map((choice) => {
           const id = `grant-type-${choice.id}`;
@@ -113,79 +112,92 @@ function GrantTypesInput() {
   );
 }
 
-function Timestamps() {
-  const record = useRecordContext();
-  if (!record) return null;
-  return (
-    <div className="grid grid-cols-2 gap-4 mt-2">
-      <div>
-        <Label className="text-xs text-muted-foreground">Created at</Label>
-        <div className="text-sm">
-          <DateField source="created_at" showTime />
-        </div>
-      </div>
-      <div>
-        <Label className="text-xs text-muted-foreground">Updated at</Label>
-        <div className="text-sm">
-          <DateField source="updated_at" showTime />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function DetailsTab() {
   const shape = useClientShape();
   return (
-    <div className="flex flex-col gap-3">
-      <TextInput source="id" readOnly />
-      <TextInput source="name" />
-      {shape.showSecret && <ClientSecretInput />}
-      <BooleanInput
-        source="auth0_conformant"
-        label="Auth0 Conformant Mode"
-        helperText="Enable Auth0-compatible behavior. Disable for strict OIDC compliance."
-        defaultValue={true}
-      />
-      {shape.isInteractive && (
-        <>
-          <BooleanInput
-            source="hide_sign_up_disabled_error"
-            label="Hide sign-up-disabled error (enumeration-safe)"
-            helperText="When the password connection has disable_signup=true, suppress the explicit account-does-not-exist error and let the OTP/password challenge fail generically. Mitigates email enumeration at the cost of UX clarity."
+    <FormSections>
+      <FormSection title="Application">
+        <TextInput source="name" />
+        {shape.showSecret && <ClientSecretInput />}
+      </FormSection>
+
+      {shape.showCallbacks && (
+        <FormSection
+          title="Application URIs"
+          description="Where this application may send users and call from. Type a URL and press Enter."
+        >
+          <TextArrayInput
+            source="callbacks"
+            label="Allowed callback URLs"
+            helperText="Where users may be sent back to after signing in."
           />
+          <TextArrayInput
+            source="allowed_logout_urls"
+            label="Allowed logout URLs"
+            helperText="Where users may be sent after logging out."
+          />
+          <TextArrayInput
+            source="web_origins"
+            label="Allowed web origins"
+            helperText="Origins that may call the authentication API from a browser."
+          />
+        </FormSection>
+      )}
+
+      {shape.isInteractive && (
+        <FormSection
+          title="Login page"
+          description="What users see when they sign in to this application."
+        >
+          <FieldPair>
+            <TextInput
+              source="client_metadata.tos_uri"
+              label="Terms of service URL"
+              placeholder="https://example.com/terms"
+              helperText="Overrides the tenant default under Branding → Legal links."
+            />
+            <TextInput
+              source="client_metadata.policy_uri"
+              label="Privacy policy URL"
+              placeholder="https://example.com/privacy"
+              helperText="Overrides the tenant default under Branding → Legal links."
+            />
+          </FieldPair>
           <SelectInput
             source="client_metadata.email_validation"
             label="Email validation"
             choices={EMAIL_VALIDATION_CHOICES}
             defaultValue="disabled"
           />
-          <TextInput
-            source="client_metadata.tos_uri"
-            label="Terms of service URL"
-            helperText="Shown as a link on the login page. Overrides the tenant default (Branding → Legal links). Falls back to the older termsAndConditionsUrl metadata key."
+          <BooleanInput
+            source="hide_sign_up_disabled_error"
+            label="Hide sign-up-disabled error (enumeration-safe)"
+            helperText="When sign-up is disabled, don't say that the account does not exist; let the challenge fail without a reason. Harder to guess which emails have accounts, at some cost to clarity."
           />
-          <TextInput
-            source="client_metadata.policy_uri"
-            label="Privacy policy URL"
-            helperText="Shown as a link on the login page. Overrides the tenant default (Branding → Legal links)."
-          />
-        </>
+        </FormSection>
       )}
-      <ClientMetadataInput />
-      <GrantTypesInput />
-      {shape.showCallbacks && (
-        <>
-          <TextArrayInput source="callbacks" label="Callbacks" />
-          <TextArrayInput
-            source="allowed_logout_urls"
-            label="Allowed Logout URLs"
-          />
-          <TextArrayInput source="web_origins" label="Web Origins" />
-        </>
-      )}
-      <TextArrayInput source="allowed_clients" label="Allowed Clients" />
-      <Timestamps />
-    </div>
+
+      <FormSection title="Grants and access">
+        <GrantTypesInput />
+        <TextArrayInput
+          source="allowed_clients"
+          label="Allowed clients"
+          helperText="Other applications that may request delegation tokens for this one."
+        />
+        <BooleanInput
+          source="auth0_conformant"
+          label="Auth0 conformant mode"
+          helperText="Behave as Auth0 does. Turn off for strict OIDC compliance."
+          defaultValue={true}
+        />
+      </FormSection>
+
+      <FormSection
+        title="Metadata"
+        description="Your own key–value text data for this application, readable from actions."
+      >
+        <ClientMetadataInput />
+      </FormSection>
+    </FormSections>
   );
 }

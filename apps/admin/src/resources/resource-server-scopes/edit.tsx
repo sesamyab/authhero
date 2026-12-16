@@ -1,13 +1,17 @@
 import { useParams, Link } from "react-router-dom";
 import { useGetOne, useNotify, useRedirect } from "ra-core";
-import { Edit, SimpleForm, TextInput } from "@/components/admin";
+import { TextInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { Button } from "@/components/ui/button";
 import { isLockedInheritedRow } from "@/lib/syncedRows";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { ArrowLeft } from "lucide-react";
+import { EditDeleteActions } from "@/components/ConfirmDeleteButton";
+import { Edit } from "@/components/ResourcePage";
+import { Notice } from "@/components/Notice";
 
 export function ScopeEdit() {
   const { id: rsId, scopeId } = useParams<{ id: string; scopeId: string }>();
@@ -42,18 +46,15 @@ export function ScopeEdit() {
       </div>
 
       {isSystem && (
-        <Alert className="mb-4">
-          <AlertDescription>
-            Scopes are read-only on this Resource Server: it is a system entity
-            or inherited from a parent tenant that allows no changes.
-          </AlertDescription>
-        </Alert>
+        <Notice className="mb-4">
+          Scopes are read-only on this Resource Server: it is a system entity or
+          inherited from a parent tenant that allows no changes.
+        </Notice>
       )}
 
       <Edit
         resource="resource-server-scopes"
         id={recordId}
-        mutationMode="pessimistic"
         mutationOptions={{
           onSuccess: () => {
             notify("Scope updated");
@@ -61,21 +62,39 @@ export function ScopeEdit() {
           },
         }}
         redirect={false}
+        actions={
+          isSystem ? (
+            false
+          ) : (
+            <EditDeleteActions
+              redirect={listPath}
+              title={`Delete the scope ${decodedValue}?`}
+            />
+          )
+        }
       >
-        <SimpleForm className="max-w-none">
+        <SimpleForm>
           <UrlTabs defaultValue="details" className="w-full">
             <TabsList>
               <TabsTrigger value="details">Details</TabsTrigger>
               <TabsTrigger value="raw">Raw JSON</TabsTrigger>
             </TabsList>
             <TabsContent value="details" className="mt-4">
-              <TextInput
-                source="value"
-                label="Scope"
-                required
-                readOnly={isSystem}
-              />
-              <TextInput source="description" multiline readOnly={isSystem} />
+              <FormSections>
+                <FormSection title="Scope">
+                  <TextInput
+                    source="value"
+                    label="Scope"
+                    required
+                    readOnly={isSystem}
+                  />
+                  <TextInput
+                    source="description"
+                    multiline
+                    readOnly={isSystem}
+                  />
+                </FormSection>
+              </FormSections>
             </TabsContent>
             <TabsContent value="raw" className="mt-4">
               <RawJsonTab />

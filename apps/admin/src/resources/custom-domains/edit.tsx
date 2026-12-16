@@ -1,4 +1,4 @@
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { transformForUpdate } from "@/components/custom-domains/domainMetadataUtils";
@@ -6,17 +6,25 @@ import { CertificateTab } from "./tabs/certificate-tab";
 import { DetailsTab } from "./tabs/details-tab";
 import { ProxyTab } from "./tabs/proxy-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
+import { Edit } from "@/components/ResourcePage";
+import { BadgeField } from "@/components/BadgeField";
 
 export function DomainEdit() {
   return (
-    <Edit transform={transformForUpdate} mutationMode="pessimistic">
-      <SimpleForm className="max-w-none">
+    <Edit
+      meta={{
+        idSource: "custom_domain_id",
+        badges: <BadgeField source="status" status />,
+      }}
+      transform={transformForUpdate}
+    >
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="certificate">Certificate</TabsTrigger>
             <TabsTrigger value="proxy">Proxy</TabsTrigger>
-            <TabsTrigger value="raw">Raw</TabsTrigger>
+            <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="details" className="mt-4">
             <DetailsTab />

@@ -27,11 +27,13 @@ export function OptionsListEditor({ value, onChange }: OptionsListEditorProps) {
       {value.map((option, idx) => (
         <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
           <Input
+            aria-label="Label"
             placeholder="Label"
             value={option.label}
             onChange={(e) => update(idx, { label: e.target.value })}
           />
           <Input
+            aria-label="Value"
             placeholder="Value"
             value={option.value}
             onChange={(e) => update(idx, { value: e.target.value })}

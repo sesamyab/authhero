@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useNotify } from "ra-core";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useTenantId } from "@/TenantContext";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -23,6 +22,9 @@ import {
   TEMPLATE_PRESETS,
   findPreset,
 } from "./templatePresets";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { useConfirm } from "@/components/useConfirm";
+import { Notice } from "@/components/Notice";
 
 /** Matches the widget mount tag in any valid Liquid spelling. */
 const WIDGET_TAG_RE = /\{%-?\s*auth0\s*:\s*widget(?:\s[^%]*)?-?%\}/;
@@ -45,6 +47,7 @@ export function UniversalLoginTab({
   const notify = useNotify();
   const tenantId = useTenantId() ?? "";
   const monacoTheme = useMonacoTheme();
+  const { confirm, confirmDialog } = useConfirm();
 
   const [template, setTemplate] = useState("");
   const [originalTemplate, setOriginalTemplate] = useState("");
@@ -137,25 +140,27 @@ export function UniversalLoginTab({
     try {
       // Send the current editor body so the preview reflects unsaved edits.
       await openFullPreview({ tenantId, screen: "login", body: template });
-    } catch {
-      notify("Failed to open preview", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to open preview", error), {
+        type: "error",
+      });
     }
   };
 
   const hasChanges = template !== originalTemplate;
 
   /** Put a preset in the editor; asks first before replacing custom work. */
-  const handlePickPreset = (id: string) => {
+  const handlePickPreset = async (id: string) => {
     const preset = TEMPLATE_PRESETS.find((p) => p.id === id);
     if (!preset) return;
-    if (
-      template.trim() &&
-      !findPreset(template) &&
-      !window.confirm(
-        `Replace the template in the editor with "${preset.name}"? Nothing is saved until you click Save.`,
-      )
-    ) {
-      return;
+    if (template.trim() && !findPreset(template)) {
+      const ok = await confirm({
+        title: `Replace the template with "${preset.name}"?`,
+        content:
+          "Your edits in the editor are replaced. Nothing is saved until you click Save.",
+        confirmLabel: "Replace",
+      });
+      if (!ok) return;
     }
     setTemplate(preset.body);
   };
@@ -182,75 +187,65 @@ export function UniversalLoginTab({
         </p>
       </div>
 
-      <Alert>
-        <AlertDescription>
-          <div className="text-sm font-semibold">Tags</div>
-          <ul className="ml-5 mt-2 list-disc space-y-1 text-sm">
-            <li>
-              <code>{"{% auth0:widget %}"}</code> — the login widget (required).{" "}
-              <code>{'surface="none"'}</code> drops the card;{" "}
-              <code>{'powered-by="inside"'}</code> puts the trust mark in the
-              card.
-            </li>
-            <li>
-              <code>
-                {
-                  '{% authhero:bar position="top|bottom" %}…{% endauthhero:bar %}'
-                }
-              </code>{" "}
-              — a header or footer bar. <code>variant</code> is <code>bar</code>{" "}
-              (default), <code>band</code>, <code>plain</code> or{" "}
-              <code>under</code> (right under the card).
-            </li>
-            <li>
-              Inside a bar: <code>{"{% authhero:logo %}"}</code>,{" "}
-              <code>{"{% authhero:legal %}"}</code>,{" "}
-              <code>{"{% authhero:powered-by %}"}</code>,{" "}
-              <code>{"{% authhero:dark-mode-toggle %}"}</code>,{" "}
-              <code>{"{% authhero:language-picker %}"}</code>. Each has a
-              default zone (logo and legal start, powered-by center, controls
-              end); override with <code>{'zone="start|center|end"'}</code>.
-            </li>
-            <li>
-              <code>{'{% authhero:legal variant="sentence" %}'}</code> — terms
-              and privacy as a sentence under the card.
-            </li>
-            <li>
-              <code>{"{% auth0:footer %}"}</code> — the default footer bar in
-              one tag.
-            </li>
-          </ul>
-          <p className="mt-3 text-sm">
-            Older templates that use the corner chips (the element tags outside
-            a bar) still work, but the chips are deprecated: move the tags into
-            a bar.
-          </p>
-          <div className="mt-3 text-sm font-semibold">
-            Migrating from Auth0?
-          </div>
-          <p className="mt-1 text-sm">
-            Paste a full HTML document (with <code>{"<html>"}</code> and{" "}
-            <code>{"{%- auth0:head -%}"}</code>) and it renders as the whole
-            page instead of the fixed shell — your document owns its layout and
-            CSS, and <code>{"{%- auth0:head -%}"}</code> injects the widget
-            script and styles it needs.
-          </p>
-          <a
-            href="https://auth0.com/docs/authenticate/login/auth0-universal-login/new-experience/universal-login-page-templates"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-2 inline-block text-sm text-primary underline"
-          >
-            Learn more about page templates
-          </a>
-        </AlertDescription>
-      </Alert>
+      <Notice>
+        <div className="text-sm font-semibold">Tags</div>
+        <ul className="ml-5 mt-2 list-disc space-y-1 text-sm">
+          <li>
+            <code>{"{% auth0:widget %}"}</code> — the login widget (required).{" "}
+            <code>{'surface="none"'}</code> drops the card;{" "}
+            <code>{'powered-by="inside"'}</code> puts the trust mark in the
+            card.
+          </li>
+          <li>
+            <code>
+              {'{% authhero:bar position="top|bottom" %}…{% endauthhero:bar %}'}
+            </code>{" "}
+            — a header or footer bar. <code>variant</code> is <code>bar</code>{" "}
+            (default), <code>band</code>, <code>plain</code> or{" "}
+            <code>under</code> (right under the card).
+          </li>
+          <li>
+            Inside a bar: <code>{"{% authhero:logo %}"}</code>,{" "}
+            <code>{"{% authhero:legal %}"}</code>,{" "}
+            <code>{"{% authhero:powered-by %}"}</code>,{" "}
+            <code>{"{% authhero:dark-mode-toggle %}"}</code>,{" "}
+            <code>{"{% authhero:language-picker %}"}</code>. Each has a default
+            zone (logo and legal start, powered-by center, controls end);
+            override with <code>{'zone="start|center|end"'}</code>.
+          </li>
+          <li>
+            <code>{'{% authhero:legal variant="sentence" %}'}</code> — terms and
+            privacy as a sentence under the card.
+          </li>
+          <li>
+            <code>{"{% auth0:footer %}"}</code> — the default footer bar in one
+            tag.
+          </li>
+        </ul>
+        <p className="mt-3 text-sm">
+          Older templates that use the corner chips (the element tags outside a
+          bar) still work, but the chips are deprecated: move the tags into a
+          bar.
+        </p>
+        <div className="mt-3 text-sm font-semibold">Migrating from Auth0?</div>
+        <p className="mt-1 text-sm">
+          Paste a full HTML document (with <code>{"<html>"}</code> and{" "}
+          <code>{"{%- auth0:head -%}"}</code>) and it renders as the whole page
+          instead of the fixed shell — your document owns its layout and CSS,
+          and <code>{"{%- auth0:head -%}"}</code> injects the widget script and
+          styles it needs.
+        </p>
+        <a
+          href="https://auth0.com/docs/authenticate/login/auth0-universal-login/new-experience/universal-login-page-templates"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-2 inline-block text-sm text-primary underline"
+        >
+          Learn more about page templates
+        </a>
+      </Notice>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      {error && <Notice tone="danger">{error}</Notice>}
 
       <section className="flex flex-col gap-3 rounded-md border bg-card p-3">
         <div className="text-sm font-medium">Template</div>
@@ -321,7 +316,7 @@ export function UniversalLoginTab({
           </Select>
           {!template && !readOnly && (
             <Button type="button" variant="outline" onClick={handleUseDefault}>
-              Use Default Template
+              Use default template
             </Button>
           )}
           {hasChanges && (
@@ -375,6 +370,7 @@ export function UniversalLoginTab({
           </li>
         </ul>
       </section>
+      {confirmDialog}
     </div>
   );
 }

@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { Confirm } from "@/components/admin/confirm";
 import {
   DataTable,
-  DateField,
   ListPagination,
   ReferenceField,
   ReferenceManyField,
@@ -20,6 +19,12 @@ import {
 import { JsonActionsButton } from "@/components/JsonActionsButton";
 import type { AuthHeroDataProvider } from "@/auth0DataProvider";
 import type { UserRecord } from "./types";
+import { DateTimeField } from "@/components/DateTime";
+import { IdField } from "@/components/IdField";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
+import { StatusBadge } from "@/components/StatusBadge";
+import { DESTRUCTIVE_OUTLINE } from "@/components/ConfirmDeleteButton";
 
 interface RefreshTokenRecord {
   id: string;
@@ -40,7 +45,7 @@ interface RefreshTokenRecord {
 
 function ClientCell() {
   const record = useRecordContext<RefreshTokenRecord>();
-  if (!record?.client_id) return <>-</>;
+  if (!record?.client_id) return <>—</>;
   return (
     <ReferenceField
       source="client_id"
@@ -55,7 +60,7 @@ function ClientCell() {
 
 function AudienceCell() {
   const record = useRecordContext<RefreshTokenRecord>();
-  if (!record?.resource_servers?.length) return <>-</>;
+  if (!record?.resource_servers?.length) return <>—</>;
   return (
     <div className="flex flex-wrap gap-1">
       {record.resource_servers.map((rs) => (
@@ -70,7 +75,8 @@ function AudienceCell() {
 function StatusCell() {
   const record = useRecordContext<RefreshTokenRecord>();
   if (!record) return null;
-  if (record.revoked_at) return <Badge variant="destructive">Revoked</Badge>;
+  if (record.revoked_at)
+    return <StatusBadge tone="danger">Revoked</StatusBadge>;
   // Either expiry elapsing means the token can no longer be exchanged, so both
   // are checked independently — a token with a distant absolute expiry can
   // still be dead on its idle one.
@@ -167,8 +173,9 @@ function RevokeAllButton() {
     <>
       <Button
         type="button"
-        variant="destructive"
+        variant="outline"
         size="sm"
+        className={DESTRUCTIVE_OUTLINE}
         onClick={() => setOpen(true)}
       >
         <Trash2 className="h-4 w-4" />
@@ -189,26 +196,26 @@ function RevokeAllButton() {
 export function RefreshTokensTab() {
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <RevokeAllButton />
-      </div>
       <ReferenceManyField
         reference="refresh-tokens"
         target="user_id"
         sort={{ field: "created_at", order: "DESC" }}
         perPage={10}
         pagination={<ListPagination />}
-        empty={
-          <p className="text-sm text-muted-foreground py-4">
-            No refresh tokens found
-          </p>
-        }
+        empty={<EmptyState compact title="No refresh tokens" />}
       >
-        <div className="flex justify-end mb-2">
-          <JsonActionsButton />
-        </div>
+        <TabToolbar
+          actions={
+            <>
+              <RevokeAllButton />
+              <JsonActionsButton />
+            </>
+          }
+        />
         <DataTable rowClick={false} bulkActionButtons={false}>
-          <DataTable.Col source="id" />
+          <DataTable.Col source="id">
+            <IdField source="id" />
+          </DataTable.Col>
           <DataTable.Col label="Application">
             <ClientCell />
           </DataTable.Col>
@@ -216,16 +223,16 @@ export function RefreshTokensTab() {
             <AudienceCell />
           </DataTable.Col>
           <DataTable.Col label="Last used">
-            <DateField source="last_exchanged_at" showTime empty="-" />
+            <DateTimeField source="last_exchanged_at" />
           </DataTable.Col>
           <DataTable.Col label="Expires at">
-            <DateField source="expires_at" showTime empty="-" />
+            <DateTimeField source="expires_at" />
           </DataTable.Col>
           <DataTable.Col label="IP">
-            <TextField source="device.last_ip" empty="-" />
+            <TextField source="device.last_ip" empty="—" />
           </DataTable.Col>
           <DataTable.Col label="Created at">
-            <DateField source="created_at" showTime empty="-" />
+            <DateTimeField source="created_at" />
           </DataTable.Col>
           <DataTable.Col label="Status">
             <StatusCell />

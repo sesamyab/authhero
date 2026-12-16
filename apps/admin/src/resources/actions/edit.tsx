@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { RaRecord } from "ra-core";
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { InheritedDeleteButton } from "@/components/inheritance/InheritedDeleteButton";
@@ -17,6 +17,8 @@ import {
   toActionFormValues,
   type ActionRecord,
 } from "./formMapping";
+import { Edit } from "@/components/ResourcePage";
+import { DeployButton } from "./tabs/details-tab";
 
 export function ActionEdit() {
   const tenantId = useTenantId() ?? "";
@@ -31,9 +33,10 @@ export function ActionEdit() {
 
   return (
     <Edit
-      mutationMode="pessimistic"
+      wide
       actions={
         <div className="flex justify-end items-center gap-2">
+          <DeployButton />
           <InheritedDeleteButton />
         </div>
       }
@@ -50,10 +53,10 @@ export function ActionEdit() {
         verifyActionBeforeSave(fromActionFormValues(data, sentinel), tenantId)
       }
     >
-      <SimpleForm className="max-w-none">
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
-            <TabsTrigger value="details">Settings</TabsTrigger>
+            <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="test">Test</TabsTrigger>
             <TabsTrigger value="versions">Versions</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>

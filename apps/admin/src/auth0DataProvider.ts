@@ -216,8 +216,26 @@ const GROUP_PAGE_SIZE = 100;
 // filters must reach every organization and API, not just the first page.
 const ALL_ROWS_LISTS: Record<
   string,
-  { key: string; pageSize: number; searchFields: string[] }
+  {
+    key: string;
+    pageSize: number;
+    searchFields: string[];
+    /**
+     * Search by loading every row and filtering here. For lists whose
+     * paged endpoint the admin doesn't send the search text to.
+     */
+    searchAll?: boolean;
+    /** Fields the list filters on; any of them set also loads every row. */
+    filterFields?: string[];
+  }
 > = {
+  actions: {
+    key: "actions",
+    pageSize: 100,
+    searchFields: ["name", "id"],
+    searchAll: true,
+    filterFields: ["supported_triggers", "status"],
+  },
   organizations: {
     key: "organizations",
     pageSize: 500,
@@ -227,6 +245,13 @@ const ALL_ROWS_LISTS: Record<
     key: "resource_servers",
     pageSize: 100,
     searchFields: ["name", "identifier"],
+    searchAll: true,
+  },
+  roles: {
+    key: "roles",
+    pageSize: 100,
+    searchFields: ["name", "description", "id"],
+    searchAll: true,
   },
 };
 const GROUP_CHECKPOINT_LIST =
@@ -380,6 +405,34 @@ interface ClientSideListParams {
   searchQuery?: string;
   searchFields?: string[];
   idKey?: string;
+  /**
+   * The list's filter values, matched against the rows here. Only keys in
+   * `filterFields` count, so a filter meant for the server never empties
+   * the list.
+   */
+  filter?: Record<string, unknown>;
+  filterFields?: string[];
+}
+
+/**
+ * Whether a row's value matches a filter value. An array matches when any
+ * element does; an object element is compared by its `id` (an action's
+ * `supported_triggers`).
+ */
+export function matchesFilterValue(value: unknown, wanted: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) =>
+      matchesFilterValue(
+        item && typeof item === "object" && "id" in item
+          ? (item as { id: unknown }).id
+          : item,
+        wanted,
+      ),
+    );
+  }
+  return (
+    value !== undefined && value !== null && String(value) === String(wanted)
+  );
 }
 
 function clientSideListHandler({
@@ -391,13 +444,23 @@ function clientSideListHandler({
   searchQuery,
   searchFields = ["name"],
   idKey = "id",
+  filter,
+  filterFields = [],
 }: ClientSideListParams): { data: ApiRecord[]; total: number } {
   let filtered = data;
+
+  for (const key of filterFields) {
+    const wanted = filter?.[key];
+    if (wanted === undefined || wanted === null || wanted === "") continue;
+    filtered = filtered.filter((item: ApiRecord) =>
+      matchesFilterValue(item[key], wanted),
+    );
+  }
 
   // Apply client-side search filter
   if (searchQuery) {
     const query = searchQuery.toLowerCase();
-    filtered = data.filter((item: ApiRecord) =>
+    filtered = filtered.filter((item: ApiRecord) =>
       searchFields.some((field) =>
         item[field]?.toString().toLowerCase().includes(query),
       ),
@@ -1108,7 +1171,7 @@ export default (
     return res.json as ApiRecord;
   };
 
-  return {
+  const provider: AuthHeroDataProvider = {
     getList: async (resourcePath, params) => {
       const resource = parseResource(resourcePath);
       const { page = 1, perPage } = params.pagination || {};
@@ -1215,10 +1278,17 @@ export default (
       )
         ? ALL_ROWS_LISTS[resource]
         : undefined;
+      const wantsAllRows = params.meta?.allRows === true;
+      const hasFieldFilter = (allRowsList?.filterFields ?? []).some(
+        (key) =>
+          params.filter?.[key] !== undefined && params.filter?.[key] !== "",
+      );
       if (
         allRowsList &&
         !resourcePath.includes("/") &&
-        params.meta?.allRows === true
+        (wantsAllRows ||
+          hasFieldFilter ||
+          (allRowsList.searchAll && params.filter?.q))
       ) {
         const rows: ApiRecord[] = [];
         const seenCursors = new Set<string>();
@@ -1229,7 +1299,7 @@ export default (
             ...(from ? { from } : {}),
           };
           const res = await httpClient(
-            `${apiUrl}/api/v2/${resource}?${stringify(query)}`,
+            `${apiUrl}/api/v2/${getApiPath(resource)}?${stringify(query)}`,
             { headers: createHeaders(tenantId) },
           );
           const items = res.json?.[allRowsList.key];
@@ -1241,15 +1311,18 @@ export default (
           seenCursors.add(next);
           from = next;
         }
+        // Every row when asked for; otherwise a search, paged here.
         return clientSideListHandler({
           data: rows,
-          page: 1,
-          perPage: Math.max(rows.length, 1),
+          page: wantsAllRows ? 1 : page,
+          perPage: wantsAllRows ? Math.max(rows.length, 1) : perPage || 25,
           sortField: field,
           sortOrder: order,
           searchQuery: params.filter?.q,
           searchFields: allRowsList.searchFields,
           idKey: "id",
+          filter: params.filter,
+          filterFields: allRowsList.filterFields,
         });
       }
 
@@ -1514,7 +1587,20 @@ export default (
         );
         const sortField = field ?? "label";
         const sortOrder = order ?? "ASC";
-        const sorted = [...records].sort((a, b) => {
+        const query =
+          typeof params.filter?.q === "string"
+            ? params.filter.q.trim().toLowerCase()
+            : "";
+        const matching = query
+          ? records.filter((record) =>
+              ["label", "template", "subject"].some((key) =>
+                String((record as Record<string, unknown>)[key] ?? "")
+                  .toLowerCase()
+                  .includes(query),
+              ),
+            )
+          : records;
+        const sorted = [...matching].sort((a, b) => {
           const av = String((a as Record<string, unknown>)[sortField] ?? "");
           const bv = String((b as Record<string, unknown>)[sortField] ?? "");
           const cmp = av.localeCompare(bv);
@@ -1599,6 +1685,8 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["name", "strategy", "id"],
           idKey: "id",
+          filter: params.filter,
+          filterFields: ["strategy"],
         });
       }
 
@@ -1620,6 +1708,8 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["name", "client_id"],
           idKey: "client_id",
+          filter: params.filter,
+          filterFields: ["app_type"],
         });
       }
 
@@ -1691,6 +1781,8 @@ export default (
           searchQuery: params.filter?.q,
           searchFields: ["domain", "custom_domain_id"],
           idKey: "custom_domain_id",
+          filter: params.filter,
+          filterFields: ["status", "type"],
         });
       }
 
@@ -1826,6 +1918,70 @@ export default (
           })),
           total,
         };
+      }
+
+      // Log streams: a short list the endpoint can't search, so it is loaded
+      // whole and searched here.
+      if (resource === "log-streams" && !resourcePath.includes("/")) {
+        const res = await httpClient(`${apiUrl}/api/v2/log-streams`, {
+          headers: createHeaders(tenantId),
+        });
+        const rows: ApiRecord[] = Array.isArray(res.json)
+          ? res.json
+          : (res.json?.log_streams ?? res.json?.["log-streams"] ?? []);
+        return clientSideListHandler({
+          data: rows,
+          page,
+          perPage: perPage || 25,
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter?.q,
+          searchFields: ["name", "type", "status", "id"],
+          filter: params.filter,
+          filterFields: ["type", "status"],
+        });
+      }
+
+      // Flows: the endpoint only matches `field:value` queries, so a plain
+      // search loads every flow and matches the name here.
+      if (
+        resource === "flows" &&
+        !resourcePath.includes("/") &&
+        params.filter?.q
+      ) {
+        const { q: _q, ...filterFields } = params.filter;
+        const rows: ApiRecord[] = [];
+        for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
+          const res = await httpClient(
+            `${apiUrl}/api/v2/flows?${stringify({
+              include_totals: true,
+              page: pageIndex,
+              per_page: 100,
+              ...filterFields,
+            })}`,
+            { headers: createHeaders(tenantId) },
+          );
+          const items = Array.isArray(res.json)
+            ? res.json
+            : (res.json?.flows ?? []);
+          rows.push(...items);
+          const total =
+            typeof res.json?.total === "number" ? res.json.total : undefined;
+          if (
+            items.length < 100 ||
+            (total !== undefined && rows.length >= total)
+          )
+            break;
+        }
+        return clientSideListHandler({
+          data: rows,
+          page,
+          perPage: perPage || 25,
+          sortField: field,
+          sortOrder: order,
+          searchQuery: params.filter.q,
+          searchFields: ["name", "id"],
+        });
       }
 
       // Use HTTP client for all other list operations
@@ -2217,17 +2373,32 @@ export default (
       }));
     },
 
-    getMany: (resourcePath, params) => {
-      const query = `id:(${params.ids.join(" ")})`;
-
-      const headers = createHeaders(tenantId);
-      const url = `${apiUrl}/api/v2/${getApiPath(resourcePath)}?q=${query}`;
-      return httpClient(url, { headers }).then(({ json }) => ({
-        data: {
-          id: json.id,
-          ...json,
-        },
-      }));
+    // The management API has no batch read by id, so read each record on its
+    // own through getOne, which knows each resource's special cases. A record
+    // that is gone (deleted user, removed client) is left out rather than
+    // failing the whole page, as react-admin expects of getMany.
+    getMany: async (resourcePath, params) => {
+      const ids = [...new Set(params.ids)].filter(
+        (id) => id !== null && id !== undefined && id !== "",
+      );
+      const results = await Promise.allSettled(
+        ids.map((id) => provider.getOne(resourcePath, { id })),
+      );
+      const data = results.flatMap((result) =>
+        result.status === "fulfilled" && result.value.data
+          ? [result.value.data]
+          : [],
+      );
+      // Only a failure of every read is an error, e.g. the API is unreachable.
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+      if (ids.length > 0 && data.length === 0 && failed) {
+        const status = (failed.reason as { status?: number })?.status;
+        if (status !== 404) throw failed.reason;
+      }
+      return { data };
     },
 
     getManyReference: async (resource, params) => {
@@ -4193,4 +4364,5 @@ export default (
       return response.json();
     },
   };
+  return provider;
 };

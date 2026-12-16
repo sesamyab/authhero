@@ -282,7 +282,7 @@ main :is(h1, h2).text-2xl.font-bold.tracking-tight {
 
 [data-slot="tabs-trigger"] {
   height: auto;
-  padding: 0.625rem 0.875rem;
+  padding: 0.625rem 0.625rem;
   border: 0;
   border-bottom: 3px solid transparent;
   border-radius: 0;
@@ -300,7 +300,40 @@ main :is(h1, h2).text-2xl.font-bold.tracking-tight {
 
 /* Keep a visible keyboard focus ring; it has to come after the active rule. */
 [data-slot="tabs-trigger"]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: -6px;
+  box-shadow: none;
+}
+
+/* A small switch between two views of the same thing (Table / JSON):
+   a segmented control rather than page tabs, so it doesn't read as a
+   second row of navigation. */
+[data-slot="tabs-list"][data-variant="segmented"] {
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  box-shadow: none;
+}
+
+[data-slot="tabs-list"][data-variant="segmented"] [data-slot="tabs-trigger"] {
+  padding: 0.125rem 0.625rem;
+  border-bottom: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+[data-slot="tabs-list"][data-variant="segmented"]
+  [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--background);
+  box-shadow: var(--shadow-xs);
+  font-weight: 500;
+}
+
+[data-slot="tabs-list"][data-variant="segmented"]
+  [data-slot="tabs-trigger"]:focus-visible {
+  outline-offset: -2px;
 }
 
 /* xyflow flow designer theming */
@@ -370,4 +403,56 @@ fieldset[data-read-only]
 }
 fieldset[data-read-only] label {
   opacity: 1;
+}
+
+/* Surfaces on the grey canvas. The vendored inputs and tables are
+   transparent, so on the canvas they read as grey on grey. Give fields and
+   tables a white surface, as cards and outline buttons already have, and a
+   muted one when disabled so locked fields still look locked. Fields are
+   matched by shadcn's `border-input` class, since a field inside a form
+   control has its data-slot replaced by "form-control". Dark mode keeps the
+   shadcn dark styles. */
+html:not(.dark) .border-input:not([data-state="checked"]) {
+  background-color: var(--background);
+}
+html:not(.dark) .border-input:disabled {
+  background-color: var(--muted);
+}
+html:not(.dark) :has(> [data-slot="table-container"]) {
+  background-color: var(--background);
+}
+
+/* Help text and errors under a field: smaller and closer to the field they
+   belong to, so the next field's label reads as the start of a new group.
+   Errors keep their red and get a heavier weight, and the field itself turns
+   red, so the two never look alike. No italics: the font has no italic, so
+   the browser would slant it artificially. */
+[data-slot="form-description"],
+[data-slot="form-message"] {
+  margin-top: -0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+[data-slot="form-message"] {
+  font-weight: 500;
+}
+
+/* Radix switches and checkboxes render a hidden native input with
+   position: absolute. Without a positioned ancestor inside the scrolling
+   main area, those inputs are placed against the page and stretch the
+   document, so the whole page scrolls past the canvas into white. */
+main {
+  position: relative;
+}
+
+/* Hand-built cards (shadcn Card) look like the form section cards: the same
+   light shadow, a base-size title and the same space between the title and
+   the content. Cards that hold a header button keep their own layout. */
+[data-slot="card"] {
+  gap: 1rem;
+  box-shadow: var(--shadow-xs);
+}
+[data-slot="card-title"] {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
 }

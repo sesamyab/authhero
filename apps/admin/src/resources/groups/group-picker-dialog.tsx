@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { GROUP_TYPE_LABELS, GroupRecord } from "./types";
+import { withErrorMessage } from "@/utils/errorMessage";
 
 /**
  * Search the tenant's groups and pick one or several. `eligible` decides
@@ -72,8 +73,10 @@ export function GroupPickerDialog({
       });
       setResults(data);
       setSearched(true);
-    } catch {
-      notify("Error searching for groups", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error searching for groups", error), {
+        type: "error",
+      });
     } finally {
       setSearching(false);
     }
@@ -111,6 +114,7 @@ export function GroupPickerDialog({
         </DialogHeader>
         <div className="flex gap-2">
           <Input
+            aria-label="Search by name"
             placeholder="Search by name"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -121,7 +125,12 @@ export function GroupPickerDialog({
               }
             }}
           />
-          <Button type="button" onClick={doSearch} disabled={searching}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={doSearch}
+            disabled={searching}
+          >
             Search
           </Button>
         </div>

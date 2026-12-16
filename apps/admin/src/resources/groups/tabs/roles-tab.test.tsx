@@ -94,6 +94,7 @@ describe("group RolesTab", () => {
 
     // A remove targets the scope the shown roles were loaded for.
     fireEvent.click(screen.getByRole("button", { name: "Remove role" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(deleteFn).toHaveBeenCalledTimes(1));
     expect(deleteFn).toHaveBeenCalledWith(
       TENANT_PATH,
@@ -179,6 +180,7 @@ describe("group RolesTab", () => {
     // Start removing a tenant role, then switch to the organization while
     // both the DELETE and the organization's roles are pending.
     fireEvent.click(screen.getByRole("button", { name: "Remove role" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     fireEvent.click(screen.getByRole("combobox"));
     fireEvent.click(await screen.findByRole("option", { name: "Org One" }));
     await waitFor(() =>

@@ -12,6 +12,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { UserRecord } from "./types";
+import { useConfirm } from "@/components/useConfirm";
+import { LoadingState } from "@/components/states/LoadingState";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { DateTime } from "@/components/DateTime";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface MfaEnrollment {
   id: string;
@@ -26,6 +32,7 @@ interface EnrollmentTicketResponse {
 }
 
 export function MfaTab() {
+  const { confirm, confirmDialog } = useConfirm();
   const { id: userId } = useParams();
   const record = useRecordContext<UserRecord>();
   const dataProvider = useDataProvider();
@@ -62,14 +69,22 @@ export function MfaTab() {
 
   const handleDelete = async (id: string) => {
     if (!userId) return;
+    const ok = await confirm({
+      title: "Delete this MFA enrollment?",
+      content: "The user will have to enroll the factor again to use it.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await dataProvider.delete(`users/${userId}/authentication-methods`, {
         id,
       });
       notify("MFA enrollment deleted", { type: "success" });
       load();
-    } catch {
-      notify("Failed to delete MFA enrollment", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to delete MFA enrollment", error), {
+        type: "error",
+      });
     }
   };
 
@@ -84,35 +99,41 @@ export function MfaTab() {
       });
       setTicketUrl(response.data.ticket_url);
       setTicketDialogOpen(true);
-    } catch {
-      notify("Failed to create enrollment ticket", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to create enrollment ticket", error), {
+        type: "error",
+      });
     } finally {
       setSendingTicket(false);
     }
   };
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <LoadingState />;
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleCreateTicket}
-          disabled={sendingTicket}
-        >
-          <Plus className="h-4 w-4 mr-1" />
-          Create enrollment ticket
-        </Button>
-      </div>
+      <TabToolbar
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleCreateTicket}
+            disabled={sendingTicket}
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Create enrollment ticket
+          </Button>
+        }
+      />
 
       {enrollments.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-2">
-          No MFA enrollments found for this user.
-        </p>
+        <EmptyState
+          compact
+          title="No MFA enrollments"
+          description="This user has not enrolled an MFA factor."
+        />
       ) : (
         <ul className="divide-y border rounded-md">
           {enrollments.map((e) => (
@@ -124,9 +145,12 @@ export function MfaTab() {
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {e.confirmed ? "Confirmed" : "Pending"}
-                  {e.created_at
-                    ? ` · Created ${new Date(e.created_at).toLocaleDateString()}`
-                    : ""}
+                  {e.created_at && (
+                    <>
+                      {" · Created "}
+                      <DateTime value={e.created_at} dateOnly />
+                    </>
+                  )}
                 </span>
               </div>
               <Button
@@ -173,6 +197,7 @@ export function MfaTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {confirmDialog}
     </div>
   );
 }

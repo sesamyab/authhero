@@ -1816,3 +1816,129 @@ describe("SCIM provisioning", () => {
     });
   });
 });
+
+describe("getMany", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reads each record by id and returns them as an array", async () => {
+    const { client, calls } = createHttpClient(({ url }) => ({
+      id: url.split("/").pop(),
+      name: `Route ${url.split("/").pop()}`,
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getMany("proxy-routes", {
+      ids: ["a", "b", "a"],
+    });
+
+    expect(result.data).toEqual([
+      { id: "a", name: "Route a" },
+      { id: "b", name: "Route b" },
+    ]);
+    expect(calls.map((c) => c.url)).toEqual([
+      `${API_URL}/api/v2/proxy-routes/a`,
+      `${API_URL}/api/v2/proxy-routes/b`,
+    ]);
+  });
+
+  it("leaves out a record that is gone", async () => {
+    managementClient.users.get.mockImplementation(async (id: string) => {
+      if (id === "gone")
+        throw Object.assign(new Error("Not found"), { status: 404 });
+      return { response: { user_id: id } };
+    });
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getMany("users", {
+      ids: ["auth0|1", "gone"],
+    });
+
+    expect(result.data).toEqual([{ id: "auth0|1", user_id: "auth0|1" }]);
+  });
+
+  it("fails when every read fails for another reason", async () => {
+    managementClient.users.get.mockRejectedValue(new Error("Failed to fetch"));
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await expect(
+      provider.getMany("users", { ids: ["auth0|1"] }),
+    ).rejects.toThrow("Failed to fetch");
+  });
+});
+
+describe("search on lists the endpoint doesn't search", () => {
+  const search = (q: string) => ({
+    pagination: { page: 1, perPage: 10 },
+    sort: NO_SORT,
+    filter: { q },
+  });
+
+  it.each([
+    ["roles", "roles", { name: "Admin" }, { name: "Viewer" }],
+    [
+      "resource-servers",
+      "resource_servers",
+      { name: "Billing API", identifier: "https://billing" },
+      { name: "Other", identifier: "https://other" },
+    ],
+  ])(
+    "loads every %s row and matches the search here",
+    async (resource, key, hit, miss) => {
+      const { client, calls } = createHttpClient(({ url }) => {
+        const from = new URL(url).searchParams.get("from");
+        return from === "next"
+          ? { [key]: [{ id: "b", ...miss }] }
+          : { [key]: [{ id: "a", ...hit }], next: "next" };
+      });
+      const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+      const result = await provider.getList(
+        resource,
+        search(String(hit.name).slice(0, 4).toLowerCase()),
+      );
+
+      expect(calls).toHaveLength(2);
+      expect(new URL(calls[0].url).pathname).toBe(`/api/v2/${resource}`);
+      expect(result.data.map((r) => r.id)).toEqual(["a"]);
+      expect(result.total).toBe(1);
+    },
+  );
+
+  it("searches log streams by name and type", async () => {
+    const { client } = createHttpClient(() => [
+      { id: "ls_1", name: "Datadog", type: "datadog", status: "active" },
+      { id: "ls_2", name: "Archive", type: "http", status: "active" },
+    ]);
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    expect(
+      (await provider.getList("log-streams", search("data"))).data.map(
+        (r) => r.id,
+      ),
+    ).toEqual(["ls_1"]);
+    expect(
+      (await provider.getList("log-streams", search("http"))).data.map(
+        (r) => r.id,
+      ),
+    ).toEqual(["ls_2"]);
+  });
+
+  it("matches a plain flow search against the name", async () => {
+    const { client, calls } = createHttpClient(() => ({
+      flows: [
+        { id: "af_1", name: "Welcome email" },
+        { id: "af_2", name: "Sync CRM" },
+      ],
+      total: 2,
+    }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getList("flows", search("crm"));
+
+    expect(result.data.map((r) => r.id)).toEqual(["af_2"]);
+    // The plain word is not sent as a Lucene query the endpoint would ignore.
+    expect(new URL(calls[0].url).searchParams.has("q")).toBe(false);
+  });
+});

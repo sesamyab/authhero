@@ -1,24 +1,17 @@
 import { useWatch } from "react-hook-form";
 import {
-  Edit,
-  SimpleForm,
-  TextInput,
   SelectInput,
   BooleanInput,
   NumberInput,
-  ArrayInput,
-  SimpleFormIterator,
+  TextArrayInput,
+  AutocompleteArrayInput,
 } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { RawJsonTab } from "@/common/RawJsonTab";
+import { SingletonEdit } from "@/components/ResourcePage";
 
 const shieldChoices = [
   { id: "block", name: "Block" },
@@ -39,18 +32,14 @@ function SectionCard({
 }) {
   const enabled = useWatch({ name: enabledSource }) as boolean | undefined;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <FormSections>
+      <FormSection title={title} description={description}>
         <BooleanInput source={enabledSource} label="Enabled" />
         {enabled ? (
           <div className="flex flex-col gap-4 border-l-2 pl-4">{children}</div>
         ) : null}
-      </CardContent>
-    </Card>
+      </FormSection>
+    </FormSections>
   );
 }
 
@@ -77,24 +66,18 @@ function BruteForceTab() {
         source="brute_force_protection.max_attempts"
         label="Max attempts before block"
       />
-      <ArrayInput
+      <AutocompleteArrayInput
         source="brute_force_protection.shields"
         label="Shields"
+        choices={shieldChoices}
         helperText="Actions to take when the threshold is hit."
-      >
-        <SimpleFormIterator inline>
-          <SelectInput source="" label="" choices={shieldChoices} />
-        </SimpleFormIterator>
-      </ArrayInput>
-      <ArrayInput
+      />
+      <TextArrayInput
         source="brute_force_protection.allowlist"
         label="Allowlist"
+        placeholder="Type an IP or CIDR range and press Enter"
         helperText="IPs (or CIDR ranges) exempt from brute-force throttling — useful for office NAT and test runners."
-      >
-        <SimpleFormIterator inline>
-          <TextInput source="" label="" helperText="IP or CIDR" />
-        </SimpleFormIterator>
-      </ArrayInput>
+      />
     </SectionCard>
   );
 }
@@ -115,15 +98,12 @@ function BreachedPasswordTab() {
         ]}
         helperText="Enhanced also checks email/IP combinations against breach corpora."
       />
-      <ArrayInput
+      <AutocompleteArrayInput
         source="breached_password_detection.shields"
         label="Shields"
+        choices={shieldChoices}
         helperText="Actions to take on a breached password match."
-      >
-        <SimpleFormIterator inline>
-          <SelectInput source="" label="" choices={shieldChoices} />
-        </SimpleFormIterator>
-      </ArrayInput>
+      />
     </SectionCard>
   );
 }
@@ -135,28 +115,22 @@ function SuspiciousIpTab() {
       description="Rate-limit logins and signups from individual IPs that look automated. Operates separately from brute-force protection."
       enabledSource="suspicious_ip_throttling.enabled"
     >
-      <ArrayInput
+      <AutocompleteArrayInput
         source="suspicious_ip_throttling.shields"
         label="Shields"
+        choices={shieldChoices}
         helperText="Actions to take when the IP crosses a threshold."
-      >
-        <SimpleFormIterator inline>
-          <SelectInput source="" label="" choices={shieldChoices} />
-        </SimpleFormIterator>
-      </ArrayInput>
-      <ArrayInput
+      />
+      <TextArrayInput
         source="suspicious_ip_throttling.allowlist"
         label="Allowlist"
+        placeholder="Type an IP or CIDR range and press Enter"
         helperText="IPs or CIDR ranges that should never be throttled."
-      >
-        <SimpleFormIterator inline>
-          <TextInput source="" label="" helperText="IP or CIDR" />
-        </SimpleFormIterator>
-      </ArrayInput>
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-md border p-3">
-          <div className="text-sm font-medium">Pre-login</div>
+      <FieldPair>
+        <div className="flex flex-col gap-3">
+          <div className="text-sm font-semibold">Pre-login</div>
           <NumberInput
             source="suspicious_ip_throttling.stage.pre-login.max_attempts"
             label="Max attempts"
@@ -167,8 +141,8 @@ function SuspiciousIpTab() {
             helperText="Token refill rate in milliseconds."
           />
         </div>
-        <div className="flex flex-col gap-3 rounded-md border p-3">
-          <div className="text-sm font-medium">Pre-user-registration</div>
+        <div className="flex flex-col gap-3">
+          <div className="text-sm font-semibold">Pre-user-registration</div>
           <NumberInput
             source="suspicious_ip_throttling.stage.pre-user-registration.max_attempts"
             label="Max attempts"
@@ -179,20 +153,20 @@ function SuspiciousIpTab() {
             helperText="Token refill rate in milliseconds."
           />
         </div>
-      </div>
+      </FieldPair>
     </SectionCard>
   );
 }
 
 export function AttackProtectionEdit() {
   return (
-    <Edit mutationMode="pessimistic" redirect={false}>
-      <SimpleForm className="max-w-none">
+    <SingletonEdit title="Attack protection">
+      <SimpleForm>
         <UrlTabs defaultValue="brute-force" className="w-full">
           <TabsList>
-            <TabsTrigger value="brute-force">Brute Force</TabsTrigger>
+            <TabsTrigger value="brute-force">Brute force</TabsTrigger>
             <TabsTrigger value="breached-passwords">
-              Breached Passwords
+              Breached passwords
             </TabsTrigger>
             <TabsTrigger value="suspicious-ip">Suspicious IPs</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
@@ -211,6 +185,6 @@ export function AttackProtectionEdit() {
           </TabsContent>
         </UrlTabs>
       </SimpleForm>
-    </Edit>
+    </SingletonEdit>
   );
 }

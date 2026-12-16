@@ -158,7 +158,7 @@ export function FieldsMapInput() {
 
   return (
     <div className="flex flex-col gap-2">
-      <Label>Attribute Mapping</Label>
+      <Label>Attribute mapping</Label>
       <p className="text-sm text-muted-foreground">
         Optional. Which SAML attributes fill each profile field; the first one
         present in the assertion wins. A mapping for <code>email</code>,{" "}

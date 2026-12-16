@@ -137,7 +137,7 @@ export function DomainSelector({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Select Auth Domain</DialogTitle>
+          <DialogTitle>Select auth domain</DialogTitle>
           <DialogDescription>
             Choose an authentication domain to connect to, or add a new one.
           </DialogDescription>
@@ -165,6 +165,7 @@ export function DomainSelector({
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={`Remove ${d.url}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleRemoveDomain(d.url);
@@ -199,9 +200,9 @@ export function DomainSelector({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="login">Login</SelectItem>
-                <SelectItem value="token">API Token</SelectItem>
+                <SelectItem value="token">API token</SelectItem>
                 <SelectItem value="client_credentials">
-                  Client Credentials
+                  Client credentials
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -249,7 +250,7 @@ export function DomainSelector({
 
           {connectionMethod === "token" && (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="ds-token">API Token</Label>
+              <Label htmlFor="ds-token">API token</Label>
               <Input
                 id="ds-token"
                 type="password"
@@ -270,7 +271,7 @@ export function DomainSelector({
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="ds-cc-secret">Client Secret</Label>
+                <Label htmlFor="ds-cc-secret">Client secret</Label>
                 <Input
                   id="ds-cc-secret"
                   type="password"

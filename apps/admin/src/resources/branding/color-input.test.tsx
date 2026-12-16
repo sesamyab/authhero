@@ -80,7 +80,7 @@ describe("ColorInput", () => {
     fireEvent.change(screen.getByPlaceholderText("Derived"), {
       target: { value: "purple-ish" },
     });
-    expect(screen.getByRole("alert").textContent).toMatch(/valid colour/);
+    expect(screen.getByRole("alert").textContent).toMatch(/valid color/);
   });
 
   it("accepts rgb() without a message", () => {

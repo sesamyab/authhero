@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { useRecordContext } from "ra-core";
 import { Lock } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConfigSyncStatus } from "@/hooks/useConfigSyncStatus";
 import { isLockedInheritedRow, isSyncedRowId, rowIdOf } from "@/lib/syncedRows";
+import { Notice } from "@/components/Notice";
 
 interface PublishedRecord {
   id?: string;
@@ -45,18 +45,15 @@ export function InheritedFieldset({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Alert className="border-sky-600/30 bg-sky-50 text-sky-950 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100">
-        <Lock className="h-4 w-4" />
-        <AlertDescription className="block text-sky-900 dark:text-sky-200">
-          Inherited from <strong>{row.from ?? "a parent tenant"}</strong>.{" "}
-          {row.locked
-            ? "The parent allows no changes here."
-            : row.secretsOnly
-              ? "Only secrets can be changed here; everything else follows the parent."
-              : "Changes you make are replaced the next time the parent's config is synced."}
-          {row.enforce && " It cannot be disabled or deleted."}
-        </AlertDescription>
-      </Alert>
+      <Notice icon={<Lock />}>
+        Inherited from <strong>{row.from ?? "a parent tenant"}</strong>.{" "}
+        {row.locked
+          ? "The parent allows no changes here."
+          : row.secretsOnly
+            ? "Only secrets can be changed here; everything else follows the parent."
+            : "Changes you make are replaced the next time the parent's config is synced."}
+        {row.enforce && " It cannot be disabled or deleted."}
+      </Notice>
       <fieldset
         disabled={row.locked}
         className="contents"

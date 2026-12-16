@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Resource, CustomRoutes } from "ra-core";
+import { CustomRoutes } from "ra-core";
+import { AppResource } from "./components/AppResource";
+import { userDisplayName } from "./utils/recordDisplayName";
+import { getTemplateLabel } from "./resources/email-templates/template-names";
 import { Route } from "react-router-dom";
 import {
   Activity,
@@ -8,7 +11,6 @@ import {
   BarChart3,
   Cloud,
   Code,
-  Database,
   KeyRound,
   Layers,
   Layout,
@@ -27,6 +29,9 @@ import {
   Group,
   Webhook,
   Workflow,
+  AppWindow,
+  ArrowDownUp,
+  Send,
 } from "lucide-react";
 import { Admin } from "@/components/admin";
 import { getAuthProvider } from "./authProvider";
@@ -100,6 +105,19 @@ import { Dashboard } from "./resources/dashboard/Dashboard";
 import { AnalyticsPage } from "./resources/analytics/AnalyticsPage";
 import { TenantDataPage } from "./resources/tenant-data/TenantDataPage";
 import { TeamPage } from "./resources/team/TeamPage";
+import { Layout as AdminLayout } from "@/components/admin/layout";
+import { RouteTitle } from "@/components/DocumentTitle";
+import type { CoreLayoutProps } from "ra-core";
+
+/** The vendored layout, plus the browser tab title for every page. */
+function AppLayout({ children, ...props }: CoreLayoutProps) {
+  return (
+    <AdminLayout {...props}>
+      <RouteTitle />
+      {children}
+    </AdminLayout>
+  );
+}
 
 interface AppProps {
   tenantId: string;
@@ -196,6 +214,7 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
         dataProvider={dataProvider}
         authProvider={authProvider}
         dashboard={Dashboard}
+        layout={AppLayout}
         requireAuth={!!selectedDomain}
       >
         <CustomRoutes>
@@ -211,21 +230,21 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           />
         </CustomRoutes>
 
-        <Resource
+        <AppResource
           name="analytics"
           icon={BarChart3}
           list={AnalyticsPage}
           options={{ label: "Analytics", menuGroup: "Observability" }}
         />
-        <Resource
+        <AppResource
           name="clients"
-          icon={Database}
+          icon={AppWindow}
           list={ClientList}
           create={ClientCreate}
           edit={ClientEdit}
           options={{ label: "Applications", menuGroup: "Applications" }}
         />
-        <Resource
+        <AppResource
           name="connections"
           icon={Cloud}
           list={ConnectionsList}
@@ -233,26 +252,27 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={ConnectionEdit}
           options={{ menuGroup: "Applications" }}
         />
-        <Resource
+        <AppResource
           name="token-exchange-profiles"
           icon={ArrowLeftRight}
           list={TokenExchangeProfileList}
           create={TokenExchangeProfileCreate}
           edit={TokenExchangeProfileEdit}
           options={{
-            label: "Custom Token Exchange",
+            label: "Custom token exchange",
             menuGroup: "Applications",
           }}
         />
-        <Resource
+        <AppResource
           name="users"
           icon={Users}
           list={UsersList}
           create={UserCreate}
           edit={UserEdit}
           options={{ menuGroup: "Identity" }}
+          recordRepresentation={userDisplayName}
         />
-        <Resource
+        <AppResource
           name="custom-domains"
           icon={Layers}
           list={DomainList}
@@ -263,7 +283,7 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           }
           options={{ menuGroup: "Applications" }}
         />
-        <Resource
+        <AppResource
           name="actions"
           icon={Code}
           list={ActionList}
@@ -271,13 +291,13 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={ActionEdit}
           options={{ label: "Actions", menuGroup: "Developer" }}
         />
-        <Resource
+        <AppResource
           name="action-triggers"
           icon={PlayCircle}
           list={ActionTriggersList}
           options={{ label: "Triggers", menuGroup: "Developer" }}
         />
-        <Resource
+        <AppResource
           name="hooks"
           icon={Webhook}
           create={HooksCreate}
@@ -287,7 +307,7 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
             menuGroup: "Developer",
           }}
         />
-        <Resource
+        <AppResource
           name="logs"
           icon={ScrollText}
           list={LogsList}
@@ -297,18 +317,18 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           }
           options={{ menuGroup: "Observability" }}
         />
-        <Resource
+        <AppResource
           name="log-streams"
           icon={Rss}
           list={LogStreamsList}
           create={LogStreamCreate}
           edit={LogStreamEdit}
-          options={{ label: "Log Streams", menuGroup: "Observability" }}
+          options={{ label: "Log streams", menuGroup: "Observability" }}
         />
-        <Resource name="sessions" show={SessionShow} />
-        <Resource name="refresh-tokens" />
-        <Resource name="action-executions" show={ActionExecutionShow} />
-        <Resource
+        <AppResource name="sessions" show={SessionShow} />
+        <AppResource name="refresh-tokens" />
+        <AppResource name="action-executions" show={ActionExecutionShow} />
+        <AppResource
           name="forms"
           icon={Layout}
           list={FormsList}
@@ -316,15 +336,15 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={FormEdit}
           options={{ menuGroup: "Branding" }}
         />
-        <Resource
+        <AppResource
           name="flows"
           icon={Workflow}
           list={FlowsList}
           create={FlowCreate}
           edit={FlowEdit}
-          options={{ label: "Form Flows", menuGroup: "Branding" }}
+          options={{ label: "Form flows", menuGroup: "Branding" }}
         />
-        <Resource
+        <AppResource
           name="branding"
           icon={Palette}
           options={{
@@ -335,14 +355,14 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           list={BrandingList}
           edit={BrandingEdit}
         />
-        <Resource
+        <AppResource
           name="prompts"
           icon={Type}
           options={{ hasSingle: true, menuGroup: "Branding" }}
           list={PromptsList}
           edit={PromptsEdit}
         />
-        <Resource
+        <AppResource
           name="resource-servers"
           icon={Activity}
           list={ResourceServerList}
@@ -350,19 +370,18 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={ResourceServerEdit}
           options={{ label: "APIs", menuGroup: "Applications" }}
         />
-        <Resource name="resource-server-scopes" />
-        <Resource name="permissions" />
-        <Resource name="client-grants" />
-        <Resource
+        <AppResource name="resource-server-scopes" />
+        <AppResource name="permissions" />
+        <AppResource name="client-grants" />
+        <AppResource
           name="groups"
           icon={Group}
           list={GroupList}
           create={GroupCreate}
           edit={GroupEdit}
-          recordRepresentation={(record) => record?.name || record?.id || ""}
           options={{ menuGroup: "Identity" }}
         />
-        <Resource
+        <AppResource
           name="roles"
           icon={Shield}
           list={RoleList}
@@ -370,7 +389,7 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={RoleEdit}
           options={{ menuGroup: "Identity" }}
         />
-        <Resource
+        <AppResource
           name="organizations"
           icon={UserCog}
           list={OrganizationList}
@@ -378,65 +397,66 @@ export function App({ tenantId, initialDomain, onAuthComplete }: AppProps) {
           edit={OrganizationEdit}
           options={{ menuGroup: "Identity" }}
         />
-        <Resource
+        <AppResource
           name="attack-protection"
           icon={AlertTriangle}
           list={AttackProtectionList}
           edit={AttackProtectionEdit}
           options={{
             hasSingle: true,
-            label: "Attack Protection",
+            label: "Attack protection",
             menuGroup: "Security",
           }}
         />
-        <Resource
+        <AppResource
           name="mfa"
           icon={ShieldCheck}
           list={MfaList}
           edit={MfaEdit}
           options={{ hasSingle: true, label: "MFA", menuGroup: "Security" }}
         />
-        <Resource
+        <AppResource
           name="signing-keys"
           icon={KeyRound}
           list={SigningKeysList}
-          options={{ label: "Signing Keys", menuGroup: "Developer" }}
+          options={{ label: "Signing keys", menuGroup: "Developer" }}
         />
-        <Resource
+        <AppResource
           name="email-providers"
-          icon={Mail}
+          icon={Send}
           list={EmailProvidersList}
           edit={EmailProvidersEdit}
           options={{
             hasSingle: true,
-            label: "Email Provider",
+            label: "Email provider",
             menuGroup: "Branding",
           }}
         />
-        <Resource
+        <AppResource
           name="email-templates"
           icon={Mail}
           list={EmailTemplatesList}
           edit={EmailTemplatesEdit}
+          recordRepresentation={(record) => getTemplateLabel(record?.template)}
           options={{
-            label: "Email Templates",
+            label: "Email templates",
             menuGroup: "Branding",
           }}
         />
-        <Resource
+        <AppResource
           name="settings"
           icon={Settings}
           list={SettingsList}
           edit={SettingsEdit}
           options={{ hasSingle: true, menuGroup: "Settings" }}
         />
-        <Resource
+        <AppResource
           name="tenant-data"
-          icon={Database}
+          icon={ArrowDownUp}
           list={TenantDataPage}
           options={{ label: "Import / Export", menuGroup: "Settings" }}
         />
-        <Resource
+        <AppResource
           name="team"
           icon={UsersRound}
           list={TeamPage}

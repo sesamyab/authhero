@@ -379,12 +379,11 @@ export function MetadataInput({
       >
         <div className="flex items-center justify-between gap-2">
           <Label id={`${id}-label`}>{label}</Label>
-          <TabsList aria-label="Editor" className="h-8">
+          <TabsList aria-label="Editor" data-variant="segmented">
             {/* Switching tabs reloads both from the form value, so input that
                 can't be saved yet would be lost: fix it first. */}
             <TabsTrigger
               value="table"
-              className="text-xs"
               disabled={hasError && mode !== "table"}
               title={hasError ? "Fix the error to switch" : undefined}
             >
@@ -392,7 +391,6 @@ export function MetadataInput({
             </TabsTrigger>
             <TabsTrigger
               value="json"
-              className="text-xs"
               disabled={hasError && mode !== "json"}
               title={hasError ? "Fix the error to switch" : undefined}
             >

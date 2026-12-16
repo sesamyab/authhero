@@ -19,13 +19,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import {
   authorizedHttpClient,
   createOrganizationHttpClient,
@@ -39,6 +39,8 @@ import {
   getSelectedDomainFromStorage,
 } from "@/utils/domainUtils";
 import { getConfigValue } from "@/utils/runtimeConfig";
+import { DateTime } from "@/components/DateTime";
+import { StatusBadge } from "@/components/StatusBadge";
 
 type ActionVersion = {
   id: string;
@@ -209,7 +211,7 @@ export function VersionsTab() {
         ) : versions.length === 0 ? (
           <p className="text-sm text-muted-foreground py-4">No versions yet.</p>
         ) : (
-          <Table>
+          <FramedTable>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10" />
@@ -244,7 +246,7 @@ export function VersionsTab() {
                       <TableCell>
                         <div className="flex gap-2">
                           {v.deployed && (
-                            <Badge variant="default">Deployed</Badge>
+                            <StatusBadge tone="success">Deployed</StatusBadge>
                           )}
                           {v.status && (
                             <Badge variant="outline">{v.status}</Badge>
@@ -252,9 +254,7 @@ export function VersionsTab() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        {v.created_at
-                          ? new Date(v.created_at).toLocaleString()
-                          : "—"}
+                        <DateTime value={v.created_at} />
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -282,7 +282,7 @@ export function VersionsTab() {
                 );
               })}
             </TableBody>
-          </Table>
+          </FramedTable>
         )}
       </CardContent>
 
