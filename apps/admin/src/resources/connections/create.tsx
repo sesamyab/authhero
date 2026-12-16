@@ -1,6 +1,7 @@
 import { Create, TextInput, SelectInput } from "@/components/admin";
 import { SimpleForm } from "@/components/SimpleForm";
 import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
+import { maxLength, required } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { Strategy, DATABASE_CONNECTION_STRATEGY } from "@/utils/Strategy";
 import { GoogleWorkspaceCreateFields } from "./google-workspace";
@@ -23,8 +24,32 @@ export const strategyChoices = [
   { id: Strategy.SAMLP, name: "SAML" },
 ];
 
+const CUSTOM_STRATEGY = "__custom__";
+const createStrategyChoices = [
+  ...strategyChoices,
+  { id: CUSTOM_STRATEGY, name: "Custom" },
+];
+
+function validateCustomStrategy(value: string) {
+  const strategy = value.trim();
+  if (!strategy) return "ra.validation.required";
+  if (strategy === CUSTOM_STRATEGY) return "This strategy value is reserved.";
+  const builtIn = strategyChoices.find(({ id }) => id === strategy);
+  if (builtIn) return `Select ${builtIn.name} from the strategy list.`;
+}
+
 function StrategyFields() {
   const strategy: unknown = useWatch({ name: "strategy" });
+  if (strategy === CUSTOM_STRATEGY) {
+    return (
+      <TextInput
+        source="customStrategy"
+        label="Custom strategy"
+        validate={[required(), validateCustomStrategy, maxLength(64)]}
+        helperText="Custom strategies can be used with Custom Token Exchange. Interactive login requires a registered connector."
+      />
+    );
+  }
   return strategy === Strategy.GOOGLE_APPS ? (
     <GoogleWorkspaceCreateFields />
   ) : null;
@@ -32,13 +57,23 @@ function StrategyFields() {
 
 export function ConnectionCreate() {
   return (
-    <Create>
-      <SimpleForm>
+    <Create
+      transform={({ customStrategy, strategy, ...data }) => ({
+        ...data,
+        strategy:
+          strategy === CUSTOM_STRATEGY ? customStrategy.trim() : strategy,
+      })}
+    >
+      <SimpleForm shouldUnregister>
         <FormSections>
           <FormSection title="Connection">
             <FieldPair>
               <TextInput source="name" required />
-              <SelectInput source="strategy" choices={strategyChoices} />
+              <SelectInput
+                source="strategy"
+                choices={createStrategyChoices}
+                validate={required()}
+              />
             </FieldPair>
             <StrategyFields />
           </FormSection>
