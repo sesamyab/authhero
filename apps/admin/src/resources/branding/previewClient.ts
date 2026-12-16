@@ -235,7 +235,10 @@ export async function openFullPreview(
     win.document.close();
     const iframe = win.document.createElement("iframe");
     iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-    iframe.srcdoc = html;
+    // The tab is about:blank, so server-relative URLs (`/assets/brand/...`,
+    // `/u/widget/...`) need the API origin as their base, as in the inline
+    // preview.
+    iframe.srcdoc = withApiBase(html, getApiUrl());
     win.document.body.appendChild(iframe);
   } catch (err) {
     win.document.body.innerHTML =
