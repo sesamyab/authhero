@@ -17,6 +17,7 @@ import {
   TextField,
 } from "@/components/admin";
 import { JsonActionsButton } from "@/components/JsonActionsButton";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface GrantRecord {
   id: string;
@@ -27,7 +28,7 @@ interface GrantRecord {
 
 function ClientCell() {
   const record = useRecordContext<GrantRecord>();
-  if (!record?.clientID) return <>-</>;
+  if (!record?.clientID) return <>—</>;
   return (
     <ReferenceField
       source="clientID"
@@ -42,7 +43,7 @@ function ClientCell() {
 
 function AudienceCell() {
   const record = useRecordContext<GrantRecord>();
-  if (!record?.audience) return <>-</>;
+  if (!record?.audience) return <>—</>;
   return <>{record.audience}</>;
 }
 
@@ -130,9 +131,13 @@ export function GrantsTab() {
         <p className="text-sm text-muted-foreground py-4">No OAuth grants</p>
       }
     >
-      <div className="flex justify-end mb-2">
-        <JsonActionsButton />
-      </div>
+      <TabToolbar
+        actions={
+          <>
+            <JsonActionsButton />
+          </>
+        }
+      />
       <DataTable rowClick={false} bulkActionButtons={false}>
         <DataTable.Col label="Application">
           <ClientCell />

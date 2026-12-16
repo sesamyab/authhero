@@ -6,12 +6,11 @@ import { Button } from "@/components/ui/button";
 import {
   Breadcrumb,
   BreadcrumbPage,
-  Edit,
   FormToolbar,
   SaveButton,
-  SimpleForm,
   TextInput,
 } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { SelectInput } from "./select-input";
 import { UnitInput } from "./unit-input";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -47,6 +46,7 @@ import {
   useThemeLabel,
   useThemeSource,
 } from "./inherited-field";
+import { SingletonEdit } from "@/components/ResourcePage";
 
 const keepEmptyString = (v: string | null | undefined) => v ?? "";
 
@@ -651,24 +651,13 @@ function BrandingToolbar() {
 
 export function BrandingEdit() {
   return (
-    <Edit
-      mutationMode="pessimistic"
-      redirect={false}
-      title="Branding"
-      transform={transformBranding}
-      // Branding is a per-tenant singleton with no DELETE endpoint, so the
-      // default Delete action only produced a 404.
-      actions={false}
-      // A singleton has no list to go back to and its id ("branding") means
-      // nothing to the user, so the breadcrumb is just the page name.
-      disableBreadcrumb
-    >
+    <SingletonEdit wide title="Branding" transform={transformBranding}>
       <Breadcrumb>
         <BreadcrumbPage>Branding</BreadcrumbPage>
       </Breadcrumb>
-      <SimpleForm className="max-w-none" toolbar={<BrandingToolbar />}>
+      <SimpleForm toolbar={<BrandingToolbar />}>
         <BrandingFormContent />
       </SimpleForm>
-    </Edit>
+    </SingletonEdit>
   );
 }

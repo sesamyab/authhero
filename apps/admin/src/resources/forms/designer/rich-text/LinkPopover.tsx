@@ -47,6 +47,7 @@ export function LinkPopover({
       <PopoverContent align="start" className="w-72">
         <div className="flex flex-col gap-2">
           <Input
+            aria-label="URL"
             autoFocus
             placeholder="https://"
             value={href}

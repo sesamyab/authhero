@@ -43,6 +43,29 @@ export function JsonActionsButton({
   );
 }
 
+type Notify = ReturnType<typeof useNotify>;
+
+/** Copies `data` to the clipboard as pretty-printed JSON. */
+export function copyJson(data: unknown, notify: Notify) {
+  navigator.clipboard
+    .writeText(JSON.stringify(data, null, 2))
+    .then(() => notify("Copied JSON to clipboard", { type: "info" }))
+    .catch(() => notify("Could not copy to clipboard", { type: "error" }));
+}
+
+/** Downloads `data` as `<filename>.json`, pretty-printed. */
+export function downloadJson(data: unknown, filename: string) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${filename}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 /**
  * A "JSON" dropdown that copies `data` to the clipboard or downloads it as
  * `<filename>.json`, pretty-printed.
@@ -63,25 +86,8 @@ export function JsonActionsMenu({
   disabled?: boolean;
 }) {
   const notify = useNotify();
-
-  const toJson = () => JSON.stringify(data, null, 2);
-
-  const handleCopy = () => {
-    navigator.clipboard
-      .writeText(toJson())
-      .then(() => notify("Copied JSON to clipboard", { type: "info" }))
-      .catch(() => notify("Could not copy to clipboard", { type: "error" }));
-  };
-
-  const handleDownload = () => {
-    const blob = new Blob([toJson()], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${filename}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const handleCopy = () => copyJson(data, notify);
+  const handleDownload = () => downloadJson(data, filename);
 
   return (
     <DropdownMenu>

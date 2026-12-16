@@ -25,6 +25,7 @@ export function StepEditor({ index }: StepEditorProps) {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Alias</Label>
             <Input
+              aria-label="Alias"
               value={(alias.value as string | undefined) ?? ""}
               onChange={(e) => alias.onChange(e.target.value || undefined)}
               placeholder="Friendly name"

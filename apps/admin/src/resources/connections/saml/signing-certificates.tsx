@@ -9,6 +9,7 @@ import {
 } from "@/components/admin";
 import { Badge } from "@/components/ui/badge";
 import { readCertificateInfo } from "./certificate-info";
+import { StatusBadge } from "@/components/StatusBadge";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SOON_DAYS = 30;
@@ -47,13 +48,13 @@ export function CertificateStatus({
         Valid {formatDay(info.notBefore)} – {formatDay(info.notAfter)}
       </span>
       {info.notAfter.getTime() < now.getTime() ? (
-        <Badge variant="destructive">Expired</Badge>
+        <StatusBadge tone="danger">Expired</StatusBadge>
       ) : info.notBefore.getTime() > now.getTime() ? (
         <Badge variant="secondary">Not yet valid</Badge>
       ) : daysLeft < SOON_DAYS ? (
-        <Badge variant="destructive">
+        <StatusBadge tone="danger">
           Expires in {daysLeft} {daysLeft === 1 ? "day" : "days"}
-        </Badge>
+        </StatusBadge>
       ) : null}
     </p>
   );
@@ -120,12 +121,12 @@ export function SigningCertificatesInput() {
     <div className="flex flex-col gap-4">
       <CertificateInput
         source="options.signingCert"
-        label="Signing Certificate"
+        label="Signing certificate"
         helperText="The identity provider's X.509 signing certificate (PEM or base64). Responses must be signed with it or with one of the additional certificates below."
       />
       <ArrayInput
         source="options.signingCerts"
-        label="Additional Signing Certificates"
+        label="Additional signing certificates"
         helperText="Optional. Further trusted certificates, e.g. the IdP's next certificate during a rotation; remove the old one when the rotation is done. When IdP metadata is set and read on save (because it changed, or the sign-in URL or signing certificate is empty), the certificates in the metadata replace both fields."
       >
         <SimpleFormIterator

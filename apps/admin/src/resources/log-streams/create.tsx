@@ -1,4 +1,6 @@
-import { Create, SimpleForm, TextInput, SelectInput } from "@/components/admin";
+import { Create, TextInput, SelectInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { required } from "ra-core";
 import { statusChoices, typeChoices } from "./logStreamConstants";
 import { SinkFields } from "./sink-fields";
@@ -50,15 +52,21 @@ export function LogStreamCreate() {
       })}
     >
       <SimpleForm defaultValues={{ type: "http", status: "active" }}>
-        <TextInput source="name" validate={[required()]} />
-        <SelectInput
-          source="type"
-          choices={typeChoices}
-          validate={[required()]}
-          helperText="HTTP endpoints and Amazon Data Firehose streams are delivered by AuthHero"
-        />
-        <SelectInput source="status" choices={statusChoices} />
-        <SinkFields mode="create" />
+        <FormSections>
+          <FormSection title="Log stream">
+            <TextInput source="name" validate={[required()]} />
+            <FieldPair>
+              <SelectInput
+                source="type"
+                choices={typeChoices}
+                validate={[required()]}
+                helperText="HTTP endpoints and Amazon Data Firehose streams are delivered by AuthHero"
+              />
+              <SelectInput source="status" choices={statusChoices} />
+            </FieldPair>
+            <SinkFields mode="create" />
+          </FormSection>
+        </FormSections>
       </SimpleForm>
     </Create>
   );

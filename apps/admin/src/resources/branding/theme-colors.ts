@@ -227,7 +227,7 @@ export function validateColor(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   return isValidColor(value)
     ? undefined
-    : "Not a valid colour. Use a hex value such as #18181B.";
+    : "Not a valid color. Use a hex value such as #18181B.";
 }
 
 function toHexString([r, g, b]: [number, number, number]): string {

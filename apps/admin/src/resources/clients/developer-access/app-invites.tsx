@@ -11,13 +11,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import type {
   AuthHeroDataProvider,
   ClientRegistrationTokenRecord,
@@ -28,6 +28,7 @@ import {
   formatDate,
   presetOf,
 } from "./shared";
+import { withErrorMessage } from "@/utils/errorMessage";
 
 /**
  * Developer invites of the tenant (#1776), newest first, with revoke. A used
@@ -63,8 +64,10 @@ export function AppInvitesCard({ refreshKey }: { refreshKey: number }) {
       await dataProvider.revokeClientRegistrationToken(id);
       notify("Invite revoked", { type: "success" });
       await load();
-    } catch {
-      notify("Could not revoke the invite", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Could not revoke the invite", error), {
+        type: "error",
+      });
     }
   };
 
@@ -83,7 +86,7 @@ export function AppInvitesCard({ refreshKey }: { refreshKey: number }) {
         {loading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
-          <Table>
+          <FramedTable>
             <TableHeader>
               <TableRow>
                 <TableHead>For</TableHead>
@@ -138,7 +141,7 @@ export function AppInvitesCard({ refreshKey }: { refreshKey: number }) {
                 );
               })}
             </TableBody>
-          </Table>
+          </FramedTable>
         )}
       </CardContent>
     </Card>

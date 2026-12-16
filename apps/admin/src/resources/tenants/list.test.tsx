@@ -113,8 +113,9 @@ describe("TenantsList empty state", () => {
       permissions: ["create:tenants"],
       url: `/tenants?filter=${encodeURIComponent(JSON.stringify({ q: "zzz" }))}`,
     });
-    // The list's own empty result, so the list has rendered.
-    expect(await screen.findByText(/No results/)).toBeTruthy();
+    // The table's "no matches" state, so the list has rendered.
+    expect(await screen.findByText("No matches")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
     expect(screen.queryByText(/No tenants yet|Welcome to/)).toBeNull();
   });
 });

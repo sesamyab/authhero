@@ -6,8 +6,8 @@ import {
   ReferenceInput,
   AutocompleteInput,
 } from "@/components/admin";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { required, useRecordContext } from "ra-core";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   getTemplateChoicesForTrigger,
   getTriggerChoicesForType,
@@ -16,7 +16,6 @@ import {
 import { ActionInput } from "../action-input";
 import { NotificationMessageTypesInput } from "../notification-message-types";
 import { PreScreenBindingInputs } from "../pre-screen-binding";
-import { TryHookButton } from "../try-hook-button";
 
 interface HookRecord {
   url?: string;
@@ -127,29 +126,38 @@ function TypeSpecificFields() {
 export function DetailsTab() {
   const record = useRecordContext<HookRecord>();
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Basic information</CardTitle>
-        <TryHookButton />
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <TypeSpecificFields />
-        <TriggerField />
-        {hookTypeOf(record) === "code" && <NotificationMessageTypesInput />}
-        {hookTypeOf(record) === "code" && <PreScreenBindingInputs />}
-        <BooleanInput source="enabled" label="Enabled" />
-        {hookTypeOf(record) === "url" && (
-          <BooleanInput source="synchronous" label="Synchronous" />
-        )}
-        <NumberInput source="priority" label="Priority" />
-        <BooleanInput source="metadata.inheritable" label="Inheritable" />
-        {record?.template_id === "account-linking" && (
-          <BooleanInput
-            source="metadata.copy_user_metadata"
-            label="Copy user metadata"
+    <>
+      <FormSections>
+        <FormSection title="What runs">
+          <TypeSpecificFields />
+          <TriggerField />
+          {hookTypeOf(record) === "code" && <NotificationMessageTypesInput />}
+          {hookTypeOf(record) === "code" && <PreScreenBindingInputs />}
+        </FormSection>
+        <FormSection title="Options">
+          <BooleanInput source="enabled" label="Enabled" />
+          {hookTypeOf(record) === "url" && (
+            <BooleanInput source="synchronous" label="Synchronous" />
+          )}
+          <NumberInput
+            source="priority"
+            label="Priority"
+            placeholder="0 (default)"
+            className="max-w-48"
           />
-        )}
-      </CardContent>
-    </Card>
+          <BooleanInput
+            source="metadata.inheritable"
+            label="Inheritable"
+            helperText="On the control plane: every tenant runs this hook too."
+          />
+          {record?.template_id === "account-linking" && (
+            <BooleanInput
+              source="metadata.copy_user_metadata"
+              label="Copy user metadata"
+            />
+          )}
+        </FormSection>
+      </FormSections>
+    </>
   );
 }

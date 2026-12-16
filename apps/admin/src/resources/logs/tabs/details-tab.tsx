@@ -6,6 +6,7 @@ import { ReferenceField, TextField } from "@/components/admin";
 import { LogIcon } from "../LogIcon";
 import { LogType } from "../LogType";
 import type { LogTypes } from "@/lib/logs";
+import { DateTime } from "@/components/DateTime";
 
 interface LogRecord {
   id?: string;
@@ -122,11 +123,7 @@ export function DetailsTab() {
             )}
           </Row>
           <Row label="Date">
-            <PlainOrDash
-              value={
-                record.date ? new Date(record.date).toLocaleString() : undefined
-              }
-            />
+            <DateTime value={record.date} />
           </Row>
           <Row label="Description">
             <PlainOrDash value={record.description} />

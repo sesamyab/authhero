@@ -3,6 +3,7 @@ import { Copy } from "lucide-react";
 import { TextInput, SelectInput } from "@/components/admin";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 
 type TxtMethod = {
   name: "txt";
@@ -57,14 +58,10 @@ function VerificationSection() {
   if (!methods || methods.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-4">
-      <div>
-        <h3 className="text-base font-medium">Verification</h3>
-        <p className="text-sm text-muted-foreground">
-          Add one of the records below to your DNS (TXT) or web server (HTTP).
-          Cloudflare will verify ownership and issue the certificate.
-        </p>
-      </div>
+    <FormSection
+      title="Verification"
+      description="Add one of the records below to your DNS (TXT) or web server (HTTP). Cloudflare will verify ownership and issue the certificate."
+    >
       <ul className="flex flex-col gap-4">
         {methods.map((m, i) =>
           m.name === "txt" ? (
@@ -98,38 +95,38 @@ function VerificationSection() {
           ),
         )}
       </ul>
-    </div>
+    </FormSection>
   );
 }
 
 export function DetailsTab() {
   return (
-    <div className="flex flex-col gap-4 max-w-2xl">
+    <FormSections>
       <VerificationSection />
-      <div className="flex flex-col gap-3">
+      <FormSection title="Domain">
         <TextInput source="domain" readOnly />
-        <TextInput source="status" readOnly />
-
-        <SelectInput
-          source="domain_metadata.ssl.certificate_authority"
-          label="Certificate Authority"
-          choices={[
-            { id: "google", name: "Google Trust Services" },
-            { id: "lets_encrypt", name: "Let's Encrypt" },
-            { id: "sectigo", name: "Sectigo" },
-            { id: "digicert", name: "DigiCert (Enterprise)" },
-          ]}
-        />
-        <SelectInput
-          source="domain_metadata.ssl.method"
-          label="SSL Verification Method"
-          choices={[
-            { id: "txt", name: "TXT" },
-            { id: "http", name: "HTTP" },
-            { id: "email", name: "Email" },
-          ]}
-        />
-      </div>
-    </div>
+        <FieldPair>
+          <SelectInput
+            source="domain_metadata.ssl.certificate_authority"
+            label="Certificate authority"
+            choices={[
+              { id: "google", name: "Google Trust Services" },
+              { id: "lets_encrypt", name: "Let's Encrypt" },
+              { id: "sectigo", name: "Sectigo" },
+              { id: "digicert", name: "DigiCert (Enterprise)" },
+            ]}
+          />
+          <SelectInput
+            source="domain_metadata.ssl.method"
+            label="SSL verification method"
+            choices={[
+              { id: "txt", name: "TXT" },
+              { id: "http", name: "HTTP" },
+              { id: "email", name: "Email" },
+            ]}
+          />
+        </FieldPair>
+      </FormSection>
+    </FormSections>
   );
 }

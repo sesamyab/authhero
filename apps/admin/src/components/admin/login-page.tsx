@@ -4,6 +4,7 @@ import type { SubmitHandler, FieldValues } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/admin/text-input";
 import { Notification } from "@/components/admin/notification";
+import { TOASTER_PROPS } from "@/components/toasterStyle";
 
 /**
  * Login page displayed when authentication is enabled and the user is not authenticated.
@@ -112,7 +113,7 @@ export const LoginPage = (props: { redirectTo?: string }) => {
           </div>
         </div>
       </div>
-      <Notification />
+      <Notification {...TOASTER_PROPS} />
     </div>
   );
 };

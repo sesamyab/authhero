@@ -6,9 +6,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TriangleAlert } from "lucide-react";
+import { Notice } from "@/components/Notice";
 
 interface CertificateErrorDialogProps {
   open: boolean;
@@ -65,24 +65,21 @@ export function CertificateErrorDialog({
             <li>Return to this page and refresh</li>
           </ol>
 
-          <Alert>
-            <AlertDescription>
-              <p className="font-medium mb-2">Tip:</p>
-              For a better experience, install{" "}
-              <a
-                href="https://github.com/FiloSottile/mkcert"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline"
-              >
-                mkcert
-              </a>{" "}
-              to create locally-trusted certificates:
-              <pre className="mt-2 p-2 bg-muted rounded text-xs overflow-auto">
-                brew install mkcert{"\n"}mkcert -install
-              </pre>
-            </AlertDescription>
-          </Alert>
+          <Notice tone="neutral">
+            For a better experience, install{" "}
+            <a
+              href="https://github.com/FiloSottile/mkcert"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              mkcert
+            </a>{" "}
+            to create locally-trusted certificates:
+            <pre className="mt-2 p-2 bg-muted rounded text-xs overflow-auto">
+              brew install mkcert{"\n"}mkcert -install
+            </pre>
+          </Notice>
         </div>
 
         <DialogFooter>

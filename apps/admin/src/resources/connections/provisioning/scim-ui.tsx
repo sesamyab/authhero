@@ -1,9 +1,11 @@
 import { useState, type KeyboardEvent } from "react";
 import { useNotify } from "ra-core";
-import { AlertCircle, Check, Copy, Lock, RefreshCw } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Check, Copy, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { httpStatusOf } from "@/utils/httpStatus";
+import { getErrorMessage } from "@/utils/errorMessage";
+import { Notice } from "@/components/Notice";
+import { ErrorState } from "@/components/states/ErrorState";
 
 /**
  * The SCIM tab sits inside the connection's edit form, so Enter in one of its
@@ -81,48 +83,26 @@ export function ScimFailureNotice({
   const failure = scimFailureOf(error);
   if (failure === "forbidden") {
     return (
-      <Alert>
-        <Lock className="h-4 w-4" />
-        <AlertTitle>No access to {what}</AlertTitle>
-        <AlertDescription>
-          Your account is missing the <code>{scope}</code> permission for this
-          tenant. Ask a tenant administrator to grant it.
-        </AlertDescription>
-      </Alert>
+      <Notice title={<>No access to {what}</>} icon={<Lock />}>
+        Your account is missing the <code>{scope}</code> permission for this
+        tenant. Ask a tenant administrator to grant it.
+      </Notice>
     );
   }
   if (failure === "unsupported") {
     return (
-      <Alert>
-        <AlertCircle className="h-4 w-4" />
-        <AlertTitle>SCIM is not available on this server</AlertTitle>
-        <AlertDescription>
-          The auth server has no SCIM support. It needs a version with SCIM and
-          a database adapter that stores SCIM configurations and tokens.
-        </AlertDescription>
-      </Alert>
+      <Notice tone="neutral" title="SCIM is not available on this server">
+        The auth server has no SCIM support. It needs a version with SCIM and a
+        database adapter that stores SCIM configurations and tokens.
+      </Notice>
     );
   }
   return (
-    <Alert variant="destructive">
-      <AlertCircle className="h-4 w-4" />
-      <AlertTitle>Could not load {what}</AlertTitle>
-      <AlertDescription>
-        <p>{error instanceof Error ? error.message : "Unknown error"}</p>
-        {onRetry && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-2"
-            onClick={onRetry}
-          >
-            <RefreshCw className="h-4 w-4" />
-            Try again
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+    <ErrorState
+      title={`Could not load ${what}`}
+      error={error}
+      onRetry={onRetry}
+    />
   );
 }
 
@@ -131,7 +111,5 @@ export function writeErrorMessage(error: unknown, scope: string): string {
   if (httpStatusOf(error) === 403) {
     return `You are missing the ${scope} permission.`;
   }
-  return error instanceof Error && error.message
-    ? error.message
-    : "The request failed.";
+  return getErrorMessage(error, "The request failed.");
 }

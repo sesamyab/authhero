@@ -1,10 +1,11 @@
 import { lazy, Suspense } from "react";
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DetailsTab } from "./tabs/details-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
+import { Edit } from "@/components/ResourcePage";
 
 const DesignerTab = lazy(() =>
   import("./tabs/designer-tab").then((m) => ({ default: m.DesignerTab })),
@@ -12,8 +13,8 @@ const DesignerTab = lazy(() =>
 
 export function FormEdit() {
   return (
-    <Edit mutationMode="pessimistic">
-      <SimpleForm className="max-w-none">
+    <Edit wide>
+      <SimpleForm>
         <UrlTabs defaultValue="designer" className="w-full">
           <TabsList>
             <TabsTrigger value="designer">Designer</TabsTrigger>

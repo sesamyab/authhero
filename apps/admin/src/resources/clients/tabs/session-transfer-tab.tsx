@@ -1,19 +1,18 @@
 import type { ReactNode } from "react";
 import { useInput } from "ra-core";
 import { useWatch } from "react-hook-form";
-import { TriangleAlert } from "lucide-react";
 import {
   SESSION_TRANSFER_DEFAULTS,
   resolveSessionTransfer,
   type SessionTransferAuthenticationMethod,
   type SessionTransferDeviceBinding,
 } from "@authhero/adapter-interfaces";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
+import { FormSection, FormSections } from "@/components/FormSection";
 import {
   AUTHENTICATION_METHODS,
   DEVICE_BINDINGS,
@@ -21,6 +20,7 @@ import {
   isDeviceBinding,
   toggleAuthenticationMethod,
 } from "./sessionTransfer";
+import { Notice } from "@/components/Notice";
 
 type BooleanSetting =
   | "can_create_session_transfer_token"
@@ -181,7 +181,7 @@ export function SessionTransferTab() {
   const receives = settings.allowed_authentication_methods.length > 0;
 
   return (
-    <div className="flex flex-col gap-3 max-w-2xl">
+    <FormSections>
       <p className="text-sm text-muted-foreground">
         Session transfer carries a signed-in user from one application to
         another in this tenant without a second login, including between sites
@@ -190,89 +190,93 @@ export function SessionTransferTab() {
         the receiving application passes that token to /authorize.
       </p>
 
-      <h3 className="text-base font-semibold mt-2">Sending</h3>
-      <SettingSwitch
-        name="can_create_session_transfer_token"
-        label="Create session transfer tokens"
+      <FormSection
+        title="Sending"
+        description="Let this application hand its signed-in users to another application."
       >
-        Let this application exchange a refresh token for a session transfer
-        token at /oauth/token. The application needs a refresh token, so its
-        users must log in with the offline_access scope.
-      </SettingSwitch>
-      {settings.can_create_session_transfer_token && (
-        <>
-          <SettingSwitch
-            name="enforce_cascade_revocation"
-            label="Cascade revocation"
-          >
-            Revoking the refresh token a transfer started from also ends the
-            sessions created from it, and the refresh tokens issued in those
-            sessions.
-          </SettingSwitch>
-          <SettingSwitch
-            name="trust_forwarded_ip"
-            label="Trust forwarded IP address"
-            extension
-          >
-            Turn on when this application&apos;s backend makes the exchange, and
-            send the user&apos;s IP address in the auth0-forwarded-for header.
-            Without it the token is bound to the backend&apos;s address and a
-            receiving application that checks the IP address refuses it. The
-            header is only honoured on requests authenticated with a client
-            secret or assertion.
-          </SettingSwitch>
-          <SettingSwitch
-            name="allow_onward_transfer"
-            label="Allow onward transfer"
-            extension
-          >
-            Let a login that itself arrived by session transfer be passed on to
-            a third application. Every hop stays tied to the refresh token the
-            chain started from.
-          </SettingSwitch>
-        </>
-      )}
+        <SettingSwitch
+          name="can_create_session_transfer_token"
+          label="Create session transfer tokens"
+        >
+          Let this application exchange a refresh token for a session transfer
+          token at /oauth/token. The application needs a refresh token, so its
+          users must log in with the offline_access scope.
+        </SettingSwitch>
+        {settings.can_create_session_transfer_token && (
+          <>
+            <SettingSwitch
+              name="enforce_cascade_revocation"
+              label="Cascade revocation"
+            >
+              Revoking the refresh token a transfer started from also ends the
+              sessions created from it, and the refresh tokens issued in those
+              sessions.
+            </SettingSwitch>
+            <SettingSwitch
+              name="trust_forwarded_ip"
+              label="Trust forwarded IP address"
+              extension
+            >
+              Turn on when this application&apos;s backend makes the exchange,
+              and send the user&apos;s IP address in the auth0-forwarded-for
+              header. Without it the token is bound to the backend&apos;s
+              address and a receiving application that checks the IP address
+              refuses it. The header is only honoured on requests authenticated
+              with a client secret or assertion.
+            </SettingSwitch>
+            <SettingSwitch
+              name="allow_onward_transfer"
+              label="Allow onward transfer"
+              extension
+            >
+              Let a login that itself arrived by session transfer be passed on
+              to a third application. Every hop stays tied to the refresh token
+              the chain started from.
+            </SettingSwitch>
+          </>
+        )}
+      </FormSection>
 
-      <h3 className="text-base font-semibold mt-2">Receiving</h3>
-      <AuthenticationMethodsInput
-        selected={settings.allowed_authentication_methods}
-      />
-      {receives && (
-        <>
-          <DeviceBindingInput value={settings.enforce_device_binding} />
-          {acceptsUnboundQueryTokens(settings) && (
-            <Alert variant="destructive">
-              <TriangleAlert />
-              <AlertTitle>Links can log anyone in</AlertTitle>
-              <AlertDescription>
+      <FormSection
+        title="Receiving"
+        description="Let users arrive from another application already signed in."
+      >
+        <AuthenticationMethodsInput
+          selected={settings.allowed_authentication_methods}
+        />
+        {receives && (
+          <>
+            <DeviceBindingInput value={settings.enforce_device_binding} />
+            {acceptsUnboundQueryTokens(settings) && (
+              <Notice tone="danger" title="Links can log anyone in">
                 With tokens accepted in the URL and no device check, anyone who
                 opens a link carrying a valid token is logged in as its user. An
                 attacker can send their own link to sign someone into the
                 attacker&apos;s account, and a leaked link works from anywhere
                 until the token is used or expires. Keep a device check on, or
                 accept the cookie only.
-              </AlertDescription>
-            </Alert>
-          )}
-          <SettingSwitch
-            name="allow_refresh_token"
-            label="Issue refresh tokens"
-          >
-            Let a login that arrived by session transfer receive a refresh token
-            when it asks for offline_access. When off, the login still succeeds,
-            without a refresh token.
-          </SettingSwitch>
-          {settings.allow_refresh_token && (
+              </Notice>
+            )}
             <SettingSwitch
-              name="enforce_online_refresh_tokens"
-              label="Bind refresh tokens to the session"
+              name="allow_refresh_token"
+              label="Issue refresh tokens"
             >
-              Those refresh tokens stop working when the transferred session
-              ends or expires, and using one keeps the session alive.
+              Let a login that arrived by session transfer receive a refresh
+              token when it asks for offline_access. When off, the login still
+              succeeds, without a refresh token.
             </SettingSwitch>
-          )}
-        </>
-      )}
-    </div>
+            {settings.allow_refresh_token && (
+              <SettingSwitch
+                name="enforce_online_refresh_tokens"
+                label="Bind refresh tokens to the session"
+              >
+                Those refresh tokens stop working when the transferred session
+                ends or expires, and using one keeps the session alive.
+              </SettingSwitch>
+            )}
+          </>
+        )}
+      </FormSection>
+    </FormSections>
   );
 }

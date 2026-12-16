@@ -1,5 +1,7 @@
-import { List, DataTable } from "@/components/admin";
+import { DataTable } from "@/components/admin";
 import { useRecordContext } from "ra-core";
+import { ArrowLeftRight } from "lucide-react";
+import { List } from "@/components/admin/list";
 
 function ModeField() {
   const record = useRecordContext<{ action_id?: string }>();
@@ -8,9 +10,15 @@ function ModeField() {
 
 export function TokenExchangeProfileList() {
   return (
-    <List>
+    <List
+      emptyState={{
+        icon: ArrowLeftRight,
+        description:
+          "Token exchange profiles let an application trade an external token for one issued by this tenant.",
+      }}
+    >
       <DataTable rowClick="edit">
-        <DataTable.Col source="name" />
+        <DataTable.Col source="name" cellClassName="font-medium" />
         <DataTable.Col source="subject_token_type" label="Subject token type" />
         <DataTable.Col label="Mode">
           <ModeField />

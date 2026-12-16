@@ -26,7 +26,7 @@ export function getTokenBaseUrl(tenantId: string): string | null {
   return base ? base.replace(/\/+$/, "") : null;
 }
 
-function buildAuthorizeUrl(baseUrl: string, clientId: string): string {
+export function buildAuthorizeUrl(baseUrl: string, clientId: string): string {
   return `${baseUrl}/authorize?client_id=${clientId}&redirect_uri=${baseUrl}/u2/info&scope=profile%20email%20openid&state=1234&response_type=code&screen_hint=login`;
 }
 

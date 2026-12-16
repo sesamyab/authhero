@@ -45,6 +45,7 @@ export function DropdownChoiceCustomEditor({
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Label</Label>
           <Input
+            aria-label="Label"
             value={v.label ?? ""}
             onChange={(e) =>
               onChange({
@@ -57,6 +58,7 @@ export function DropdownChoiceCustomEditor({
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Code</Label>
           <Textarea
+            aria-label="Code"
             rows={10}
             className="font-mono text-xs"
             value={v.config?.code ?? ""}
@@ -74,6 +76,7 @@ export function DropdownChoiceCustomEditor({
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">Label</Label>
         <Input
+          aria-label="Label"
           value={v.label ?? ""}
           onChange={(e) =>
             onChange({
@@ -88,6 +91,7 @@ export function DropdownChoiceCustomEditor({
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Placeholder</Label>
           <Input
+            aria-label="Placeholder"
             value={v.config?.placeholder ?? ""}
             onChange={(e) =>
               updateConfig({ placeholder: e.target.value || undefined })
@@ -104,6 +108,7 @@ export function DropdownChoiceCustomEditor({
       <div className="flex items-center justify-between rounded-md border p-2">
         <Label className="text-sm">Allow multiple</Label>
         <Switch
+          aria-label="Allow multiple"
           checked={!!v.config?.multiple}
           onCheckedChange={(c) => updateConfig({ multiple: c || undefined })}
         />
@@ -113,6 +118,7 @@ export function DropdownChoiceCustomEditor({
         <div className="flex items-center justify-between rounded-md border p-2">
           <Label className="text-sm">Searchable</Label>
           <Switch
+            aria-label="Searchable"
             checked={!!v.config?.searchable}
             onCheckedChange={(c) =>
               updateConfig({ searchable: c || undefined })
@@ -124,6 +130,7 @@ export function DropdownChoiceCustomEditor({
       <div className="flex items-center justify-between rounded-md border p-2">
         <Label className="text-sm">Required</Label>
         <Switch
+          aria-label="Required"
           checked={!!v.required}
           onCheckedChange={(c) =>
             onChange({

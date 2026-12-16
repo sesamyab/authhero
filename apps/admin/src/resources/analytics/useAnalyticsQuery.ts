@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTenantId } from "@/TenantContext";
 import {
   authorizedHttpClient,
@@ -80,6 +80,9 @@ export function useAnalyticsQuery(
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(false);
+  // Bumped by `reload` to run the same query again.
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   const queryString = buildQueryString(args);
 
@@ -117,7 +120,7 @@ export function useAnalyticsQuery(
     return () => {
       cancelled = true;
     };
-  }, [resource, queryString, tenantId]);
+  }, [resource, queryString, tenantId, attempt]);
 
-  return { data, error, loading };
+  return { data, error, loading, reload };
 }

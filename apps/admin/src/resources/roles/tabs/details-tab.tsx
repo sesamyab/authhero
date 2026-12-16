@@ -1,14 +1,13 @@
-import { useRecordContext } from "ra-core";
 import { TextInput } from "@/components/admin";
+import { FormSection, FormSections } from "@/components/FormSection";
 
 export function DetailsTab() {
-  const record = useRecordContext<{ id?: string }>();
-
   return (
-    <div className="flex flex-col gap-4">
-      {record?.id && <TextInput source="id" readOnly />}
-      <TextInput source="name" required />
-      <TextInput source="description" multiline />
-    </div>
+    <FormSections>
+      <FormSection title="Role">
+        <TextInput source="name" required />
+        <TextInput source="description" multiline />
+      </FormSection>
+    </FormSections>
   );
 }

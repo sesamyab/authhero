@@ -37,6 +37,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Strategy, isDatabaseConnectionStrategy } from "@/utils/Strategy";
+import { withErrorMessage, getErrorMessage } from "@/utils/errorMessage";
+import { EmptyState } from "@/components/states/EmptyState";
 
 interface Connection {
   id: string;
@@ -149,8 +151,10 @@ export function ConnectionsTab() {
       const enabledIds = new Set(enabledConns.map((c) => c.id));
       setEnabled(enabledConns);
       setAvailableForAdd(all.filter((c) => !enabledIds.has(c.id)));
-    } catch {
-      notify("Error loading connections", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading connections", error), {
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -176,13 +180,9 @@ export function ConnectionsTab() {
       });
       return true;
     } catch (error) {
-      // The http clients put the API's message in error.message.
-      notify(
-        error instanceof Error && error.message
-          ? error.message
-          : "Error updating connections",
-        { type: "error" },
-      );
+      notify(getErrorMessage(error, "Error updating connections"), {
+        type: "error",
+      });
       return false;
     } finally {
       setSaving(false);
@@ -254,7 +254,7 @@ export function ConnectionsTab() {
   const hidden = enabled.filter((c) => !isVisible(c) && !isDatabase(c));
 
   return (
-    <div className="flex flex-col gap-6 max-w-3xl">
+    <div className="flex max-w-5xl flex-col gap-6">
       <section>
         <h3 className="text-base font-semibold">Visible on login screen</h3>
         <p className="text-sm text-muted-foreground mb-2">
@@ -262,9 +262,11 @@ export function ConnectionsTab() {
           below.
         </p>
         {visible.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-2">
-            No connections will appear as buttons on the login screen.
-          </p>
+          <EmptyState
+            compact
+            title="No connections on the login screen"
+            description="No connections will appear as buttons on the login screen."
+          />
         ) : (
           <ul className="border rounded-md divide-y">
             {visible.map((c, i) => (

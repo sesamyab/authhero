@@ -1,14 +1,15 @@
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { DetailsTab } from "./tabs/details-tab";
 import { MembersTab } from "./tabs/members-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
+import { Edit } from "@/components/ResourcePage";
 
 export function OrganizationEdit() {
   return (
-    <Edit mutationMode="pessimistic">
-      <SimpleForm className="max-w-none">
+    <Edit>
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>

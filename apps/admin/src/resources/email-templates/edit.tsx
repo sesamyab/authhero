@@ -1,24 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BooleanInput,
-  CodeInput,
-  Edit,
-  SimpleForm,
-  TextInput,
-} from "@/components/admin";
+import { BooleanInput, CodeInput, TextInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import type { EditorProps } from "@monaco-editor/react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { useRecordContext, useResourceContext } from "ra-core";
-import { Info } from "lucide-react";
 import { EmailTemplatePreview } from "./preview";
 import { ResetToDefaultButton } from "./reset-to-default-button";
 import { SendTestButton } from "./send-test-button";
 import { getTemplateDescription, getTemplateLabel } from "./template-names";
+import { Edit } from "@/components/ResourcePage";
+import { Notice } from "@/components/Notice";
 
 type MountedEditor = Parameters<NonNullable<EditorProps["onMount"]>>[0];
 
@@ -116,14 +111,10 @@ function EmailTemplateHeader() {
         <SendTestButton templateName={record.template} />
       </div>
       {!record.is_override ? (
-        <Alert>
-          <Info className="size-4" />
-          <AlertTitle>Pre-filled from bundled default</AlertTitle>
-          <AlertDescription>
-            No tenant override yet. The fields below are pre-filled from the
-            bundled default — save to create an override.
-          </AlertDescription>
-        </Alert>
+        <Notice title="Pre-filled from bundled default">
+          No tenant override yet. The fields below are pre-filled from the
+          bundled default — save to create an override.
+        </Notice>
       ) : null}
     </div>
   );
@@ -175,8 +166,7 @@ function EmailTemplateFormContent() {
           <TextInput
             source="from"
             label="From"
-            placeholder="Defaults to the email provider's from-address"
-            helperText="Defaults to the email provider's from-address when empty."
+            placeholder="The email provider's from-address (default)"
           />
           <TextInput
             source="subject"
@@ -238,13 +228,13 @@ function EmailTemplateTitle() {
 export function EmailTemplatesEdit() {
   return (
     <Edit
-      mutationMode="pessimistic"
+      wide
       redirect={false}
       title={<EmailTemplateTitle />}
       transform={transformEmailTemplate}
       actions={<ResetToDefaultButton />}
     >
-      <SimpleForm className="max-w-none">
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>

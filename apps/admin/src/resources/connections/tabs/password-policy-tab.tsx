@@ -1,13 +1,11 @@
 import {
-  TextInput,
   BooleanInput,
   SelectInput,
   NumberInput,
-  ArrayInput,
-  SimpleFormIterator,
+  TextArrayInput,
 } from "@/components/admin";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { useWatch } from "react-hook-form";
-import { Separator } from "@/components/ui/separator";
 
 function PasswordHistorySize() {
   const enabled = useWatch({ name: "options.password_history.enable" });
@@ -15,7 +13,9 @@ function PasswordHistorySize() {
   return (
     <NumberInput
       source="options.password_history.size"
-      label="Password History Size"
+      label="Password history size"
+      placeholder="5 (default)"
+      helperText="How many previous passwords a new one may not repeat."
       min={1}
     />
   );
@@ -25,53 +25,64 @@ function PasswordDictionary() {
   const enabled = useWatch({ name: "options.password_dictionary.enable" });
   if (!enabled) return null;
   return (
-    <ArrayInput
+    <TextArrayInput
       source="options.password_dictionary.dictionary"
-      label="Custom Password Dictionary"
-    >
-      <SimpleFormIterator>
-        <TextInput source="" label="Dictionary Entry" />
-      </SimpleFormIterator>
-    </ArrayInput>
+      label="Custom password dictionary"
+      placeholder="Type a word and press Enter"
+      helperText="Passwords containing any of these words are refused."
+    />
   );
 }
 
 export function PasswordPolicyTab() {
   return (
-    <>
-      <SelectInput
-        source="options.passwordPolicy"
-        label="Password Policy"
-        choices={[
-          { id: "none", name: "None" },
-          { id: "low", name: "Low" },
-          { id: "fair", name: "Fair" },
-          { id: "good", name: "Good" },
-          { id: "excellent", name: "Excellent" },
-        ]}
-      />
-      <NumberInput
-        source="options.password_complexity_options.min_length"
-        label="Minimum Password Length"
-        min={1}
-      />
+    <FormSections>
+      <FormSection
+        title="Strength"
+        description="What a new password must contain. Without any policy set, Good with at least 8 characters applies."
+      >
+        <FieldPair>
+          <SelectInput
+            source="options.passwordPolicy"
+            label="Password policy"
+            choices={[
+              { id: "none", name: "None" },
+              { id: "low", name: "Low" },
+              { id: "fair", name: "Fair" },
+              { id: "good", name: "Good" },
+              { id: "excellent", name: "Excellent" },
+            ]}
+          />
+          <NumberInput
+            source="options.password_complexity_options.min_length"
+            label="Minimum password length"
+            min={1}
+          />
+        </FieldPair>
+      </FormSection>
 
-      <Separator className="my-4" />
-
-      <BooleanInput
-        source="options.password_history.enable"
-        label="Enable Password History"
-      />
-      <PasswordHistorySize />
-      <BooleanInput
-        source="options.password_no_personal_info.enable"
-        label="No Personal Info in Passwords"
-      />
-      <BooleanInput
-        source="options.password_dictionary.enable"
-        label="Enable Password Dictionary"
-      />
-      <PasswordDictionary />
-    </>
+      <FormSection
+        title="Restrictions"
+        description="Passwords that are refused even when strong enough."
+      >
+        <BooleanInput
+          source="options.password_history.enable"
+          label="Enable password history"
+          helperText="Refuse a user's recent passwords."
+        />
+        <PasswordHistorySize />
+        <BooleanInput
+          source="options.password_no_personal_info.enable"
+          label="No personal info in passwords"
+          helperText="Refuse a password that is part of the user's email or name."
+        />
+        <BooleanInput
+          source="options.password_dictionary.enable"
+          label="Enable password dictionary"
+          helperText="Refuse passwords that contain any of the words below."
+        />
+        <PasswordDictionary />
+      </FormSection>
+    </FormSections>
   );
 }

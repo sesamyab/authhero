@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDataProvider, useNotify } from "ra-core";
 import { ArrowLeft, Pause, Play, Plus, RefreshCw, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -22,13 +21,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import type {
   AuthHeroDataProvider,
   RolloutRecord,
@@ -40,18 +39,9 @@ import {
   toCreateRolloutInput,
   type RolloutFormValues,
 } from "./rolloutForm";
-
-const STATUS_VARIANT: Record<
-  RolloutRecord["status"],
-  "default" | "outline" | "secondary" | "destructive"
-> = {
-  pending: "secondary",
-  canary: "secondary",
-  rolling: "secondary",
-  paused: "destructive",
-  done: "outline",
-  failed: "destructive",
-};
+import { LoadingState } from "@/components/states/LoadingState";
+import { getErrorMessage } from "@/utils/errorMessage";
+import { StatusBadge, statusTone } from "@/components/StatusBadge";
 
 const OPEN: RolloutRecord["status"][] = ["pending", "canary", "rolling"];
 const POLL_INTERVAL_MS = 5000;
@@ -60,12 +50,6 @@ function formatTimestamp(value?: string | null): string {
   if (!value) return "-";
   const date = new Date(value);
   return isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error && typeof error === "object" && "message" in error
-    ? String(error.message)
-    : fallback;
 }
 
 type DetailState = RolloutRecord & { summary: RolloutSummary };
@@ -122,7 +106,7 @@ export function Rollouts() {
       const status = (error as { status?: number } | undefined)?.status;
       if (status === 404 || status === 501) setAvailable(false);
       else
-        notify(errorMessage(error, "Could not load rollouts"), {
+        notify(getErrorMessage(error, "Could not load rollouts"), {
           type: "error",
         });
     } finally {
@@ -135,7 +119,7 @@ export function Rollouts() {
       try {
         setSelected(await dataProvider.getRollout(id));
       } catch (error) {
-        notify(errorMessage(error, "Could not load the rollout"), {
+        notify(getErrorMessage(error, "Could not load the rollout"), {
           type: "error",
         });
       }
@@ -173,7 +157,7 @@ export function Rollouts() {
       const target = (result && result.id) || selectedId;
       if (target) await select(target);
     } catch (error) {
-      notify(errorMessage(error, "The request failed"), { type: "error" });
+      notify(getErrorMessage(error, "The request failed"), { type: "error" });
     } finally {
       setBusy(false);
     }
@@ -396,13 +380,13 @@ export function Rollouts() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <p className="py-4 text-sm text-muted-foreground">Loading...</p>
+                <LoadingState />
               ) : rollouts.length === 0 ? (
                 <p className="py-4 text-sm text-muted-foreground">
                   No rollouts yet.
                 </p>
               ) : (
-                <Table>
+                <FramedTable>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Started</TableHead>
@@ -422,18 +406,18 @@ export function Rollouts() {
                           {formatTimestamp(rollout.created_at)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={STATUS_VARIANT[rollout.status]}>
+                          <StatusBadge tone={statusTone(rollout.status)}>
                             {rollout.status}
-                          </Badge>
+                          </StatusBadge>
                         </TableCell>
                         <TableCell>
                           {String(rollout.config?.trigger ?? "manual")}
                         </TableCell>
-                        <TableCell>{rollout.initiated_by ?? "-"}</TableCell>
+                        <TableCell>{rollout.initiated_by ?? "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </FramedTable>
               )}
             </CardContent>
           </Card>
@@ -444,9 +428,9 @@ export function Rollouts() {
                 <div className="flex flex-col gap-1.5">
                   <CardTitle className="flex items-center gap-2">
                     Rollout
-                    <Badge variant={STATUS_VARIANT[selected.status]}>
+                    <StatusBadge tone={statusTone(selected.status)}>
                       {selected.status}
-                    </Badge>
+                    </StatusBadge>
                   </CardTitle>
                   <CardDescription>
                     {selected.paused_reason ??
@@ -492,7 +476,7 @@ export function Rollouts() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <FramedTable>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Wave</TableHead>
@@ -518,7 +502,7 @@ export function Rollouts() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </FramedTable>
               </CardContent>
             </Card>
           )}

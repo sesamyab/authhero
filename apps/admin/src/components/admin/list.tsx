@@ -11,16 +11,19 @@ import {
 } from "ra-core";
 import type { FormHTMLAttributes, ReactElement, ReactNode } from "react";
 import { isValidElement } from "react";
-import { Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { ColumnsButton } from "@/components/admin/columns-button";
 import { CreateButton } from "@/components/admin/create-button";
-import { ExportButton } from "@/components/admin/export-button";
-import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { ListPagination } from "@/components/admin/list-pagination";
 import { FilterButton, FilterForm } from "@/components/admin/filter-form";
 import { SearchInput } from "@/components/admin/search-input";
+import {
+  ListEmpty,
+  ListError,
+  type ListEmptyOptions,
+} from "@/components/states/ListStates";
+import { ExportMenu } from "@/components/ExportMenu";
+import { PageHeader } from "@/components/PageHeader";
 
 /**
  * A complete list page with breadcrumb, title, filters, and pagination.
@@ -66,8 +69,17 @@ export const List = <RecordType extends RaRecord = RaRecord>(
     resource,
     sort,
     storeKey,
+    emptyState = {},
+    description = emptyState ? emptyState.description : undefined,
     ...rest
   } = props;
+  const header = (
+    <ListStateHeader
+      title={rest.title}
+      description={description}
+      actions={rest.actions}
+    />
+  );
 
   return (
     <ListBase<RecordType>
@@ -83,14 +95,40 @@ export const List = <RecordType extends RaRecord = RaRecord>(
       resource={resource}
       sort={sort}
       storeKey={storeKey}
+      // An empty resource explains itself and offers Create; a failed load
+      // says so with a retry instead of looking like an empty table.
+      empty={
+        emptyState === false ? undefined : (
+          <ListEmpty
+            listTitle={rest.title}
+            views={rest.views}
+            header={header}
+            {...emptyState}
+            // The header says what the list holds; the empty card need not
+            // say it again.
+            description={
+              emptyState.description === description
+                ? undefined
+                : emptyState.description
+            }
+          />
+        )
+      }
+      error={<ListError listTitle={rest.title} header={header} />}
     >
-      <ListView<RecordType> {...rest} />
+      <ListView<RecordType> description={description} {...rest} />
     </ListBase>
   );
 };
 
 export interface ListProps<RecordType extends RaRecord = RaRecord>
-  extends ListBaseProps<RecordType>, ListViewProps<RecordType> {}
+  extends ListBaseProps<RecordType>, ListViewProps<RecordType> {
+  /**
+   * What to show when the resource has no records and no filter is set.
+   * `false` keeps the table with its own empty state.
+   */
+  emptyState?: ListEmptyOptions | false;
+}
 
 /**
  * The view component for List pages with layout and UI.
@@ -109,6 +147,8 @@ export const ListView = <RecordType extends RaRecord = RaRecord>(
     searchPlaceholder,
     searchSource = "q",
     title,
+    description,
+    views,
     children,
     actions,
   } = props;
@@ -127,7 +167,7 @@ export const ListView = <RecordType extends RaRecord = RaRecord>(
       : translate("ra.page.list", {
           name: resourceLabel,
         });
-  const { hasCreate } = useResourceDefinition({ resource });
+  const listActions = actions ?? <DefaultListActions />;
 
   return (
     <>
@@ -138,24 +178,23 @@ export const ListView = <RecordType extends RaRecord = RaRecord>(
       )}
 
       <FilterContext.Provider value={filters}>
-        <div className="flex justify-between items-start flex-wrap gap-2 my-2">
-          <h2 className="text-2xl font-bold tracking-tight mb-2">
-            {finalTitle}
-          </h2>
-          {actions ?? (
-            <div className="flex items-center gap-2">
-              {hasCreate ? <CreateButton /> : null}
-              <ExportButton />
-              <JsonActionsButton size="default" />
-            </div>
-          )}
-        </div>
+        {/* Without a title (a list inside tabs) the actions join the
+            toolbar instead of sitting alone on a row of their own. */}
+        {finalTitle !== false ? (
+          <PageHeader
+            title={finalTitle}
+            description={description}
+            actions={listActions}
+          />
+        ) : null}
+        {views ? <div className="mt-2 mb-1">{views}</div> : null}
         <ListToolbar
           disableSearch={disableSearch}
           disableColumns={disableColumns}
           filters={filters}
           searchPlaceholder={searchPlaceholder}
           searchSource={searchSource}
+          actions={finalTitle === false ? listActions : undefined}
         />
         <FilterForm searchSource={disableSearch ? undefined : searchSource} />
 
@@ -168,18 +207,59 @@ export const ListView = <RecordType extends RaRecord = RaRecord>(
 
 const defaultPagination = <ListPagination />;
 
+/** Create (when the resource has one) and Export: a list's default actions. */
+function DefaultListActions() {
+  const resource = useResourceContext();
+  const { hasCreate } = useResourceDefinition({ resource });
+  return (
+    <div className="flex items-center gap-2">
+      {hasCreate ? <CreateButton /> : null}
+      <ExportMenu />
+    </div>
+  );
+}
+
+/**
+ * The title row an empty or failed list keeps, the same as the full list's:
+ * title, description and actions.
+ */
+function ListStateHeader({
+  title,
+  description,
+  actions,
+}: {
+  title?: ReactNode | string | false;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  const resource = useResourceContext();
+  const getResourceLabel = useGetResourceLabel();
+  if (title === false) return null;
+  const heading =
+    title !== undefined ? title : resource ? getResourceLabel(resource, 2) : "";
+  return (
+    <PageHeader
+      title={heading}
+      description={description}
+      actions={actions ?? <DefaultListActions />}
+    />
+  );
+}
+
 const ListToolbar = ({
   disableSearch,
   disableColumns,
   filters,
   searchPlaceholder,
   searchSource = "q",
+  actions,
 }: {
   disableSearch?: boolean;
   disableColumns?: boolean;
   filters?: ReactNode[];
   searchPlaceholder?: string;
   searchSource?: string;
+  actions?: ReactNode;
 }) => {
   const togglableFilters = (filters ?? []).filter(
     (filter) =>
@@ -189,7 +269,7 @@ const ListToolbar = ({
   );
   const hasToggleableFilters = togglableFilters.length > 0;
 
-  if (disableSearch && !hasToggleableFilters && disableColumns) {
+  if (disableSearch && !hasToggleableFilters && disableColumns && !actions) {
     return null;
   }
 
@@ -207,11 +287,13 @@ const ListToolbar = ({
           </FilterLiveForm>
         </div>
       )}
-      {hasToggleableFilters ? <FilterButton /> : <AddFilterPlaceholder />}
-      {/* Display controls (columns) on the right */}
-      {!disableColumns ? (
-        <div className="ml-auto">
-          <ColumnsButton />
+      {/* No disabled placeholder: a page without filters shows no button. */}
+      {hasToggleableFilters ? <FilterButton /> : null}
+      {/* Actions and display controls (columns) on the right */}
+      {actions || !disableColumns ? (
+        <div className="ml-auto flex items-center gap-2">
+          {actions}
+          {!disableColumns ? <ColumnsButton /> : null}
         </div>
       ) : null}
     </div>
@@ -221,24 +303,6 @@ const ListToolbar = ({
 const SearchFormComponent = (props: FormHTMLAttributes<HTMLFormElement>) => (
   <form {...props} className="flex w-full" />
 );
-
-const AddFilterPlaceholder = () => {
-  const translate = useTranslate();
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      disabled
-      className="cursor-not-allowed opacity-60"
-      title={translate("ra.message.no_filters", {
-        _: "No filters configured",
-      })}
-    >
-      <Filter className="h-4 w-4" />
-      {translate("ra.action.add_filter")}
-    </Button>
-  );
-};
 
 export const Empty = () => {
   const translate = useTranslate();
@@ -288,5 +352,12 @@ export interface ListViewProps<RecordType extends RaRecord = RaRecord> {
   searchPlaceholder?: string;
   searchSource?: string;
   title?: ReactNode | string | false;
+  /** A line under the title saying what the list holds. */
+  description?: ReactNode;
+  /**
+   * Tabs that switch what the list shows (e.g. JWT / SAML keys), between
+   * the header and the search row.
+   */
+  views?: ReactNode;
   className?: string;
 }

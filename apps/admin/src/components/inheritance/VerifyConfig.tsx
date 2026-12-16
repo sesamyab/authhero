@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { useDataProvider, useNotify } from "ra-core";
 import { Loader2, ShieldCheck } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CHANGE_TONE_CLASS } from "./changeTone";
 import type {
   AuthHeroDataProvider,
   ConfigSyncDifference,
   ConfigSyncVerification,
 } from "@/auth0DataProvider";
+import { StatusBadge } from "@/components/StatusBadge";
 
 const KIND_LABEL: Record<ConfigSyncDifference["kind"], string> = {
   missing: "missing",
@@ -81,13 +80,11 @@ export function VerifyConfig({ tenantId }: { tenantId: string }) {
         {result && (
           <>
             {result.ok ? (
-              <Badge variant="outline" className={CHANGE_TONE_CLASS.add}>
-                Matches
-              </Badge>
+              <StatusBadge tone="success">Matches</StatusBadge>
             ) : (
-              <Badge variant="destructive">
+              <StatusBadge tone="danger">
                 {result.differences.length + result.errors.length} problem(s)
-              </Badge>
+              </StatusBadge>
             )}
             {checkedAt && (
               <span className="text-xs text-muted-foreground">
@@ -102,9 +99,9 @@ export function VerifyConfig({ tenantId }: { tenantId: string }) {
         <ul className="flex flex-col gap-1">
           {result.differences.map((d) => (
             <li key={`${d.kind}:${d.entity}:${d.key}`} className="flex gap-2">
-              <Badge variant="destructive" title={KIND_TITLE[d.kind]}>
+              <StatusBadge tone="danger" title={KIND_TITLE[d.kind]}>
                 {KIND_LABEL[d.kind]}
-              </Badge>
+              </StatusBadge>
               <span>{d.entity}</span>
               <span className="font-mono text-xs">{d.key}</span>
               {d.fields && d.fields.length > 0 && (

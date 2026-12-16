@@ -1,6 +1,6 @@
-import { formatDistance } from "date-fns";
+import { DateTime } from "@/components/DateTime";
 
+/** Relative time for activity: "5 minutes ago", the date beyond a week. */
 export function DateAgo({ date }: { date?: string }) {
-  if (!date) return <>N/A</>;
-  return <>{`${formatDistance(new Date(date), new Date())} ago`}</>;
+  return <DateTime value={date} relative />;
 }

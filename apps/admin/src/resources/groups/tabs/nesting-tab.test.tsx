@@ -175,6 +175,7 @@ describe("group NestingTab", () => {
         name: "Remove Backend from this group",
       }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(deleteFn).toHaveBeenCalledTimes(1));
     expect(deleteFn).toHaveBeenCalledWith("groups/g1/members", {
       id: "childA",

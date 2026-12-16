@@ -56,6 +56,7 @@ describe("group MembersTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("auth0|u25")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(deleteFn).toHaveBeenCalledTimes(1));
 
     // The tab falls back to the one remaining page instead of an empty one.

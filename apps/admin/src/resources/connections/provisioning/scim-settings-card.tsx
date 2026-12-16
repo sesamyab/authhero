@@ -10,16 +10,10 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Strategy } from "@/utils/Strategy";
 import { preventFormSubmit, writeErrorMessage } from "./scim-ui";
+import { FormSection } from "@/components/FormSection";
+import { Notice } from "@/components/Notice";
 
 /** SCIM attributes an identity provider commonly sends as a stable id. */
 const USER_ID_SUGGESTIONS = [
@@ -157,176 +151,163 @@ export function ScimSettingsCard({
     sameMapping(mapping, defaults.mapping);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>User identity and attributes</CardTitle>
-        <CardDescription>
+    <FormSection
+      title="User identity and attributes"
+      description={
+        <>
           How users sent by the identity provider become users of this
           connection.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="scim-user-id-attribute">User ID attribute</Label>
-          <Input
-            id="scim-user-id-attribute"
-            list="scim-user-id-attribute-suggestions"
-            value={userIdAttribute}
-            readOnly={readOnly}
-            onChange={(event) => setUserIdAttribute(event.target.value)}
-            onKeyDown={preventFormSubmit}
-            aria-invalid={attributeMissing || undefined}
-          />
-          <datalist id="scim-user-id-attribute-suggestions">
-            {USER_ID_SUGGESTIONS.map((suggestion) => (
-              <option key={suggestion} value={suggestion} />
-            ))}
-          </datalist>
-          <div className="text-sm text-muted-foreground space-y-1">
-            <p>
-              The SCIM attribute whose value identifies the user. Choose one
-              that never changes for a person.
-              {defaults && (
-                <>
-                  {" "}
-                  The server&apos;s default for this connection is{" "}
-                  <code>{defaults.user_id_attribute}</code>.
-                </>
-              )}
-            </p>
-            {isSaml && (
-              <p>
-                For SAML, it must carry the same value the login uses as the
-                user id, which is currently{" "}
-                <strong>{samlLoginUserIdSource(connectionOptions)}</strong>{" "}
-                (Details tab). If they differ, a user signing in gets a second
-                account instead of the provisioned one.
-              </p>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="scim-user-id-attribute">User ID attribute</Label>
+        <Input
+          id="scim-user-id-attribute"
+          list="scim-user-id-attribute-suggestions"
+          value={userIdAttribute}
+          readOnly={readOnly}
+          onChange={(event) => setUserIdAttribute(event.target.value)}
+          onKeyDown={preventFormSubmit}
+          aria-invalid={attributeMissing || undefined}
+        />
+        <datalist id="scim-user-id-attribute-suggestions">
+          {USER_ID_SUGGESTIONS.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+        <div className="text-sm text-muted-foreground space-y-1">
+          <p>
+            The SCIM attribute whose value identifies the user. Choose one that
+            never changes for a person.
+            {defaults && (
+              <>
+                {" "}
+                The server&apos;s default for this connection is{" "}
+                <code>{defaults.user_id_attribute}</code>.
+              </>
             )}
-          </div>
-          {attributeChanged && !readOnly && (
-            <Alert>
-              <AlertDescription>
-                Changing this after users have been provisioned does not change
-                their existing ids. Users created before and after the change
-                are then identified differently, which can lead to duplicate
-                users or conflicts. Change it before the first sync if you can.
-              </AlertDescription>
-            </Alert>
-          )}
-          {attributeMissing && (
-            <p className="text-sm text-destructive">
-              A user ID attribute is required.
+          </p>
+          {isSaml && (
+            <p>
+              For SAML, it must carry the same value the login uses as the user
+              id, which is currently{" "}
+              <strong>{samlLoginUserIdSource(connectionOptions)}</strong>{" "}
+              (Details tab). If they differ, a user signing in gets a second
+              account instead of the provisioned one.
             </p>
           )}
         </div>
-
-        <div className="flex flex-col gap-2">
-          <Label>Attribute mapping</Label>
-          <p className="text-sm text-muted-foreground">
-            SCIM attribute paths and the user fields they fill, applied when
-            users are provisioned and when they are read back. Attributes that
-            are not listed are ignored. User fields are root profile fields or
-            paths in <code>app_metadata</code> or <code>user_metadata</code>;
-            the mapping is checked when you save.
+        {attributeChanged && !readOnly && (
+          <Notice tone="warning">
+            Changing this after users have been provisioned does not change
+            their existing ids. Users created before and after the change are
+            then identified differently, which can lead to duplicate users or
+            conflicts. Change it before the first sync if you can.
+          </Notice>
+        )}
+        {attributeMissing && (
+          <p className="text-sm text-destructive">
+            A user ID attribute is required.
           </p>
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 text-xs font-medium text-muted-foreground">
-              <span>SCIM attribute</span>
-              <span>User field</span>
-              <span className="w-9" />
-            </div>
-            {rows.map((row, index) => (
-              <div
-                key={row.key}
-                className="grid grid-cols-[1fr_1fr_auto] gap-2"
-              >
-                <Input
-                  aria-label={`SCIM attribute ${index + 1}`}
-                  value={row.scim}
-                  readOnly={readOnly}
-                  placeholder="name.givenName"
-                  onChange={(event) =>
-                    updateRow(row.key, { scim: event.target.value })
-                  }
-                  onKeyDown={preventFormSubmit}
-                />
-                <Input
-                  aria-label={`User field ${index + 1}`}
-                  value={row.auth0}
-                  readOnly={readOnly}
-                  placeholder="given_name"
-                  onChange={(event) =>
-                    updateRow(row.key, { auth0: event.target.value })
-                  }
-                  onKeyDown={preventFormSubmit}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Remove mapping ${index + 1}`}
-                  disabled={readOnly}
-                  onClick={() =>
-                    setRows((current) =>
-                      current.filter((r) => r.key !== row.key),
-                    )
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-            {rows.length === 0 && (
-              <p className="text-sm text-muted-foreground">No mappings.</p>
-            )}
-            {incompleteRow && (
-              <p className="text-sm text-destructive">
-                Every mapping needs both a SCIM attribute and a user field.
-              </p>
-            )}
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label>Attribute mapping</Label>
+        <p className="text-sm text-muted-foreground">
+          SCIM attribute paths and the user fields they fill, applied when users
+          are provisioned and when they are read back. Attributes that are not
+          listed are ignored. User fields are root profile fields or paths in{" "}
+          <code>app_metadata</code> or <code>user_metadata</code>; the mapping
+          is checked when you save.
+        </p>
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-[1fr_1fr_auto] gap-2 text-xs font-medium text-muted-foreground">
+            <span>SCIM attribute</span>
+            <span>User field</span>
+            <span className="w-9" />
           </div>
-          {!readOnly && (
-            <div>
+          {rows.map((row, index) => (
+            <div key={row.key} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+              <Input
+                aria-label={`SCIM attribute ${index + 1}`}
+                value={row.scim}
+                readOnly={readOnly}
+                placeholder="name.givenName"
+                onChange={(event) =>
+                  updateRow(row.key, { scim: event.target.value })
+                }
+                onKeyDown={preventFormSubmit}
+              />
+              <Input
+                aria-label={`User field ${index + 1}`}
+                value={row.auth0}
+                readOnly={readOnly}
+                placeholder="given_name"
+                onChange={(event) =>
+                  updateRow(row.key, { auth0: event.target.value })
+                }
+                onKeyDown={preventFormSubmit}
+              />
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={addRow}
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove mapping ${index + 1}`}
+                disabled={readOnly}
+                onClick={() =>
+                  setRows((current) => current.filter((r) => r.key !== row.key))
+                }
               >
-                <Plus className="h-4 w-4" />
-                Add mapping
+                <Trash2 className="h-4 w-4" />
               </Button>
             </div>
+          ))}
+          {rows.length === 0 && (
+            <p className="text-sm text-muted-foreground">No mappings.</p>
+          )}
+          {incompleteRow && (
+            <p className="text-sm text-destructive">
+              Every mapping needs both a SCIM attribute and a user field.
+            </p>
           )}
         </div>
-
         {!readOnly && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              onClick={save}
-              disabled={!dirty || saving || incompleteRow || attributeMissing}
-            >
-              {saving ? "Saving…" : "Save SCIM settings"}
+          <div>
+            <Button type="button" variant="outline" size="sm" onClick={addRow}>
+              <Plus className="h-4 w-4" />
+              Add mapping
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={resetToDefault}
-              disabled={!defaults || isDefault}
-            >
-              <RotateCcw className="h-4 w-4" />
-              Reset to default
-            </Button>
-            {dirty && (
-              <span className="self-center text-sm text-muted-foreground">
-                Unsaved changes
-              </span>
-            )}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+
+      {!readOnly && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={save}
+            disabled={!dirty || saving || incompleteRow || attributeMissing}
+          >
+            {saving ? "Saving…" : "Save SCIM settings"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={resetToDefault}
+            disabled={!defaults || isDefault}
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset to default
+          </Button>
+          {dirty && (
+            <span className="self-center text-sm text-muted-foreground">
+              Unsaved changes
+            </span>
+          )}
+        </div>
+      )}
+    </FormSection>
   );
 }

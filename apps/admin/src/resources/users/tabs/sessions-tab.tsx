@@ -1,12 +1,15 @@
 import {
   DataTable,
-  DateField,
   ListPagination,
   ReferenceManyField,
   TextField,
 } from "@/components/admin";
 import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { useRecordContext } from "ra-core";
+import { DateTimeField } from "@/components/DateTime";
+import { IdField } from "@/components/IdField";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface SessionRecord {
   id: string;
@@ -24,7 +27,7 @@ interface SessionRecord {
 function ClientsCell() {
   const record = useRecordContext<SessionRecord>();
   if (!record) return null;
-  return <>{record.clients?.length ? record.clients.join(", ") : "-"}</>;
+  return <>{record.clients?.length ? record.clients.join(", ") : "—"}</>;
 }
 
 function StatusCell() {
@@ -41,34 +44,36 @@ export function SessionsTab() {
       sort={{ field: "used_at", order: "DESC" }}
       perPage={10}
       pagination={<ListPagination />}
-      empty={
-        <p className="text-sm text-muted-foreground py-4">
-          No active sessions found
-        </p>
-      }
+      empty={<EmptyState compact title="No active sessions" />}
     >
-      <div className="flex justify-end mb-2">
-        <JsonActionsButton />
-      </div>
+      <TabToolbar
+        actions={
+          <>
+            <JsonActionsButton />
+          </>
+        }
+      />
       <DataTable rowClick="show" bulkActionButtons={false}>
-        <DataTable.Col source="id" />
+        <DataTable.Col source="id">
+          <IdField source="id" />
+        </DataTable.Col>
         <DataTable.Col label="Used at">
-          <DateField source="used_at" showTime empty="-" />
+          <DateTimeField source="used_at" />
         </DataTable.Col>
         <DataTable.Col label="Idle expires at">
-          <DateField source="idle_expires_at" showTime />
+          <DateTimeField source="idle_expires_at" />
         </DataTable.Col>
         <DataTable.Col label="IP">
-          <TextField source="device.last_ip" empty="-" />
+          <TextField source="device.last_ip" empty="—" />
         </DataTable.Col>
-        <DataTable.Col label="User Agent">
-          <TextField source="device.last_user_agent" empty="-" />
+        <DataTable.Col label="User agent">
+          <TextField source="device.last_user_agent" empty="—" />
         </DataTable.Col>
         <DataTable.Col label="Client IDs">
           <ClientsCell />
         </DataTable.Col>
         <DataTable.Col label="Created at">
-          <DateField source="created_at" showTime />
+          <DateTimeField source="created_at" />
         </DataTable.Col>
         <DataTable.Col label="Status">
           <StatusCell />

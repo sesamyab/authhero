@@ -1,13 +1,11 @@
-import {
-  List,
-  DataTable,
-  TextInput,
-  DateField,
-  BooleanField,
-} from "@/components/admin";
+import { DataTable, TextInput, BooleanField } from "@/components/admin";
 import { useRecordContext } from "ra-core";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { Address } from "@authhero/adapter-interfaces";
+import { UserRound } from "lucide-react";
+import { List } from "@/components/admin/list";
+import { DateTimeField } from "@/components/DateTime";
+import { IdField } from "@/components/IdField";
 
 const filters = [
   <TextInput key="email" source="email" label="Email" />,
@@ -73,8 +71,19 @@ const DEFAULT_HIDDEN_COLUMNS = [
 
 export function UsersList() {
   return (
-    <List filters={filters} sort={{ field: "user_id", order: "DESC" }}>
+    <List
+      emptyState={{
+        icon: UserRound,
+        description:
+          "Users appear here when they sign up, or you can create one yourself.",
+      }}
+      filters={filters}
+      sort={{ field: "user_id", order: "DESC" }}
+    >
       <DataTable rowClick="edit" hiddenColumns={DEFAULT_HIDDEN_COLUMNS}>
+        <DataTable.Col source="user_id" label="User ID">
+          <IdField source="user_id" />
+        </DataTable.Col>
         <DataTable.Col label="">
           <UserAvatarCell />
         </DataTable.Col>
@@ -82,8 +91,9 @@ export function UsersList() {
         <DataTable.Col source="phone_number" />
         <DataTable.Col source="connection" />
         <DataTable.Col source="login_count" />
-        <DataTable.Col source="last_login" label="Last login" />
-        <DataTable.Col source="user_id" label="User ID" />
+        <DataTable.Col source="last_login" label="Last login">
+          <DateTimeField source="last_login" />
+        </DataTable.Col>
         <DataTable.Col source="name" />
         <DataTable.Col source="username" />
         <DataTable.Col source="given_name" label="Given name" />
@@ -102,10 +112,10 @@ export function UsersList() {
         </DataTable.Col>
         <DataTable.Col source="last_ip" label="Last IP" />
         <DataTable.Col source="created_at" label="Created">
-          <DateField source="created_at" showTime />
+          <DateTimeField source="created_at" />
         </DataTable.Col>
         <DataTable.Col source="updated_at" label="Updated">
-          <DateField source="updated_at" showTime />
+          <DateTimeField source="updated_at" />
         </DataTable.Col>
       </DataTable>
     </List>

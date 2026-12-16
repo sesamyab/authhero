@@ -8,9 +8,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2 } from "lucide-react";
 import { RetentionSource, useRetention } from "./useRetention";
+import { Notice } from "@/components/Notice";
 
 const WEEK_OPTIONS = [8, 12, 16, 26];
 
@@ -144,6 +144,7 @@ export function RetentionTab() {
           </Select>
           {source === "refresh-tokens" && (
             <Input
+              aria-label="Client IDs (comma-separated)"
               className="w-56"
               placeholder="Client IDs (comma-separated)"
               value={clientId}
@@ -154,11 +155,7 @@ export function RetentionTab() {
         </CardContent>
       </Card>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error.message}</AlertDescription>
-        </Alert>
-      )}
+      {error && <Notice tone="danger">{error.message}</Notice>}
 
       <Card>
         <CardHeader>

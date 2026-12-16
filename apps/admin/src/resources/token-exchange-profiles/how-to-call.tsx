@@ -1,5 +1,5 @@
 import { useRecordContext } from "ra-core";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormSection } from "@/components/FormSection";
 
 export function HowToCall() {
   const record = useRecordContext<{ subject_token_type?: string }>();
@@ -17,20 +17,15 @@ export function HowToCall() {
   -d "scope=openid profile email"`;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>How to call it</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">
-          Your backend posts the subject token to the token endpoint. The
-          application must have Custom Token Exchange enabled on its Advanced
-          tab. The response holds tokens only; no login session is created.
-        </p>
-        <pre className="rounded-md bg-muted p-4 text-xs overflow-x-auto">
-          {snippet}
-        </pre>
-      </CardContent>
-    </Card>
+    <FormSection title="How to call it">
+      <p className="text-sm text-muted-foreground">
+        Your backend posts the subject token to the token endpoint. The
+        application must have Custom Token Exchange enabled on its Advanced tab.
+        The response holds tokens only; no login session is created.
+      </p>
+      <pre className="rounded-md bg-muted p-4 text-xs overflow-x-auto">
+        {snippet}
+      </pre>
+    </FormSection>
   );
 }

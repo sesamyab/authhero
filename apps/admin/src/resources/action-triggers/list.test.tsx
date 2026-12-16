@@ -120,14 +120,14 @@ describe("unified Triggers", () => {
   it("shows all five binding types, named targets and old triggers", async () => {
     setup();
     const actions = await screen.findByRole("region", {
-      name: "Post User Login Actions",
+      name: "Post user login Actions",
     });
     expect(within(actions).getByText("Check access")).toBeTruthy();
     expect(
-      screen.getByRole("region", { name: "Post User Login Webhooks" }),
+      screen.getByRole("region", { name: "Post user login Webhooks" }),
     ).toBeTruthy();
     expect(screen.getByText("Complete profile")).toBeTruthy();
-    expect(screen.getByText("Account Linking")).toBeTruthy();
+    expect(screen.getByText("Account linking")).toBeTruthy();
     expect(screen.getByText("Impersonate")).toBeTruthy();
     expect(screen.getByText("Requires users:impersonate")).toBeTruthy();
     expect(screen.getByText("https://example.com/legacy")).toBeTruthy();
@@ -135,7 +135,7 @@ describe("unified Triggers", () => {
       within(actions).getAllByText("Edit action code")[0].getAttribute("href"),
     ).toBe("/actions/act_1");
     const add = screen.getByRole("link", {
-      name: "Add binding to Validate Registration Username",
+      name: "Add binding to Validate registration username",
     });
     const source = new URL(
       add.getAttribute("href")!,
@@ -171,7 +171,7 @@ describe("unified Triggers", () => {
     expect(screen.getByText("Delivers: All message types")).toBeTruthy();
     expect(document.getElementById("custom-email-provider")).toBeTruthy();
     const add = screen.getByRole("link", {
-      name: "Add binding to Custom Phone Provider",
+      name: "Add binding to Custom phone provider",
     });
     const source = new URL(
       add.getAttribute("href")!,
@@ -212,7 +212,7 @@ describe("unified Triggers", () => {
   it("moves equal-priority Actions down without crossing binding types", async () => {
     const { update } = setup();
     const section = await screen.findByRole("region", {
-      name: "Post User Login Actions",
+      name: "Post user login Actions",
     });
     fireEvent.click(
       within(section).getByRole("button", { name: "Move Check access down" }),
@@ -302,7 +302,7 @@ describe("unified Triggers", () => {
   it("keeps inherited locked bindings visible while disabling mutations", async () => {
     setup();
     const section = await screen.findByRole("region", {
-      name: "Pre User Registration Actions",
+      name: "Pre user registration Actions",
     });
     expect(within(section).getByText("inherited")).toBeTruthy();
     expect(within(section).getByRole("switch").hasAttribute("disabled")).toBe(

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { SearchField } from "@/components/SearchField";
 import {
   RecordContextProvider,
   useDataProvider,
@@ -28,6 +29,13 @@ import {
 } from "@/components/admin";
 import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { buildInvitationPayload } from "./inviteMember";
+import { useConfirm } from "@/components/useConfirm";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { DateTime } from "@/components/DateTime";
+import { IdField } from "@/components/IdField";
+import { EmptyState } from "@/components/states/EmptyState";
+import { TabToolbar } from "@/components/TabToolbar";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 interface UserSummary {
   id: string | number;
@@ -99,8 +107,10 @@ function AddMemberButton() {
         filter: { q: search },
       });
       setResults(data);
-    } catch {
-      notify("Error searching for users", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error searching for users", error), {
+        type: "error",
+      });
     } finally {
       setSearching(false);
     }
@@ -127,8 +137,10 @@ function AddMemberButton() {
       notify(`Added ${selected.size} member(s)`, { type: "success" });
       handleClose();
       refresh();
-    } catch {
-      notify("Error adding members", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error adding members", error), {
+        type: "error",
+      });
     }
   };
 
@@ -149,8 +161,9 @@ function AddMemberButton() {
             <DialogTitle>Add members</DialogTitle>
           </DialogHeader>
           <div className="flex gap-2">
-            <Input
+            <SearchField
               placeholder="Search by email"
+              aria-label="Search users by email"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -160,7 +173,11 @@ function AddMemberButton() {
                 }
               }}
             />
-            <Button onClick={doSearch} disabled={searching || !search.trim()}>
+            <Button
+              variant="outline"
+              onClick={doSearch}
+              disabled={searching || !search.trim()}
+            >
               Search
             </Button>
           </div>
@@ -232,75 +249,27 @@ function RemoveMemberCell() {
   const record = useRecordContext<MemberRecord>();
   const organizationId = useOrganizationId();
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-
   if (!record || !organizationId) return null;
-
   const label = record.email || record.name || record.user_id;
-
-  const handleRemove = async () => {
-    setBusy(true);
-    try {
-      await dataProvider.delete("organization-members", {
-        id: organizationId,
-        previousData: {
-          id: organizationId,
-          organization_id: organizationId,
-          user_id: record.user_id,
-          user_ids: [record.user_id],
-        },
-      });
-      notify(`Removed ${label}`, { type: "success" });
-      setOpen(false);
-      refresh();
-    } catch {
-      notify("Error removing member", { type: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove member"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent onClick={(e) => e.stopPropagation()}>
-          <DialogHeader>
-            <DialogTitle>Remove {label}?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            The user will lose access to this organization and any roles
-            assigned within it.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleRemove}
-              disabled={busy}
-            >
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove member"
+      title={`Remove ${label}?`}
+      content="The user will lose access to this organization and any roles assigned within it."
+      success={`Removed ${label}`}
+      errorPrefix="Error removing member"
+      onConfirm={() =>
+        dataProvider.delete("organization-members", {
+          id: organizationId,
+          previousData: {
+            id: organizationId,
+            organization_id: organizationId,
+            user_id: record.user_id,
+            user_ids: [record.user_id],
+          },
+        })
+      }
+    />
   );
 }
 
@@ -357,11 +326,13 @@ function EditMemberRolesCell() {
         const current = new Set((record?.roles ?? []).map((r) => r.id));
         setSelected(new Set(current));
         setInitial(current);
-      } catch {
+      } catch (error) {
         setAllRoles([]);
         setSelected(new Set());
         setInitial(new Set());
-        notify("Error loading roles", { type: "error" });
+        notify(withErrorMessage("Error loading roles", error), {
+          type: "error",
+        });
       } finally {
         setLoading(false);
       }
@@ -399,8 +370,10 @@ function EditMemberRolesCell() {
       notify("Roles updated", { type: "success" });
       setOpen(false);
       refresh();
-    } catch {
-      notify("Error updating roles", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error updating roles", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -526,8 +499,10 @@ function InviteMemberButton({ clientId }: { clientId: string }) {
       notify(`Invitation sent to ${email.trim()}`, { type: "success" });
       handleClose();
       refresh();
-    } catch {
-      notify("Error sending invitation", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error sending invitation", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
       inFlight.current = false;
@@ -555,6 +530,7 @@ function InviteMemberButton({ clientId }: { clientId: string }) {
             receive a link to join this tenant.
           </p>
           <Input
+            aria-label="Email"
             type="email"
             placeholder="name@example.com"
             value={email}
@@ -603,8 +579,11 @@ function InvitationEmailCell() {
 function InvitationExpiresCell() {
   const record = useRecordContext<InvitationRecord>();
   if (!record?.expires_at) return null;
-  const formatted = new Date(record.expires_at).toLocaleDateString();
-  return <span className="text-sm text-muted-foreground">{formatted}</span>;
+  return (
+    <span className="text-sm text-muted-foreground">
+      <DateTime value={record.expires_at} dateOnly />
+    </span>
+  );
 }
 
 function RevokeInvitationCell() {
@@ -614,10 +593,17 @@ function RevokeInvitationCell() {
   const notify = useNotify();
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
 
   if (!record || !organizationId) return null;
 
   const handleRevoke = async () => {
+    const ok = await confirm({
+      title: "Revoke this invitation?",
+      content: "The invitation link stops working.",
+      confirmLabel: "Revoke",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await dataProvider.delete("organization-invitations", {
@@ -626,34 +612,38 @@ function RevokeInvitationCell() {
       });
       notify("Invitation revoked", { type: "success" });
       refresh();
-    } catch {
-      notify("Error revoking invitation", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error revoking invitation", error), {
+        type: "error",
+      });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Revoke invitation"
-      disabled={busy}
-      onClick={(e) => {
-        e.stopPropagation();
-        handleRevoke();
-      }}
-    >
-      <Trash2 className="h-4 w-4" />
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Revoke invitation"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleRevoke();
+        }}
+      >
+        <Trash2 className="h-4 w-4" />
+      </Button>
+      {confirmDialog}
+    </>
   );
 }
 
 function PendingInvitations() {
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Pending invitations</h3>
       <ReferenceManyField
         reference="organization-invitations"
         target="organization_id"
@@ -665,10 +655,10 @@ function PendingInvitations() {
           </p>
         }
       >
-        <div className="flex justify-end mb-2">
-          <JsonActionsButton />
-        </div>
-        <DataTable bulkActionButtons={false}>
+        <TabToolbar actions={<JsonActionsButton />}>
+          <h3 className="text-sm font-medium">Pending invitations</h3>
+        </TabToolbar>
+        <DataTable rowClick={false} bulkActionButtons={false}>
           <DataTable.Col label="Email">
             <InvitationEmailCell />
           </DataTable.Col>
@@ -683,6 +673,15 @@ function PendingInvitations() {
         </DataTable>
       </ReferenceManyField>
     </div>
+  );
+}
+
+function MemberActions({ inviteClientId }: { inviteClientId?: string }) {
+  return (
+    <>
+      <AddMemberButton />
+      {inviteClientId ? <InviteMemberButton clientId={inviteClientId} /> : null}
+    </>
   );
 }
 
@@ -712,36 +711,39 @@ export function MembersTab({
   const content = (
     <OrganizationIdContext.Provider value={organizationId}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2">
-          <AddMemberButton />
-          {inviteClientId ? (
-            <InviteMemberButton clientId={inviteClientId} />
-          ) : null}
-        </div>
         <ReferenceManyField
           reference="organization-members"
           target="organization_id"
           sort={{ field: "email", order: "ASC" }}
           pagination={<ListPagination />}
           empty={
-            <p className="text-sm text-muted-foreground py-4">
-              No members in this organization
-            </p>
+            <EmptyState
+              compact
+              title="No members in this organization"
+              action={<MemberActions inviteClientId={inviteClientId} />}
+            />
           }
         >
-          <div className="flex justify-end mb-2">
-            <JsonActionsButton />
-          </div>
+          <TabToolbar
+            actions={
+              <>
+                <MemberActions inviteClientId={inviteClientId} />
+                <JsonActionsButton />
+              </>
+            }
+          />
           <DataTable
             rowClick={(_, __, record) => `/users/${record.user_id}`}
             bulkActionButtons={false}
           >
+            <DataTable.Col source="user_id" label="User ID">
+              <IdField source="user_id" />
+            </DataTable.Col>
             <DataTable.Col label="">
               <MemberAvatarCell />
             </DataTable.Col>
             <DataTable.Col source="email" />
             <DataTable.Col source="name" />
-            <DataTable.Col source="user_id" label="User ID" />
             <DataTable.Col label="Roles">
               <MemberRolesCell />
             </DataTable.Col>

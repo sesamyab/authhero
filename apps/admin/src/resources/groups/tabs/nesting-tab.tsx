@@ -13,15 +13,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { hasDirtyField } from "@/components/admin/simple-form";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { GroupPickerDialog } from "../group-picker-dialog";
 import { GROUP_TYPE_LABELS, GroupRecord, allRows } from "../types";
+import { useConfirm } from "@/components/useConfirm";
+import { LoadingState } from "@/components/states/LoadingState";
+import { withErrorMessage, getErrorMessage } from "@/utils/errorMessage";
+import { TabToolbar } from "@/components/TabToolbar";
 
 interface MemberRecord {
   id: string;
@@ -42,10 +46,6 @@ function useHasUnsavedEdits(): boolean {
   return isDirty && hasDirtyField(dirtyFields);
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
 /**
  * Nested groups (#1883 phase 2, an AuthHero extension). Members of a group
  * inherit the roles of every group above it. Any group can sit in a tenant
@@ -53,6 +53,7 @@ function errorMessage(error: unknown, fallback: string): string {
  */
 export function NestingTab() {
   const record = useRecordContext<GroupRecord>();
+  const { confirm, confirmDialog } = useConfirm();
   const dataProvider = useDataProvider();
   const notify = useNotify();
   const refresh = useRefresh();
@@ -104,8 +105,10 @@ export function NestingTab() {
         [...childRecords].sort((a, b) => a.name.localeCompare(b.name)),
       );
       return true;
-    } catch {
-      notify("Error loading nested groups", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Error loading nested groups", error), {
+        type: "error",
+      });
       return false;
     } finally {
       setLoading(false);
@@ -132,7 +135,9 @@ export function NestingTab() {
       });
       refresh();
     } catch (error) {
-      notify(errorMessage(error, "Error moving the group"), { type: "error" });
+      notify(getErrorMessage(error, "Error moving the group"), {
+        type: "error",
+      });
     }
   };
 
@@ -147,7 +152,7 @@ export function NestingTab() {
       // The API nests the groups one at a time, so the ones before a failure
       // may have been added: reload, and only call the list current when
       // that worked.
-      const message = errorMessage(error, "Error adding child groups");
+      const message = getErrorMessage(error, "Error adding child groups");
       const reloaded = await load();
       notify(
         ids.length > 1
@@ -163,6 +168,12 @@ export function NestingTab() {
   };
 
   const removeChild = async (childId: string) => {
+    const ok = await confirm({
+      title: "Remove this group from the parent?",
+      content: "Its members lose the roles inherited through this group.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     try {
       await dataProvider.delete(`groups/${groupId}/members`, {
         id: childId,
@@ -171,7 +182,7 @@ export function NestingTab() {
       notify("Child group moved to the top level", { type: "success" });
       await load();
     } catch (error) {
-      notify(errorMessage(error, "Error removing the child group"), {
+      notify(getErrorMessage(error, "Error removing the child group"), {
         type: "error",
       });
     }
@@ -195,7 +206,7 @@ export function NestingTab() {
           of every group above that.
         </p>
         {loading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <LoadingState />
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm">
@@ -233,25 +244,28 @@ export function NestingTab() {
       {canHaveChildren && (
         <section className="flex flex-col gap-3">
           <h3 className="text-base font-semibold">Child groups</h3>
-          <p className="text-sm text-muted-foreground">
-            Members of these groups get this group&apos;s roles too. Deleting
-            this group is refused while it has child groups; move them out
-            first.
-          </p>
-          <div>
-            <Button type="button" onClick={() => setPickChildren(true)}>
-              <Plus className="h-4 w-4 mr-1" />
-              Add child groups
-            </Button>
-          </div>
+          <TabToolbar
+            actions={
+              <Button type="button" onClick={() => setPickChildren(true)}>
+                <Plus className="h-4 w-4 mr-1" />
+                Add child groups
+              </Button>
+            }
+          >
+            <p className="text-sm text-muted-foreground">
+              Members of these groups get this group&apos;s roles too. Deleting
+              this group is refused while it has child groups; move them out
+              first.
+            </p>
+          </TabToolbar>
           {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <LoadingState />
           ) : children.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4">
               No child groups
             </p>
           ) : (
-            <Table>
+            <FramedTable>
               <TableHeader>
                 <TableRow>
                   <TableHead>Group</TableHead>
@@ -286,7 +300,7 @@ export function NestingTab() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </FramedTable>
           )}
         </section>
       )}
@@ -333,6 +347,7 @@ export function NestingTab() {
           onPick={addChildren}
         />
       )}
+      {confirmDialog}
     </div>
   );
 }

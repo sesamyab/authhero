@@ -1,4 +1,4 @@
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { InheritedDeleteButton } from "@/components/inheritance/InheritedDeleteButton";
 import { useRecordContext } from "ra-core";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,6 +18,8 @@ import {
   ProvisioningTab,
   hasProvisioningTab,
 } from "./provisioning/provisioning-tab";
+import { Edit } from "@/components/ResourcePage";
+import { BadgeField } from "@/components/BadgeField";
 
 function ConnectionTabs() {
   const record = useRecordContext();
@@ -30,10 +32,10 @@ function ConnectionTabs() {
         <TabsTrigger value="details">Details</TabsTrigger>
         {isDb && <TabsTrigger value="attributes">Attributes</TabsTrigger>}
         {isDb && (
-          <TabsTrigger value="auth-methods">Authentication Methods</TabsTrigger>
+          <TabsTrigger value="auth-methods">Authentication methods</TabsTrigger>
         )}
         {isDb && (
-          <TabsTrigger value="password-policy">Password Policy</TabsTrigger>
+          <TabsTrigger value="password-policy">Password policy</TabsTrigger>
         )}
         {hasProvisioning && (
           <TabsTrigger value="provisioning">Provisioning</TabsTrigger>
@@ -80,7 +82,7 @@ function ConnectionTabs() {
 export function ConnectionEdit() {
   return (
     <Edit
-      mutationMode="pessimistic"
+      meta={{ badges: <BadgeField source="strategy" /> }}
       transform={stripNulls as never}
       actions={
         <div className="flex justify-end items-center gap-2">
@@ -89,7 +91,7 @@ export function ConnectionEdit() {
         </div>
       }
     >
-      <SimpleForm className="max-w-none">
+      <SimpleForm>
         <ConnectionTabs />
       </SimpleForm>
     </Edit>

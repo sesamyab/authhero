@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { useNotify, useRecordContext, useRefresh } from "ra-core";
 import { useFormContext, useWatch } from "react-hook-form";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SelectInput } from "./select-input";
 import { useHasKnownChildren } from "@/hooks/useHasChildren";
 import { useTenantId } from "@/TenantContext";
 import { IMAGE_COMPANIONS, getInheritance, getPath } from "./inheritance";
 import { getApiUrl, getHttpClient } from "./previewClient";
+import { useConfirm } from "@/components/useConfirm";
+import { Notice } from "@/components/Notice";
 
 const isUnset = (v: unknown) => v === undefined || v === null || v === "";
 
@@ -187,6 +188,7 @@ export function InheritedRowNotice({
   const notify = useNotify();
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
   if (!inheritance) return null;
 
   const key = kind === "theme" ? "theme" : "universal_login_template";
@@ -197,23 +199,20 @@ export function InheritedRowNotice({
     // The control plane has no template either: say the built-in one is used.
     if (kind !== "template" || own) return null;
     return (
-      <Alert className={`mb-4 ${INHERITED_ALERT}`}>
-        <AlertDescription className="block text-sm text-sky-900 dark:text-sky-200">
-          Uses the built-in template, as {from} has none. Saving a template
-          stores one for this tenant.
-        </AlertDescription>
-      </Alert>
+      <Notice className="mb-4">
+        Uses the built-in template, as {from} has none. Saving a template stores
+        one for this tenant.
+      </Notice>
     );
   }
 
   const reset = async () => {
-    if (
-      !window.confirm(
-        `Delete this tenant's own ${label}? It will inherit ${from}'s again.`,
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Reset the ${label} to ${from}'s?`,
+      content: `This tenant's own ${label} is deleted and ${from}'s is used again.`,
+      confirmLabel: "Reset",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const path =
@@ -233,47 +232,47 @@ export function InheritedRowNotice({
   };
 
   return (
-    <Alert className={`mb-4 ${own ? OVERRIDE_ALERT : INHERITED_ALERT}`}>
-      <AlertDescription
-        className={`block text-sm ${own ? "text-amber-900 dark:text-amber-200" : "text-sky-900 dark:text-sky-200"}`}
-      >
-        {own ? (
-          <>
-            This tenant overrides {from}&apos;s {label}.{" "}
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0 align-baseline text-sm font-medium text-amber-900 underline dark:text-amber-200"
-              disabled={busy}
-              onClick={reset}
-            >
-              Reset to inherited
-            </Button>
-          </>
+    <Notice
+      className="mb-4"
+      tone={own ? "warning" : "info"}
+      action={
+        own ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={reset}
+          >
+            Reset to inherited
+          </Button>
         ) : locked ? (
-          <span className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              This {label} is inherited from {from}, so it is read-only here.
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="bg-white dark:bg-transparent"
-              onClick={onCustomize}
-            >
-              Customize for this tenant
-            </Button>
-          </span>
-        ) : (
-          <>
-            Editing a copy of {from}&apos;s {label}. Saving stores it for this
-            tenant, which then no longer follows {from}.
-          </>
-        )}
-      </AlertDescription>
-    </Alert>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onCustomize}
+          >
+            Customize for this tenant
+          </Button>
+        ) : undefined
+      }
+    >
+      {own ? (
+        <>
+          This tenant overrides {from}&apos;s {label}.{confirmDialog}
+        </>
+      ) : locked ? (
+        <>
+          This {label} is inherited from {from}, so it is read-only here.
+        </>
+      ) : (
+        <>
+          Editing a copy of {from}&apos;s {label}. Saving stores it for this
+          tenant, which then no longer follows {from}.
+        </>
+      )}
+    </Notice>
   );
 }
 

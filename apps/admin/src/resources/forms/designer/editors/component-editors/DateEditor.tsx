@@ -45,6 +45,7 @@ export function DateEditor({ value, onChange }: DateEditorProps) {
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">Label</Label>
         <Input
+          aria-label="Label"
           value={v.label ?? ""}
           onChange={(e) =>
             onChange({
@@ -76,6 +77,7 @@ export function DateEditor({ value, onChange }: DateEditorProps) {
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Min</Label>
           <Input
+            aria-label="Min"
             value={v.config?.min ?? ""}
             onChange={(e) => updateConfig({ min: e.target.value || undefined })}
           />
@@ -83,6 +85,7 @@ export function DateEditor({ value, onChange }: DateEditorProps) {
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Max</Label>
           <Input
+            aria-label="Max"
             value={v.config?.max ?? ""}
             onChange={(e) => updateConfig({ max: e.target.value || undefined })}
           />
@@ -100,6 +103,7 @@ export function DateEditor({ value, onChange }: DateEditorProps) {
       <div className="flex items-center justify-between rounded-md border p-2">
         <Label className="text-sm">Required</Label>
         <Switch
+          aria-label="Required"
           checked={!!v.required}
           onCheckedChange={(c) =>
             onChange({

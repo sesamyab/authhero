@@ -6,8 +6,6 @@ import { BadgeField, DataTable, TextInput } from "@/components/admin";
 import { ListView } from "@/components/admin/list";
 import { Loading } from "@/components/admin/loading";
 import { CreateButton } from "@/components/admin/create-button";
-import { ExportButton } from "@/components/admin/export-button";
-import { JsonActionsButton } from "@/components/JsonActionsButton";
 import { Button } from "@/components/ui/button";
 import { useHasChildren } from "@/hooks/useHasChildren";
 import { useManagementPermissions } from "@/hooks/useManagementPermissions";
@@ -15,6 +13,8 @@ import { getBasePath } from "@/utils/runtimeConfig";
 import { TenantsEmptyState } from "./empty-state";
 import { CreationLimitMeter } from "./creation-limit";
 import { useTenantCreationLimit } from "./deployment";
+import { IdField } from "@/components/IdField";
+import { ExportMenu } from "@/components/ExportMenu";
 
 /**
  * The tenant to show the setup page of: a user's first and only tenant while
@@ -133,8 +133,7 @@ function TenantListActions({
         </Button>
       )}
       {canCreate && <CreateButton />}
-      <ExportButton />
-      <JsonActionsButton size="default" />
+      <ExportMenu />
     </div>
   );
 }
@@ -153,8 +152,10 @@ function TenantsTable({ showInheritance }: { showInheritance: boolean }) {
         return false;
       }}
     >
+      <DataTable.Col source="id">
+        <IdField source="id" />
+      </DataTable.Col>
       <DataTable.Col source="friendly_name" label="Name" />
-      <DataTable.Col source="id" />
       <DataTable.Col source="deployment_type" label="Deployment" />
       <DataTable.Col label="Status">
         <ProvisioningStateField />

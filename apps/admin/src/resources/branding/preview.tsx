@@ -22,6 +22,8 @@ import {
   type PreviewColorScheme,
   type PreviewScreenId,
 } from "./previewClient";
+import { withErrorMessage } from "@/utils/errorMessage";
+import { ViewSwitch } from "@/components/ViewSwitch";
 
 let widgetDefined: Promise<void> | undefined;
 
@@ -315,8 +317,10 @@ export function BrandingPreview({
         theme,
         colorScheme,
       });
-    } catch {
-      notify("Failed to open preview", { type: "error" });
+    } catch (error) {
+      notify(withErrorMessage("Failed to open preview", error), {
+        type: "error",
+      });
     }
   };
 
@@ -334,30 +338,15 @@ export function BrandingPreview({
           Preview
           <ExternalLink className="size-3" />
         </Button>
-        <div
-          className="flex gap-1"
-          role="group"
-          aria-label="Preview colour scheme"
-        >
-          {(["light", "dark"] as PreviewColorScheme[]).map((scheme) => (
-            <Button
-              key={scheme}
-              type="button"
-              size="sm"
-              variant={colorScheme === scheme ? "default" : "outline"}
-              aria-pressed={colorScheme === scheme}
-              onClick={() => setColorScheme(scheme)}
-              className="h-7 gap-1 px-2 text-xs capitalize"
-            >
-              {scheme === "light" ? (
-                <Sun className="size-3" />
-              ) : (
-                <Moon className="size-3" />
-              )}
-              {scheme}
-            </Button>
-          ))}
-        </div>
+        <ViewSwitch<PreviewColorScheme>
+          aria-label="Preview color scheme"
+          value={colorScheme}
+          onChange={setColorScheme}
+          options={[
+            { value: "light", label: "Light", icon: <Sun aria-hidden /> },
+            { value: "dark", label: "Dark", icon: <Moon aria-hidden /> },
+          ]}
+        />
       </div>
       <Select
         value={previewScreen}

@@ -14,7 +14,6 @@ import {
   MoreHorizontal,
   Unlink,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import {
@@ -32,13 +31,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { LatestSyncCard } from "@/components/inheritance/LatestSyncCard";
 import { SyncChanges } from "@/components/inheritance/SyncChanges";
 import { SyncStatusCard } from "@/components/inheritance/SyncStatusCard";
@@ -48,29 +47,7 @@ import type {
   TenantOperationRecord,
   TenantOperationEventRecord,
 } from "@/auth0DataProvider";
-
-const STATUS_VARIANT: Record<
-  TenantOperationRecord["status"],
-  "default" | "outline" | "secondary" | "destructive"
-> = {
-  pending: "secondary",
-  running: "secondary",
-  succeeded: "outline",
-  failed: "destructive",
-  cancelled: "secondary",
-};
-
-const OUTCOME_VARIANT: Record<
-  TenantOperationEventRecord["outcome"],
-  "default" | "outline" | "secondary" | "destructive"
-> = {
-  started: "secondary",
-  succeeded: "outline",
-  failed: "destructive",
-  retried: "secondary",
-  skipped: "secondary",
-  reconciled: "secondary",
-};
+import { StatusBadge, statusTone } from "@/components/StatusBadge";
 
 const ACTIVE_STATUSES: TenantOperationRecord["status"][] = [
   "pending",
@@ -111,9 +88,9 @@ function EventsTimeline({ events }: { events: TenantOperationEventRecord[] }) {
             {formatTimestamp(event.created_at)}
           </span>
           <span className="font-mono">{event.step}</span>
-          <Badge variant={OUTCOME_VARIANT[event.outcome] ?? "secondary"}>
+          <StatusBadge tone={statusTone(event.outcome)}>
             {event.outcome}
-          </Badge>
+          </StatusBadge>
           {event.attempt > 1 ? (
             <span className="text-muted-foreground">
               attempt {event.attempt}
@@ -517,7 +494,7 @@ export function TenantOperations() {
               when the tenant is provisioned, seeded, or upgraded.
             </p>
           ) : (
-            <Table>
+            <FramedTable>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-8" />
@@ -557,9 +534,9 @@ export function TenantOperations() {
                       </TableCell>
                       <TableCell>
                         <span title={operation.error ?? undefined}>
-                          <Badge variant={STATUS_VARIANT[operation.status]}>
+                          <StatusBadge tone={statusTone(operation.status)}>
                             {operation.status}
-                          </Badge>
+                          </StatusBadge>
                         </span>
                       </TableCell>
                       <TableCell className="font-mono">
@@ -602,7 +579,7 @@ export function TenantOperations() {
                   </Fragment>
                 ))}
               </TableBody>
-            </Table>
+            </FramedTable>
           )}
         </CardContent>
       </Card>

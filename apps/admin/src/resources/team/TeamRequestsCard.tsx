@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { DateTime } from "@/components/DateTime";
 
 /** Finished requests stay on the page this long, so a result is seen. */
 const SUCCEEDED_VISIBLE_MS = 60 * 60 * 1000;
@@ -137,7 +138,7 @@ export function TeamRequestsCard({
               <div className="text-sm">
                 {describeTeamRequest(request)}
                 <span className="ml-2 text-xs text-muted-foreground">
-                  {new Date(request.created_at).toLocaleString()}
+                  <DateTime value={request.created_at} />
                 </span>
               </div>
               <StatusBadge request={request} />

@@ -80,7 +80,7 @@ export function NotificationMessageTypesInput() {
       source="metadata.message_types"
       label="Message types delivered by this action"
       choices={getMessageTypeChoices(triggerId)}
-      helperText={`Leave empty to deliver every message with this action (Auth0's behaviour). Message types you don't select keep going through ${normalProvider}.`}
+      helperText={`Leave empty to deliver every message with this action (Auth0's behavior). Message types you don't select keep going through ${normalProvider}.`}
     />
   );
 }

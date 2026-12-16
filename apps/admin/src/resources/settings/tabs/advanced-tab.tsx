@@ -2,17 +2,19 @@ import { useState } from "react";
 import { Trash } from "lucide-react";
 import { useDelete, useNotify, useRecordContext } from "ra-core";
 import {
-  ArrayInput,
+  TextArrayInput,
   BooleanInput,
   SelectInput,
-  SimpleFormIterator,
   TextInput,
 } from "@/components/admin";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/admin/confirm";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { SyncStatusCard } from "@/components/inheritance/SyncStatusCard";
 import { useTenantId } from "@/TenantContext";
 import { getBasePath } from "@/utils/runtimeConfig";
+import { DESTRUCTIVE_OUTLINE } from "@/components/ConfirmDeleteButton";
+import { cn } from "@/lib/utils";
 
 interface TenantSettingsRecord {
   id?: string;
@@ -39,7 +41,7 @@ function ConfigSyncInput() {
       label="Config sync"
       choices={CONFIG_SYNC_CHOICES}
       defaultValue="inherit-on-read"
-      helperText="Inherit on read: connections, hooks, email provider and system API scopes are merged in from the control plane at request time. Synced: only this tenant's own database is read; sync the control plane's config into it first. Only the control plane can change this."
+      helperText="Inherit on read: connections, hooks, email provider and system API scopes are merged in from the control plane at request time. Synced: only this tenant's own database is read; sync the control plane's config into it first."
     />
   );
 }
@@ -56,7 +58,7 @@ function ParentTenantInput() {
     <TextInput
       source="parent_tenant_id"
       label="Parent tenant"
-      helperText="The tenant this one inherits config from. Leave empty to inherit from the control plane. Only the control plane can change this."
+      helperText="The tenant this one inherits config from. Leave empty to inherit from the control plane."
     />
   );
 }
@@ -98,9 +100,9 @@ function DeleteTenantSection() {
         provisioned worker or database. This cannot be undone.
       </p>
       <Button
-        variant="destructive"
+        variant="outline"
         type="button"
-        className="mt-3"
+        className={cn("mt-3", DESTRUCTIVE_OUTLINE)}
         disabled={isPending}
         onClick={() => setOpen(true)}
       >
@@ -122,28 +124,75 @@ function DeleteTenantSection() {
   );
 }
 
-export function AdvancedTab() {
+/** Where this tenant's config comes from. The control plane has no parent. */
+function InheritanceSection() {
+  const record = useRecordContext<TenantSettingsRecord>();
+  if (record?.is_control_plane) return null;
   return (
-    <div className="flex flex-col gap-3">
-      <BooleanInput
-        source="oidc_logout.rp_logout_end_session_endpoint_discovery"
-        label="RP-Initiated Logout End Session Endpoint Discovery"
-        helperText="Advertise end_session_endpoint in /.well-known/openid-configuration. Required for RP-Initiated Logout (OpenID Connect Session Management). Off by default."
-        defaultValue={false}
-      />
-      <TextInput source="sandbox_version" label="Sandbox Version" />
-      <ArrayInput
-        source="sandbox_versions_available"
-        label="Available Sandbox Versions"
-      >
-        <SimpleFormIterator inline>
-          <TextInput source="" label="" />
-        </SimpleFormIterator>
-      </ArrayInput>
+    <FormSection
+      title="Inheritance"
+      description="How this tenant takes config from its parent. Only the control plane can change these."
+    >
       <ConfigSyncInput />
       <ParentTenantInput />
       <SyncStatusCard />
+    </FormSection>
+  );
+}
+
+export function AdvancedTab() {
+  return (
+    <FormSections>
+      <FormSection title="Logout">
+        <BooleanInput
+          source="oidc_logout.rp_logout_end_session_endpoint_discovery"
+          label="RP-Initiated logout end session endpoint discovery"
+          helperText="Advertise end_session_endpoint in /.well-known/openid-configuration, as RP-initiated logout needs."
+          defaultValue={false}
+        />
+      </FormSection>
+
+      <FormSection
+        title="Device flow"
+        description="The user code shown on devices that sign in with the device flow. Stored for Auth0 compatibility; AuthHero always uses 8 letters for now."
+      >
+        <FieldPair>
+          <SelectInput
+            source="device_flow.charset"
+            emptyText="Letters (default)"
+            label="Code characters"
+            choices={[
+              { id: "base20", name: "Letters (BCDFGHJKLMNPQRSTVWXZ)" },
+              { id: "digits", name: "Digits" },
+            ]}
+          />
+          <TextInput
+            source="device_flow.mask"
+            placeholder="****-****"
+            label="Code mask"
+            validate={(value: unknown) =>
+              typeof value === "string" && value.length > 20
+                ? "At most 20 characters"
+                : undefined
+            }
+            helperText="How the code is grouped, at most 20 characters."
+          />
+        </FieldPair>
+      </FormSection>
+
+      <FormSection title="Sandbox">
+        <FieldPair>
+          <TextInput source="sandbox_version" label="Sandbox version" />
+          <TextArrayInput
+            source="sandbox_versions_available"
+            label="Available sandbox versions"
+            placeholder="Type a version and press Enter"
+          />
+        </FieldPair>
+      </FormSection>
+
+      <InheritanceSection />
       <DeleteTenantSection />
-    </div>
+    </FormSections>
   );
 }

@@ -1,5 +1,5 @@
 import type { RaRecord } from "ra-core";
-import { Edit, SimpleForm } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { RawJsonTab } from "@/common/RawJsonTab";
@@ -10,11 +10,11 @@ import {
 } from "./formMapping";
 import { ProfileFields } from "./profile-fields";
 import { HowToCall } from "./how-to-call";
+import { Edit } from "@/components/ResourcePage";
 
 export function TokenExchangeProfileEdit() {
   return (
     <Edit
-      mutationMode="pessimistic"
       queryOptions={{
         select: (data: RaRecord) => ({
           ...toProfileFormValues(data),
@@ -23,10 +23,10 @@ export function TokenExchangeProfileEdit() {
       }}
       transform={(data: ProfileFormValues) => fromProfileUpdateValues(data)}
     >
-      <SimpleForm className="max-w-none">
+      <SimpleForm>
         <UrlTabs defaultValue="details" className="w-full">
           <TabsList>
-            <TabsTrigger value="details">Settings</TabsTrigger>
+            <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="raw">Raw JSON</TabsTrigger>
           </TabsList>
           <TabsContent value="details" className="mt-4">

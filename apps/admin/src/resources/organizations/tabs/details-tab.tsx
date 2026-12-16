@@ -1,52 +1,47 @@
 import { TextInput } from "@/components/admin";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { MetadataInput } from "@/components/MetadataInput";
 
 export function DetailsTab() {
   return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Organization</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TextInput source="id" readOnly />
-            <TextInput source="name" required />
-            <TextInput source="display_name" />
-          </div>
-          <TextInput source="description" multiline />
-        </CardContent>
-      </Card>
+    <FormSections>
+      <FormSection title="Organization">
+        <FieldPair>
+          <TextInput source="name" required />
+          <TextInput source="display_name" />
+        </FieldPair>
+        <TextInput source="description" multiline />
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Branding</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TextInput source="branding.logo_url" label="Logo URL" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TextInput source="branding.colors.primary" label="Primary color" />
-            <TextInput
-              source="branding.colors.page_background"
-              label="Page background color"
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Metadata</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <MetadataInput
-            source="metadata"
-            label="Organization metadata"
-            helperText="Custom data stored on the organization."
+      <FormSection
+        title="Branding"
+        description="Used on the login pages when users sign in to this organization."
+      >
+        <TextInput
+          source="branding.logo_url"
+          label="Logo URL"
+          placeholder="https://example.com/logo.png"
+        />
+        <FieldPair>
+          <TextInput
+            source="branding.colors.primary"
+            label="Primary color"
+            placeholder="#0059d6"
           />
-        </CardContent>
-      </Card>
-    </div>
+          <TextInput
+            source="branding.colors.page_background"
+            label="Page background color"
+            placeholder="#000000"
+          />
+        </FieldPair>
+      </FormSection>
+
+      <FormSection
+        title="Metadata"
+        description="Custom data stored on the organization."
+      >
+        <MetadataInput source="metadata" label="Organization metadata" />
+      </FormSection>
+    </FormSections>
   );
 }

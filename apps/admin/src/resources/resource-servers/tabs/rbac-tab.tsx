@@ -9,6 +9,7 @@ import {
 } from "@/components/admin/form";
 import { InputHelperText } from "@/components/admin/input-helper-text";
 import { Input } from "@/components/ui/input";
+import { FormSection, FormSections } from "@/components/FormSection";
 
 // `options.include_groups_claim` has three states: unset follows the tenant
 // flag. A select maps them to values a form can hold.
@@ -51,6 +52,7 @@ function PermissionCapInput({ disabled }: { disabled: boolean }) {
       <FormLabel>Maximum permissions in a token</FormLabel>
       <FormControl>
         <Input
+          aria-label="No limit"
           type="number"
           min={0}
           step={1}
@@ -79,35 +81,42 @@ export function RbacTab() {
   const tokenDialect = useWatch({ name: "options.token_dialect" });
 
   return (
-    <div className="flex flex-col gap-4">
-      <BooleanInput
-        source="options.enforce_policies"
-        label="Enable RBAC"
-        helperText="Enable Role-Based Access Control for this resource server"
-        disabled={isSystem}
-      />
-      <BooleanInput
-        source="options.token_dialect"
-        label="Add permissions in token"
-        helperText="Include permissions directly in the access token"
-        disabled={isSystem || !enforcePolicies}
-        format={(value) => value === "access_token_authz"}
-        parse={(checked) => (checked ? "access_token_authz" : "access_token")}
-      />
-      {!isSystem && (
-        <PermissionCapInput
-          disabled={!enforcePolicies || tokenDialect !== "access_token_authz"}
+    <FormSections>
+      <FormSection
+        title="Role-based access control"
+        description="Whether this API checks the permissions users get from their roles, and how they reach the access token."
+      >
+        <BooleanInput
+          source="options.enforce_policies"
+          label="Enable RBAC"
+          helperText="Enable Role-Based Access Control for this resource server"
+          disabled={isSystem}
         />
-      )}
-      <SelectInput
-        source="options.include_groups_claim"
-        label="Groups claim"
-        choices={GROUPS_CLAIM_CHOICES}
-        format={formatGroupsClaim}
-        parse={parseGroupsClaim}
-        disabled={isSystem}
-        helperText="AuthHero extension. Adds a groups claim to user access tokens for this API with the names of the user's groups and every group they are nested in. Tenant default follows Settings → Feature flags."
-      />
-    </div>
+        <BooleanInput
+          source="options.token_dialect"
+          label="Add permissions in token"
+          helperText="Include permissions directly in the access token"
+          disabled={isSystem || !enforcePolicies}
+          format={(value) => value === "access_token_authz"}
+          parse={(checked) => (checked ? "access_token_authz" : "access_token")}
+        />
+        {!isSystem && (
+          <PermissionCapInput
+            disabled={!enforcePolicies || tokenDialect !== "access_token_authz"}
+          />
+        )}
+      </FormSection>
+      <FormSection title="Groups">
+        <SelectInput
+          source="options.include_groups_claim"
+          label="Groups claim"
+          choices={GROUPS_CLAIM_CHOICES}
+          format={formatGroupsClaim}
+          parse={parseGroupsClaim}
+          disabled={isSystem}
+          helperText="AuthHero extension. Adds a groups claim to user access tokens for this API with the names of the user's groups and every group they are nested in. Tenant default follows Settings → Feature flags."
+        />
+      </FormSection>
+    </FormSections>
   );
 }

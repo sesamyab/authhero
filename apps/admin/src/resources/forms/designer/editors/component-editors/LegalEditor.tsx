@@ -24,6 +24,7 @@ export function LegalEditor({ value, onChange }: LegalEditorProps) {
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">Legal text</Label>
         <Textarea
+          aria-label="Legal text"
           rows={6}
           value={text}
           onChange={(e) => emit(e.target.value, html)}
@@ -31,7 +32,11 @@ export function LegalEditor({ value, onChange }: LegalEditorProps) {
       </div>
       <div className="flex items-center justify-between rounded-md border p-2">
         <Label className="text-sm">Render as HTML</Label>
-        <Switch checked={html} onCheckedChange={(c) => emit(text, c)} />
+        <Switch
+          aria-label="Render as HTML"
+          checked={html}
+          onCheckedChange={(c) => emit(text, c)}
+        />
       </div>
     </div>
   );

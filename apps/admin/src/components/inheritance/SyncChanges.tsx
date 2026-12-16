@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FramedTable } from "@/components/FramedTable";
 import { CHANGE_TONE_CLASS, type ChangeTone } from "./changeTone";
 
 /**
@@ -219,7 +219,7 @@ export function SyncChanges({
       </div>
 
       {visible.length > 0 && (
-        <Table>
+        <FramedTable>
           <TableHeader>
             <TableRow>
               <TableHead>Entity</TableHead>
@@ -240,7 +240,7 @@ export function SyncChanges({
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       )}
 
       <div className="flex flex-wrap gap-2">

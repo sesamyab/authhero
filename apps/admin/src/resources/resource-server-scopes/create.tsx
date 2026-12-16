@@ -1,10 +1,12 @@
 import { useParams, Link } from "react-router-dom";
 import { useGetOne, useNotify, useRedirect } from "ra-core";
-import { Create, SimpleForm, TextInput } from "@/components/admin";
+import { Create, TextInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
 import { Button } from "@/components/ui/button";
 import { isLockedInheritedRow } from "@/lib/syncedRows";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { ArrowLeft } from "lucide-react";
+import { Notice } from "@/components/Notice";
 
 export function ScopeCreate() {
   const { id: rsId } = useParams<{ id: string }>();
@@ -35,12 +37,10 @@ export function ScopeCreate() {
       </div>
 
       {isSystem && (
-        <Alert className="mb-4">
-          <AlertDescription>
-            Scopes cannot be created on this Resource Server: it is a system
-            entity or inherited from a parent tenant that allows no changes.
-          </AlertDescription>
-        </Alert>
+        <Notice className="mb-4">
+          Scopes cannot be created on this Resource Server: it is a system
+          entity or inherited from a parent tenant that allows no changes.
+        </Notice>
       )}
 
       {!isSystem && (
@@ -56,17 +56,21 @@ export function ScopeCreate() {
           redirect={false}
         >
           <SimpleForm>
-            <TextInput
-              source="value"
-              label="Scope"
-              required
-              helperText="e.g., read:users, write:posts"
-            />
-            <TextInput
-              source="description"
-              multiline
-              helperText="What this scope allows"
-            />
+            <FormSections>
+              <FormSection title="Scope">
+                <TextInput
+                  source="value"
+                  label="Scope"
+                  required
+                  helperText="e.g., read:users, write:posts"
+                />
+                <TextInput
+                  source="description"
+                  multiline
+                  helperText="What this scope allows"
+                />
+              </FormSection>
+            </FormSections>
           </SimpleForm>
         </Create>
       )}

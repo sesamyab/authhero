@@ -9,7 +9,6 @@ import {
   Undo2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,7 +30,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   WidgetPreview,
   screenConfigs,
@@ -56,6 +54,11 @@ import {
   type PartialInsertionPoint,
   type PromptPartials,
 } from "./partialsBuilder";
+import { useConfirm } from "@/components/useConfirm";
+import { StatusBadge } from "@/components/StatusBadge";
+import { ViewSwitch } from "@/components/ViewSwitch";
+import { Notice } from "@/components/Notice";
+import { ErrorState } from "@/components/states/ErrorState";
 
 type Mode = "fields" | "html";
 
@@ -137,7 +140,7 @@ function FieldRow({
     <div
       ref={rowRef}
       className={cn(
-        "relative space-y-3 rounded-md border p-3",
+        "relative space-y-3 rounded-md border bg-muted/40 p-3",
         dnd.dragging && "opacity-40",
         issues.length > 0 && "border-destructive",
       )}
@@ -184,6 +187,7 @@ function FieldRow({
         <div className="space-y-1">
           <Label>Label</Label>
           <Input
+            aria-label="Label"
             value={field.label}
             onChange={(e) => {
               const label = e.target.value;
@@ -290,6 +294,7 @@ function FieldRow({
           <div className="space-y-1 sm:col-span-2">
             <Label>user_metadata key</Label>
             <Input
+              aria-label="user_metadata key"
               value={metadataKey}
               placeholder="company"
               onChange={(e) =>
@@ -308,6 +313,7 @@ function FieldRow({
           <div className="space-y-1 sm:col-span-2">
             <Label>Options (one per line)</Label>
             <Textarea
+              aria-label="Options (one per line)"
               rows={3}
               value={(field.options ?? []).join("\n")}
               onChange={(e) =>
@@ -320,6 +326,7 @@ function FieldRow({
             <div className="space-y-1">
               <Label>Placeholder</Label>
               <Input
+                aria-label="Placeholder"
                 value={field.placeholder ?? ""}
                 onChange={(e) =>
                   onChange({ ...field, placeholder: e.target.value })
@@ -329,6 +336,7 @@ function FieldRow({
             <div className="space-y-1">
               <Label>Max length</Label>
               <Input
+                aria-label="Max length"
                 type="number"
                 min={1}
                 value={field.maxLength ?? ""}
@@ -511,7 +519,14 @@ function InsertionPointPanel({
     setParseError(false);
   };
 
-  const summary = summarize(html);
+  // In fields mode count the fields: a new, still empty field does not
+  // round-trip through the HTML yet and would read as "Custom HTML".
+  const summary =
+    mode === "fields"
+      ? fields.length > 0
+        ? `${fields.length} field${fields.length === 1 ? "" : "s"}`
+        : null
+      : summarize(html);
   const issueCount = issues.reduce((n, i) => n + i.length, 0);
   const canDrop = dnd.active && mode === "fields";
 
@@ -519,7 +534,7 @@ function InsertionPointPanel({
   return (
     <div
       className={cn(
-        "rounded-lg border transition-shadow",
+        "rounded-lg border bg-card shadow-xs transition-shadow",
         dnd.dropIndex !== null && "ring-2 ring-primary/50",
       )}
       onDragOver={(e) => {
@@ -563,35 +578,31 @@ function InsertionPointPanel({
           </span>
         </button>
         {issueCount > 0 && (
-          <Badge variant="destructive">
+          <StatusBadge tone="danger">
             {issueCount} issue{issueCount === 1 ? "" : "s"}
-          </Badge>
+          </StatusBadge>
         )}
-        {error && <Badge variant="destructive">Error</Badge>}
+        {error && <StatusBadge tone="danger">Error</StatusBadge>}
         {summary && <Badge variant="secondary">{summary}</Badge>}
       </div>
 
       <div hidden={!open} className="space-y-3 border-t p-4">
         <div className="flex items-center justify-end">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
+          <ViewSwitch<Mode>
             value={mode}
-            onValueChange={(v) => v && switchMode(v as Mode)}
-          >
-            <ToggleGroupItem value="fields">Fields</ToggleGroupItem>
-            <ToggleGroupItem value="html">HTML</ToggleGroupItem>
-          </ToggleGroup>
+            onChange={switchMode}
+            options={[
+              { value: "fields", label: "Fields" },
+              { value: "html", label: "HTML" },
+            ]}
+          />
         </div>
 
         {parseError && (
-          <Alert>
-            <AlertDescription>
-              This HTML can&apos;t be represented as fields without changing it,
-              so it stays in HTML mode.
-            </AlertDescription>
-          </Alert>
+          <Notice>
+            This HTML can&apos;t be represented as fields without changing it,
+            so it stays in HTML mode.
+          </Notice>
         )}
 
         {mode === "fields" ? (
@@ -661,11 +672,7 @@ function InsertionPointPanel({
           />
         )}
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+        {error && <Notice tone="danger">{error}</Notice>}
       </div>
     </div>
   );
@@ -700,6 +707,7 @@ type PreviewData = { branding: WidgetBranding; theme?: WidgetTheme };
 export function PartialsTab() {
   const dataProvider = useDataProvider();
   const notify = useNotify();
+  const { confirm, confirmDialog } = useConfirm();
   const [prompt, setPrompt] = useState<string>("signup");
   const [stored, setStored] = useState<PromptPartials>({});
   const [panels, setPanels] = useState<Panels>(emptyPanels);
@@ -833,13 +841,14 @@ export function PartialsTab() {
     };
   }, [dataProvider]);
 
-  const changePrompt = (next: string) => {
-    if (
-      next !== prompt &&
-      dirty &&
-      !window.confirm("You have unsaved changes. Discard them and switch?")
-    ) {
-      return;
+  const changePrompt = async (next: string) => {
+    if (next !== prompt && dirty) {
+      const ok = await confirm({
+        title: "Discard unsaved changes?",
+        content: "Your edits to this screen's partials are lost if you switch.",
+        confirmLabel: "Discard",
+      });
+      if (!ok) return;
     }
     setPrompt(next);
   };
@@ -1019,7 +1028,7 @@ export function PartialsTab() {
       </p>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-4">
-          <div className="z-10 -mx-1 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:sticky sm:top-0 border-b bg-background px-1 py-3">
+          <div className="z-10 -mx-1 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:sticky sm:top-0 border-b bg-canvas px-1 py-3">
             <div className="w-44 space-y-1">
               <Label>Prompt</Label>
               <Select value={prompt} onValueChange={changePrompt}>
@@ -1063,38 +1072,24 @@ export function PartialsTab() {
           </div>
 
           {attempted && totalIssues > 0 && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                Fix {totalIssues} issue{totalIssues === 1 ? "" : "s"} marked
-                below before saving.
-              </AlertDescription>
-            </Alert>
+            <Notice tone="danger">
+              Fix {totalIssues} issue{totalIssues === 1 ? "" : "s"} marked below
+              before saving.
+            </Notice>
           )}
 
-          {generalError && (
-            <Alert variant="destructive">
-              <AlertDescription>{generalError}</AlertDescription>
-            </Alert>
-          )}
+          {generalError && <Notice tone="danger">{generalError}</Notice>}
 
           {!loading && loadError && (
-            <Alert variant="destructive">
-              <AlertDescription className="flex items-center justify-between gap-3">
-                <span>Failed to load partials: {loadError}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={load}
-                >
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Could not load the partials"
+              error={loadError}
+              onRetry={load}
+            />
           )}
 
           {!loading && !loadError && isEmpty && (
-            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-5">
+            <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-5 shadow-sm">
               <div>
                 <p className="text-sm font-medium">No fields yet</p>
                 <p className="text-sm text-muted-foreground">
@@ -1164,6 +1159,7 @@ export function PartialsTab() {
           )}
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

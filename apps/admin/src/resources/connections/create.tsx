@@ -1,9 +1,11 @@
-import { Create, SimpleForm, TextInput, SelectInput } from "@/components/admin";
+import { Create, TextInput, SelectInput } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { useWatch } from "react-hook-form";
 import { Strategy, DATABASE_CONNECTION_STRATEGY } from "@/utils/Strategy";
 import { GoogleWorkspaceCreateFields } from "./google-workspace";
 
-const strategyChoices = [
+export const strategyChoices = [
   { id: Strategy.EMAIL, name: "Email" },
   { id: Strategy.GOOGLE_OAUTH2, name: "Google" },
   { id: Strategy.GOOGLE_APPS, name: "Google Workspace" },
@@ -32,9 +34,15 @@ export function ConnectionCreate() {
   return (
     <Create>
       <SimpleForm>
-        <TextInput source="name" required />
-        <SelectInput source="strategy" choices={strategyChoices} />
-        <StrategyFields />
+        <FormSections>
+          <FormSection title="Connection">
+            <FieldPair>
+              <TextInput source="name" required />
+              <SelectInput source="strategy" choices={strategyChoices} />
+            </FieldPair>
+            <StrategyFields />
+          </FormSection>
+        </FormSections>
       </SimpleForm>
     </Create>
   );

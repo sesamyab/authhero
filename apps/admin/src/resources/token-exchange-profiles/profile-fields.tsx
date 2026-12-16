@@ -17,8 +17,7 @@ import {
   TextArrayInput,
   TextInput,
 } from "@/components/admin";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Strategy, isDatabaseConnectionStrategy } from "@/utils/Strategy";
@@ -30,6 +29,7 @@ import {
   validateSubjectTokenType,
   type ProfileFormValues,
 } from "./formMapping";
+import { Notice } from "@/components/Notice";
 
 export const CUSTOM_TOKEN_EXCHANGE_TRIGGER = "custom-token-exchange";
 
@@ -146,15 +146,12 @@ function ConnectionSelect() {
         helperText={`The token's sub becomes the user's id in this connection: the user_id is ${exchangedUserIdFormat(selected)}.`}
       />
       {(isPasswordless || isLoginDatabase) && (
-        <Alert>
-          <AlertTitle>This connection is used for login</AlertTitle>
-          <AlertDescription>
-            {isPasswordless
-              ? `Exchanged users would share a namespace (user ids, emails and phone numbers) with the users who log in with this ${strategy} connection and can collide with them.`
-              : "Exchanged users would share user ids and emails with the password users of this connection, and a token whose sub equals a password user's id resolves to that user."}{" "}
-            Use a dedicated database connection for exchanged users instead.
-          </AlertDescription>
-        </Alert>
+        <Notice title="This connection is used for login">
+          {isPasswordless
+            ? `Exchanged users would share a namespace (user ids, emails and phone numbers) with the users who log in with this ${strategy} connection and can collide with them.`
+            : "Exchanged users would share user ids and emails with the password users of this connection, and a token whose sub equals a password user's id resolves to that user."}{" "}
+          Use a dedicated database connection for exchanged users instead.
+        </Notice>
       )}
     </>
   );
@@ -203,63 +200,58 @@ function JwtVerificationFields() {
   const keysSource = useWatch({ name: "keys_source" }) as string | undefined;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>JWT verification</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <FormSection title="JWT verification">
+      <TextInput
+        source="jwt_verification.issuer"
+        label="Issuer"
+        validate={required()}
+        helperText="Must match the token's iss claim exactly."
+      />
+      <RadioButtonGroupInput
+        source="keys_source"
+        label="Signing keys"
+        choices={KEYS_SOURCE_CHOICES}
+        defaultValue="jwks_uri"
+      />
+      {keysSource === "jwks" ? (
         <TextInput
-          source="jwt_verification.issuer"
-          label="Issuer"
-          validate={required()}
-          helperText="Must match the token's iss claim exactly."
+          source="jwks_json"
+          label="JWKS"
+          multiline
+          validate={[required(), validateJwksJson]}
+          helperText='The public keys as a JWKS document: { "keys": [ … ] }'
         />
-        <RadioButtonGroupInput
-          source="keys_source"
-          label="Signing keys"
-          choices={KEYS_SOURCE_CHOICES}
-          defaultValue="jwks_uri"
+      ) : (
+        <TextInput
+          source="jwt_verification.jwks_uri"
+          label="JWKS URL"
+          validate={[required(), httpsUrl]}
+          helperText="e.g. https://api.example.com/.well-known/jwks.json"
         />
-        {keysSource === "jwks" ? (
-          <TextInput
-            source="jwks_json"
-            label="JWKS"
-            multiline
-            validate={[required(), validateJwksJson]}
-            helperText='The public keys as a JWKS document: { "keys": [ … ] }'
-          />
-        ) : (
-          <TextInput
-            source="jwt_verification.jwks_uri"
-            label="JWKS URL"
-            validate={[required(), httpsUrl]}
-            helperText="e.g. https://api.example.com/.well-known/jwks.json"
-          />
-        )}
-        <TextArrayInput
-          source="jwt_verification.audience"
-          label="Audience"
-          helperText="Accepted aud values. Defaults to this tenant's issuer and token endpoint."
-        />
-        <AlgorithmsInput />
-        <NumberInput
-          source="jwt_verification.max_lifetime_seconds"
-          label="Max lifetime (seconds)"
-          defaultValue={DEFAULT_MAX_LIFETIME_SECONDS}
-          min={1}
-          max={3600}
-          validate={lifetimeRange}
-          helperText="Tokens valid for longer than this (exp - iat) are rejected. 1–3600."
-        />
-        <BooleanInput
-          source="jwt_verification.require_jti"
-          label="Require jti"
-          defaultValue={true}
-          helperText="Require a jti claim and accept each value only once."
-        />
-        <UserMappingFields />
-      </CardContent>
-    </Card>
+      )}
+      <TextArrayInput
+        source="jwt_verification.audience"
+        label="Audience"
+        helperText="Accepted aud values. Defaults to this tenant's issuer and token endpoint."
+      />
+      <AlgorithmsInput />
+      <NumberInput
+        source="jwt_verification.max_lifetime_seconds"
+        label="Max lifetime (seconds)"
+        defaultValue={DEFAULT_MAX_LIFETIME_SECONDS}
+        min={1}
+        max={3600}
+        validate={lifetimeRange}
+        helperText="Tokens valid for longer than this (exp - iat) are rejected. 1–3600."
+      />
+      <BooleanInput
+        source="jwt_verification.require_jti"
+        label="Require jti"
+        defaultValue={true}
+        helperText="Require a jti claim and accept each value only once."
+      />
+      <UserMappingFields />
+    </FormSection>
   );
 }
 
@@ -344,45 +336,40 @@ export function ProfileFields({ isEdit = false }: { isEdit?: boolean }) {
   const mode = isEdit ? (record?.action_id ? "action" : "jwt") : watchedMode;
 
   return (
-    <div className="flex flex-col gap-6 w-full">
-      <Card>
-        <CardHeader>
-          <CardTitle>Settings</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <TextInput source="name" validate={required()} />
-          <TextInput
-            source="subject_token_type"
-            label="Subject token type"
-            validate={[required(), validateSubjectTokenType]}
-            helperText="A URI starting with https:// or urn:, e.g. urn:acme:session-token. urn:ietf:params:oauth:, urn:auth0 and urn:okta are reserved."
+    <FormSections>
+      <FormSection title="Settings">
+        <TextInput source="name" validate={required()} />
+        <TextInput
+          source="subject_token_type"
+          label="Subject token type"
+          validate={[required(), validateSubjectTokenType]}
+          helperText="A URI starting with https:// or urn:, e.g. urn:acme:session-token. urn:ietf:params:oauth:, urn:auth0 and urn:okta are reserved."
+        />
+        {isEdit ? (
+          <div className="flex flex-col gap-1">
+            <Label>Mode</Label>
+            <p className="text-sm">
+              {mode === "action" ? "Action" : "Verify JWT (no code)"}
+            </p>
+          </div>
+        ) : (
+          <RadioButtonGroupInput
+            source="mode"
+            label="Mode"
+            choices={MODE_CHOICES}
+            defaultValue="jwt"
+            helperText="How the subject token is validated and mapped to a user. Cannot be changed after creation."
           />
-          {isEdit ? (
-            <div className="flex flex-col gap-1">
-              <Label>Mode</Label>
-              <p className="text-sm">
-                {mode === "action" ? "Action" : "Verify JWT (no code)"}
-              </p>
-            </div>
+        )}
+        {mode === "action" &&
+          (isEdit && record?.action_id ? (
+            <ActionReadOnly actionId={record.action_id} />
           ) : (
-            <RadioButtonGroupInput
-              source="mode"
-              label="Mode"
-              choices={MODE_CHOICES}
-              defaultValue="jwt"
-              helperText="How the subject token is validated and mapped to a user. Cannot be changed after creation."
-            />
-          )}
-          {mode === "action" &&
-            (isEdit && record?.action_id ? (
-              <ActionReadOnly actionId={record.action_id} />
-            ) : (
-              <ActionSelect />
-            ))}
-        </CardContent>
-      </Card>
+            <ActionSelect />
+          ))}
+      </FormSection>
 
       {mode !== "action" && <JwtVerificationFields />}
-    </div>
+    </FormSections>
   );
 }

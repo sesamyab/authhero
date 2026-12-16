@@ -23,6 +23,7 @@ import {
   getConfigValue,
 } from "@/utils/runtimeConfig";
 import { BrandMark } from "@/components/BrandMark";
+import { TOASTER_PROPS } from "@/components/toasterStyle";
 
 /**
  * AuthHero admin layout.
@@ -158,7 +159,7 @@ export const Layout = (props: CoreLayoutProps) => {
           </main>
         </div>
       </div>
-      <Notification />
+      <Notification {...TOASTER_PROPS} />
     </SidebarProvider>
   );
 };

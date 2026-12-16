@@ -69,9 +69,16 @@ export const Auth0AuthProvider = (
   async getIdentity() {
     if (await client.isAuthenticated()) {
       const user = await client.getUser();
+      // An account without a name still needs something to show in the
+      // user menu: its nickname or username, else its email.
       return {
         id: user?.email ?? "",
-        fullName: user?.name,
+        fullName:
+          user?.name ||
+          user?.nickname ||
+          user?.preferred_username ||
+          user?.email,
+        email: user?.email,
         avatar: user?.picture,
       };
     }

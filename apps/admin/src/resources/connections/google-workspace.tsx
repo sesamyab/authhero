@@ -1,8 +1,7 @@
 import { useNotify, useRecordContext } from "ra-core";
 import { useWatch } from "react-hook-form";
-import { AlertTriangle, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import { BooleanInput, TextInput } from "@/components/admin";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Notice } from "@/components/Notice";
 
 export interface GoogleWorkspaceConnectionRecord {
   id: string;
@@ -26,13 +26,13 @@ export function GoogleWorkspaceCreateFields() {
     <>
       <TextInput
         source="options.domain"
-        label="Google Workspace Domain"
+        label="Google Workspace domain"
         required
         helperText="Only accounts of this domain can sign in (e.g. acme.com)"
       />
       <BooleanInput
         source="options.map_user_id_to_id"
-        label="Use Google's User Id"
+        label="Use Google's user ID"
         defaultValue={true}
         helperText="Recommended. User ids are built from Google's stable id instead of the email address, which can change. Turn it off only to keep the ids of users who are migrated from Auth0 with its default setting. Can't be changed later."
       />
@@ -45,7 +45,7 @@ function SetupLink({ url }: { url: string }) {
   return (
     <Card className="mt-2">
       <CardHeader>
-        <CardTitle>Administrator Setup</CardTitle>
+        <CardTitle>Administrator setup</CardTitle>
         <CardDescription>
           Send this link to an administrator of the customer&apos;s Google
           Workspace. They sign in and allow read access to the directory. Save
@@ -86,14 +86,13 @@ export function RootAttributesWarning() {
     return null;
   }
   return (
-    <Alert>
-      <AlertTriangle className="h-4 w-4" />
-      <AlertTitle>Set User Root Attributes should be Never On Login</AlertTitle>
-      <AlertDescription>
-        Otherwise each sign-in overwrites the profile that directory sync has
-        written.
-      </AlertDescription>
-    </Alert>
+    <Notice
+      tone="warning"
+      title="Set User Root Attributes should be Never On Login"
+    >
+      Otherwise each sign-in overwrites the profile that directory sync has
+      written.
+    </Notice>
   );
 }
 
@@ -104,13 +103,13 @@ export function GoogleWorkspaceConfiguration() {
     <>
       <TextInput
         source="options.domain"
-        label="Google Workspace Domain"
+        label="Google Workspace domain"
         required
         helperText="Only accounts of this domain, and of the domain aliases below, can sign in and are synchronized"
       />
       <BooleanInput
         source="options.map_user_id_to_id"
-        label="Use Google's User Id"
+        label="Use Google's user ID"
         disabled
         helperText="Chosen when the connection was created"
       />

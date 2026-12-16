@@ -10,8 +10,9 @@ import {
   SimpleFormIterator,
   TextInput,
 } from "@/components/admin";
+import { FormSection, FormSections } from "@/components/FormSection";
+import { AddRowButton, RemoveRowButton } from "@/components/ArrayRowButtons";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SecretInput } from "@/common/SecretInput";
 import {
   authorizedHttpClient,
@@ -55,7 +56,7 @@ function getHttpClient(tenantId: string) {
   return createOrganizationHttpClient(tenantId);
 }
 
-function DeployButton() {
+export function DeployButton() {
   const record = useRecordContext<{ id?: string }>();
   const notify = useNotify();
   const tenantId = useTenantId() ?? "";
@@ -152,13 +153,9 @@ function CodeField() {
 export function DetailsTab() {
   const isControlPlane = useIsControlPlane();
   return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle>Settings</CardTitle>
-          <DeployButton />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+    <>
+      <FormSections>
+        <FormSection title="Settings">
           <TextInput source="name" />
           <SelectInput
             source="trigger_id"
@@ -174,46 +171,43 @@ export function DetailsTab() {
               helperText="When enabled, child tenants that create an action with this same name will read `code` from this control-plane action at execute time."
             />
           )}
-        </CardContent>
-      </Card>
+        </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Code</CardTitle>
-        </CardHeader>
-        <CardContent>
+        <FormSection title="Code">
           <ActionAssistant />
           <CodeField />
-        </CardContent>
-      </Card>
+        </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Secrets</CardTitle>
-        </CardHeader>
-        <CardContent>
+        <FormSection title="Secrets">
           <ArrayInput source="secrets" label={false}>
-            <SimpleFormIterator inline>
+            <SimpleFormIterator
+              inline
+              disableClear
+              disableReordering
+              addButton={<AddRowButton label="Add secret" />}
+              removeButton={<RemoveRowButton label="Remove secret" />}
+            >
               <TextInput source="name" label="Name" />
               <SecretInput source="value" label="Value" />
             </SimpleFormIterator>
           </ArrayInput>
-        </CardContent>
-      </Card>
+        </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Dependencies</CardTitle>
-        </CardHeader>
-        <CardContent>
+        <FormSection title="Dependencies">
           <ArrayInput source="dependencies" label={false}>
-            <SimpleFormIterator inline>
+            <SimpleFormIterator
+              inline
+              disableClear
+              disableReordering
+              addButton={<AddRowButton label="Add dependency" />}
+              removeButton={<RemoveRowButton label="Remove dependency" />}
+            >
               <TextInput source="name" label="Package" />
               <TextInput source="version" label="Version" />
             </SimpleFormIterator>
           </ArrayInput>
-        </CardContent>
-      </Card>
-    </div>
+        </FormSection>
+      </FormSections>
+    </>
   );
 }

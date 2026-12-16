@@ -31,7 +31,7 @@ import { useNavigate } from "react-router";
 import { ArrowDownAZ, ArrowUpZA } from "lucide-react";
 import get from "lodash/get";
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { TableEmpty } from "@/components/TableEmpty";
 import {
   Table,
   TableBody,
@@ -117,7 +117,7 @@ export function DataTable<RecordType extends RaRecord = RaRecord>(
           className={className}
         />
       }
-      empty={<DataTableEmpty />}
+      empty={<TableEmpty />}
       {...rest}
     >
       <div className={cn("rounded-md border", className)}>
@@ -182,7 +182,6 @@ const DataTableHead = ({ children }: { children: ReactNode }) => {
                 selectableIds.length > 0 &&
                 selectableIds.every((id) => selectedIds.includes(id))
               }
-              className="mb-2"
             />
           </TableHead>
         ) : null}
@@ -277,7 +276,7 @@ const DataTableRow = ({
       className={cn(rowClick !== false && "cursor-pointer", className)}
     >
       {hasBulkActions ? (
-        <TableCell className="flex w-8" onClick={handleToggle}>
+        <TableCell className="w-8" onClick={handleToggle}>
           <Checkbox
             checked={selectedIds?.includes(record.id)}
             onClick={handleToggle}
@@ -292,14 +291,6 @@ const DataTableRow = ({
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const isPromise = (value: any): value is Promise<any> =>
   value && typeof value.then === "function";
-
-const DataTableEmpty = () => {
-  return (
-    <Alert>
-      <AlertDescription>No results found.</AlertDescription>
-    </Alert>
-  );
-};
 
 const SKELETON_ROW_COUNT = 8;
 
@@ -330,7 +321,7 @@ const DataTableSkeleton = ({
           {Array.from({ length: SKELETON_ROW_COUNT }).map((_, rowIndex) => (
             <TableRow key={rowIndex}>
               {Array.from({ length: totalColumns }).map((_, colIndex) => (
-                <TableCell key={colIndex} className="py-2">
+                <TableCell key={colIndex}>
                   <Skeleton className="h-4 w-full max-w-[160px]" />
                 </TableCell>
               ))}
@@ -505,7 +496,6 @@ function DataTableCell<
   return (
     <TableCell
       className={cn(
-        "py-1",
         className,
         cellClassName,
         record && conditionalClassName?.(record),

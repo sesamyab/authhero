@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RaRecord } from "ra-core";
 import { useDataProvider, useNotify, useRecordContext } from "ra-core";
-import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { LoadingState } from "@/components/states/LoadingState";
+import { EmptyState } from "@/components/states/EmptyState";
+import { ConfirmIconButton } from "@/components/ConfirmIconButton";
 
 type UpstreamType = "http" | "redirect";
 
@@ -277,71 +280,33 @@ function RemoveRouteButton({
   onRemoved: () => void;
 }) {
   const dataProvider = useDataProvider();
-  const notify = useNotify();
-  const [open, setOpen] = useState(false);
-
-  const handleRemove = async () => {
-    try {
-      await dataProvider.delete("proxy-routes", {
-        id: route.id,
-        previousData: route,
-      });
-      notify("Proxy route removed", { type: "success" });
-      setOpen(false);
-      onRemoved();
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Failed to remove proxy route",
-        { type: "error" },
-      );
-    }
-  };
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Remove route"
-        disabled={disabled}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove proxy route</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm">
-            Remove the route <strong>{route.match?.path ?? "/*"}</strong> →{" "}
-            <strong>
-              {getStringOption(
-                getUpstreamHandler(route)?.options,
-                "upstream_url",
-              ) ?? "—"}
-            </strong>
-            ?
-          </p>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="button" variant="destructive" onClick={handleRemove}>
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <ConfirmIconButton
+      label="Remove route"
+      disabled={disabled}
+      title="Remove proxy route?"
+      content={
+        <>
+          Remove the route <strong>{route.match?.path ?? "/*"}</strong> →{" "}
+          <strong>
+            {getStringOption(
+              getUpstreamHandler(route)?.options,
+              "upstream_url",
+            ) ?? "—"}
+          </strong>
+          ?
+        </>
+      }
+      success="Proxy route removed"
+      errorPrefix="Error removing proxy route"
+      onConfirm={() =>
+        dataProvider.delete("proxy-routes", {
+          id: route.id,
+          previousData: route,
+        })
+      }
+      onDone={onRemoved}
+    />
   );
 }
 
@@ -551,11 +516,12 @@ export function ProxyTab() {
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <LoadingState />
       ) : routes.length === 0 && !error ? (
-        <p className="text-sm text-muted-foreground py-4">
-          No proxy routes configured for this domain yet.
-        </p>
+        <EmptyState
+          compact
+          title="No proxy routes configured for this domain yet"
+        />
       ) : (
         <div className="rounded-md border">
           <table className="w-full text-sm">

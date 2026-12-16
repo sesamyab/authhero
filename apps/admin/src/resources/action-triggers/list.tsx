@@ -35,6 +35,9 @@ import {
   describePreScreenBinding,
   isPreScreenTrigger,
 } from "../hooks/pre-screen-binding";
+import { LoadingState } from "@/components/states/LoadingState";
+import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/states/ErrorState";
 
 interface TriggerSectionProps {
   triggerId: string;
@@ -360,33 +363,36 @@ export function ActionTriggersList() {
   }, [hooks.data]);
 
   if (hooks.isPending || actions.isPending || forms.isPending)
-    return <div className="p-4">Loading…</div>;
+    return <LoadingState rows={4} />;
   if (hooks.error)
     return (
-      <div className="p-4" role="alert">
-        Unable to load trigger bindings.{" "}
-        <Button variant="outline" onClick={() => refresh()}>
-          Retry
-        </Button>
-      </div>
+      <ErrorState
+        title="Could not load trigger bindings"
+        error={hooks.error}
+        onRetry={() => refresh()}
+      />
     );
   const hasMore = [hooks, actions, forms].some(
     (result) => (result.total ?? 0) > (result.data?.length ?? 0),
   );
 
   return (
-    <div className="p-4 flex flex-col gap-4">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Triggers</h2>
-        <p className="text-sm text-muted-foreground">
-          Manage the actions, webhooks, forms, templates, and pages attached to
-          each event.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Binding types run in separate phases. Higher priority runs first
-          within each type.
-        </p>
-      </div>
+    <div className="flex max-w-5xl flex-col gap-4">
+      <PageHeader
+        title="Triggers"
+        description={
+          <>
+            <p>
+              Manage the actions, webhooks, forms, templates, and pages attached
+              to each event.
+            </p>
+            <p>
+              Binding types run in separate phases. Higher priority runs first
+              within each type.
+            </p>
+          </>
+        }
+      />
       {(actions.error || forms.error) && (
         <p role="status" className="text-sm text-muted-foreground">
           Some resource names could not be loaded. You can still manage their

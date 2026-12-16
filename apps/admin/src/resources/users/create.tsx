@@ -1,10 +1,11 @@
 import {
   Create,
-  SimpleForm,
   TextInput,
   SelectInput,
   BooleanInput,
 } from "@/components/admin";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FormSection, FormSections } from "@/components/FormSection";
 import { required, useGetList, useResourceContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import type { Connection } from "@authhero/adapter-interfaces";
@@ -134,16 +135,20 @@ export function UserCreate() {
   return (
     <Create resource={resource} transform={transform}>
       <SimpleForm defaultValues={{ connection: defaultConnection?.name }}>
-        <SelectInput
-          source="connection"
-          label="Connection"
-          validate={[required()]}
-          choices={creatableConnections.map((c) => ({
-            id: c.name,
-            name: c.name,
-          }))}
-        />
-        <ConnectionUserFields connections={creatableConnections} />
+        <FormSections>
+          <FormSection title="User">
+            <SelectInput
+              source="connection"
+              label="Connection"
+              validate={[required()]}
+              choices={creatableConnections.map((c) => ({
+                id: c.name,
+                name: c.name,
+              }))}
+            />
+            <ConnectionUserFields connections={creatableConnections} />
+          </FormSection>
+        </FormSections>
       </SimpleForm>
     </Create>
   );

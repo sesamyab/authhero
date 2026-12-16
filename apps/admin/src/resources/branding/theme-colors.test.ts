@@ -29,7 +29,7 @@ describe("validation", () => {
   it("only reports a message for non-empty invalid input", () => {
     expect(validateColor("")).toBeUndefined();
     expect(validateColor("#7D68F4")).toBeUndefined();
-    expect(validateColor("purple-ish")).toMatch(/valid colour/);
+    expect(validateColor("purple-ish")).toMatch(/valid color/);
   });
 });
 

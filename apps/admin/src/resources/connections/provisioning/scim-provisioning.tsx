@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDataProvider, useNotify } from "ra-core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Power, TriangleAlert } from "lucide-react";
+import { Power } from "lucide-react";
 import type {
   AuthHeroDataProvider,
   ScimConfigurationRecord,
@@ -10,7 +10,6 @@ import type {
 import { useTenantId } from "@/TenantContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Card,
   CardContent,
@@ -29,6 +28,8 @@ import {
   formatDateTime,
   writeErrorMessage,
 } from "./scim-ui";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Notice } from "@/components/Notice";
 
 const ENDPOINT_LABELS: Record<ScimEndpoint["source"], string> = {
   custom_domain: "Custom domain",
@@ -74,16 +75,13 @@ function ScimEndpointCard({ connectionId }: { connectionId: string }) {
           </div>
         ))}
         {tenantUnresolvable && (
-          <Alert>
-            <TriangleAlert className="h-4 w-4" />
-            <AlertDescription>
-              No SCIM URL is available for this tenant. The admin reaches it
-              through a host shared by several tenants and names the tenant in a{" "}
-              <code>tenant-id</code> header, which an identity provider cannot
-              send. Add a custom domain for the tenant, or use the tenant&apos;s
-              subdomain of the auth server.
-            </AlertDescription>
-          </Alert>
+          <Notice tone="warning">
+            No SCIM URL is available for this tenant. The admin reaches it
+            through a host shared by several tenants and names the tenant in a{" "}
+            <code>tenant-id</code> header, which an identity provider cannot
+            send. Add a custom domain for the tenant, or use the tenant&apos;s
+            subdomain of the auth server.
+          </Notice>
         )}
       </CardContent>
     </Card>
@@ -314,7 +312,7 @@ export function ScimProvisioning({
         <CardHeader className="flex flex-row items-start justify-between gap-4">
           <div className="flex flex-col gap-1.5">
             <CardTitle className="flex items-center gap-2">
-              SCIM provisioning <Badge>On</Badge>
+              SCIM provisioning <StatusBadge tone="success">On</StatusBadge>
             </CardTitle>
             <CardDescription>
               On since {formatDateTime(config.created_at)}. The identity

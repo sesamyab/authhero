@@ -5,11 +5,12 @@ import {
   CodeInput,
   Create,
   SelectInput,
-  SimpleForm,
   SimpleFormIterator,
   TextInput,
 } from "@/components/admin";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SimpleForm } from "@/components/SimpleForm";
+import { FormSection, FormSections } from "@/components/FormSection";
+import { AddRowButton, RemoveRowButton } from "@/components/ArrayRowButtons";
 import { SecretInput } from "@/common/SecretInput";
 import { getDefaultCodeTemplate } from "../hooks/hookConstants";
 import { ACTION_TRIGGER_CHOICES } from "./formMapping";
@@ -66,64 +67,56 @@ export function ActionCreate() {
         )
       }
     >
-      <SimpleForm className="max-w-none">
-        <div className="flex flex-col gap-6 w-full">
-          <Card>
-            <CardHeader>
-              <CardTitle>Settings</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <TextInput source="name" required />
-              <SelectInput
-                source="trigger_id"
-                label="Trigger"
-                choices={ACTION_TRIGGER_CHOICES}
-                defaultValue="post-login"
-                helperText="Choose the event this action supports, then attach it on the Triggers page. Custom Token Exchange actions are selected in a token exchange profile."
-              />
-              <TextInput source="runtime" defaultValue="webworker" />
-            </CardContent>
-          </Card>
+      <SimpleForm>
+        <FormSections>
+          <FormSection title="Settings">
+            <TextInput source="name" required />
+            <SelectInput
+              source="trigger_id"
+              label="Trigger"
+              choices={ACTION_TRIGGER_CHOICES}
+              defaultValue="post-login"
+              helperText="Choose the event this action supports, then attach it on the Triggers page. Custom Token Exchange actions are selected in a token exchange profile."
+            />
+            <TextInput source="runtime" defaultValue="webworker" />
+          </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Code</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StarterCodeSync />
-              <ActionAssistant />
-              <CodeInput source="code" language="javascript" height={420} />
-            </CardContent>
-          </Card>
+          <FormSection title="Code">
+            <StarterCodeSync />
+            <ActionAssistant />
+            <CodeInput source="code" language="javascript" height={420} />
+          </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Secrets</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ArrayInput source="secrets" label={false}>
-                <SimpleFormIterator inline>
-                  <TextInput source="name" label="Name" />
-                  <SecretInput source="value" label="Value" />
-                </SimpleFormIterator>
-              </ArrayInput>
-            </CardContent>
-          </Card>
+          <FormSection title="Secrets">
+            <ArrayInput source="secrets" label={false}>
+              <SimpleFormIterator
+                inline
+                disableClear
+                disableReordering
+                addButton={<AddRowButton label="Add secret" />}
+                removeButton={<RemoveRowButton label="Remove secret" />}
+              >
+                <TextInput source="name" label="Name" />
+                <SecretInput source="value" label="Value" />
+              </SimpleFormIterator>
+            </ArrayInput>
+          </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Dependencies</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ArrayInput source="dependencies" label={false}>
-                <SimpleFormIterator inline>
-                  <TextInput source="name" label="Package" />
-                  <TextInput source="version" label="Version" />
-                </SimpleFormIterator>
-              </ArrayInput>
-            </CardContent>
-          </Card>
-        </div>
+          <FormSection title="Dependencies">
+            <ArrayInput source="dependencies" label={false}>
+              <SimpleFormIterator
+                inline
+                disableClear
+                disableReordering
+                addButton={<AddRowButton label="Add dependency" />}
+                removeButton={<RemoveRowButton label="Remove dependency" />}
+              >
+                <TextInput source="name" label="Package" />
+                <TextInput source="version" label="Version" />
+              </SimpleFormIterator>
+            </ArrayInput>
+          </FormSection>
+        </FormSections>
       </SimpleForm>
     </Create>
   );

@@ -1,19 +1,14 @@
 import type React from "react";
 import { useRef, useState } from "react";
 import { useDataProvider, useNotify } from "ra-core";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Download, Loader2, Upload } from "lucide-react";
 import type { AuthHeroDataProvider } from "../../auth0DataProvider";
+import { PageHeader } from "@/components/PageHeader";
+import { FormSection } from "@/components/FormSection";
+import { Notice } from "@/components/Notice";
 
 type ImportResult = {
   counts: Record<string, number>;
@@ -107,150 +102,138 @@ export function TenantDataPage() {
   };
 
   return (
-    <div className="space-y-6 p-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Import / Export</h1>
-        <p className="text-muted-foreground text-sm">
-          Move a tenant&apos;s configuration and users between deployments.
-          Sessions, refresh tokens and logs are not included; signing keys are
-          regenerated on import.
-        </p>
-      </div>
+    <div className="max-w-5xl space-y-6">
+      <PageHeader
+        title="Import / Export"
+        description="Move a tenant's configuration and users between deployments. Sessions, refresh tokens and logs are not included; signing keys are regenerated on import."
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Export</CardTitle>
-          <CardDescription>
-            Download this tenant&apos;s durable data as a JSON-lines file.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="export-hashes"
-              checked={exportHashes}
-              onCheckedChange={(v) => setExportHashes(v === true)}
-              disabled={busy}
-            />
-            <Label htmlFor="export-hashes">
-              Include password hashes (requires elevated permission)
-            </Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="export-credentials"
-              checked={exportCredentials}
-              onCheckedChange={(v) => setExportCredentials(v === true)}
-              disabled={busy}
-            />
-            <Label htmlFor="export-credentials">
-              Include tenant credentials (requires elevated permission)
-            </Label>
-          </div>
-          <Button onClick={handleExport} disabled={busy}>
-            {exporting ? <Loader2 className="animate-spin" /> : <Download />}
-            Export tenant data
-          </Button>
-        </CardContent>
-      </Card>
+      <FormSection
+        title="Export"
+        description={
+          <>Download this tenant&apos;s durable data as a JSON-lines file.</>
+        }
+      >
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="export-hashes"
+            checked={exportHashes}
+            onCheckedChange={(v) => setExportHashes(v === true)}
+            disabled={busy}
+          />
+          <Label htmlFor="export-hashes">
+            Include password hashes (requires elevated permission)
+          </Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="export-credentials"
+            checked={exportCredentials}
+            onCheckedChange={(v) => setExportCredentials(v === true)}
+            disabled={busy}
+          />
+          <Label htmlFor="export-credentials">
+            Include tenant credentials (requires elevated permission)
+          </Label>
+        </div>
+        <Button onClick={handleExport} disabled={busy}>
+          {exporting ? <Loader2 className="animate-spin" /> : <Download />}
+          Export tenant data
+        </Button>
+      </FormSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Import</CardTitle>
-          <CardDescription>
+      <FormSection
+        title="Import"
+        description={
+          <>
             Load a previously exported file (.jsonl or .jsonl.gz) into this
             tenant. Existing records with the same id are left unchanged.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="import-hashes"
-              checked={importHashes}
-              onCheckedChange={(v) => setImportHashes(v === true)}
-              disabled={busy}
-            />
-            <Label htmlFor="import-hashes">
-              Import password hashes (requires elevated permission)
-            </Label>
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".jsonl,.jsonl.gz,.ndjson,.gz"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              if (file) void handleImportFile(file);
-            }}
+          </>
+        }
+      >
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="import-hashes"
+            checked={importHashes}
+            onCheckedChange={(v) => setImportHashes(v === true)}
+            disabled={busy}
           />
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => !busy && fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if ((e.key === "Enter" || e.key === " ") && !busy) {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            onDrop={handleDrop}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
-              dragOver
-                ? "border-primary bg-primary/5"
-                : "border-muted-foreground/25 hover:border-muted-foreground/50"
-            } ${busy ? "pointer-events-none opacity-60" : ""}`}
-          >
-            {importing ? (
-              <Loader2 className="text-muted-foreground animate-spin" />
-            ) : (
-              <Upload className="text-muted-foreground" />
-            )}
-            <p className="text-sm font-medium">
-              {importing
-                ? "Importing…"
-                : dragOver
-                  ? "Drop the file to import"
-                  : "Drag a file here, or click to browse"}
-            </p>
-            <p className="text-muted-foreground text-xs">
-              Accepts .jsonl or .jsonl.gz
-            </p>
-          </div>
-
-          {result && (
-            <div className="space-y-3">
-              <Alert>
-                <AlertDescription>
-                  Imported{" "}
-                  {Object.entries(result.counts)
-                    .map(([entity, count]) => `${count} ${entity}`)
-                    .join(", ") || "nothing"}
-                  .
-                </AlertDescription>
-              </Alert>
-              {result.errors.length > 0 && (
-                <Alert variant="destructive">
-                  <AlertDescription>
-                    <p className="font-medium">
-                      {result.errors.length} rows failed:
-                    </p>
-                    <ul className="mt-1 list-disc pl-5 text-xs">
-                      {result.errors.slice(0, 20).map((e, i) => (
-                        <li key={i}>
-                          {e.entity}: {e.error}
-                        </li>
-                      ))}
-                    </ul>
-                  </AlertDescription>
-                </Alert>
-              )}
-            </div>
+          <Label htmlFor="import-hashes">
+            Import password hashes (requires elevated permission)
+          </Label>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".jsonl,.jsonl.gz,.ndjson,.gz"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            if (file) void handleImportFile(file);
+          }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => !busy && fileInputRef.current?.click()}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && !busy) {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+            dragOver
+              ? "border-primary bg-primary/5"
+              : "border-muted-foreground/25 hover:border-muted-foreground/50"
+          } ${busy ? "pointer-events-none opacity-60" : ""}`}
+        >
+          {importing ? (
+            <Loader2 className="text-muted-foreground animate-spin" />
+          ) : (
+            <Upload className="text-muted-foreground" />
           )}
-        </CardContent>
-      </Card>
+          <p className="text-sm font-medium">
+            {importing
+              ? "Importing…"
+              : dragOver
+                ? "Drop the file to import"
+                : "Drag a file here, or click to browse"}
+          </p>
+          <p className="text-muted-foreground text-xs">
+            Accepts .jsonl or .jsonl.gz
+          </p>
+        </div>
+
+        {result && (
+          <div className="space-y-3">
+            <Notice tone="success">
+              Imported{" "}
+              {Object.entries(result.counts)
+                .map(([entity, count]) => `${count} ${entity}`)
+                .join(", ") || "nothing"}
+              .
+            </Notice>
+            {result.errors.length > 0 && (
+              <Notice tone="danger">
+                <p className="font-medium">
+                  {result.errors.length} rows failed:
+                </p>
+                <ul className="mt-1 list-disc pl-5 text-xs">
+                  {result.errors.slice(0, 20).map((e, i) => (
+                    <li key={i}>
+                      {e.entity}: {e.error}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+          </div>
+        )}
+      </FormSection>
     </div>
   );
 }

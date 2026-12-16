@@ -42,6 +42,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">Label</Label>
         <Input
+          aria-label="Label"
           value={v.label ?? ""}
           onChange={(e) =>
             onChange({
@@ -54,6 +55,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">Placeholder</Label>
         <Input
+          aria-label="Placeholder"
           value={v.config?.placeholder ?? ""}
           onChange={(e) =>
             updateConfig({ placeholder: e.target.value || undefined })
@@ -75,6 +77,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
           <div className="flex items-center justify-between rounded-md border p-2">
             <Label className="text-sm">Multiline</Label>
             <Switch
+              aria-label="Multiline"
               checked={!!v.config?.multiline}
               onCheckedChange={(c) =>
                 updateConfig({ multiline: c || undefined })
@@ -84,6 +87,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Max length</Label>
             <Input
+              aria-label="Max length"
               type="number"
               min={0}
               value={v.config?.max_length ?? ""}
@@ -103,6 +107,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Min</Label>
             <Input
+              aria-label="Min"
               type="number"
               value={v.config?.min ?? ""}
               onChange={(e) =>
@@ -116,6 +121,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Max</Label>
             <Input
+              aria-label="Max"
               type="number"
               value={v.config?.max ?? ""}
               onChange={(e) =>
@@ -129,6 +135,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs">Step</Label>
             <Input
+              aria-label="Step"
               type="number"
               value={v.config?.step ?? ""}
               onChange={(e) =>
@@ -146,6 +153,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">Minimum length</Label>
           <Input
+            aria-label="Minimum length"
             type="number"
             min={0}
             value={v.config?.min_length ?? ""}
@@ -162,6 +170,7 @@ export function TextFieldEditor({ value, onChange }: TextFieldEditorProps) {
       <div className="flex items-center justify-between rounded-md border p-2">
         <Label className="text-sm">Required</Label>
         <Switch
+          aria-label="Required"
           checked={!!v.required}
           onCheckedChange={(c) =>
             onChange({
