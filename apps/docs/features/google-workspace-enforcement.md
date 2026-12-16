@@ -83,7 +83,7 @@ A refused user sees _"Your organization requires you to sign in with your Google
 
 ## Existing sessions and tokens
 
-Enforcement applies from the moment it is turned on. Nothing is deleted or revoked; sessions and tokens that don't comply are not accepted.
+Enforcement applies as soon as the server sees the changed connection. That is at once, except on Cloudflare: cached connection settings can't all be cleared there, so turning enforcement on or off can take **up to 15 minutes** to reach every request. Sign-ins in that time may still follow the previous setting. Nothing is deleted or revoked; sessions and tokens that don't comply are not accepted.
 
 | Issued before                                                                    | After enforcement is turned on                                                                          |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ Enforcement decides how people sign in. It doesn't manage the accounts:
 
 - **Leavers.** A person who is suspended in Google can't start a new Google sign-in, but their AuthHero session and refresh tokens last until they expire. Use [directory sync](./directory-sync.md) to block them and end their sessions.
 - **Existing accounts are not changed.** Passwords, linked identities and private accounts stay, they just don't open a protected account. An account may still be created by a sign-up with an address in the domain, but it can't be signed in to without the Workspace connection.
-- **It ends with the connection.** Deleting the connection, or taking the domain out of `enforced_domains`, ends enforcement for the domain at once.
+- **It ends with the connection.** Deleting the connection, or taking the domain out of `enforced_domains`, ends enforcement for the domain.
 - **Multi-factor authentication** is separate. Use Google's, or the tenant's [MFA policy](./mfa.md).
 - **Databases without `linked_to`.** The `@authhero/drizzle` adapter doesn't return `linked_to` when it reads a user. A login with a linked identity stays an account of its own there, and is not resolved to the account it is linked to. It gives no access to the protected account, but it is not refused either.
 
