@@ -30,6 +30,8 @@ const columns: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Blog", href: "/blog" },
       { label: "Security", href: docs("/security/"), external: true },
+      { label: "Terms", href: "/terms-and-conditions" },
+      { label: "Privacy", href: "/privacy-policy" },
     ],
   },
 ];
