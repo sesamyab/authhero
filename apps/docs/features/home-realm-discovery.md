@@ -170,7 +170,7 @@ Content-Type: application/json
 }
 ```
 
-To turn it off, send `false` or leave it out of the next `options`. The admin UI has no field for it. With [multi-tenancy](../customization/multi-tenancy/index.md), a tenant's `google-apps` connection doesn't inherit it from the parent tenant's; other connections inherit it like the rest of their options.
+To turn it off, send `false` or leave it out of the next `options`. In the admin UI, use **Skip HRD for plus-addresses** on the connection's **Details** tab, below **Domain Aliases**. With [multi-tenancy](../customization/multi-tenancy/index.md), a tenant's `google-apps` connection doesn't inherit it from the parent tenant's; other connections inherit it like the rest of their options.
 
 #### Show the connection as a button
 

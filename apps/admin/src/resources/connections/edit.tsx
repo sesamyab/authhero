@@ -13,7 +13,7 @@ import { PasswordPolicyTab } from "./tabs/password-policy-tab";
 import { ClientsTab } from "./tabs/clients-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { TryConnectionButton } from "./try-connection-button";
-import { stripNulls } from "./strip-nulls";
+import { transformConnection } from "./transform-connection";
 import {
   ProvisioningTab,
   hasProvisioningTab,
@@ -83,7 +83,7 @@ export function ConnectionEdit() {
   return (
     <Edit
       meta={{ badges: <BadgeField source="strategy" /> }}
-      transform={stripNulls as never}
+      transform={transformConnection}
       actions={
         <div className="flex justify-end items-center gap-2">
           <TryConnectionButton />
