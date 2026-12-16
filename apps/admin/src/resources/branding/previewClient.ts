@@ -186,8 +186,11 @@ export async function fetchPreviewHtml({
 /**
  * Make server-relative URLs in the rendered page (`/u/widget/...`) resolve
  * against the API origin instead of the admin's, by adding a `<base>`.
+ * A template that sets its own `<base href>` keeps it: the browser uses the
+ * first one, and the login page resolves the template's URLs against it.
  */
 export function withApiBase(html: string, apiUrl: string): string {
+  if (/<base\b[^>]*\bhref\s*=/i.test(html)) return html;
   const base = `<base href="${apiUrl.replace(/"/g, "&quot;")}/">`;
   if (/<head[^>]*>/i.test(html)) {
     return html.replace(/<head[^>]*>/i, (m) => `${m}${base}`);

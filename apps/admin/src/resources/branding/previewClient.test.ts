@@ -689,6 +689,23 @@ describe("preview helpers", () => {
     );
   });
 
+  it("withApiBase keeps a template's own <base href>", () => {
+    const html =
+      '<html><head><base href="https://cdn.example.com/"><title>x</title></head></html>';
+    expect(withApiBase(html, "https://a.b")).toBe(html);
+  });
+
+  it("withApiBase still adds a base when the template's <base> has no href", () => {
+    expect(
+      withApiBase(
+        '<html><head><base target="_top"></head></html>',
+        "https://a.b",
+      ),
+    ).toBe(
+      '<html><head><base href="https://a.b/"><base target="_top"></head></html>',
+    );
+  });
+
   it("fetchPreviewHtml sends the colour scheme as branding.dark_mode", async () => {
     const client = vi.fn().mockResolvedValue({ body: "<html></html>" });
     (isSingleTenantForDomain as Mock).mockReturnValue(true);
