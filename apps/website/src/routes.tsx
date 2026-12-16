@@ -19,6 +19,14 @@ export const routes: RouteRecord[] = [
       { path: "pricing", lazy: page(() => import("./pages/Pricing")) },
       { path: "migration", lazy: page(() => import("./pages/VsAuth0")) },
       { path: "deploy", lazy: page(() => import("./pages/Deploy")) },
+      {
+        path: "terms-and-conditions",
+        lazy: page(() => import("./pages/Terms")),
+      },
+      {
+        path: "privacy-policy",
+        lazy: page(() => import("./pages/Privacy")),
+      },
       { path: "blog", lazy: page(() => import("./pages/Blog")) },
       {
         path: "blog/:slug",
