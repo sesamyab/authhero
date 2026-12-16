@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useDataProvider } from "ra-core";
+import { useGetOne } from "ra-core";
 import { LogIn, Palette, Settings } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { IdValue } from "@/components/IdField";
 import { useTenantId } from "@/TenantContext";
-import type { AuthHeroDataProvider } from "@/auth0DataProvider";
 import {
   buildAuthorizeUrl,
   getTokenBaseUrl,
-  resolveCustomBaseUrl,
 } from "@/resources/clients/login-button";
+import {
+  DASHBOARD_QUERY_OPTIONS,
+  useCustomDomains,
+  useTenantSettings,
+} from "./queries";
 
 function Row({
   label,
@@ -33,29 +35,28 @@ function Row({
  * to try that login, its branding and its settings.
  */
 export function TenantInfo() {
-  const dataProvider = useDataProvider<AuthHeroDataProvider>();
   const tenantId = useTenantId();
   const fallbackBase = tenantId ? getTokenBaseUrl(tenantId) : null;
-  const [loginBase, setLoginBase] = useState(fallbackBase);
-  const [defaultClientId, setDefaultClientId] = useState<string>();
-
-  useEffect(() => {
-    let cancelled = false;
-    resolveCustomBaseUrl(dataProvider)
-      .then((custom) => {
-        if (!cancelled && custom) setLoginBase(custom);
-      })
-      .catch(() => undefined);
-    dataProvider
-      .getOne("settings", { id: "settings" })
-      .then(({ data }) => {
-        if (!cancelled) setDefaultClientId(data.default_client_id || undefined);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [dataProvider]);
+  const settings = useTenantSettings();
+  const domains = useCustomDomains();
+  // The primary domain, as Try login on an application picks it; asked again
+  // on its own because the list may hold a status that has since changed.
+  const candidate =
+    domains.data?.find((d) => d.primary) ?? domains.data?.[0] ?? undefined;
+  const { data: fresh } = useGetOne<{
+    id: string;
+    domain?: string;
+    status?: string;
+  }>(
+    "custom-domains",
+    { id: candidate?.id ?? "" },
+    { ...DASHBOARD_QUERY_OPTIONS, enabled: !!candidate },
+  );
+  const loginBase =
+    fresh?.status === "ready" && fresh.domain
+      ? `https://${fresh.domain}`
+      : fallbackBase;
+  const defaultClientId = settings.data?.default_client_id || undefined;
 
   const loginHost = loginBase ? new URL(loginBase).host : null;
 

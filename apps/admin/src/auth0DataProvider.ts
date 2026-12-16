@@ -1,4 +1,9 @@
-import { fetchUtils, type DataProvider, type UpdateParams } from "ra-core";
+import {
+  fetchUtils,
+  type DataProvider,
+  type GetListResult,
+  type UpdateParams,
+} from "ra-core";
 import {
   applyBrandingInheritance,
   brandingAfterSave,
@@ -1831,8 +1836,11 @@ export default (
           .join(" ");
         const mergedQ =
           [rawQ, extraLucene].filter(Boolean).join(" ") || undefined;
+        // The total costs the server a count of every matching log; a list
+        // that only shows the newest few can do without it.
+        const includeTotals = params.meta?.includeTotals !== false;
         const query: ApiRecord = {
-          include_totals: true,
+          include_totals: includeTotals,
           page: page - 1,
           per_page: perPage,
           sort:
@@ -1850,13 +1858,21 @@ export default (
         const logsData = response.logs || response || [];
         const logsArray = Array.isArray(logsData) ? logsData : [];
 
-        return {
-          data: logsArray.map((log: ApiRecord) => ({
-            id: log.log_id || log.id,
-            ...log,
-          })),
-          total: response.total || logsArray.length,
-        };
+        const data = logsArray.map((log: ApiRecord) => ({
+          id: log.log_id || log.id,
+          ...log,
+        }));
+        if (!includeTotals) {
+          const result: GetListResult = {
+            data,
+            pageInfo: {
+              hasNextPage: logsArray.length === perPage,
+              hasPreviousPage: page > 1,
+            },
+          };
+          return result;
+        }
+        return { data, total: response.total || logsArray.length };
       }
 
       // Handle stats/daily endpoint

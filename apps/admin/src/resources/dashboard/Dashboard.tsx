@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ListBase, useDataProvider } from "ra-core";
+import { useState } from "react";
+import { ListBase, useGetList, useGetOne } from "ra-core";
 import { LogsTable } from "@/resources/logs/LogsTable";
 import { Link } from "react-router-dom";
 import { format, subDays } from "date-fns";
@@ -15,6 +15,11 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import {
+  DASHBOARD_QUERY_OPTIONS,
+  useTenantClients,
+  useTenantSettings,
+} from "./queries";
 import { TableEmpty } from "@/components/TableEmpty";
 import { ActivityChart, type DailyStats } from "./ActivityChart";
 import { TenantHealth } from "./TenantHealth";
@@ -100,6 +105,8 @@ function RecentActivity() {
         sort={{ field: "date", order: "DESC" }}
         disableSyncWithLocation
         storeKey="dashboard.logs"
+        // Eight rows need no count of every log.
+        queryOptions={{ meta: { includeTotals: false } }}
       >
         <LogsTable
           bulkActionButtons={false}
@@ -117,108 +124,64 @@ function RecentActivity() {
 }
 
 export function Dashboard() {
-  const dataProvider = useDataProvider();
-  const [stats, setStats] = useState<DailyStats[]>([]);
-  const [counts, setCounts] = useState<{
-    users?: number;
-    /** Applications the tenant created itself. */
-    clients?: number;
-    /** Applications created with the tenant, such as its Default App. */
-    builtInClients?: number;
-    activeUsers?: number;
-  }>({});
   const [settingUp, setSettingUp] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [statsUnavailable, setStatsUnavailable] = useState(false);
+  // One day key, so the statistics query stays the same within a day.
+  const to = format(new Date(), "yyyyMMdd");
+  const from = format(subDays(new Date(), STATS_DAYS), "yyyyMMdd");
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const to = new Date();
-        const from = subDays(to, STATS_DAYS);
-        // Settled together, so a failing statistics request (analytics not
-        // configured, for one) does not cost the counts, which the
-        // getting-started card needs.
-        const [statsRes, usersRes, clientsRes, activeRes, settingsRes] =
-          await Promise.allSettled([
-            dataProvider.getList("stats/daily", {
-              pagination: { page: 1, perPage: 100 },
-              sort: { field: "date", order: "ASC" },
-              // The stats endpoint takes YYYYMMDD days.
-              filter: {
-                from: format(from, "yyyyMMdd"),
-                to: format(to, "yyyyMMdd"),
-              },
-            }),
-            dataProvider.getList("users", {
-              pagination: { page: 1, perPage: 1 },
-              sort: { field: "user_id", order: "DESC" },
-              filter: {},
-            }),
-            dataProvider.getList("clients", {
-              pagination: { page: 1, perPage: 100 },
-              sort: { field: "id", order: "ASC" },
-              filter: {},
-            }),
-            dataProvider.getOne<{ id: string; count: number }>(
-              "stats/active-users",
-              { id: "count" },
-            ),
-            dataProvider.getOne<{ id: string; default_client_id?: string }>(
-              "settings",
-              { id: "settings" },
-            ),
-          ]);
-        if (cancelled) return;
-        if (statsRes.status === "fulfilled") {
-          setStats((statsRes.value.data as DailyStats[]) || []);
-        } else {
-          // Expected where analytics is not set up: say so on the charts
-          // rather than drawing an empty month.
-          setStatsUnavailable(true);
-        }
-        // Counted as the getting-started card counts them, so a new tenant
-        // does not show "2 applications" next to "Create an application".
-        let clients: number | undefined;
-        let builtInClients: number | undefined;
-        if (clientsRes.status === "fulfilled") {
-          const total = clientsRes.value.total ?? clientsRes.value.data.length;
-          if (settingsRes.status === "fulfilled") {
-            const defaultClientId = settingsRes.value.data.default_client_id;
-            builtInClients = clientsRes.value.data.filter(
-              (c) =>
-                !isOwnApplication(
-                  c as { client_id?: string; app_type?: string },
-                  defaultClientId,
-                ),
-            ).length;
-            clients = total - builtInClients;
-          } else {
-            clients = total;
-          }
-        }
-        setCounts({
-          users:
-            usersRes.status === "fulfilled" ? usersRes.value.total : undefined,
-          clients,
-          builtInClients,
-          activeUsers:
-            activeRes.status === "fulfilled"
-              ? activeRes.value.data.count
-              : undefined,
-        });
-      } catch (err) {
-        console.error("Dashboard load failed", err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [dataProvider]);
+  // Each card reads its own query and shows as soon as that answers: the
+  // counts don't wait for the statistics, which scan the logs.
+  const statsQuery = useGetList<DailyStats & { id: string }>(
+    "stats/daily",
+    {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "date", order: "ASC" },
+      // The stats endpoint takes YYYYMMDD days.
+      filter: { from, to },
+    },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const usersQuery = useGetList(
+    "users",
+    {
+      pagination: { page: 1, perPage: 1 },
+      sort: { field: "user_id", order: "DESC" },
+      filter: {},
+    },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const activeQuery = useGetOne<{ id: string; count: number }>(
+    "stats/active-users",
+    { id: "count" },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const clientsQuery = useTenantClients();
+  const settingsQuery = useTenantSettings();
+
+  const stats: DailyStats[] = statsQuery.data ?? [];
+  // Expected where analytics is not set up: say so on the chart rather than
+  // drawing an empty month.
+  const statsUnavailable = statsQuery.isError;
+  const users = usersQuery.isError ? undefined : usersQuery.total;
+
+  // Counted as the getting-started card counts them, so a new tenant does
+  // not show "2 applications" next to "Create an application".
+  let clients: number | undefined;
+  let builtInClients: number | undefined;
+  if (clientsQuery.data) {
+    const total = clientsQuery.total ?? clientsQuery.data.length;
+    if (settingsQuery.data) {
+      const defaultClientId = settingsQuery.data.default_client_id;
+      builtInClients = clientsQuery.data.filter(
+        (c) => !isOwnApplication(c, defaultClientId),
+      ).length;
+      clients = total - builtInClients;
+    } else {
+      clients = total;
+    }
+  }
+  const clientsLoading =
+    clientsQuery.isPending || (settingsQuery.isPending && !!clientsQuery.data);
 
   // The cards sum the last 30 days; the chart switches between periods.
   const logins = periodChange(stats, "logins");
@@ -240,8 +203,8 @@ export function Dashboard() {
         }
       />
       <GettingStarted
-        loading={loading}
-        progress={{ users: counts.users }}
+        loading={usersQuery.isPending}
+        progress={{ users }}
         onShownChange={setSettingUp}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -249,22 +212,22 @@ export function Dashboard() {
           title="Users"
           icon={Users}
           to="/users"
-          value={counts.users}
-          change={statsUnavailable ? null : signups.change}
+          value={users}
+          change={statsQuery.data ? signups.change : null}
           hint={
-            statsUnavailable
-              ? undefined
-              : `${signups.current.toLocaleString()} signups in the last 30 days`
+            statsQuery.data
+              ? `${signups.current.toLocaleString()} signups in the last 30 days`
+              : undefined
           }
-          loading={loading}
+          loading={usersQuery.isPending}
         />
         <StatsCard
           title="Active users"
           icon={UserCheck}
           to="/users"
-          value={counts.activeUsers}
+          value={activeQuery.data?.count}
           hint="Signed in during the last 30 days"
-          loading={loading}
+          loading={activeQuery.isPending}
         />
         <StatsCard
           title="Logins"
@@ -277,26 +240,26 @@ export function Dashboard() {
               ? "vs the previous 30 days"
               : "In the last 30 days"
           }
-          loading={loading}
+          loading={statsQuery.isPending}
         />
         <StatsCard
           title="Applications"
           icon={AppWindow}
           to="/clients"
-          value={counts.clients}
+          value={clients}
           hint={
-            counts.builtInClients
-              ? `Plus ${counts.builtInClients} created with the tenant`
+            builtInClients
+              ? `Plus ${builtInClients} created with the tenant`
               : undefined
           }
-          loading={loading}
+          loading={clientsLoading}
         />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <ActivityChart
             stats={stats}
-            loading={loading}
+            loading={statsQuery.isPending}
             unavailable={statsUnavailable}
           />
         </div>

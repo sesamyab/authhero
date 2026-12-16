@@ -86,6 +86,41 @@ const requiredDone: TenantData = {
   branding: { logo_url: "https://acme.example/logo.png" },
 };
 
+describe("GettingStarted requests", () => {
+  it("asks for the newest login without counting them all", async () => {
+    const getList = vi.fn((resource: string) =>
+      Promise.resolve(
+        resource === "logs"
+          ? { data: [], pageInfo: { hasNextPage: false } }
+          : { data: [], total: 0 },
+      ),
+    );
+    const dataProvider = testDataProvider({
+      getOne: vi.fn(() =>
+        Promise.resolve({ data: { id: "settings" } }),
+      ) as never,
+      getList: getList as never,
+    });
+    render(
+      <TestMemoryRouter>
+        <CoreAdminContext dataProvider={dataProvider}>
+          <TenantProvider tenantId="acme">
+            <GettingStarted progress={{ users: 0 }} loading={false} />
+          </TenantProvider>
+        </CoreAdminContext>
+      </TestMemoryRouter>,
+    );
+    await screen.findByText("Get started");
+    const logsCall = getList.mock.calls.find(([r]) => r === "logs") as
+      | unknown[]
+      | undefined;
+    expect(logsCall?.[1]).toMatchObject({
+      sort: { field: "date", order: "DESC" },
+      meta: { includeTotals: false },
+    });
+  });
+});
+
 describe("isOwnApplication", () => {
   it("does not count the Default App or machine-to-machine clients", () => {
     expect(

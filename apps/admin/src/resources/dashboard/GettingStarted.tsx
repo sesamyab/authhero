@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useDataProvider } from "ra-core";
+import { useGetList, useGetOne } from "ra-core";
+import {
+  DASHBOARD_QUERY_OPTIONS,
+  useTenantClients,
+  useTenantSettings,
+} from "./queries";
 import { CheckCircle2, Circle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -91,63 +96,41 @@ export function isOwnApplication(
  * is less set up than it is.
  */
 function useTenantSetupState(): TenantSetupState | "hidden" | undefined {
-  const dataProvider = useDataProvider();
-  const [state, setState] = useState<TenantSetupState | "hidden">();
+  const settings = useTenantSettings();
+  const clients = useTenantClients();
+  // Whether anyone has signed in: the newest login, without counting them all.
+  const logins = useGetList(
+    "logs",
+    {
+      pagination: { page: 1, perPage: 1 },
+      sort: { field: "date", order: "DESC" },
+      filter: { type: LogTypes.SUCCESS_LOGIN },
+      meta: { includeTotals: false },
+    },
+    DASHBOARD_QUERY_OPTIONS,
+  );
+  const branding = useGetOne(
+    "branding",
+    { id: "branding" },
+    DASHBOARD_QUERY_OPTIONS,
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.allSettled([
-      dataProvider.getOne("settings", { id: "settings" }),
-      dataProvider.getList("clients", {
-        pagination: { page: 1, perPage: 100 },
-        sort: { field: "id", order: "ASC" },
-        filter: {},
-      }),
-      dataProvider.getList("logs", {
-        pagination: { page: 1, perPage: 1 },
-        sort: { field: "date", order: "ASC" },
-        filter: { type: LogTypes.SUCCESS_LOGIN },
-      }),
-      dataProvider.getOne("branding", { id: "branding" }),
-    ]).then(([settings, clients, logins, branding]) => {
-      if (cancelled) return;
-      if (
-        settings.status === "rejected" ||
-        clients.status === "rejected" ||
-        logins.status === "rejected" ||
-        branding.status === "rejected"
-      ) {
-        setState("hidden");
-        return;
-      }
-      const tenant = settings.value.data as {
-        default_client_id?: string;
-        is_control_plane?: boolean;
-      };
-      if (tenant.is_control_plane) {
-        setState("hidden");
-        return;
-      }
-      const defaultClientId = tenant.default_client_id;
-      setState({
-        application: clients.value.data.some((c) =>
-          isOwnApplication(
-            c as { client_id?: string; app_type?: string },
-            defaultClientId,
-          ),
-        ),
-        login: (logins.value.total ?? logins.value.data.length) > 0,
-        branding: isBrandingConfigured(
-          branding.value.data as Parameters<typeof isBrandingConfigured>[0],
-        ),
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [dataProvider]);
+  const queries = [settings, clients, logins, branding];
+  if (queries.some((q) => q.isError)) return "hidden";
+  if (queries.some((q) => q.isPending)) return undefined;
 
-  return state;
+  const tenant = settings.data!;
+  if (tenant.is_control_plane) return "hidden";
+  const defaultClientId = tenant.default_client_id;
+  return {
+    application: (clients.data ?? []).some((c) =>
+      isOwnApplication(c, defaultClientId),
+    ),
+    login: (logins.data ?? []).length > 0,
+    branding: isBrandingConfigured(
+      branding.data as Parameters<typeof isBrandingConfigured>[0],
+    ),
+  };
 }
 
 export function gettingStartedSteps(
