@@ -640,6 +640,91 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("lists the ACS URL of each host a login can start on", async () => {
+    // Logins keep the host they start on: the shared host (the default when
+    // the tenant has no platform subdomain) and the tenant's custom domain.
+    // The metadata must list both.
+    const server = await setup();
+    await server.env.data.customDomains.create("tenantId", {
+      custom_domain_id: "cd-acme",
+      domain: "login.acme.example",
+      type: "auth0_managed_certs",
+    });
+    await server.env.data.customDomains.update("tenantId", "cd-acme", {
+      status: "ready",
+    });
+
+    const { request } = await redirectLogin(server);
+    expect(request["@_AssertionConsumerServiceURL"]).toBe(ACS);
+
+    const response = await server.samlApp.request(
+      `/metadata?connection=${CONNECTION}`,
+      { headers: { "tenant-id": "tenantId" } },
+      server.env,
+    );
+    expect(response.status).toBe(200);
+    const acs = parser.parse(await response.text()).EntityDescriptor
+      .SPSSODescriptor.AssertionConsumerService;
+    expect(acs).toEqual([
+      expect.objectContaining({
+        "@_Location": ACS,
+        "@_isDefault": "true",
+      }),
+      expect.objectContaining({
+        "@_Location": `https://login.acme.example/login/callback?connection=${CONNECTION}`,
+        "@_index": "1",
+      }),
+    ]);
+  });
+
+  it("defaults to the tenant subdomain's ACS URL with tenantSubdomains", async () => {
+    // With tenantSubdomains on, Universal Logins on the shared host send the
+    // subdomain's ACS (the default); logins on the custom domain and direct
+    // logins on the shared host keep theirs, so the metadata lists them too.
+    // A tenant id that is a DNS label (the default test tenant's isn't).
+    const server = await getTestServer();
+    server.env.tenantSubdomains = true;
+    await server.env.data.tenants.create({
+      id: "acme",
+      friendly_name: "Acme",
+      audience: "https://acme.example.com",
+      sender_email: "login@example.com",
+      sender_name: "Acme",
+    });
+    await server.env.data.connections.create("acme", {
+      id: "saml-acme",
+      name: CONNECTION,
+      strategy: "samlp",
+      options: {
+        signInEndpoint: SIGN_IN,
+        signingCert: idpKey.certPem,
+        issuer: IDP,
+      },
+    });
+    await server.env.data.customDomains.create("acme", {
+      custom_domain_id: "cd-acme",
+      domain: "login.acme.example",
+      type: "auth0_managed_certs",
+    });
+    await server.env.data.customDomains.update("acme", "cd-acme", {
+      status: "ready",
+    });
+
+    const response = await server.samlApp.request(
+      `/metadata?connection=${CONNECTION}`,
+      { headers: { "tenant-id": "acme" } },
+      server.env,
+    );
+    expect(response.status).toBe(200);
+    const acs = parser.parse(await response.text()).EntityDescriptor
+      .SPSSODescriptor.AssertionConsumerService;
+    expect(acs.map((a: Record<string, string>) => a["@_Location"])).toEqual([
+      `https://acme.localhost:3000/login/callback?connection=${CONNECTION}`,
+      `https://login.acme.example/login/callback?connection=${CONNECTION}`,
+      ACS,
+    ]);
+  });
+
   it("takes part in home realm discovery", async () => {
     const server = await setup({ domain_aliases: ["example.org"] });
     const { connections } = await server.env.data.connections.list("tenantId");

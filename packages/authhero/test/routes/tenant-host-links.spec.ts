@@ -226,6 +226,12 @@ describe("tenant host links", () => {
         server.env,
       );
       expect(response.status, await response.clone().text()).toBe(302);
+      // The consent's redirect_uri is the connection's callback on the
+      // tenant's host, the same as when the link is opened there.
+      const location = new URL(response.headers.get("location") ?? "");
+      expect(location.searchParams.get("redirect_uri")).toBe(
+        `https://${TENANT_HOST}/login/callback`,
+      );
     });
   });
 

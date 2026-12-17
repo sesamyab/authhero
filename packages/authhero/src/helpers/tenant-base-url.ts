@@ -30,7 +30,7 @@ export interface TenantBaseUrl {
   tenantInHost: boolean;
 }
 
-interface TenantHost {
+export interface TenantHost {
   host: string;
   tenantInHost: boolean;
 }
@@ -73,9 +73,20 @@ async function lookupTenantHost(
     return { host: ctx.var.custom_domain, tenantInHost: true };
   }
 
-  // 3. The platform subdomain `{tenant}.{issuer-host}`, only when the
-  //    deployment says it serves them, and never for the control plane, whose
-  //    own endpoints stay on the shared host.
+  // 3. The platform subdomain `{tenant}.{issuer-host}`.
+  return getTenantPlatformHost(ctx, tenantId);
+}
+
+/**
+ * The tenant's platform subdomain `{tenant}.{issuer-host}`: only when the
+ * deployment says it serves them (`tenantSubdomains`), never for the control
+ * plane, whose own endpoints stay on the shared host, and never for ids that
+ * aren't a DNS label. On a WFP tenant worker it is ISSUER's own host.
+ */
+export function getTenantPlatformHost(
+  ctx: Ctx,
+  tenantId: string,
+): TenantHost | null {
   if (!tenantSubdomainsEnabled(ctx.env)) return null;
   if (isControlPlaneTenant(ctx, tenantId)) return null;
 

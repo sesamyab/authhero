@@ -13,23 +13,90 @@ import * as oauth2 from "./oauth2";
 import * as samlp from "./samlp";
 import { Bindings, Variables } from "../types";
 import { getAuthUrl } from "../variables";
+import { getTenantPlatformHost } from "../helpers/tenant-base-url";
 
 /**
- * Resolve the redirect_uri that strategies should hand to the upstream IdP.
- * Defaults to `${authUrl}login/callback` on the request's host (custom domain
- * if present, otherwise the default issuer) — matching Auth0's default. Set
- * `options.callback_url` per connection to pin an explicit URL — required
- * when an upstream IdP has the legacy `/callback` URL registered and you
- * don't want it to flip when the request comes in via a custom domain.
+ * The redirect_uri strategies hand to the upstream IdP.
+ *
+ * Inside a login this is the URL `resolveConnectionCallbackUrl` settled on
+ * when the login started (stored with its state, so the callback redeems the
+ * code with the very same URL). Otherwise it is `options.callback_url`, else
+ * `/login/callback` on the request's host.
  */
 export function getConnectionCallbackUrl(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   connection: Connection,
 ): string {
   return (
+    ctx.var.connection_callback_url ??
     connection.options?.callback_url ??
     `${getAuthUrl(ctx.env, ctx.var.custom_domain)}login/callback`
   );
+}
+
+/**
+ * Settle the redirect_uri for a connection login that starts in this request
+ * and make `getConnectionCallbackUrl` return it.
+ *
+ * `options.callback_url` pins it. Without one it is `/login/callback` on a
+ * **stable** host, one that never changes by itself, since every IdP has it
+ * registered:
+ *
+ * 1. the tenant's own host the request came in on (one of its custom
+ *    domains, or its subdomain);
+ * 2. else `{tenant}.{issuer-host}` when `tenantSubdomains` is on
+ *    (`getTenantPlatformHost`);
+ * 3. else the shared host.
+ *
+ * Unlike the links of `getTenantBaseUrl`, a callback never moves to the
+ * tenant's (new or primary) custom domain on its own: adding a custom domain
+ * or changing the primary one doesn't change it. `/login/callback` resolves
+ * the tenant from the state, so it never needs `tenant_id`.
+ *
+ * `stayOnRequestHost`: the login can't be sent back to the host it started
+ * on after the callback (its login session has no `authorization_url` for
+ * /authorize/resume to hop to, e.g. a direct `/authorize?connection=`). The
+ * session cookie is written on the callback's host, so the callback then
+ * stays on the request's host, where the login and later `prompt=none`
+ * requests run.
+ */
+export async function resolveConnectionCallbackUrl(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  connection: Connection,
+  tenantId: string,
+  options: { stayOnRequestHost?: boolean } = {},
+): Promise<string> {
+  const callbackUrl =
+    connection.options?.callback_url ??
+    `${getStableCallbackBase(ctx, tenantId, options.stayOnRequestHost)}login/callback`;
+  ctx.set("connection_callback_url", callbackUrl);
+  return callbackUrl;
+}
+
+function getStableCallbackBase(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  stayOnRequestHost: boolean | undefined,
+): string {
+  if (stayOnRequestHost) return getAuthUrl(ctx.env, ctx.var.custom_domain);
+  if (ctx.var.tenant_id === tenantId && ctx.var.custom_domain) {
+    return getAuthUrl(ctx.env, ctx.var.custom_domain);
+  }
+  const platformHost = getTenantPlatformHost(ctx, tenantId)?.host;
+  return getAuthUrl(ctx.env, platformHost);
+}
+
+/**
+ * At a connection callback: redeem with the redirect_uri the login was
+ * started with. States stored before the URL was recorded fall back to
+ * `getConnectionCallbackUrl`'s request-host default, which is what those
+ * logins were started with.
+ */
+export function useStoredConnectionCallbackUrl(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  storedCallbackUrl: string | undefined,
+): void {
+  if (storedCallbackUrl) ctx.set("connection_callback_url", storedCallbackUrl);
 }
 
 export type UserInfo = {

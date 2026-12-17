@@ -24,7 +24,14 @@ import { nanoid } from "nanoid";
 import { Bindings, Variables } from "../types";
 import { buildFederatedSubject } from "../helpers/federated-user-id";
 import { resolveSigningKeys } from "../helpers/signing-keys";
-import { getConnectionCallbackUrl, UserInfo, UserInfoWithRaw } from "./index";
+import {
+  getConnectionCallbackUrl,
+  resolveConnectionCallbackUrl,
+  UserInfo,
+  UserInfoWithRaw,
+} from "./index";
+import { getAuthUrl } from "../variables";
+import { getTenantPlatformHost } from "../helpers/tenant-base-url";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 
@@ -56,6 +63,42 @@ export function getSamlAcsUrl(ctx: Ctx, connection: Connection): string {
   const url = new URL(getConnectionCallbackUrl(ctx, connection));
   url.searchParams.set("connection", connection.name);
   return url.toString();
+}
+
+/**
+ * Every ACS URL the connection's AuthnRequests can carry, the default first:
+ * the one `resolveConnectionCallbackUrl` settles on for this request, then
+ * `/login/callback?connection=` on each host a login can start on and keep
+ * (see `resolveConnectionCallbackUrl`): each of the tenant's ready custom
+ * domains, this request's host, the tenant's platform subdomain and the
+ * shared host. SP metadata lists them all, so an IdP configured from it
+ * accepts each. An `options.callback_url` is the only one.
+ */
+export async function getSamlAcsUrls(
+  ctx: Ctx,
+  connection: Connection,
+  tenantId: string,
+): Promise<string[]> {
+  if (connection.options?.callback_url) {
+    return [connection.options.callback_url];
+  }
+  await resolveConnectionCallbackUrl(ctx, connection, tenantId);
+  const urls = [getSamlAcsUrl(ctx, connection)];
+  const platformHost = getTenantPlatformHost(ctx, tenantId)?.host;
+  const customDomains = (await ctx.env.data.customDomains.list(tenantId))
+    .filter((d) => d.status === "ready")
+    .map((d) => d.domain);
+  for (const base of [
+    ...customDomains.map((domain) => getAuthUrl(ctx.env, domain)),
+    getAuthUrl(ctx.env, ctx.var.custom_domain),
+    ...(platformHost ? [getAuthUrl(ctx.env, platformHost)] : []),
+    getAuthUrl(ctx.env),
+  ]) {
+    const url = new URL(`${base}login/callback`);
+    url.searchParams.set("connection", connection.name);
+    urls.push(url.toString());
+  }
+  return [...new Set(urls)];
 }
 
 /** All trusted IdP signing certificates of the connection. */

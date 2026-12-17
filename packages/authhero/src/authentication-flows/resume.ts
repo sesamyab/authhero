@@ -10,6 +10,7 @@ import { isCimdClientId } from "../helpers/cimd";
 import { setTenantId } from "../helpers/set-tenant-id";
 import { resolveLoginSessionTenant } from "../helpers/login-session-tenant";
 import { createFrontChannelAuthResponse } from "./common";
+import { getResumeHopUrl } from "./resume-hop";
 
 // Matches the adapter-side truncation applied to authorization_url.
 const AUTHORIZATION_URL_MAX_LENGTH = 1024;
@@ -31,9 +32,36 @@ async function isTrustedAuthorizationHost(
   targetHost: string,
   currentHost: string,
 ): Promise<boolean> {
+  if (isDeploymentHost(ctx.env, targetHost)) return true;
   const domain = await ctx.env.data.customDomains.getByDomain(targetHost);
   if (domain) return true;
   return sharesRegistrableDomain(targetHost, currentHost);
+}
+
+/**
+ * The deployment's own hosts: the ISSUER and OAUTH_API_URL hosts and the
+ * tenant subdomains of the ISSUER host. A connection's callback can land on
+ * the tenant's custom domain while the login started on one of these, and
+ * the hop back has to reach it so the session cookie lands where it started.
+ */
+function isDeploymentHost(env: Bindings, targetHost: string): boolean {
+  const target = targetHost.toLowerCase();
+  const issuerHost = hostOf(env.ISSUER);
+  if (target === issuerHost || target === hostOf(env.OAUTH_API_URL)) {
+    return true;
+  }
+  if (!issuerHost || !target.endsWith(`.${issuerHost}`)) return false;
+  const label = target.slice(0, -(issuerHost.length + 1));
+  return label.length > 0 && !label.includes(".");
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).host.toLowerCase();
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -105,8 +133,7 @@ export async function resumeLoginSession(
         currentHost,
       );
       if (trusted) {
-        const target = new URL("/authorize/resume", authzUrl.origin);
-        target.searchParams.set("state", state);
+        const target = getResumeHopUrl(ctx.env, authzUrl, state);
         return new Response(null, {
           status: 302,
           headers: {
