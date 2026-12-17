@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDirectorySync } from "../../src";
 import { GOOGLE_DEFAULT_MAPPING } from "../../src/helpers/directory-sync/mapping";
+import { withRunScopedReads } from "../../src/helpers/directory-sync/run-data";
 import { countingAdapter } from "./counting-adapter";
 import { GoogleUser, MockGoogle } from "./mock-google";
 import { getTestServer } from "./test-server";
@@ -146,3 +147,36 @@ describe.each(["kysely", "drizzle"] as const)(
   // Two syncs of a directory, cold, on a busy machine.
   30_000,
 );
+
+describe("withRunScopedReads", () => {
+  it("reads a provisioning once, and calls a class-based adapter on itself", async () => {
+    const { env } = await getTestServer();
+    const inner = env.data.directoryProvisionings;
+    if (!inner) throw new Error("no directoryProvisionings");
+    // Private fields only work with the instance itself as the receiver.
+    class ClassAdapter {
+      readonly #inner = inner;
+      gets = 0;
+      async get(tenant_id: string, connection_id: string) {
+        this.gets++;
+        return this.#inner.get(tenant_id, connection_id);
+      }
+      list(tenant_id: string) {
+        return this.#inner.list(tenant_id);
+      }
+    }
+    const adapter = new ClassAdapter();
+    const { directoryProvisionings } = withRunScopedReads({
+      ...env.data,
+      // @ts-expect-error the methods the test calls are enough
+      directoryProvisionings: adapter,
+    });
+
+    await directoryProvisionings?.get(TENANT, CONNECTION);
+    await directoryProvisionings?.get(TENANT, CONNECTION);
+    expect(adapter.gets).toBe(1);
+    await expect(directoryProvisionings?.list(TENANT)).resolves.toMatchObject({
+      directory_provisionings: [],
+    });
+  });
+});

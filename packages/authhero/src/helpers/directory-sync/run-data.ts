@@ -25,10 +25,7 @@ export function withRunScopedReads(data: DataAdapters): DataAdapters {
   // provisioned, which a run doesn't change: one that is deleted meanwhile
   // loses its lease and stops.
   const gets = new Map<string, Promise<DirectoryProvisioning | null>>();
-  // Inherits every other method, also of a class-based adapter.
-  const memoized: NonNullable<DataAdapters["directoryProvisionings"]> =
-    Object.create(provisionings);
-  memoized.get = (tenant_id, connection_id) => {
+  const get: typeof provisionings.get = (tenant_id, connection_id) => {
     const key = JSON.stringify([tenant_id, connection_id]);
     let found = gets.get(key);
     if (!found) {
@@ -38,5 +35,14 @@ export function withRunScopedReads(data: DataAdapters): DataAdapters {
     }
     return found;
   };
+  // Every other method is called on the adapter itself, so that a
+  // class-based one keeps its private fields.
+  const memoized = new Proxy(provisionings, {
+    get(target, property) {
+      if (property === "get") return get;
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
   return { ...deduped, directoryProvisionings: memoized };
 }
