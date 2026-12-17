@@ -57,6 +57,13 @@ export type Variables = {
    */
   signup_body?: Record<string, unknown>;
   log?: string;
+  /**
+   * The redirect_uri this request hands to (or redeems with) the upstream
+   * IdP of a connection. Set by `resolveConnectionCallbackUrl` when a login
+   * starts, and from the stored state when its callback arrives, so both
+   * legs use the exact same URL. Read through `getConnectionCallbackUrl`.
+   */
+  connection_callback_url?: string;
   custom_domain?: string;
   host?: string;
   // This is set by auth middleware

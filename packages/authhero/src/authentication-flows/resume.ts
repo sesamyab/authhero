@@ -31,9 +31,36 @@ async function isTrustedAuthorizationHost(
   targetHost: string,
   currentHost: string,
 ): Promise<boolean> {
+  if (isDeploymentHost(ctx.env, targetHost)) return true;
   const domain = await ctx.env.data.customDomains.getByDomain(targetHost);
   if (domain) return true;
   return sharesRegistrableDomain(targetHost, currentHost);
+}
+
+/**
+ * The deployment's own hosts: the ISSUER and OAUTH_API_URL hosts and the
+ * tenant subdomains of the ISSUER host. A connection's callback can land on
+ * the tenant's custom domain while the login started on one of these, and
+ * the hop back has to reach it so the session cookie lands where it started.
+ */
+function isDeploymentHost(env: Bindings, targetHost: string): boolean {
+  const target = targetHost.toLowerCase();
+  const issuerHost = hostOf(env.ISSUER);
+  if (target === issuerHost || target === hostOf(env.OAUTH_API_URL)) {
+    return true;
+  }
+  if (!issuerHost || !target.endsWith(`.${issuerHost}`)) return false;
+  const label = target.slice(0, -(issuerHost.length + 1));
+  return label.length > 0 && !label.includes(".");
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).host.toLowerCase();
+  } catch {
+    return undefined;
+  }
 }
 
 /**

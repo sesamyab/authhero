@@ -20,6 +20,8 @@ import {
 } from "../constants";
 import {
   getStrategy,
+  resolveConnectionCallbackUrl,
+  useStoredConnectionCallbackUrl,
   getProviderFromConnection,
   ENTERPRISE_STRATEGIES,
 } from "../strategies";
@@ -124,6 +126,11 @@ export async function connectionAuth(
 
   const strategy = getStrategy(ctx, connection.strategy);
 
+  const callbackUrl = await resolveConnectionCallbackUrl(
+    ctx,
+    connection,
+    client.tenant.id,
+  );
   const result = await strategy.getRedirect(
     ctx,
     connection,
@@ -136,6 +143,8 @@ export async function connectionAuth(
     code_type: "oauth2_state",
     connection_id: connection.id,
     code_verifier: result.codeVerifier,
+    // The callback redeems the upstream code with this exact redirect_uri.
+    redirect_uri: callbackUrl,
     expires_at: new Date(
       Date.now() + OAUTH2_CODE_EXPIRES_IN_SECONDS * 1000,
     ).toISOString(),
@@ -175,6 +184,7 @@ export async function connectionCallback(
   if (!auth0state || !auth0state.connection_id || !auth0state.login_id) {
     throw new JSONHTTPException(403, { message: "State not found" });
   }
+  useStoredConnectionCallbackUrl(ctx, auth0state.redirect_uri);
 
   const loginSession = await env.data.loginSessions.get(
     ctx.var.tenant_id || "",

@@ -38,6 +38,7 @@ import { defineRoute } from "../../utils/define-route";
 import { createSamlSpMetadata } from "@authhero/saml/core";
 import { findConnectionByName } from "../../utils/connections";
 import { getSamlAcsUrl, getSamlSpEntityId } from "../../strategies/samlp";
+import { resolveConnectionCallbackUrl } from "../../strategies";
 
 // SP metadata for an inbound `samlp` connection (Auth0's
 // /samlp/metadata?connection=). The IdP admin imports it to register AuthHero.
@@ -105,6 +106,9 @@ const getSpMetadata = defineRoute({
       );
     }
 
+    // The same ACS URL the connection's logins send: on the tenant's own
+    // host, wherever the metadata is fetched from.
+    await resolveConnectionCallbackUrl(ctx, connection, tenantId);
     const metadata = createSamlSpMetadata({
       entityId: getSamlSpEntityId(tenantId, connection),
       assertionConsumerServiceUrl: getSamlAcsUrl(ctx, connection),

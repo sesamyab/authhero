@@ -12,6 +12,10 @@ import {
   createGoogleClient,
   hostedDomainHint,
 } from "../../strategies/google-apps";
+import {
+  resolveConnectionCallbackUrl,
+  useStoredConnectionCallbackUrl,
+} from "../../strategies";
 import { Bindings, Variables } from "../../types";
 import { parseJWT } from "../../utils/jwt";
 import {
@@ -89,6 +93,13 @@ export async function startDirectorySetup(
 
   const state = `${STATE_PREFIX}${nanoid(32)}`;
   const codeVerifier = generateCodeVerifier();
+  // Same redirect_uri as the connection's logins: on the tenant's own host,
+  // wherever the setup link was opened.
+  const callbackUrl = await resolveConnectionCallbackUrl(
+    ctx,
+    connection,
+    tenantId,
+  );
   const url = await createGoogleClient(ctx, connection).createAuthorizationURL(
     state,
     codeVerifier,
@@ -104,6 +115,7 @@ export async function startDirectorySetup(
     code_type: "directory_setup_state",
     connection_id: connectionId,
     code_verifier: codeVerifier,
+    redirect_uri: callbackUrl,
     state: JSON.stringify({
       tenant_id: tenantId,
       target: consentTarget(options),
@@ -136,6 +148,7 @@ export async function finishDirectorySetup(
     "This setup has expired or was already completed. Open the setup link again.",
   );
   if (!row?.state || !row.connection_id || !row.code_verifier) throw expired;
+  useStoredConnectionCallbackUrl(ctx, row.redirect_uri);
   const { tenant_id, target } = setupStateSchema.parse(JSON.parse(row.state));
   // Throws when the host belongs to another tenant.
   setTenantId(ctx, tenant_id);

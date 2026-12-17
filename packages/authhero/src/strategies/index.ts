@@ -13,23 +13,61 @@ import * as oauth2 from "./oauth2";
 import * as samlp from "./samlp";
 import { Bindings, Variables } from "../types";
 import { getAuthUrl } from "../variables";
+import { getTenantBaseUrl } from "../helpers/tenant-base-url";
 
 /**
- * Resolve the redirect_uri that strategies should hand to the upstream IdP.
- * Defaults to `${authUrl}login/callback` on the request's host (custom domain
- * if present, otherwise the default issuer) — matching Auth0's default. Set
- * `options.callback_url` per connection to pin an explicit URL — required
- * when an upstream IdP has the legacy `/callback` URL registered and you
- * don't want it to flip when the request comes in via a custom domain.
+ * The redirect_uri strategies hand to the upstream IdP.
+ *
+ * Inside a login this is the URL `resolveConnectionCallbackUrl` settled on
+ * when the login started (stored with its state, so the callback redeems the
+ * code with the very same URL). Otherwise it is `options.callback_url`, else
+ * `/login/callback` on the request's host.
  */
 export function getConnectionCallbackUrl(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   connection: Connection,
 ): string {
   return (
+    ctx.var.connection_callback_url ??
     connection.options?.callback_url ??
     `${getAuthUrl(ctx.env, ctx.var.custom_domain)}login/callback`
   );
+}
+
+/**
+ * Settle the redirect_uri for a connection login that starts in this request
+ * and make `getConnectionCallbackUrl` return it.
+ *
+ * `options.callback_url` pins it. Without one it is `/login/callback` on the
+ * tenant's own host (`getTenantBaseUrl`): its ready custom domain, the tenant
+ * host the request came in on, or `{tenant}.{issuer-host}` with
+ * `tenantSubdomains`; only when none applies the shared host. So the URL the
+ * IdP sees doesn't depend on where the login started. `/login/callback`
+ * resolves the tenant from the state, so it never needs `tenant_id`.
+ */
+export async function resolveConnectionCallbackUrl(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  connection: Connection,
+  tenantId: string,
+): Promise<string> {
+  const callbackUrl =
+    connection.options?.callback_url ??
+    `${(await getTenantBaseUrl(ctx, tenantId)).url}login/callback`;
+  ctx.set("connection_callback_url", callbackUrl);
+  return callbackUrl;
+}
+
+/**
+ * At a connection callback: redeem with the redirect_uri the login was
+ * started with. States stored before the URL was recorded fall back to
+ * `getConnectionCallbackUrl`'s request-host default, which is what those
+ * logins were started with.
+ */
+export function useStoredConnectionCallbackUrl(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  storedCallbackUrl: string | undefined,
+): void {
+  if (storedCallbackUrl) ctx.set("connection_callback_url", storedCallbackUrl);
 }
 
 export type UserInfo = {
