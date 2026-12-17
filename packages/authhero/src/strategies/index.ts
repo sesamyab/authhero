@@ -13,7 +13,7 @@ import * as oauth2 from "./oauth2";
 import * as samlp from "./samlp";
 import { Bindings, Variables } from "../types";
 import { getAuthUrl } from "../variables";
-import { getTenantBaseUrl } from "../helpers/tenant-base-url";
+import { getTenantPlatformHost } from "../helpers/tenant-base-url";
 
 /**
  * The redirect_uri strategies hand to the upstream IdP.
@@ -38,12 +38,20 @@ export function getConnectionCallbackUrl(
  * Settle the redirect_uri for a connection login that starts in this request
  * and make `getConnectionCallbackUrl` return it.
  *
- * `options.callback_url` pins it. Without one it is `/login/callback` on the
- * tenant's own host (`getTenantBaseUrl`): its ready custom domain, the tenant
- * host the request came in on, or `{tenant}.{issuer-host}` with
- * `tenantSubdomains`; only when none applies the shared host. So the URL the
- * IdP sees doesn't depend on where the login started. `/login/callback`
- * resolves the tenant from the state, so it never needs `tenant_id`.
+ * `options.callback_url` pins it. Without one it is `/login/callback` on a
+ * **stable** host, one that never changes by itself, since every IdP has it
+ * registered:
+ *
+ * 1. the tenant's own host the request came in on (one of its custom
+ *    domains, or its subdomain);
+ * 2. else `{tenant}.{issuer-host}` when `tenantSubdomains` is on
+ *    (`getTenantPlatformHost`);
+ * 3. else the shared host.
+ *
+ * Unlike the links of `getTenantBaseUrl`, a callback never moves to the
+ * tenant's (new or primary) custom domain on its own: adding a custom domain
+ * or changing the primary one doesn't change it. `/login/callback` resolves
+ * the tenant from the state, so it never needs `tenant_id`.
  *
  * `stayOnRequestHost`: the login can't be sent back to the host it started
  * on after the callback (its login session has no `authorization_url` for
@@ -60,11 +68,22 @@ export async function resolveConnectionCallbackUrl(
 ): Promise<string> {
   const callbackUrl =
     connection.options?.callback_url ??
-    (options.stayOnRequestHost
-      ? `${getAuthUrl(ctx.env, ctx.var.custom_domain)}login/callback`
-      : `${(await getTenantBaseUrl(ctx, tenantId)).url}login/callback`);
+    `${getStableCallbackBase(ctx, tenantId, options.stayOnRequestHost)}login/callback`;
   ctx.set("connection_callback_url", callbackUrl);
   return callbackUrl;
+}
+
+function getStableCallbackBase(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  stayOnRequestHost: boolean | undefined,
+): string {
+  if (stayOnRequestHost) return getAuthUrl(ctx.env, ctx.var.custom_domain);
+  if (ctx.var.tenant_id === tenantId && ctx.var.custom_domain) {
+    return getAuthUrl(ctx.env, ctx.var.custom_domain);
+  }
+  const platformHost = getTenantPlatformHost(ctx, tenantId)?.host;
+  return getAuthUrl(ctx.env, platformHost);
 }
 
 /**

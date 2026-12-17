@@ -67,10 +67,10 @@ export function getSamlAcsUrl(ctx: Ctx, connection: Connection): string {
 
 /**
  * Every ACS URL the connection's AuthnRequests can carry, the default first:
- * `/login/callback` on the tenant's own host (what Universal Logins send),
- * then the request-host defaults that direct `/authorize?connection=` logins
- * keep (see `resolveConnectionCallbackUrl`): this request's host, the
- * tenant's platform subdomain (same rule as `getTenantBaseUrl`) and the
+ * the one `resolveConnectionCallbackUrl` settles on for this request, then
+ * `/login/callback?connection=` on each host a login can start on and keep
+ * (see `resolveConnectionCallbackUrl`): each of the tenant's ready custom
+ * domains, this request's host, the tenant's platform subdomain and the
  * shared host. SP metadata lists them all, so an IdP configured from it
  * accepts each. An `options.callback_url` is the only one.
  */
@@ -85,7 +85,11 @@ export async function getSamlAcsUrls(
   await resolveConnectionCallbackUrl(ctx, connection, tenantId);
   const urls = [getSamlAcsUrl(ctx, connection)];
   const platformHost = getTenantPlatformHost(ctx, tenantId)?.host;
+  const customDomains = (await ctx.env.data.customDomains.list(tenantId))
+    .filter((d) => d.status === "ready")
+    .map((d) => d.domain);
   for (const base of [
+    ...customDomains.map((domain) => getAuthUrl(ctx.env, domain)),
     getAuthUrl(ctx.env, ctx.var.custom_domain),
     ...(platformHost ? [getAuthUrl(ctx.env, platformHost)] : []),
     getAuthUrl(ctx.env),

@@ -640,10 +640,10 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("lists the ACS URL of direct logins when the tenant has a custom domain", async () => {
-    // A direct /authorize?connection= login on the shared host keeps its
-    // callback there; Universal Logins send the custom domain's. The
-    // metadata must list both, the custom domain's as the default.
+  it("lists the ACS URL of each host a login can start on", async () => {
+    // Logins keep the host they start on: the shared host (the default when
+    // the tenant has no platform subdomain) and the tenant's custom domain.
+    // The metadata must list both.
     const server = await setup();
     await server.env.data.customDomains.create("tenantId", {
       custom_domain_id: "cd-acme",
@@ -667,17 +667,20 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
       .SPSSODescriptor.AssertionConsumerService;
     expect(acs).toEqual([
       expect.objectContaining({
-        "@_Location": `https://login.acme.example/login/callback?connection=${CONNECTION}`,
+        "@_Location": ACS,
         "@_isDefault": "true",
       }),
-      expect.objectContaining({ "@_Location": ACS, "@_index": "1" }),
+      expect.objectContaining({
+        "@_Location": `https://login.acme.example/login/callback?connection=${CONNECTION}`,
+        "@_index": "1",
+      }),
     ]);
   });
 
-  it("lists the tenant subdomain's ACS URL for direct logins there", async () => {
-    // With tenantSubdomains on and a ready custom domain, a direct login on
-    // `{tenant}.{issuer-host}` sends that host's ACS; metadata fetched on the
-    // shared host lists it too.
+  it("defaults to the tenant subdomain's ACS URL with tenantSubdomains", async () => {
+    // With tenantSubdomains on, Universal Logins on the shared host send the
+    // subdomain's ACS (the default); logins on the custom domain and direct
+    // logins on the shared host keep theirs, so the metadata lists them too.
     // A tenant id that is a DNS label (the default test tenant's isn't).
     const server = await getTestServer();
     server.env.tenantSubdomains = true;
@@ -716,9 +719,9 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     const acs = parser.parse(await response.text()).EntityDescriptor
       .SPSSODescriptor.AssertionConsumerService;
     expect(acs.map((a: Record<string, string>) => a["@_Location"])).toEqual([
+      `https://acme.localhost:3000/login/callback?connection=${CONNECTION}`,
       `https://login.acme.example/login/callback?connection=${CONNECTION}`,
       ACS,
-      `https://acme.localhost:3000/login/callback?connection=${CONNECTION}`,
     ]);
   });
 
