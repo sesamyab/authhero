@@ -30,7 +30,10 @@ async function listUserSessions(
       per_page: PER_PAGE,
       q: `user_id:${escapeLuceneValue(user_id)}`,
     });
-    all.push(...sessions);
+    // Adapters that ignore `q` (DynamoDB) return the whole tenant's sessions;
+    // only this user's may be ended. Paging still stops on the unfiltered
+    // page size.
+    all.push(...sessions.filter((session) => session.user_id === user_id));
     if (sessions.length < PER_PAGE) break;
     page++;
   }

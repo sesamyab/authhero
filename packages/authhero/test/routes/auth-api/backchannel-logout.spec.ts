@@ -553,6 +553,54 @@ describe("backchannel logout", () => {
       });
     });
 
+    it("ends only the user's sessions when the adapter ignores the session query", async () => {
+      const server = await getTestServer();
+      const { loginSession } = await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+      await server.env.data.users.create("tenantId", {
+        user_id: "email|otherUser",
+        email: "other@example.com",
+        email_verified: true,
+        connection: "email",
+        provider: "email",
+        is_social: false,
+      });
+      await server.env.data.sessions.create("tenantId", {
+        id: "otherUserSession",
+        login_session_id: loginSession.id,
+        user_id: "email|otherUser",
+        clients: ["clientId"],
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        used_at: new Date().toISOString(),
+        device: {
+          last_ip: "",
+          initial_ip: "",
+          last_user_agent: "",
+          initial_user_agent: "",
+          initial_asn: "",
+          last_asn: "",
+        },
+      });
+      // Like the DynamoDB adapter: `q` is not applied.
+      const list = server.env.data.sessions.list.bind(server.env.data.sessions);
+      server.env.data.sessions.list = (tenantId, params) =>
+        list(tenantId, { ...params, q: undefined });
+
+      const response = await managementRequest(server, "DELETE");
+
+      expect(response.status).toBe(204);
+      const other = await server.env.data.sessions.get(
+        "tenantId",
+        "otherUserSession",
+      );
+      expect(other?.revoked_at).toBeFalsy();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(deliveredLogoutToken().payload).toMatchObject({
+        sid: "sessionId",
+        sub: "email|userId",
+      });
+    });
+
     it("ends the sessions and notifies when the user is deleted via the management API", async () => {
       const server = await getTestServer();
       await createSessions(server.env.data);
