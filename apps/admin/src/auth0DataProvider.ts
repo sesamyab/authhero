@@ -2430,13 +2430,12 @@ export default (
           : [],
       );
       // Only a failure of every read is an error, e.g. the API is unreachable.
+      // A read that 404s is only a gone record, so it can't stand for the rest.
       const failed = results.find(
         (result): result is PromiseRejectedResult =>
-          result.status === "rejected",
+          result.status === "rejected" && httpStatusOf(result.reason) !== 404,
       );
-      if (ids.length > 0 && data.length === 0 && failed) {
-        if (httpStatusOf(failed.reason) !== 404) throw failed.reason;
-      }
+      if (data.length === 0 && failed) throw failed.reason;
       return { data };
     },
 

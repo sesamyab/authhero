@@ -1964,6 +1964,32 @@ describe("getMany", () => {
     expect(result.data).toEqual([{ id: "auth0|1", user_id: "auth0|1" }]);
   });
 
+  it("returns nothing when every record is gone", async () => {
+    managementClient.users.get.mockRejectedValue(
+      Object.assign(new Error("Not found"), { statusCode: 404 }),
+    );
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.getMany("users", { ids: ["a", "b"] });
+
+    expect(result.data).toEqual([]);
+  });
+
+  it("does not let a gone record hide another read's failure", async () => {
+    managementClient.users.get.mockImplementation(async (id: string) => {
+      throw id === "gone"
+        ? Object.assign(new Error("Not found"), { statusCode: 404 })
+        : Object.assign(new Error("Server error"), { statusCode: 500 });
+    });
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await expect(
+      provider.getMany("users", { ids: ["gone", "auth0|1"] }),
+    ).rejects.toThrow("Server error");
+  });
+
   it("fails when every read fails for another reason", async () => {
     managementClient.users.get.mockRejectedValue(new Error("Failed to fetch"));
     const { client } = createHttpClient(() => ({}));
