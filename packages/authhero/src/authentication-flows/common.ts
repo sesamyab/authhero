@@ -18,6 +18,7 @@ import {
   User,
   TokenResponse,
 } from "@authhero/adapter-interfaces";
+import { getResumeHopUrl } from "./resume-hop";
 import { resolveTransferredRefreshTokenPolicy } from "../helpers/session-transfer";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
 import {
@@ -1285,7 +1286,11 @@ export async function finalizeAuthenticatedSession(
       const authzUrl = new URL(loginSession.authorization_url);
       const currentHost = ctx.var.host || "";
       if (authzUrl.host && authzUrl.host !== currentHost) {
-        location = `${authzUrl.origin}${resumePath}`;
+        location = getResumeHopUrl(
+          ctx.env,
+          authzUrl,
+          loginSession.id,
+        ).toString();
         crossHost = true;
       }
     } catch {

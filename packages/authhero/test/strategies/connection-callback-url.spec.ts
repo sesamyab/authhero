@@ -216,6 +216,27 @@ describe("connection callback URL", () => {
     expect(back.pathname).toBe("/authorize/resume");
   });
 
+  it("hops a callback on the custom domain back over https", async () => {
+    // A Universal Login on the shared host, stored as http: (a
+    // TLS-terminating proxy that dropped the scheme): the callback lands on
+    // the custom domain and sends the browser back with the authenticated
+    // login session's state, so only over https.
+    const server = await setup({ customDomain: true });
+    const consent = await startUniversalLogin(server);
+    expect(consent.searchParams.get("redirect_uri")).toBe(
+      `https://${CUSTOM_DOMAIN}/login/callback`,
+    );
+    server.env.ISSUER = `https://${SHARED_HOST}/`;
+
+    const state = consent.searchParams.get("state") ?? "";
+    const response = await callback(server, CUSTOM_DOMAIN, state);
+    expect(response.status, await response.clone().text()).toBe(302);
+    const back = new URL(response.headers.get("location") ?? "");
+    expect(back.protocol).toBe("https:");
+    expect(back.host).toBe(SHARED_HOST);
+    expect(back.pathname).toBe("/authorize/resume");
+  });
+
   it("doesn't hop to a host outside the deployment", async () => {
     const server = await setup({ customDomain: true });
     const loginSession = await server.env.data.loginSessions.create(TENANT, {

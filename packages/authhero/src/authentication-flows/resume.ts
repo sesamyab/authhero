@@ -10,6 +10,7 @@ import { isCimdClientId } from "../helpers/cimd";
 import { setTenantId } from "../helpers/set-tenant-id";
 import { resolveLoginSessionTenant } from "../helpers/login-session-tenant";
 import { createFrontChannelAuthResponse } from "./common";
+import { getResumeHopUrl } from "./resume-hop";
 
 // Matches the adapter-side truncation applied to authorization_url.
 const AUTHORIZATION_URL_MAX_LENGTH = 1024;
@@ -52,10 +53,6 @@ function isDeploymentHost(env: Bindings, targetHost: string): boolean {
   if (!issuerHost || !target.endsWith(`.${issuerHost}`)) return false;
   const label = target.slice(0, -(issuerHost.length + 1));
   return label.length > 0 && !label.includes(".");
-}
-
-function allowsPlainHttp(env: Bindings): boolean {
-  return env.ISSUER.toLowerCase().startsWith("http:");
 }
 
 function hostOf(url: string | undefined): string | undefined {
@@ -136,16 +133,7 @@ export async function resumeLoginSession(
         currentHost,
       );
       if (trusted) {
-        const target = new URL("/authorize/resume", authzUrl.origin);
-        // `state` resumes an authenticated login session: never put it in a
-        // plaintext Location. A stored http: URL comes from a request that
-        // reached the app over HTTP (e.g. a TLS-terminating proxy that drops
-        // the scheme), so upgrade it. Only a deployment whose ISSUER is
-        // itself http: (local development) keeps http: hops.
-        if (target.protocol !== "https:" && !allowsPlainHttp(ctx.env)) {
-          target.protocol = "https:";
-        }
-        target.searchParams.set("state", state);
+        const target = getResumeHopUrl(ctx.env, authzUrl, state);
         return new Response(null, {
           status: 302,
           headers: {
