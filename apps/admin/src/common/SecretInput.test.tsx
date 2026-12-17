@@ -56,6 +56,26 @@ describe("hasEdgeWhitespace", () => {
 });
 
 describe("SecretInput", () => {
+  it("copies the value in full, and offers no copy while empty", () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <Harness>
+        <SecretInput source="client_secret" />
+      </Harness>,
+    );
+    const copyButton = () =>
+      screen.queryByRole("button", { name: "Copy secret" });
+    expect(copyButton()).toBeNull();
+
+    fireEvent.change(screen.getByTestId("secret"), {
+      target: { value: "s3cr3t-value" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+
+    expect(writeText).toHaveBeenCalledWith("s3cr3t-value");
+  });
+
   it("warns while the value has leading or trailing whitespace", () => {
     render(
       <Harness>

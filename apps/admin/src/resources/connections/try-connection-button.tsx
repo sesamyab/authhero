@@ -26,6 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { isDatabaseConnectionStrategy } from "@/utils/Strategy";
 import { JsonActionsMenu } from "@/components/JsonActionsButton";
+import { maskSecrets } from "@/utils/maskSecrets";
 
 interface ConnectionRecord {
   id: string;
@@ -120,7 +121,7 @@ function ResultPanel({ result }: { result: TryResult }) {
             <JsonActionsMenu data={result.userinfo} filename="userinfo" />
           </div>
           <pre className="max-h-80 overflow-auto rounded-md bg-slate-900 p-3 text-xs text-slate-100">
-            {JSON.stringify(result.userinfo, null, 2)}
+            {JSON.stringify(maskSecrets(result.userinfo), null, 2)}
           </pre>
         </div>
       )}
@@ -139,7 +140,7 @@ function ResultPanel({ result }: { result: TryResult }) {
           </div>
           <pre className="max-h-80 overflow-auto rounded-md bg-slate-900 p-3 text-xs text-slate-100">
             {result.raw
-              ? JSON.stringify(result.raw, null, 2)
+              ? JSON.stringify(maskSecrets(result.raw), null, 2)
               : "(strategy does not expose raw upstream payload yet)"}
           </pre>
         </div>

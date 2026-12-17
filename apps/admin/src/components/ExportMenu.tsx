@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { copyJson, downloadJson } from "@/components/JsonActionsButton";
 import { getErrorMessage } from "@/utils/errorMessage";
+import { maskingExporter } from "@/utils/maskSecrets";
 
 /**
  * One Export menu for a list page, in place of separate Export (CSV) and JSON
@@ -43,7 +44,7 @@ export function ExportMenu({ maxResults = 1000 }: { maxResults?: number }) {
     if (!getData || !exporter) return;
     getData({ maxResults })
       .then((all) =>
-        exporter(
+        maskingExporter(exporter)(
           all,
           fetchRelatedRecords(dataProvider),
           dataProvider,

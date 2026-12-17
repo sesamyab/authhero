@@ -11,6 +11,7 @@ import {
   useResourceTranslation,
 } from "ra-core";
 import { Button } from "@/components/ui/button";
+import { maskingExporter } from "@/utils/maskSecrets";
 
 /**
  * A button that exports list data to a file.
@@ -77,7 +78,7 @@ export const ExportButton = (props: ExportButtonProps) => {
         .then(
           (data) =>
             exporter &&
-            exporter(
+            maskingExporter(exporter)(
               data,
               fetchRelatedRecords(dataProvider),
               dataProvider,

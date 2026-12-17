@@ -3,7 +3,7 @@ import { useWatch } from "react-hook-form";
 import { useSourceContext } from "ra-core";
 import { TextInput, type TextInputProps } from "@/components/admin";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { AlertTriangle, Check, Copy, Eye, EyeOff } from "lucide-react";
 
 export type SecretInputProps = TextInputProps & {
   /**
@@ -19,10 +19,9 @@ export function hasEdgeWhitespace(value: unknown): boolean {
 }
 
 /**
- * Password-style input for a write-only secret.
+ * Password-style input for a secret, with show and copy buttons.
  *
- * The API never returns the stored secret, so the field starts empty. When it
- * returns a masked hint (e.g. `3a9f••••••••`) we show it as the placeholder,
+ * Most secrets are write-only, so the field starts empty. When the API returns a masked hint (e.g. `3a9f••••••••`) we show it as the placeholder,
  * so you can tell a secret is set — and which one — without revealing it.
  * Submitting the form with the field left blank keeps the stored value.
  *
@@ -32,6 +31,7 @@ export function hasEdgeWhitespace(value: unknown): boolean {
  */
 export function SecretInput({ hintSource, ...props }: SecretInputProps) {
   const [visible, setVisible] = useState(false);
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
   // Resolve the source against any enclosing scope (e.g. an ArrayInput row),
   // the same way the TextInput itself does.
   const sourceContext = useSourceContext();
@@ -41,6 +41,13 @@ export function SecretInput({ hintSource, ...props }: SecretInputProps) {
   });
   const value = useWatch({ name });
   const hasHint = typeof hint === "string" && hint.length > 0;
+  const secret = typeof value === "string" ? value : "";
+  const copied = secret !== "" && copiedValue === secret;
+
+  const copy = async () => {
+    await navigator.clipboard?.writeText(secret);
+    setCopiedValue(secret);
+  };
 
   return (
     <div>
@@ -69,6 +76,21 @@ export function SecretInput({ hintSource, ...props }: SecretInputProps) {
             <Eye className="h-4 w-4" />
           )}
         </Button>
+        {secret !== "" && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={copy}
+            aria-label={copied ? "Secret copied" : "Copy secret"}
+          >
+            {copied ? (
+              <Check className="h-4 w-4" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}
+          </Button>
+        )}
       </div>
       {hasEdgeWhitespace(value) && (
         <p
