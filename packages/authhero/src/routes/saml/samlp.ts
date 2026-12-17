@@ -38,6 +38,8 @@ import { defineRoute } from "../../utils/define-route";
 import { createSamlSpMetadata } from "@authhero/saml/core";
 import { findConnectionByName } from "../../utils/connections";
 import { getSamlAcsUrls, getSamlSpEntityId } from "../../strategies/samlp";
+import { getSamlIdpEntityId } from "../../helpers/saml-idp-issuer";
+import { getTenantBaseUrl } from "../../helpers/tenant-base-url";
 
 // SP metadata for an inbound `samlp` connection (Auth0's
 // /samlp/metadata?connection=). The IdP admin imports it to register AuthHero.
@@ -179,15 +181,19 @@ const getMetadataByClient_id = defineRoute({
       new X509Certificate(signingKey.cert).toString("base64"),
     );
 
-    const issuer = ctx.env.ISSUER;
-
     // The entity ID is what the assertions carry as their Issuer, so an SP
-    // that checks Issuer against this metadata accepts them.
+    // that checks Issuer against this metadata accepts them. It is pinned per
+    // client (addons.samlp.issuer); the endpoints are on the tenant's own
+    // host. The shared host keeps serving them too.
+    const entityId = getSamlIdpEntityId(ctx.env, client);
+    const { url: base } = await getTenantBaseUrl(ctx, client.tenant.id, {
+      fallback: "issuer",
+    });
     const metadata = createSamlMetadata({
-      entityId: issuer,
+      entityId,
       certificates,
-      assertionConsumerServiceUrl: `${issuer}samlp/${client_id}`,
-      singleLogoutServiceUrl: `${issuer}samlp/${client_id}/logout`,
+      assertionConsumerServiceUrl: `${base}samlp/${client_id}`,
+      singleLogoutServiceUrl: `${base}samlp/${client_id}/logout`,
     });
 
     return new Response(metadata, {
@@ -464,7 +470,7 @@ async function handleSamlLogout(
     url.searchParams.set(
       "SAMLResponse",
       await createSamlLogoutResponse({
-        issuer: ctx.env.ISSUER,
+        issuer: getSamlIdpEntityId(ctx.env, client),
         destination: callback,
         inResponseTo: requestId,
         success,

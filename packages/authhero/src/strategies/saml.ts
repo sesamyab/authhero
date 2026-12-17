@@ -7,6 +7,7 @@ import { resolveSigningKeys } from "../helpers/signing-keys";
 import { logMessage } from "../helpers/logging";
 // Use core import to avoid xml-crypto dependency
 import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
+import { getSamlIdpEntityId } from "../helpers/saml-idp-issuer";
 
 // Escape values destined for an HTML attribute value (double-quoted). Without
 // this, an attacker-controlled `RelayState` like `" autofocus onfocus="alert(1)`
@@ -162,7 +163,7 @@ export async function samlCallback(
   try {
     samlResponse = await createSamlResponse(
       {
-        issuer: ctx.env.ISSUER,
+        issuer: getSamlIdpEntityId(ctx.env, client),
         audience: assertionAudience,
         destination: redirectUrl.toString(),
         inResponseTo: state.requestId,
