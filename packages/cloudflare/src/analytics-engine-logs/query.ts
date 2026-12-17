@@ -80,8 +80,9 @@ export async function executeAnalyticsEngineQuery(
  * events instead. See
  * https://developers.cloudflare.com/analytics/analytics-engine/sampling/
  *
- * With a `condition`, only rows matching it contribute, which replaces the
- * `SUM(CASE WHEN <condition> THEN 1 ELSE 0 END)` pattern.
+ * With a `condition`, only rows matching it contribute. This uses `sumIf`:
+ * the Analytics Engine SQL API rejects `CASE WHEN ... THEN _sample_interval`
+ * with a 422 ("unsupported expression type").
  *
  * Distinct counts (`COUNT(DISTINCT ...)`) cannot be corrected this way: a
  * value that only appears in rows the sampler dropped is simply missing. Those
@@ -91,7 +92,7 @@ export function sampledCount(condition?: string): string {
   if (condition === undefined) {
     return "SUM(_sample_interval)";
   }
-  return `SUM(CASE WHEN ${condition} THEN _sample_interval ELSE 0 END)`;
+  return `sumIf(_sample_interval, ${condition})`;
 }
 
 /**
