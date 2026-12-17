@@ -410,7 +410,8 @@ async function enforceSubresourceLock(
  *
  * This middleware intercepts write operations (PATCH, PUT, DELETE) on
  * entities that are marked as system entities from the control plane and returns a 403
- * error if modification is attempted. Writes to a connection's SCIM settings
+ * error if modification is attempted. Requests for the control plane tenant
+ * itself (`controlPlaneTenantId`) are never blocked. Writes to a connection's SCIM settings
  * (create, update and delete) follow the lock of a system connection or of a connection synced from a parent.
  * Changes to a role's permissions and an action's deployed version follow the lock of the role or action (see LOCKED_SUBRESOURCE_WRITES).
  *
@@ -424,14 +425,40 @@ async function enforceSubresourceLock(
  * import { createProtectSyncedMiddleware } from "@authhero/multi-tenancy";
  *
  * // Apply to management API routes
- * app.use("/api/v2/*", createProtectSyncedMiddleware());
+ * app.use(
+ *   "/api/v2/*",
+ *   createProtectSyncedMiddleware({ controlPlaneTenantId: "control_plane" }),
+ * );
  * ```
  */
-export function createProtectSyncedMiddleware(): MiddlewareHandler<{
+export function createProtectSyncedMiddleware(
+  options: {
+    /**
+     * The control plane owns the rows it publishes, so none of these locks
+     * apply to it: nothing there is a copy synced in from a parent. Without
+     * this, a control-plane row carrying `is_system` (which only means
+     * "synced copy" in a child) would be read-only on the very tenant that is
+     * meant to edit it. Route-level locks, such as the one on code-owned
+     * `is_system` resource servers, still apply.
+     */
+    controlPlaneTenantId?: string;
+  } = {},
+): MiddlewareHandler<{
   Bindings: ProtectSystemBindings;
   Variables: ProtectSystemVariables;
 }> {
+  const { controlPlaneTenantId } = options;
   return async (ctx, next) => {
+    if (controlPlaneTenantId) {
+      const requestTenantId =
+        ctx.var.tenant_id ||
+        ctx.req.header("x-tenant-id") ||
+        ctx.req.header("tenant-id");
+      if (requestTenantId === controlPlaneTenantId) {
+        return next();
+      }
+    }
+
     const settings = ctx.req.path.match(CONNECTION_SETTINGS_PATH);
     if (
       settings?.[1] &&

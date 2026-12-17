@@ -7,6 +7,7 @@ const { managementClient } = vi.hoisted(() => ({
   managementClient: {
     users: { list: vi.fn(), get: vi.fn() },
     resourceServers: { get: vi.fn(), update: vi.fn() },
+    connections: { update: vi.fn() },
     prompts: { partials: { get: vi.fn(), set: vi.fn() } },
     tenants: { settings: { get: vi.fn(), update: vi.fn() } },
     branding: {
@@ -501,6 +502,73 @@ describe("update", () => {
     });
 
     expect(result.data).toEqual({ id: "hook-1", name: "New" });
+  });
+});
+
+describe("update for connections", () => {
+  const stored = {
+    id: "con_1",
+    name: "microsoft",
+    strategy: "microsoftlive",
+    options: {
+      client_id: "abc",
+      client_secret_hint: "mvi8••••",
+      disable_signup: false,
+    },
+    scope: "shared",
+    override: "none",
+    is_system: true,
+    enforce: false,
+  };
+
+  it("sends only the fields the form changed", async () => {
+    managementClient.connections.update.mockResolvedValue({
+      ...stored,
+      display_name: "Microsoft",
+    });
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.update("connections", {
+      id: "con_1",
+      previousData: stored,
+      data: { ...stored, display_name: "Microsoft" },
+    });
+
+    expect(managementClient.connections.update).toHaveBeenCalledWith("con_1", {
+      display_name: "Microsoft",
+    });
+  });
+
+  it("sends a changed options object whole", async () => {
+    managementClient.connections.update.mockResolvedValue(stored);
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+    const options = { ...stored.options, disable_signup: true };
+
+    await provider.update("connections", {
+      id: "con_1",
+      previousData: stored,
+      data: { ...stored, options },
+    });
+
+    expect(managementClient.connections.update).toHaveBeenCalledWith("con_1", {
+      options,
+    });
+  });
+
+  it("skips the request when nothing changed", async () => {
+    const { client } = createHttpClient(() => ({}));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.update("connections", {
+      id: "con_1",
+      previousData: stored,
+      data: { ...stored },
+    });
+
+    expect(managementClient.connections.update).not.toHaveBeenCalled();
+    expect(result.data).toEqual(stored);
   });
 });
 
