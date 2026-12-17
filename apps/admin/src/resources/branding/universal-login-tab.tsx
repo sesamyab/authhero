@@ -23,6 +23,7 @@ import {
   findPreset,
 } from "./templatePresets";
 import { withErrorMessage } from "@/utils/errorMessage";
+import { httpStatusOf } from "@/utils/httpStatus";
 import { useConfirm } from "@/components/useConfirm";
 import { Notice } from "@/components/Notice";
 
@@ -30,7 +31,6 @@ import { Notice } from "@/components/Notice";
 const WIDGET_TAG_RE = /\{%-?\s*auth0\s*:\s*widget(?:\s[^%]*)?-?%\}/;
 
 interface HttpError {
-  status?: number;
   message?: string;
 }
 
@@ -80,7 +80,7 @@ export function UniversalLoginTab({
         setOriginalTemplate(body);
       }
     } catch (err: unknown) {
-      if (isHttpError(err) && err.status === 404) {
+      if (httpStatusOf(err) === 404) {
         setTemplate("");
         setOriginalTemplate("");
       } else {

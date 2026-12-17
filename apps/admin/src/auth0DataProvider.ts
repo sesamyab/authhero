@@ -1153,7 +1153,7 @@ export default (
       // Only a server without the endpoint means "nothing inherited". Any
       // other failure must not let the form save inherited values as the
       // tenant's own.
-      if ((error as { status?: number })?.status === 404) return null;
+      if (httpStatusOf(error) === 404) return null;
       throw error;
     }
   };
@@ -2435,8 +2435,7 @@ export default (
           result.status === "rejected",
       );
       if (ids.length > 0 && data.length === 0 && failed) {
-        const status = (failed.reason as { status?: number })?.status;
-        if (status !== 404) throw failed.reason;
+        if (httpStatusOf(failed.reason) !== 404) throw failed.reason;
       }
       return { data };
     },
@@ -2914,12 +2913,7 @@ export default (
           try {
             saved = await patchControlPlaneTenant(changes);
           } catch (error) {
-            // `httpStatus` is what the admin's own client keeps; `status` is
-            // what react-admin's fetch helper sets.
-            const failure = error as
-              | { httpStatus?: number; status?: number }
-              | undefined;
-            const status = failure?.httpStatus ?? failure?.status;
+            const status = httpStatusOf(error);
             // A control plane without the route (older packages): fall back to
             // the tenant's own settings, which is what always happened.
             if (status !== 404 && status !== 405) throw error;
@@ -3675,10 +3669,8 @@ export default (
         try {
           await del(`email-templates/${encodeURIComponent(String(params.id))}`);
         } catch (err: unknown) {
-          const e = err as { status?: number; statusCode?: number } | undefined;
-          const status = e?.status ?? e?.statusCode;
           // 404 means no override existed — already at default, treat as success.
-          if (status !== 404) throw err;
+          if (httpStatusOf(err) !== 404) throw err;
         }
         return { data: { id: params.id } };
       }
@@ -3993,14 +3985,8 @@ export default (
         );
         return res.json;
       } catch (error) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          (error.status === 404 || error.status === 403)
-        ) {
-          return null;
-        }
+        const status = httpStatusOf(error);
+        if (status === 404 || status === 403) return null;
         throw error;
       }
     },
@@ -4013,14 +3999,7 @@ export default (
         );
         return res.json;
       } catch (error) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          error.status === 404
-        ) {
-          return null;
-        }
+        if (httpStatusOf(error) === 404) return null;
         throw error;
       }
     },

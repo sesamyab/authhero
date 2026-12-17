@@ -12,8 +12,8 @@ vi.mock("./utils/tokenUtils", () => ({
   default: vi.fn(async () => "test-token"),
   clearOrganizationTokenCache: vi.fn(),
   recoverFromTokenError: vi.fn(),
-  getOrganizationToken: vi.fn(),
-  getOrgAccessToken: vi.fn(),
+  getOrganizationToken: vi.fn(async () => "org-token"),
+  getOrgAccessToken: vi.fn(async () => "org-token"),
 }));
 
 vi.mock("@auth0/auth0-spa-js", () => ({
@@ -28,7 +28,10 @@ vi.mock("@auth0/auth0-spa-js", () => ({
   }),
 }));
 
-import { authorizedHttpClient } from "./authProvider";
+import {
+  authorizedHttpClient,
+  createOrganizationHttpClient,
+} from "./authProvider";
 
 const DOMAIN = "auth.example.com";
 
@@ -200,5 +203,28 @@ describe("authorizedHttpClient request dedupe", () => {
     expect(second.status).toBe(200);
     // Two separate requests went out; the second did not reuse the first.
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("createOrganizationHttpClient errors", () => {
+  it.each([
+    ["a stored token", { connectionMethod: "token", token: "t" } as const],
+    ["a login", { connectionMethod: "login" } as const],
+  ])("keeps the HTTP status of a refused call (%s)", async (_label, config) => {
+    useDomain(config);
+    const client = createOrganizationHttpClient("acme");
+
+    for (const status of [403, 404, 405]) {
+      answerWith(status, '{"message":"no"}');
+      const failure = await client(
+        `https://${DOMAIN}/api/v2/branding?status=${status}`,
+      ).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).toHaveProperty("message", "no");
+      expect(failure).toHaveProperty("httpStatus", status);
+      // `status` would make react-admin sign the user out on a 403.
+      expect(failure).not.toHaveProperty("status");
+    }
   });
 });
