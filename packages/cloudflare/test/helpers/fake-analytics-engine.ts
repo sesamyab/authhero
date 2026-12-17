@@ -16,8 +16,10 @@ export interface StoredRow {
   _sample_interval: number;
 }
 
+// `CASE WHEN` is deliberately absent: the real SQL API rejects it with a 422
+// ("unsupported expression type"), so an adapter that sends it must fail here.
 const AGGREGATE_PATTERN =
-  /(SUM\(CASE WHEN .+? END\)|SUM\(_sample_interval\)|count\(\)|count\(DISTINCT \w+\))\s+AS\s+"?(\w+)"?/gi;
+  /(sumIf\(_sample_interval, .+?\)|SUM\(_sample_interval\)|count\(\)|count\(DISTINCT \w+\))\s+AS\s+"?(\w+)"?/gi;
 
 function matchesCondition(condition: string, row: StoredRow): boolean {
   const inList = /^blob3 IN \((.+)\)$/.exec(condition);
@@ -46,14 +48,12 @@ function evaluate(expr: string, rows: StoredRow[]): number {
     }
     return new Set(rows.map((row) => row.blob7).filter(Boolean)).size;
   }
-  const caseWhen =
-    /^SUM\(CASE WHEN (.+) THEN (1|_sample_interval) ELSE 0 END\)$/.exec(expr);
-  if (caseWhen?.[1]) {
-    const condition = caseWhen[1];
-    const weighted = caseWhen[2] === "_sample_interval";
+  const sumIf = /^sumIf\(_sample_interval, (.+)\)$/.exec(expr);
+  if (sumIf?.[1]) {
+    const condition = sumIf[1];
     return rows
       .filter((row) => matchesCondition(condition, row))
-      .reduce((total, row) => total + (weighted ? row._sample_interval : 1), 0);
+      .reduce((total, row) => total + row._sample_interval, 0);
   }
   throw new Error(`fake Analytics Engine: unsupported aggregate ${expr}`);
 }
@@ -67,6 +67,11 @@ export function aggregateRow(
   rows: StoredRow[],
   extra: Record<string, unknown> = {},
 ): Record<string, unknown> {
+  if (/\bCASE\b/i.test(sql)) {
+    throw new Error(
+      "fake Analytics Engine: unsupported expression type CASE (the real API answers 422)",
+    );
+  }
   const result: Record<string, unknown> = { ...extra };
   for (const match of sql.matchAll(AGGREGATE_PATTERN)) {
     const [, expr, alias] = match;

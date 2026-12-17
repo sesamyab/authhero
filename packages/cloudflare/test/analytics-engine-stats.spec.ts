@@ -168,14 +168,16 @@ describe("Analytics Engine Stats Adapter", () => {
       // Auth0 parity: token exchanges ('seacft') and silent auth ('ssa') must
       // not inflate the login count.
       expect(queries[0]).toContain(
-        "SUM(CASE WHEN blob3 IN ('s') THEN _sample_interval ELSE 0 END) AS logins",
+        "sumIf(_sample_interval, blob3 IN ('s')) AS logins",
       );
       expect(queries[0]).toContain(
-        "SUM(CASE WHEN blob3 = 'ss' THEN _sample_interval ELSE 0 END) AS signups",
+        "sumIf(_sample_interval, blob3 = 'ss') AS signups",
       );
       expect(queries[0]).toContain(
-        "SUM(CASE WHEN blob3 IN ('pwd_leak') THEN _sample_interval ELSE 0 END) AS leaked_passwords",
+        "sumIf(_sample_interval, blob3 IN ('pwd_leak')) AS leaked_passwords",
       );
+      // The Analytics Engine SQL API rejects CASE expressions with a 422.
+      expect(queries[0]).not.toMatch(/\bCASE\b/);
     });
 
     // #1637: once Analytics Engine samples a dataset, each stored row stands
