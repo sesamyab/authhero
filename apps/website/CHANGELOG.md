@@ -1,5 +1,11 @@
 # @authhero/website
 
+## 0.1.2
+
+### Patch Changes
+
+- b04bf91: Add Terms and Conditions and Privacy Policy pages to the website.
+
 ## 0.1.1
 
 ### Patch Changes
