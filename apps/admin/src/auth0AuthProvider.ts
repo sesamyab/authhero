@@ -79,6 +79,9 @@ export const Auth0AuthProvider = (
           user?.preferred_username ||
           user?.email,
         email: user?.email,
+        // Self-service sign-ups get `create:tenants` only once their email
+        // is verified; the tenants view tells an unverified user why.
+        emailVerified: user?.email_verified,
         avatar: user?.picture,
       };
     }

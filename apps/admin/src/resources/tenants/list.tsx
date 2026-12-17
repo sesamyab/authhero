@@ -1,6 +1,11 @@
 import { useId } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ListBase, useListContext, useRecordContext } from "ra-core";
+import {
+  ListBase,
+  useGetIdentity,
+  useListContext,
+  useRecordContext,
+} from "ra-core";
 import { History, Rocket, Users } from "lucide-react";
 import { BadgeField, DataTable, TextInput } from "@/components/admin";
 import { ListView } from "@/components/admin/list";
@@ -194,6 +199,10 @@ function TenantsListContent() {
   const rowCount: number = data?.length ?? 0;
   const { loading, can } = useManagementPermissions();
   const canCreate = can("create:tenants");
+  // A password sign-up is given `create:tenants` only once its email is
+  // verified. Until then it would read as "ask an admin", which is wrong.
+  const { identity, isPending: identityPending } = useGetIdentity();
+  const emailUnverified = !canCreate && identity?.emailVerified === false;
   // Rollouts sync the tenants below the control plane. Asked of the settings
   // rather than counted from the list, which only holds the tenants this admin
   // can see. Without `read:tenants` the settings are refused, so not asked.
@@ -206,7 +215,9 @@ function TenantsListContent() {
   // the empty state; showing the list meanwhile flashes it at a new user.
   // A search keeps the list, which renders its own loading state. Loading
   // shows only if it takes long.
-  if ((isPending || loading) && !isFiltered && !error) return <Loading />;
+  // Without create:tenants the identity decides which empty state shows.
+  const waiting = isPending || loading || (!canCreate && identityPending);
+  if (waiting && !isFiltered && !error) return <Loading />;
   // A failed load is not "no tenants": without this a new user whose list
   // could not be read sees an empty table instead of a reason and a retry.
   if (error && !isFiltered) {
@@ -224,7 +235,14 @@ function TenantsListContent() {
   }
   const isEmpty = total === 0 || (total === undefined && rowCount === 0);
   if (!error && isEmpty && !isFiltered) {
-    return <TenantsEmptyState canCreate={canCreate} />;
+    return (
+      <TenantsEmptyState
+        canCreate={canCreate}
+        unverifiedEmail={
+          emailUnverified ? String(identity?.email ?? "") : undefined
+        }
+      />
+    );
   }
   // A user whose only tenants are not ready has nothing to pick from a list:
   // take them to where theirs is being set up.
