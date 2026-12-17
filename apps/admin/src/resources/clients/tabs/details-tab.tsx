@@ -11,6 +11,7 @@ import { MetadataInput } from "@/components/MetadataInput";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useClientShape } from "../use-client-shape";
+import { BackchannelLogoutSection } from "./backchannel-logout-section";
 
 const GRANT_TYPE_CHOICES = [
   { id: "implicit", name: "Implicit" },
@@ -144,6 +145,8 @@ export function DetailsTab() {
         </FormSection>
       )}
 
+      <BackchannelLogoutSection />
+
       {shape.isInteractive && (
         <FormSection
           title="Login page"
@@ -167,7 +170,9 @@ export function DetailsTab() {
             source="client_metadata.email_validation"
             label="Email validation"
             choices={EMAIL_VALIDATION_CHOICES}
-            defaultValue="disabled"
+            // Show an unset value as Disabled without writing it: a
+            // defaultValue would add it to the client on every save.
+            format={(value) => value || "disabled"}
           />
           <BooleanInput
             source="hide_sign_up_disabled_error"
