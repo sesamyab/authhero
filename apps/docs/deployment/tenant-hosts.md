@@ -1,6 +1,6 @@
 ---
 title: Tenant Hosts and Generated Links
-description: Which host AuthHero puts in the links it generates for a tenant (emails, tickets, setup links, callbacks, SAML metadata), the tenantSubdomains option, and why links on the shared host keep working.
+description: Which host AuthHero puts in the links it generates for a tenant (emails, tickets, setup links, SAML metadata), the stable host of connection callbacks, the tenantSubdomains option, and why links on the shared host keep working.
 ---
 
 # Tenant hosts and generated links
@@ -17,8 +17,9 @@ AuthHero builds two kinds of URLs, and they follow different rules.
 - the Google Workspace `provisioning_ticket_url`;
 - the device flow `verification_uri`;
 - URLs in Management API responses and stored URLs (uploaded branding assets);
-- the default `redirect_uri` a connection hands to its identity provider;
 - the SSO and logout URLs in SAML IdP metadata.
+
+The default `redirect_uri` a connection hands to its identity provider follows a rule of its own: it stays on a **stable** host (see [Connection callbacks](#connection-callbacks)).
 
 ## The host rule
 
@@ -67,11 +68,24 @@ Only what AuthHero **generates** follows the rule. Requests arriving on the shar
 
 ## Connection callbacks
 
-A connection without `options.callback_url` hands its identity provider `/login/callback` on the tenant's host (the rule above) for Universal Logins (the login page and its buttons), wherever they start, and for the Google Workspace consent. The admin UI shows that URL on the connection's page. If a tenant has a custom domain but its users start logins on the shared host, it is the custom domain's.
+Every identity provider has the callback URL registered, so a connection without `options.callback_url` hands it `/login/callback` on a **stable** host, one that never changes by itself:
 
-**The default moves with the custom domain.** It is resolved when each login starts, so adding a tenant's first custom domain (as soon as it turns `ready`) or changing its primary one moves the callback of every connection without `options.callback_url`. Logins started on a secondary custom domain use the primary's callback. Register the new URL at each identity provider before the domain becomes ready or primary, or pin `options.callback_url`.
+1. **The tenant's own host the login came in on**: one of its custom domains (a secondary one too) or its `{tenant}.{issuer-host}` subdomain.
+2. **The platform subdomain `{tenant}.{issuer-host}`**, when `tenantSubdomains` is on.
+3. **The shared host.**
 
-**Exception: direct logins.** A login that goes straight to a connection (`/authorize?connection=…`, no login page) sends `/login/callback` on the host it **started on**, because nothing could send the browser back there afterwards and the session cookie has to land on that host. If your apps start logins that way on another host than the tenant host (typically the shared host), register that callback URL at the provider too, or set `options.callback_url` to pin one URL for every login. For SAML connections the SP metadata lists those ACS URLs as well, after the default one.
+Unlike the links above, the callback never moves to a custom domain on its own. A custom domain becoming `ready`, or a change of the primary domain, doesn't change the callback of logins that start elsewhere. Logins that start on a custom domain call back there, so register each custom domain's `https://{domain}/login/callback` at the provider before logins start on it. The Google Workspace consent follows the same rule. The admin UI shows the callback URLs on the connection's page; set `options.callback_url` to pin one URL for every login.
+
+```text
+Tenant "acme", ISSUER=https://auth.example.com/, custom domains login.acme.com (primary) and id.acme.com
+
+login on login.acme.com                → https://login.acme.com/login/callback
+login on id.acme.com                   → https://id.acme.com/login/callback
+login on the shared host, flag on      → https://acme.auth.example.com/login/callback
+login on the shared host, flag off     → https://auth.example.com/login/callback
+```
+
+Turning on `tenantSubdomains` is the one change that moves callbacks: Universal Logins on the shared host then call back on the subdomain. Register it first. A login that goes straight to a connection (`/authorize?connection=…`, no login page) always calls back on the host it started on, because nothing could send the browser back there afterwards and the session cookie has to land on that host. For SAML connections the SP metadata lists the ACS URL of each of these hosts (each ready custom domain, the platform subdomain and the shared host), the default first.
 
 The URL a login started with is stored with its state, and the callback redeems the code with exactly that URL. When the callback of a Universal Login lands on another host than it started on, the browser is sent back there (over https) through `/authorize/resume`, so the session cookie is set where the login started.
 

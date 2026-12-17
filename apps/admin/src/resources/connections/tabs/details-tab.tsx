@@ -23,7 +23,7 @@ import {
   connectionCallbackUrl,
   samlAcsUrl,
   samlSpMetadataUrl,
-  useTenantLoginBase,
+  useConnectionCallbackBases,
 } from "../callback-url";
 
 const isDbConnection = (strategy?: string) =>
@@ -93,19 +93,31 @@ function CallbackUrlDetails() {
   const override = useWatch({ name: "options.callback_url" }) as
     | string
     | undefined;
-  const { base } = useTenantLoginBase();
+  const { base, customDomainBase } = useConnectionCallbackBases();
   return (
     <div className="text-sm">
       <div className="font-medium">Callback URL</div>
       <code className="block break-all text-muted-foreground">
         {connectionCallbackUrl(base, override)}
       </code>
+      {!override && customDomainBase && (
+        <>
+          <div className="mt-2 font-medium">
+            Callback URL for logins on the custom domain
+          </div>
+          <code className="block break-all text-muted-foreground">
+            {connectionCallbackUrl(customDomainBase, null)}
+          </code>
+        </>
+      )}
       <p className="mt-1 text-muted-foreground">
-        Register this as a redirect URI at the provider. By default it is on the
-        tenant&apos;s own host (its custom domain when it has a ready one),
-        wherever a login through the login page starts. Logins sent straight to
-        the connection (/authorize?connection=…) use /login/callback on the host
-        they start on: register that one too, or set a callback URL override.
+        Register {customDomainBase && !override ? "these" : "this"} as a
+        redirect URI at the provider. The callback stays on the host a login
+        starts on: a login on one of the tenant&apos;s custom domains calls back
+        there, any other login on the host above. Adding a custom domain or
+        changing the primary one doesn&apos;t change it; register the new
+        domain&apos;s callback before logins start there, or set a callback URL
+        override.
       </p>
     </div>
   );
@@ -119,7 +131,7 @@ function SamlServiceProviderDetails() {
   const acsOverride = useWatch({ name: "options.callback_url" }) as
     | string
     | undefined;
-  const { base } = useTenantLoginBase();
+  const { base, customDomainBase } = useConnectionCallbackBases();
   const spEntityId =
     entityId || `urn:auth0:${tenantId ?? "{tenant}"}:${name || "{connection}"}`;
 
@@ -128,6 +140,14 @@ function SamlServiceProviderDetails() {
       label: "Assertion consumer service (ACS) URL",
       value: samlAcsUrl(base, name, acsOverride),
     },
+    ...(customDomainBase && !acsOverride
+      ? [
+          {
+            label: "ACS URL for logins on the custom domain",
+            value: samlAcsUrl(customDomainBase, name, null),
+          },
+        ]
+      : []),
     { label: "Entity ID (audience)", value: spEntityId },
     {
       label: "SP metadata URL",
@@ -140,10 +160,11 @@ function SamlServiceProviderDetails() {
       <CardHeader>
         <CardTitle>Service provider details</CardTitle>
         <CardDescription>
-          Register these at the identity provider. They are on the tenant&apos;s
-          own host: its custom domain when it has a ready one, otherwise the
-          host this admin reaches the tenant on. The IdP must sign its responses
-          or assertions; encrypted assertions are not supported.
+          Register these at the identity provider. The ACS URL stays on the host
+          a login starts on: a login on one of the tenant&apos;s custom domains
+          uses that domain, any other the host this admin reaches the tenant on.
+          The SP metadata lists every one of them. The IdP must sign its
+          responses or assertions; encrypted assertions are not supported.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">

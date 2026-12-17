@@ -11,8 +11,8 @@ const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
 /**
  * The redirect_uri a connection hands to its identity provider: the override
- * when set, else `/login/callback` on the tenant's own host. Mirrors the
- * server's default (`getConnectionCallbackUrl`).
+ * when set, else `/login/callback` on `base`. Mirrors the server's default
+ * (`resolveConnectionCallbackUrl`), which keeps the host a login starts on.
  */
 export function connectionCallbackUrl(
   base: string | null,
@@ -47,13 +47,19 @@ export function samlSpMetadataUrl(
 }
 
 /**
- * The tenant's own host, as the server picks it for links and callbacks: its
- * ready custom domain, else the host the admin reaches the tenant on (its
- * subdomain when the domain config uses tenant subdomains). `null` until
- * known or when neither is available.
+ * The hosts a connection's default callback can be on. The server keeps it
+ * stable, on the host a login starts on, and never moves it to a custom
+ * domain by itself:
+ *
+ * - `base`: the host the admin reaches the tenant on (its subdomain when the
+ *   domain config uses tenant subdomains, else the shared host), where
+ *   logins that don't start on a custom domain call back;
+ * - `customDomainBase`: the tenant's ready custom domain, for logins that
+ *   start there; `null` when it has none.
  */
-export function useTenantLoginBase(): {
+export function useConnectionCallbackBases(): {
   base: string | null;
+  customDomainBase: string | null;
   isPending: boolean;
 } {
   const tenantId = useTenantId();
@@ -75,9 +81,12 @@ export function useTenantLoginBase(): {
     staleTime: 5 * 60 * 1000,
   });
 
-  const fallback = tenantId ? getTokenBaseUrl(tenantId) : null;
+  const base = tenantId ? getTokenBaseUrl(tenantId) : null;
+  const customDomainBase =
+    customDomain.data && customDomain.data !== base ? customDomain.data : null;
   return {
-    base: customDomain.data ?? fallback,
+    base,
+    customDomainBase,
     isPending: !!tenantId && customDomain.isPending,
   };
 }
