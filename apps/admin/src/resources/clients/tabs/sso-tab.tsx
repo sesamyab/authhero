@@ -21,6 +21,12 @@ export function SsoTab() {
           helperText="The Service Provider's Assertion Consumer Service URL where the SAML response will be POSTed."
         />
         <TextInput
+          source="addons.samlp.issuer"
+          label="IdP entity ID (issuer)"
+          placeholder="Set automatically when SAML is first enabled"
+          helperText="The entity ID AuthHero publishes in its IdP metadata and sends as the Issuer of assertions. Service providers trust it, so don't change it for a live integration. Left empty on clients configured before it existed, which keep using the server's ISSUER."
+        />
+        <TextInput
           source="addons.samlp.signingCert"
           label="Request signing certificate"
           multiline

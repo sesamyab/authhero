@@ -117,7 +117,11 @@ An application with the `samlp` addon receives signed assertions from AuthHero. 
 | SSO URL                | `https://{auth-domain}/samlp/{client_id}` (HTTP-Redirect and HTTP-POST) |
 | Single logout URL      | `https://{auth-domain}/samlp/{client_id}/logout`                        |
 | IdP metadata           | `https://{auth-domain}/samlp/metadata/{client_id}`                      |
-| IdP entity ID / Issuer | the tenant's issuer (`ISSUER`)                                          |
+| IdP entity ID / Issuer | `addons.samlp.issuer`, else the deployment's `ISSUER`                   |
+
+`{auth-domain}` is the tenant's own host (see [Tenant hosts and generated links](/deployment/tenant-hosts)); the metadata publishes it. The shared host serves the same endpoints.
+
+The entity ID is part of the SP's trust configuration, so it is pinned per application. An application that gets the `samlp` addon through the Management API has `addons.samlp.issuer` set once to the tenant's issuer URL (its custom domain, else its subdomain, else `ISSUER`). Applications configured before `addons.samlp.issuer` existed have none and keep using `ISSUER`. Set it explicitly to choose another value, but don't change it for a live integration.
 
 The `AssertionConsumerServiceURL` of every `AuthnRequest` must be one of the application's callback URLs.
 
@@ -126,6 +130,7 @@ Addon settings (`addons.samlp`):
 | Setting                   | Description                                                                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `audience`                | Audience of the assertion. Defaults to the client id.                                                                                                       |
+| `issuer`                  | The IdP entity ID: metadata `entityID` and assertion `Issuer`. Set automatically when the addon is first configured; see above.                           |
 | `signingCert`             | The SP's certificate (PEM). When set, `AuthnRequest`s and `LogoutRequest`s must be signed with it, as in Auth0. HTTP-POST signatures need a `samlVerifier`. |
 | `require_signed_requests` | Refuse unsigned requests. Without `signingCert` every request is refused, since nothing can be verified.                                                    |
 | `logout.callback`         | Where the `LogoutResponse` is sent.                                                                                                                         |

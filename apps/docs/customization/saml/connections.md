@@ -90,7 +90,7 @@ On the details tab of the admin UI:
 
 ## Register AuthHero at the IdP
 
-Give the IdP administrator these values, with `{auth-domain}` the domain users sign in on (the tenant's custom domain if it has one):
+Give the IdP administrator these values, with `{auth-domain}` the host logins start on: the tenant's subdomain when `tenantSubdomains` is on, else the shared host, and each of its custom domains that logins start on (see [Tenant hosts and generated links](/deployment/tenant-hosts#connection-callbacks)). The ACS URL stays on the host a login starts on and never moves to a custom domain by itself. The SP metadata lists the ACS URL of every such host, the default first; if the IdP is configured by hand rather than from the metadata, add each of them, or pin `options.callback_url`. The admin UI shows them filled in:
 
 | Setting                                      | Value                                                          |
 | -------------------------------------------- | -------------------------------------------------------------- |

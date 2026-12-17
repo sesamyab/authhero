@@ -19,6 +19,12 @@ import { GoogleWorkspaceConfiguration } from "../google-workspace";
 import { useTenantId } from "@/TenantContext";
 import { SigningCertificatesInput } from "../saml/signing-certificates";
 import { FieldsMapInput } from "../saml/fields-map-input";
+import {
+  connectionCallbackUrl,
+  samlAcsUrl,
+  samlSpMetadataUrl,
+  useConnectionCallbackBases,
+} from "../callback-url";
 
 const isDbConnection = (strategy?: string) =>
   isDatabaseConnectionStrategy(strategy);
@@ -82,6 +88,41 @@ const SAML_BINDING_HTTP_REDIRECT =
   "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect";
 const SAML_BINDING_HTTP_POST = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 
+/** The redirect_uri the provider sees, to register there. */
+function CallbackUrlDetails() {
+  const override = useWatch({ name: "options.callback_url" }) as
+    | string
+    | undefined;
+  const { base, customDomainBase } = useConnectionCallbackBases();
+  return (
+    <div className="text-sm">
+      <div className="font-medium">Callback URL</div>
+      <code className="block break-all text-muted-foreground">
+        {connectionCallbackUrl(base, override)}
+      </code>
+      {!override && customDomainBase && (
+        <>
+          <div className="mt-2 font-medium">
+            Callback URL for logins on the custom domain
+          </div>
+          <code className="block break-all text-muted-foreground">
+            {connectionCallbackUrl(customDomainBase, null)}
+          </code>
+        </>
+      )}
+      <p className="mt-1 text-muted-foreground">
+        Register {customDomainBase && !override ? "these" : "this"} as a
+        redirect URI at the provider. The callback stays on the host a login
+        starts on: a login on one of the tenant&apos;s custom domains calls back
+        there, any other login on the host above. Adding a custom domain or
+        changing the primary one doesn&apos;t change it; register the new
+        domain&apos;s callback before logins start there, or set a callback URL
+        override.
+      </p>
+    </div>
+  );
+}
+
 function SamlServiceProviderDetails() {
   const tenantId = useTenantId();
   const name = useWatch({ name: "name" }) as string | undefined;
@@ -90,21 +131,27 @@ function SamlServiceProviderDetails() {
   const acsOverride = useWatch({ name: "options.callback_url" }) as
     | string
     | undefined;
-  const connection = name ? encodeURIComponent(name) : "{connection}";
+  const { base, customDomainBase } = useConnectionCallbackBases();
   const spEntityId =
     entityId || `urn:auth0:${tenantId ?? "{tenant}"}:${name || "{connection}"}`;
 
   const rows: { label: string; value: string }[] = [
     {
       label: "Assertion consumer service (ACS) URL",
-      value:
-        acsOverride ||
-        `https://{auth-domain}/login/callback?connection=${connection}`,
+      value: samlAcsUrl(base, name, acsOverride),
     },
+    ...(customDomainBase && !acsOverride
+      ? [
+          {
+            label: "ACS URL for logins on the custom domain",
+            value: samlAcsUrl(customDomainBase, name, null),
+          },
+        ]
+      : []),
     { label: "Entity ID (audience)", value: spEntityId },
     {
       label: "SP metadata URL",
-      value: `https://{auth-domain}/samlp/metadata?connection=${connection}`,
+      value: samlSpMetadataUrl(base, name),
     },
   ];
 
@@ -113,9 +160,10 @@ function SamlServiceProviderDetails() {
       <CardHeader>
         <CardTitle>Service provider details</CardTitle>
         <CardDescription>
-          Register these at the identity provider. Replace{" "}
-          <code>{"{auth-domain}"}</code> with the domain users sign in on (the
-          tenant&apos;s custom domain, if it has one). The IdP must sign its
+          Register these at the identity provider. The ACS URL stays on the host
+          a login starts on: a login on one of the tenant&apos;s custom domains
+          uses that domain, any other the host this admin reaches the tenant on.
+          The SP metadata lists every one of them. The IdP must sign its
           responses or assertions; encrypted assertions are not supported.
         </CardDescription>
       </CardHeader>
@@ -206,7 +254,7 @@ function SamlConfiguration() {
       <TextInput
         source="options.callback_url"
         label="ACS URL override"
-        helperText="Optional. Pin the ACS URL sent to the identity provider instead of deriving it from the request's host."
+        helperText="Optional. Pin the ACS URL sent to the identity provider instead of the default on the tenant's own host."
       />
     </>
   );
@@ -266,10 +314,11 @@ export function DetailsTab() {
             <TextInput source="options.client_id" label="Client ID" />
             <SecretInput source="options.client_secret" label="Client secret" />
           </FieldPair>
+          <CallbackUrlDetails />
           <TextInput
             source="options.callback_url"
             label="Callback URL override"
-            helperText="Optional. Pins the redirect_uri sent to the provider; by default the request's host is used (custom domain or default). Must be registered as a redirect URI at the provider."
+            helperText="Optional. Pins the redirect_uri sent to the provider instead of the default above. Must be registered as a redirect URI at the provider."
           />
 
           {strategy === Strategy.GOOGLE_APPS && (

@@ -53,7 +53,7 @@ The `name` and `strategy` of a Google Workspace connection can't be changed late
 
 ### 3. Let the customer's administrator consent
 
-The connection now has a `provisioning_ticket_url`. Send it to an administrator of the customer's Google Workspace. They sign in with Google and allow read access to the directory. The link is also on the connection's page in the admin UI.
+The connection now has a `provisioning_ticket_url`, on the tenant's own host ([Tenant hosts and generated links](/deployment/tenant-hosts)). Send it to an administrator of the customer's Google Workspace. They sign in with Google and allow read access to the directory. The link is also on the connection's page in the admin UI.
 
 The link holds no secret. AuthHero checks that the person who consents belongs to the connection's domain, has granted everything that was asked for, and really can read the directory. The tokens are encrypted when the server has an encryption key, and the Management API never returns them.
 

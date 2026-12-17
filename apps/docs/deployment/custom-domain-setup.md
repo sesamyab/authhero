@@ -36,6 +36,10 @@ maps the incoming host to a tenant in this order:
 5. `tenant_id` query param (enrollment ticket URLs)
 6. Single-tenant auto-detect
 
+That is the inbound direction. For the host AuthHero puts in the links it
+generates (emails, tickets, callbacks), see
+[Tenant hosts and generated links](/deployment/tenant-hosts).
+
 Step 4 is the one custom domains rely on. The middleware reads
 `x-forwarded-host` before `host`, so a proxy in front of AuthHero must forward
 the original browser host as `x-forwarded-host` for resolution to work.
@@ -46,6 +50,16 @@ For a custom domain to resolve, two things have to be true:
   Management API / Admin UI, see [Domains entity](/entities/configuration/domains)).
 - TLS is provisioned for that hostname at the edge, and traffic is routed to
   AuthHero with the host forwarded.
+
+::: tip Connection callbacks on a new custom domain
+Connection callbacks stay on the host a login starts on: adding a custom
+domain or changing the primary one doesn't change the callback of logins
+that start elsewhere. Logins that start on the new domain call back on
+`https://{domain}/login/callback` (SAML: the ACS URL), so register that URL at
+each identity provider before sending users there, or pin
+`options.callback_url` on the connection. See
+[Tenant hosts and generated links](/deployment/tenant-hosts#connection-callbacks).
+:::
 
 ### Rejecting unknown hosts on `/.well-known`
 
