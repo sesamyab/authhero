@@ -51,6 +51,19 @@ For a custom domain to resolve, two things have to be true:
 - TLS is provisioned for that hostname at the edge, and traffic is routed to
   AuthHero with the host forwarded.
 
+::: warning Adding or changing a custom domain moves connection callbacks
+Connections without `options.callback_url` send their identity provider
+`/login/callback` on the tenant's ready custom domain (the primary one when
+there are several). As soon as a tenant's first custom domain turns `ready`,
+or its primary domain changes, every such connection sends the new domain's
+callback, also for logins started on the shared host or the tenant's
+subdomain. Logins started on a secondary custom domain use the primary's.
+Register the new `https://{domain}/login/callback` (SAML: the ACS URL) at each
+identity provider **before** the domain becomes ready or primary, or pin
+`options.callback_url` on the connection. See
+[Tenant hosts and generated links](/deployment/tenant-hosts#connection-callbacks).
+:::
+
 ### Rejecting unknown hosts on `/.well-known`
 
 A host that matches none of these still reaches the routes. On
