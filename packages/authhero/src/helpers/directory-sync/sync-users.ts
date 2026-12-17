@@ -9,6 +9,7 @@ import {
 import {
   FederatedIdentity,
   IdentityConflictError,
+  UnmappedIdentityReads,
   findFederatedUser,
   rememberFederatedUser,
 } from "../provisioning/identity";
@@ -32,6 +33,14 @@ import { addUserError } from "./state";
 const USER_LOOKUP_BATCH = 40;
 
 /**
+ * Users of a page that are synced at the same time. Each one waits for a
+ * handful of queries in a row, so this divides the time a page takes on a
+ * database with a network between (PlanetScale, D1). Small, so that a run
+ * stops close to its write budget.
+ */
+export const USER_CONCURRENCY = 4;
+
+/**
  * Bring one page of the directory's users into the connection. Resolves false
  * when the budget ran out before the end of the page; the page then has to be
  * repeated, and the users that are done cost no writes.
@@ -40,7 +49,9 @@ export async function syncUsers(
   run: SyncRun,
   users: DirectoryUser[],
 ): Promise<boolean> {
-  const { mappings, existing } = await loadKnownUsers(run, users);
+  const { mappings, existing, unmapped } = await loadKnownUsers(run, users, {
+    unmapped: true,
+  });
 
   const conflicts: DirectoryUser[] = [];
   const syncOne = async (user: DirectoryUser, isRetry: boolean) => {
@@ -53,6 +64,8 @@ export async function syncUsers(
           mapping,
           // A retry reads the user again: the first try may have blocked it.
           mapping && !isRetry ? existing.get(mapping.user_id) : undefined,
+          // A retry reads everything again: the first try created the claim.
+          mapping || isRetry ? undefined : unmapped?.(user),
         );
       } else if (mapping) {
         await deprovisionUser(run, mapping, existing.get(mapping.user_id));
@@ -66,9 +79,10 @@ export async function syncUsers(
     await run.heartbeat();
   };
 
-  for (const user of users) {
-    if (run.exhausted) return false;
-    await syncOne(user, false);
+  if (
+    !(await forEachConcurrently(run, users, (user) => syncOne(user, false)))
+  ) {
+    return false;
   }
   for (const user of conflicts) {
     await syncOne(user, true);
@@ -76,12 +90,54 @@ export async function syncUsers(
   return true;
 }
 
+/**
+ * Run `work` for the items, {@link USER_CONCURRENCY} at a time, until the
+ * budget is used. Resolves false when items were left. No more items are in
+ * progress than the budget has writes left, so a run doesn't write more than
+ * one that works on them one after the other. Waits for the work that has
+ * started also when one fails, so that nothing writes after the run has given
+ * up its lease, and then throws that failure.
+ */
+async function forEachConcurrently<T>(
+  run: SyncRun,
+  items: T[],
+  work: (item: T) => Promise<void>,
+): Promise<boolean> {
+  const running = new Set<Promise<void>>();
+  let failure: { error: unknown } | undefined;
+  let complete = true;
+  for (const item of items) {
+    while (
+      running.size > 0 &&
+      (running.size >= USER_CONCURRENCY || running.size >= run.writesLeft)
+    ) {
+      await Promise.race(running);
+    }
+    if (failure) break;
+    if (run.exhausted) {
+      complete = false;
+      break;
+    }
+    const task: Promise<void> = work(item)
+      .catch((error: unknown) => {
+        failure ??= { error };
+      })
+      .finally(() => running.delete(task));
+    running.add(task);
+  }
+  await Promise.all(running);
+  if (failure) throw failure.error;
+  return complete;
+}
+
 /** End the access of a page of users that were deleted from the directory. */
 export async function syncDeletedUsers(
   run: SyncRun,
   users: DirectoryUser[],
 ): Promise<boolean> {
-  const { mappings, existing } = await loadKnownUsers(run, users);
+  const { mappings, existing } = await loadKnownUsers(run, users, {
+    unmapped: false,
+  });
   for (const user of users) {
     if (run.exhausted) return false;
     const mapping = mappings.get(user.id);
@@ -97,7 +153,22 @@ export async function syncDeletedUsers(
   return true;
 }
 
-async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
+/** The user id that a new user of the directory user gets. */
+function computedUserId(run: SyncRun, user: DirectoryUser): string {
+  return `${run.s.connection.strategy}|${user.subject}`;
+}
+
+/**
+ * What the sync of a page needs to know about its users, in a few queries
+ * instead of several per user. With `unmapped`, also what
+ * `findFederatedUser` would read for each user without a mapping (most of
+ * them on the first sync), when the adapter can read claims in bulk.
+ */
+async function loadKnownUsers(
+  run: SyncRun,
+  users: DirectoryUser[],
+  options: { unmapped: boolean },
+) {
   const { data, tenant_id, connection_id } = run.s;
   const mappings = new Map(
     (
@@ -108,19 +179,49 @@ async function loadKnownUsers(run: SyncRun, users: DirectoryUser[]) {
       )) ?? []
     ).map((it): [string, ScimExternalId] => [it.external_id, it]),
   );
+
+  const listByUserIds = data.scimExternalIds.listByUserIds;
+  const candidates =
+    options.unmapped && listByUserIds
+      ? [
+          ...new Set(
+            users
+              .filter((it) => it.in_scope && !mappings.has(it.id))
+              .map((it) => computedUserId(run, it)),
+          ),
+        ]
+      : [];
+  const mappedIds = [...mappings.values()].map((it) => it.user_id);
+  const found = new Map(
+    (await listUsersById(run, [...new Set([...mappedIds, ...candidates])])).map(
+      (user): [string, User] => [user.user_id, user],
+    ),
+  );
+
   const existing = new Map<string, User>();
   // A mapping can outlive its user, whose id may since have gone to a user
   // of another connection. `syncUser` then goes through `findFederatedUser`,
   // which removes the mapping and refuses that user.
-  for (const user of await listUsersById(
-    run,
-    [...mappings.values()].map((it) => it.user_id),
-  )) {
-    if (user.connection === run.s.connection.name) {
+  for (const id of mappedIds) {
+    const user = found.get(id);
+    if (user?.connection === run.s.connection.name) {
       existing.set(user.user_id, user);
     }
   }
-  return { mappings, existing };
+
+  let unmapped: ((user: DirectoryUser) => UnmappedIdentityReads) | undefined;
+  if (listByUserIds && candidates.length > 0) {
+    const claims = new Map(
+      (await listByUserIds(tenant_id, connection_id, candidates)).map(
+        (it): [string, ScimExternalId] => [it.user_id, it],
+      ),
+    );
+    unmapped = (user) => {
+      const id = computedUserId(run, user);
+      return { user: found.get(id) ?? null, claimed: claims.get(id) ?? null };
+    };
+  }
+  return { mappings, existing, unmapped };
 }
 
 /** The users with these ids, of any connection; missing ones are left out. */
@@ -181,35 +282,46 @@ async function syncUser(
   user: DirectoryUser,
   mapping: ScimExternalId | undefined,
   known: User | undefined,
+  /** Read with the page, for a user whose external id has no mapping. */
+  unmapped: UnmappedIdentityReads | undefined,
 ): Promise<void> {
   const { s, state } = run;
   const identity = {
     tenant_id: s.tenant_id,
     connection: { id: s.connection_id, name: s.connection.name },
     external_id: user.id,
-    user_id: `${s.connection.strategy}|${user.subject}`,
+    user_id: computedUserId(run, user),
   };
   const mapped = mapDirectoryUser(run.provisioning.mapping, user);
-  let current = known ?? (await findFederatedUser(s.data, identity));
+  let current = known ?? (await findFederatedUser(s.data, identity, unmapped));
 
   if (!current) {
     // Claimed first, with its block, so that a user that is created is never
     // without them, and another identity can't take it meanwhile.
     const status = mapped.blocked ? "suspended" : "active";
     await run.heartbeat();
-    await rememberFederatedUser(s.data, identity, identity.user_id, status);
+    const claimed = await rememberFederatedUser(
+      s.data,
+      identity,
+      identity.user_id,
+      status,
+      { unmapped: !!unmapped },
+    );
     // The claim can be left by a creation that failed, from when the user was
     // in another state. Its user doesn't exist, so no block is taken over.
-    const claim = await s.data.scimExternalIds.getByUserId(
-      s.tenant_id,
-      s.connection_id,
-      identity.user_id,
-    );
-    if (
-      claim?.external_id === identity.external_id &&
-      (claim.status ?? "active") !== status
-    ) {
-      await setStatus(run, identity.user_id, status);
+    // One that was created just now has the status already.
+    if (!claimed) {
+      const claim = await s.data.scimExternalIds.getByUserId(
+        s.tenant_id,
+        s.connection_id,
+        identity.user_id,
+      );
+      if (
+        claim?.external_id === identity.external_id &&
+        (claim.status ?? "active") !== status
+      ) {
+        await setStatus(run, identity.user_id, status);
+      }
     }
     try {
       await run.heartbeat();

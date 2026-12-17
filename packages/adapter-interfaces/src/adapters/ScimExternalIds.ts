@@ -34,6 +34,16 @@ export interface ScimExternalIdsAdapter {
     external_ids: string[],
   ) => Promise<ScimExternalId[]>;
   /**
+   * The mappings of these user ids, in any order; ids without one are left
+   * out. Optional: directory sync reads a page's claims with it in one query
+   * instead of one per user, and falls back to `getByUserId` without it.
+   */
+  listByUserIds?: (
+    tenant_id: string,
+    connection_id: string,
+    user_ids: string[],
+  ) => Promise<ScimExternalId[]>;
+  /**
    * The connection's mappings ordered by user id, after `after_user_id`.
    * Needed by directory sync.
    */

@@ -151,6 +151,25 @@ function withActivity<T extends Record<string, unknown>>(
   };
 }
 
+/**
+ * `profileData` is a JSON string. Rows written before it was stored as given
+ * hold it JSON-encoded a second time; those are unwrapped here.
+ */
+function storedProfileData(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "string" ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+/** The column value for a `profileData` that is given as a string. */
+function profileDataColumn(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 function userToIdentity(sqlUser: any, isPrimary: boolean) {
   const identity: any = {
     connection: sqlUser.connection,
@@ -169,9 +188,7 @@ function userToIdentity(sqlUser: any, isPrimary: boolean) {
     identity.profileData = {
       email: sqlUser.email,
       email_verified: !!sqlUser.email_verified,
-      ...(typeof sqlUser.profileData === "string"
-        ? parseJsonIfString(sqlUser.profileData, {})
-        : {}),
+      ...parseJsonIfString(storedProfileData(sqlUser.profileData), {}),
     };
   }
 
@@ -189,7 +206,7 @@ function sqlToUser(sqlUser: any, linkedUsers: any[] = []): User {
     is_social,
     blocked,
     linked_to: __,
-    profileData: ___,
+    profileData,
     ...rest
   } = sqlUser;
 
@@ -206,6 +223,7 @@ function sqlToUser(sqlUser: any, linkedUsers: any[] = []): User {
     app_metadata: parseJsonIfString(app_metadata, {}),
     user_metadata: parseJsonIfString(user_metadata, {}),
     address: parseJsonIfString(address),
+    profileData: storedProfileData(profileData),
     identities: [primaryIdentity, ...linkedIdentities],
   });
 }
@@ -241,7 +259,7 @@ export function createUsersAdapter(db: DrizzleDb) {
       user_metadata: JSON.stringify(params.user_metadata || {}),
       address: params.address ? JSON.stringify(params.address) : undefined,
       profileData: params.profileData
-        ? JSON.stringify(params.profileData)
+        ? profileDataColumn(params.profileData)
         : undefined,
       locale: params.locale,
       middle_name: params.middle_name,
@@ -413,7 +431,7 @@ export function createUsersAdapter(db: DrizzleDb) {
       if ((params as any).address !== undefined)
         updateData.address = JSON.stringify((params as any).address);
       if (params.profileData !== undefined)
-        updateData.profileData = JSON.stringify(params.profileData);
+        updateData.profileData = profileDataColumn(params.profileData);
 
       const updateStmt = db
         .update(users)

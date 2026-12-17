@@ -1,13 +1,17 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { escapeLuceneValue } from "@authhero/adapter-interfaces";
+import { eq } from "drizzle-orm";
 import { getTestServer } from "../helpers/test-server";
+import { users as usersTable } from "../../src/schema/sqlite";
 
 describe("users adapter", () => {
   let data: ReturnType<typeof getTestServer>["data"];
+  let db: ReturnType<typeof getTestServer>["db"];
 
   beforeEach(async () => {
     const server = getTestServer();
     data = server.data;
+    db = server.db;
 
     // Create a tenant first
     await data.tenants.create({ id: "tenant1", name: "Test Tenant" });
@@ -33,6 +37,43 @@ describe("users adapter", () => {
     expect(fetched!.email).toBe("test@example.com");
     expect(fetched!.identities).toHaveLength(1);
     expect(fetched!.identities[0].isPrimary).toBe(true);
+  });
+
+  it("stores profileData as the JSON string it is given and returns it", async () => {
+    const profileData = JSON.stringify({ gender: { type: "female" } });
+    await data.users.create("tenant1", {
+      user_id: "google-apps|anna",
+      email: "anna@example.com",
+      email_verified: true,
+      is_social: false,
+      provider: "google-apps",
+      connection: "acme",
+      profileData,
+    });
+    const [row] = await db
+      .select({ profileData: usersTable.profileData })
+      .from(usersTable)
+      .where(eq(usersTable.user_id, "google-apps|anna"));
+    expect(row?.profileData).toBe(profileData);
+    expect(
+      (await data.users.get("tenant1", "google-apps|anna"))?.profileData,
+    ).toBe(profileData);
+
+    const updated = JSON.stringify({ gender: { type: "other" } });
+    await data.users.update("tenant1", "google-apps|anna", {
+      profileData: updated,
+    });
+    expect(
+      (await data.users.get("tenant1", "google-apps|anna"))?.profileData,
+    ).toBe(updated);
+
+    // Rows written before were encoded a second time.
+    await db
+      .update(usersTable)
+      .set({ profileData: JSON.stringify(profileData) })
+      .where(eq(usersTable.user_id, "google-apps|anna"));
+    const legacy = await data.users.get("tenant1", "google-apps|anna");
+    expect(legacy?.profileData).toBe(profileData);
   });
 
   it("should update a user", async () => {

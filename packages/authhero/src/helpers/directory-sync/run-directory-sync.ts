@@ -3,9 +3,13 @@ import { useProvisioningStack } from "../../middlewares/provisioning-stack";
 import { AuthHeroConfig, Bindings, Variables } from "../../types";
 import { SyncRunResult, runConnectionSync } from "./engine";
 import { SyncBudget } from "./run";
+import { withRunScopedReads } from "./run-data";
 
 const DEFAULT_BUDGET_MS = 25_000;
-/** Creating a user takes about 18 queries. */
+/**
+ * Creating a user takes about 8 queries with the delivery of its outbox
+ * event; blocking one also revokes its sessions, and group writes cost more.
+ */
 export const DEFAULT_MAX_WRITES = 40;
 const MAX_CONNECTIONS = 50;
 
@@ -109,7 +113,10 @@ export async function runOneSync(params: {
   let failure: unknown;
 
   const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
-  useProvisioningStack(app, config);
+  useProvisioningStack(app, {
+    ...config,
+    dataAdapter: withRunScopedReads(config.dataAdapter),
+  });
   app.post("*", async (ctx) => {
     ctx.set("tenant_id", tenant_id);
     result = await runConnectionSync(ctx, { tenant_id, connection_id, budget });

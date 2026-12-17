@@ -69,6 +69,11 @@ export class SyncRun {
     return this.budget.writes <= 0 || Date.now() >= this.budget.deadline;
   }
 
+  /** Writes the budget has left. */
+  get writesLeft(): number {
+    return this.budget.writes;
+  }
+
   wrote(): void {
     this.budget.writes--;
   }

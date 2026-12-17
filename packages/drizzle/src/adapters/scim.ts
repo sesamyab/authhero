@@ -452,6 +452,31 @@ export function createScimExternalIdsAdapter(
       return found;
     },
 
+    async listByUserIds(
+      tenant_id: string,
+      connection_id: string,
+      user_ids: string[],
+    ): Promise<ScimExternalId[]> {
+      const found: ScimExternalId[] = [];
+      for (let i = 0; i < user_ids.length; i += EXTERNAL_ID_CHUNK) {
+        const rows = await db
+          .select()
+          .from(scimExternalIdsTable)
+          .where(
+            and(
+              eq(scimExternalIdsTable.tenant_id, tenant_id),
+              eq(scimExternalIdsTable.connection_id, connection_id),
+              inArray(
+                scimExternalIdsTable.user_id,
+                user_ids.slice(i, i + EXTERNAL_ID_CHUNK),
+              ),
+            ),
+          );
+        found.push(...rows.map(rowToExternalId));
+      }
+      return found;
+    },
+
     async listByConnection(tenant_id, connection_id, { after_user_id, take }) {
       const rows = await db
         .select()

@@ -387,6 +387,20 @@ describe("directoryProvisionings adapter", () => {
         await ids.listByExternalIds!(otherTenant, connectionId, ["ext-000"]),
       ).toEqual([]);
 
+      const byUser = await ids.listByUserIds!(tenantId, connectionId, [
+        ...all.map((id) => `google-apps|${id}`),
+        "google-apps|other",
+      ]);
+      expect(byUser).toHaveLength(120);
+      expect(
+        byUser.find((it) => it.user_id === "google-apps|000"),
+      ).toMatchObject({ external_id: "ext-000", status: "active" });
+      expect(
+        await ids.listByUserIds!(otherTenant, connectionId, [
+          "google-apps|000",
+        ]),
+      ).toEqual([]);
+
       const first = await ids.listByConnection!(tenantId, connectionId, {
         take: 100,
       });
