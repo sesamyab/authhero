@@ -22,6 +22,7 @@ import { parseSort } from "../../utils/sort";
 import { isCimdClientId } from "../../helpers/cimd";
 import { isTryConnectionClientId } from "../../constants";
 import { isSystemClient } from "../../helpers/system-clients";
+import { withSamlIdpIssuer } from "../../helpers/saml-idp-issuer";
 
 import { defineRoute } from "../../utils/define-route";
 import { pickProvidedFields, requireTenantId, withTotals } from "./helpers";
@@ -444,13 +445,21 @@ const patchById = defineRoute({
       clientUpdate.session_transfer,
       clientBefore?.session_transfer,
     );
-    await ctx.env.data.clients.update(
-      tenant_id,
-      id,
-      sessionTransfer
-        ? { ...clientUpdate, session_transfer: sessionTransfer }
-        : clientUpdate,
-    );
+    // Pin the SAML IdP entityID (addons.samlp.issuer) so it never moves.
+    const addons =
+      clientUpdate.addons === undefined
+        ? undefined
+        : await withSamlIdpIssuer(
+            ctx,
+            tenant_id,
+            clientUpdate.addons,
+            clientBefore.addons,
+          );
+    await ctx.env.data.clients.update(tenant_id, id, {
+      ...clientUpdate,
+      ...(addons !== undefined ? { addons } : {}),
+      ...(sessionTransfer ? { session_transfer: sessionTransfer } : {}),
+    });
     const client = await ctx.env.data.clients.get(tenant_id, id);
 
     if (!client) {
@@ -545,8 +554,10 @@ const postRoot = defineRoute({
 
     const sessionTransfer = mergeSessionTransfer(withDefaults.session_transfer);
 
+    const addons = await withSamlIdpIssuer(ctx, tenant_id, withDefaults.addons);
     const clientCreate = {
       ...withDefaults,
+      ...(addons !== undefined ? { addons } : {}),
       // `{}` for a client that configures nothing, which is what the adapters
       // store and what every later read returns.
       session_transfer: sessionTransfer ?? {},
