@@ -90,6 +90,7 @@ POST /api/v2/tenants/acme/operations
 
 - **`input`** is `{ connection_id, synchronization_id }`.
 - The engine calls `runDirectorySyncOperation({ config, env, executionCtx, operation_id, step })` from `authhero`. Each step is one slice of the sync, 25 seconds and 40 writes by default (`budgetMs`, `maxWrites`), and the steps stop when the sync is no longer pending. The sync keeps its progress and lease in its provisioning, as it does for the scheduled job, so a step that is repeated or that overlaps a scheduled run is safe.
+- **Two databases:** `config.dataAdapter` holds the tenant's data and `stores.tenantOperations` holds the operation row. That row lives on the control plane, where it was enqueued and where `reconcileTenantOperations` reads it. For a tenant with its own database (Workers for Platforms), pass the tenant's adapter as `config.dataAdapter` and the control plane's store as `stores`. Without `stores`, the operation uses `config.dataAdapter.tenantOperations`. An operation whose row isn't in that store throws, so the reconciler marks it `failed`.
 - **Another run holds the sync** (the scheduled job, say): the operation waits a minute with `step.sleep` and then continues. An engine without `sleep` leaves the sync to that run.
 - The operation **succeeds** when the sync has finished, whatever its outcome. `result.synchronization_status` reports the outcome (`completed` or `failed`), as do the provisioning and the logs. It fails when it gives up first (after 500 slices, or without `sleep`), and the scheduled job then finishes the sync.
 

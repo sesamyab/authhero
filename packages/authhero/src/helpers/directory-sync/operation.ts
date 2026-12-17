@@ -1,6 +1,7 @@
 import {
   TenantOperation,
   TenantOperationKind,
+  TenantOperationsAdapter,
 } from "@authhero/adapter-interfaces";
 import { AuthHeroConfig, Bindings } from "../../types";
 import {
@@ -49,6 +50,15 @@ export interface RunDirectorySyncOperationParams {
   executionCtx?: ExecutionContext;
   operation_id: string;
   step: DirectorySyncStepRunner;
+  /**
+   * Where the operation row is: the control plane's store, the one the host
+   * enqueues it with and `reconcileTenantOperations` reads. Defaults to
+   * `config.dataAdapter.tenantOperations`, which is that store only for
+   * tenants that share the control plane's database. A tenant with its own
+   * database (Workers for Platforms) gets its adapter as `config.dataAdapter`
+   * and the control plane's store here.
+   */
+  stores?: { tenantOperations: TenantOperationsAdapter };
   /** The time of one slice. Default 25 seconds. */
   budgetMs?: number;
   /**
@@ -101,7 +111,8 @@ export async function runDirectorySyncOperation(
   params: RunDirectorySyncOperationParams,
 ): Promise<TenantOperation | null> {
   const { config, step, operation_id } = params;
-  const operations = config.dataAdapter.tenantOperations;
+  const operations =
+    params.stores?.tenantOperations ?? config.dataAdapter.tenantOperations;
   const provisionings = config.dataAdapter.directoryProvisionings;
   if (!operations) {
     throw new Error(
@@ -121,7 +132,12 @@ export async function runDirectorySyncOperation(
 
   const start = await step.do("start", async () => {
     const operation = await operations.get(operation_id);
-    if (!operation) return null;
+    // Thrown, so that the instance errors and is reconciled as failed: a run
+    // that reads another store than the one with the row must not end as if
+    // it had synced.
+    if (!operation) {
+      throw new Error(`Tenant operation ${operation_id} not found`);
+    }
     const input = parseInput(operation);
     if (operation.tenant_id && input && operation.status === "pending") {
       await operations.update(operation_id, {
@@ -131,7 +147,6 @@ export async function runDirectorySyncOperation(
     }
     return { tenant_id: operation.tenant_id, input, status: operation.status };
   });
-  if (!start) return null;
   if (start.status !== "pending" && start.status !== "running") {
     return operations.get(operation_id);
   }

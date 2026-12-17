@@ -126,11 +126,17 @@
  *         // sync to the end, one slice per step, with the same config the
  *         // app gets from init(). Steps share the sync's lease with the
  *         // scheduled runDirectorySync, so both may run.
+ *         const adapters = createControlPlaneAdapters(this.env);
  *         return runDirectorySyncOperation({
- *           config: buildAuthHeroConfig(this.env), // host's init() config
+ *           // The tenant's own data: for a tenant with its own database,
+ *           // its adapter in place of the control plane's.
+ *           config: buildAuthHeroConfig(this.env, event.payload.tenant_id),
  *           env: { ...this.env, ISSUER: this.env.ISSUER },
  *           executionCtx: this.ctx,
  *           operation_id: event.payload.operation_id,
+ *           // The operation row is on the control plane, where it was
+ *           // enqueued and where the reconciler reads it.
+ *           stores: { tenantOperations: adapters.tenantOperations! },
  *           step,
  *         });
  *       }

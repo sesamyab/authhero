@@ -238,6 +238,58 @@ describe("directory-sync operation", () => {
     });
   });
 
+  it("keeps the operation row in its own store, apart from the tenant's data", async () => {
+    // The tenant's database has the provisioning and gets the users; the
+    // control plane's has the operation.
+    const tenant = await setup();
+    const controlPlane = await getTestServer();
+    const now = new Date().toISOString();
+    await provisionings(tenant).requestSync(TENANT, CONNECTION, {
+      synchronization_id: "dsync_1",
+      state: newSyncState({ scheduled: false, created_at: now }),
+      now,
+      stale_before: now,
+    });
+    const operation = await operations(controlPlane).create({
+      tenant_id: TENANT,
+      kind: DIRECTORY_SYNC_OPERATION_KIND,
+      engine: "test",
+      input: { connection_id: CONNECTION, synchronization_id: "dsync_1" },
+    });
+
+    const finished = await runDirectorySyncOperation({
+      config: { dataAdapter: tenant.env.data },
+      env: tenant.env,
+      operation_id: operation.id,
+      stores: { tenantOperations: operations(controlPlane) },
+      step: new InlineSteps(),
+    });
+
+    expect(await userCount(tenant)).toBe(USERS);
+    expect(finished?.status).toBe("succeeded");
+    expect(await operations(controlPlane).get(operation.id)).toMatchObject({
+      status: "succeeded",
+      result: { synchronization_status: "completed" },
+    });
+    expect(await operations(tenant).get(operation.id)).toBeNull();
+  });
+
+  it("throws when the operation row isn't in the store, so that it is reconciled as failed", async () => {
+    const server = await setup();
+    await request(server);
+    const steps = new InlineSteps();
+    await expect(
+      runDirectorySyncOperation({
+        config: { dataAdapter: server.env.data },
+        env: server.env,
+        operation_id: "op_elsewhere",
+        step: steps,
+      }),
+    ).rejects.toThrow("op_elsewhere not found");
+    expect(steps.names).toEqual(["start"]);
+    expect(await userCount(server)).toBe(0);
+  });
+
   it("fails an operation without its input", async () => {
     const server = await setup();
     const operation = await operations(server).create({
