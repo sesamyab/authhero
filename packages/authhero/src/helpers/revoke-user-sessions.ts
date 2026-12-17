@@ -236,7 +236,19 @@ async function listLinkedUserIds(
   tenant_id: string,
   user_id: string,
 ): Promise<string[]> {
-  const ids: string[] = [];
+  const ids = new Set<string>();
+
+  // The user's hydrated identities name every linked identity on all
+  // adapters. drizzle's `users.list` never returns linked users, so the
+  // `linked_to` query below finds nothing there.
+  const user = await ctx.env.data.users.get(tenant_id, user_id);
+  for (const identity of user?.identities ?? []) {
+    const identityUserId = `${identity.provider}|${identity.user_id}`;
+    if (identityUserId !== user_id) ids.add(identityUserId);
+  }
+
+  // Also by `linked_to`, which names the stored ids exactly. An id that the
+  // identities reconstruct wrongly only finds no sessions.
   let page = 0;
   // eslint-disable-next-line no-constant-condition
   while (true) {
@@ -246,15 +258,13 @@ async function listLinkedUserIds(
       q: `linked_to:${escapeLuceneValue(user_id)}`,
     });
     // Adapters that ignore `q` return every user; keep only the linked ones.
-    ids.push(
-      ...users
-        .filter((user) => user.linked_to === user_id)
-        .map((user) => user.user_id),
-    );
+    for (const linked of users) {
+      if (linked.linked_to === user_id) ids.add(linked.user_id);
+    }
     if (users.length < PER_PAGE) break;
     page++;
   }
-  return ids;
+  return [...ids];
 }
 
 /**
