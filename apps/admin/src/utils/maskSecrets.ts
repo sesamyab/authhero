@@ -1,6 +1,8 @@
+import type { Exporter } from "ra-core";
+
 /**
  * Masking of secret values in the JSON the admin shows, copies and downloads,
- * so a pasted record doesn't leak them. It only changes what is displayed: the
+ * and in its CSV exports, so a pasted record doesn't leak them. It only changes what is displayed: the
  * record itself and what the Management API returns are left as they are.
  */
 
@@ -179,4 +181,15 @@ export function maskSecrets(value: unknown): unknown {
         : maskEntry(key, child),
     ]),
   );
+}
+
+/** `exporter`, handed records with their secret values masked. */
+export function maskingExporter(exporter: Exporter): Exporter {
+  return (data, fetchRelatedRecords, dataProvider, resource) =>
+    exporter(
+      data.map(maskSecrets),
+      fetchRelatedRecords,
+      dataProvider,
+      resource,
+    );
 }

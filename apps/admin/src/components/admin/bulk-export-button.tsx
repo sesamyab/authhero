@@ -3,11 +3,13 @@ import type { RaRecord, UseBulkExportOptions } from "ra-core";
 import {
   useBulkExport,
   useGetResourceLabel,
+  useListContext,
   useResourceContext,
   useResourceTranslation,
 } from "ra-core";
 
 import { Button } from "../ui/button";
+import { maskingExporter } from "@/utils/maskSecrets";
 
 /**
  * Export the selected rows
@@ -40,7 +42,12 @@ export const BulkExportButton = <T extends RaRecord>({
   onClick,
   ...props
 }: BulkExportButtonProps<T>) => {
-  const bulkExport = useBulkExport(props);
+  const { exporter: listExporter } = useListContext<T>();
+  const exporter = props.exporter || listExporter;
+  const bulkExport = useBulkExport({
+    ...props,
+    exporter: exporter ? maskingExporter(exporter) : undefined,
+  });
   const resource = useResourceContext(props);
   const getResourceLabel = useGetResourceLabel();
   const label = useResourceTranslation({
