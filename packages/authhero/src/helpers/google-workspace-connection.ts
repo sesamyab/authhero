@@ -6,8 +6,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { managementError } from "../errors/management-api-error";
 import { Bindings, Variables } from "../types";
-import { getAuthUrl } from "../variables";
-import { getTenantCustomDomain } from "./custom-domain";
+import { buildTenantUrl } from "./tenant-base-url";
 import { listAllTenantConnections } from "./database-connection-scope";
 import {
   consentTarget,
@@ -188,16 +187,19 @@ export async function withSetupUrls(
   if (!connections.some((it) => it.strategy === Strategy.GOOGLE_APPS)) {
     return connections;
   }
-  const customDomain = await getTenantCustomDomain(ctx.env, tenantId);
-  return connections.map((connection) => {
-    if (connection.strategy !== Strategy.GOOGLE_APPS || !connection.id) {
-      return connection;
-    }
-    const url = new URL(
-      `p/google-apps/${encodeURIComponent(connection.id)}`,
-      getAuthUrl(ctx.env, customDomain),
-    );
-    if (!customDomain) url.searchParams.set("tenant_id", tenantId);
-    return { ...connection, provisioning_ticket_url: url.href };
-  });
+  // On the tenant's own host: `tenantMiddleware` resolves the tenant from it,
+  // and the consent's redirect_uri then matches the one its logins use.
+  return Promise.all(
+    connections.map(async (connection) => {
+      if (connection.strategy !== Strategy.GOOGLE_APPS || !connection.id) {
+        return connection;
+      }
+      const provisioning_ticket_url = await buildTenantUrl(
+        ctx,
+        tenantId,
+        `p/google-apps/${encodeURIComponent(connection.id)}`,
+      );
+      return { ...connection, provisioning_ticket_url };
+    }),
+  );
 }

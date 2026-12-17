@@ -15,7 +15,7 @@ import {
   LogTypes,
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
-import { getIssuer } from "../../variables";
+import { getTenantBaseUrl } from "../../helpers/tenant-base-url";
 import { getDefaultUserPicture } from "../../helpers/avatar";
 
 import { defineRoute } from "../../utils/define-route";
@@ -541,6 +541,10 @@ const getByIdUsers = defineRoute({
       take,
     });
 
+    // Default avatars are served on any host; use the tenant's own.
+    const avatarBase = (
+      await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })
+    ).url;
     const users = await Promise.all(
       result.userIds.map(async (userId) => {
         const user = await ctx.env.data.users.get(tenantId, userId);
@@ -549,12 +553,7 @@ const getByIdUsers = defineRoute({
           user_id: user.user_id,
           email: user.email || undefined,
           name: user.name || undefined,
-          picture:
-            user.picture ||
-            getDefaultUserPicture(
-              getIssuer(ctx.env, ctx.var.custom_domain),
-              user,
-            ),
+          picture: user.picture || getDefaultUserPicture(avatarBase, user),
         };
       }),
     ).then((rows) =>

@@ -32,7 +32,10 @@ import {
 import { querySchema } from "../../types/auth0/Query";
 import { parseSort } from "../../utils/sort";
 import { logMessage } from "../../helpers/logging";
-import { getIssuer } from "../../variables";
+import {
+  buildTenantUrl,
+  getTenantBaseUrl,
+} from "../../helpers/tenant-base-url";
 import { getDefaultUserPicture } from "../../helpers/avatar";
 import { sendInvitation } from "../../emails";
 
@@ -648,6 +651,10 @@ const getByIdMembers = defineRoute({
     );
 
     // Get user details and org-scoped roles for each member
+    // Default avatars are served on any host; use the tenant's own.
+    const avatarBase = (
+      await getTenantBaseUrl(ctx, tenant_id, { fallback: "issuer" })
+    ).url;
     const members = await Promise.all(
       userOrgsResult.userOrganizations.map(async (userOrg) => {
         const user = await ctx.env.data.users.get(tenant_id, userOrg.user_id);
@@ -662,12 +669,7 @@ const getByIdMembers = defineRoute({
           user_id: user.user_id,
           email: user.email || undefined,
           name: user.name || undefined,
-          picture:
-            user.picture ||
-            getDefaultUserPicture(
-              getIssuer(ctx.env, ctx.var.custom_domain),
-              user,
-            ),
+          picture: user.picture || getDefaultUserPicture(avatarBase, user),
           roles,
         };
       }),
@@ -1445,11 +1447,15 @@ const postByIdInvitations = defineRoute({
 
     // Generate invitation ID and URL
     const inviteId = generateInviteId();
-    const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
-    const invitationUrlObj = new URL("u2/accept-invitation", issuer);
-    invitationUrlObj.searchParams.set("invitation", inviteId);
-    invitationUrlObj.searchParams.set("organization", organization.id);
-    const invitationUrl = invitationUrlObj.toString();
+    // On the tenant's own host. On the shared host `tenant_id` is the only
+    // thing GET /u2/accept-invitation can resolve the tenant from.
+    const invitationUrl = await buildTenantUrl(
+      ctx,
+      tenant_id,
+      "u2/accept-invitation",
+      { invitation: inviteId, organization: organization.id },
+      { fallback: "issuer" },
+    );
 
     const inviteData = {
       ...body,

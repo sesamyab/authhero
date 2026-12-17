@@ -24,7 +24,6 @@ import {
 import { Bindings, Variables } from "../../types";
 import { defineRoute } from "../../utils/define-route";
 import { logMessage } from "../../helpers/logging";
-import { getIssuer } from "../../variables";
 import {
   SSO_TICKET_DEFAULT_TTL_SEC,
   SSO_TICKET_MAX_TTL_SEC,
@@ -33,6 +32,7 @@ import {
   hashSsoTicketId,
 } from "../../helpers/sso-access-tickets";
 import { requireTenantId } from "./helpers";
+import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 /**
  * Self-Service SSO (issue #1763): Auth0's nine `/api/v2/self-service-profiles`
@@ -820,17 +820,13 @@ const createSsoTicket = defineRoute({
       },
     );
 
-    const url = new URL(
+    const ticketUrl = await buildTicketUrl(
+      ctx,
       SSO_TICKET_PATH,
-      getIssuer(ctx.env, ctx.var.custom_domain),
+      ticketId,
+      tenantId,
     );
-    url.searchParams.set("ticket", ticketId);
-    // On the shared issuer host nothing else identifies the tenant, and
-    // tickets are looked up per tenant (as in tickets.ts).
-    if (!ctx.var.custom_domain) {
-      url.searchParams.set("tenant_id", tenantId);
-    }
-    return ctx.json({ ticket: url.toString() }, { status: 201 });
+    return ctx.json({ ticket: ticketUrl }, { status: 201 });
   },
 });
 

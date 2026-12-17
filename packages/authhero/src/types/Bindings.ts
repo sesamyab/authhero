@@ -167,6 +167,12 @@ export type Bindings = {
   // registered custom domain.
   rejectUnknownHosts?: boolean;
 
+  // Set via init({ tenantSubdomains: true }) or the TENANT_SUBDOMAINS env var.
+  // Links that outlive the request (emails, tickets, setup links) point at
+  // `{tenant}.{issuer-host}` when the tenant has no ready custom domain.
+  tenantSubdomains?: boolean;
+  TENANT_SUBDOMAINS?: string;
+
   // Set via init({ actionExecutionLogs }). Which action console output is
   // persisted to action_executions.logs. Defaults to "full" when unset.
   actionExecutionLogs?: ActionExecutionLogCapture;

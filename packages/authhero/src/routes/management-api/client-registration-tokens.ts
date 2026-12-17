@@ -270,7 +270,7 @@ const postRoot = defineRoute({
         source: minted.record.source,
         ...(body.preset
           ? {
-              ticket: buildTicketUrl(
+              ticket: await buildTicketUrl(
                 ctx,
                 APP_TICKET_PATH,
                 minted.token,
@@ -583,7 +583,12 @@ const postRegistrationTicket = defineRoute({
     return ctx.json(
       {
         id: minted.id,
-        ticket: buildTicketUrl(ctx, APP_TICKET_PATH, minted.token, tenant_id),
+        ticket: await buildTicketUrl(
+          ctx,
+          APP_TICKET_PATH,
+          minted.token,
+          tenant_id,
+        ),
         expires_at,
       },
       201,
