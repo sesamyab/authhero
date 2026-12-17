@@ -36,7 +36,7 @@ export function getSamlIdpEntityId(
  * Pin `addons.samlp.issuer` when a client is written through the Management
  * API, so the entityID an SP trusts never moves:
  *
- * - an explicit `issuer` in the request is kept;
+ * - an explicit (non-empty) `issuer` in the request is kept;
  * - a client that already had the SAML addon keeps its stored `issuer`, or,
  *   without one, the deployment-wide `ISSUER` it has always used;
  * - a client that gets the SAML addon for the first time gets the tenant's
@@ -53,7 +53,12 @@ export async function withSamlIdpIssuer(
   previousAddons?: unknown,
 ): Promise<Record<string, unknown> | undefined> {
   const samlp = samlpAddon(addons);
-  if (!addons || !samlp || "issuer" in samlp) return addons;
+  if (!addons || !samlp) return addons;
+  // Only a non-empty string is an explicit choice. Forms send an untouched
+  // field as null or "", which must not opt a client out of pinning.
+  if (typeof samlp.issuer === "string" && samlp.issuer.length > 0) {
+    return addons;
+  }
 
   const previous = samlpAddon(previousAddons);
   let issuer: string | undefined;
@@ -64,6 +69,10 @@ export async function withSamlIdpIssuer(
     issuer = (await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" }))
       .url;
   }
-  if (!issuer) return addons;
+  if (!issuer) {
+    // Drop an empty value rather than store it.
+    const { issuer: _empty, ...rest } = samlp;
+    return "issuer" in samlp ? { ...addons, samlp: rest } : addons;
+  }
   return { ...addons, samlp: { ...samlp, issuer } };
 }

@@ -163,6 +163,31 @@ describe("SAML IdP entityID", () => {
     expect(await storedIssuer(server, "clientId")).toBe("urn:pinned");
   });
 
+  it("treats an empty issuer from a form as unset", async () => {
+    const server = await getTestServer();
+    await addReadyCustomDomain(server);
+
+    const created = await management(server, "POST", "/clients", {
+      name: "Form",
+      addons: { samlp: { audience: "urn:sp", issuer: "" } },
+    });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const { client_id }: { client_id: string } = await created.json();
+    expect(await storedIssuer(server, client_id)).toBe(
+      `https://${CUSTOM_DOMAIN}/`,
+    );
+
+    // An existing client saved with an empty issuer keeps ISSUER.
+    await server.env.data.clients.update(TENANT, "clientId", {
+      addons: { samlp: { audience: "urn:sp" } },
+    });
+    const response = await management(server, "PATCH", "/clients/clientId", {
+      addons: { samlp: { audience: "urn:sp", issuer: null } },
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await storedIssuer(server, "clientId")).toBeUndefined();
+  });
+
   it("uses an explicit issuer override", async () => {
     const server = await getTestServer();
 
