@@ -23,7 +23,7 @@ import { Bindings, Variables } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
 import { normalizeEmail } from "../../utils/email";
-import { getIssuer } from "../../variables";
+import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
@@ -116,12 +116,12 @@ const postEmailVerification = defineRoute({
       }),
     });
 
-    const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
-    const url = new URL("u2/tickets/email-verification", issuer);
-    url.searchParams.set("ticket", ticketId);
-    if (!ctx.var.custom_domain) {
-      url.searchParams.set("tenant_id", tenantId);
-    }
+    const ticketUrl = await buildTicketUrl(
+      ctx,
+      "u2/tickets/email-verification",
+      ticketId,
+      tenantId,
+    );
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,
@@ -131,7 +131,7 @@ const postEmailVerification = defineRoute({
       userId: user.user_id,
     });
 
-    return ctx.json({ ticket: url.toString() }, { status: 201 });
+    return ctx.json({ ticket: ticketUrl }, { status: 201 });
   },
 });
 
@@ -219,12 +219,12 @@ const postPasswordChange = defineRoute({
       }),
     });
 
-    const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
-    const url = new URL("u2/tickets/password-change", issuer);
-    url.searchParams.set("ticket", ticketId);
-    if (!ctx.var.custom_domain) {
-      url.searchParams.set("tenant_id", tenantId);
-    }
+    const ticketUrl = await buildTicketUrl(
+      ctx,
+      "u2/tickets/password-change",
+      ticketId,
+      tenantId,
+    );
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,
@@ -234,7 +234,7 @@ const postPasswordChange = defineRoute({
       userId,
     });
 
-    return ctx.json({ ticket: url.toString() }, { status: 201 });
+    return ctx.json({ ticket: ticketUrl }, { status: 201 });
   },
 });
 

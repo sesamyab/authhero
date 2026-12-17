@@ -60,7 +60,7 @@ import {
   resolveUsernamePasswordProvider,
 } from "../../utils/username-password-provider";
 import { isStoredBuiltInConnection } from "../../helpers/built-in-connection-name";
-import { getIssuer } from "../../variables";
+import { getTenantBaseUrl } from "../../helpers/tenant-base-url";
 import {
   isUserInConnectionScope,
   resolveDatabaseConnectionScope,
@@ -306,7 +306,10 @@ const getRoot = defineRoute({
     const { page, per_page, include_totals, sort, q, from, take } =
       ctx.req.valid("query");
     const tenantId = requireTenantId(ctx);
-    const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
+    // Default avatars are served on any host; use the tenant's own.
+    const issuer = (
+      await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })
+    ).url;
 
     // ugly hardcoded switch for now!
     if (q?.includes("identities.profileData.email")) {
@@ -455,7 +458,10 @@ const getByUser_id = defineRoute({
 
     return ctx.json(
       auth0UserResponseSchema.parse(
-        withDefaultPicture(user, getIssuer(ctx.env, ctx.var.custom_domain)),
+        withDefaultPicture(
+          user,
+          (await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })).url,
+        ),
       ),
     );
   },
@@ -798,7 +804,7 @@ const postRoot = defineRoute({
         auth0UserResponseSchema.parse(
           withDefaultPicture(
             userResponse,
-            getIssuer(ctx.env, ctx.var.custom_domain),
+            (await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })).url,
           ),
         ),
         {
@@ -1262,7 +1268,7 @@ const patchByUser_id = defineRoute({
       auth0UserResponseSchema.parse(
         withDefaultPicture(
           patchedUser,
-          getIssuer(ctx.env, ctx.var.custom_domain),
+          (await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })).url,
         ),
       ),
     );
@@ -1444,7 +1450,10 @@ const deleteByUser_idIdentitiesByProviderByLinked_user_id = defineRoute({
 
     return ctx.json([
       auth0UserResponseSchema.parse(
-        withDefaultPicture(user, getIssuer(ctx.env, ctx.var.custom_domain)),
+        withDefaultPicture(
+          user,
+          (await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })).url,
+        ),
       ),
     ]);
   },

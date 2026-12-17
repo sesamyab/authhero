@@ -21,11 +21,10 @@ import { parseSort } from "../../utils/sort";
 import { generateConnectionId } from "../../utils/entity-id";
 import {
   ensureTryConnectionClient,
-  getTryConnectionResultUrl,
+  getTryConnectionResultPath,
 } from "../../helpers/try-connection-client";
 import { getEnrichedClient } from "../../helpers/client";
-import { getTenantCustomDomain } from "../../helpers/custom-domain";
-import { getAuthUrl } from "../../variables";
+import { getTenantBaseUrl } from "../../helpers/tenant-base-url";
 import { passwordGrant } from "../../authentication-flows/password";
 import { isDatabaseConnectionStrategy } from "../../utils/username-password-provider";
 import { userIdIncludesConnection } from "../../helpers/federated-user-id";
@@ -821,15 +820,14 @@ const postByIdTry = defineRoute({
     // Browser-driven flow: build the /authorize URL pinned to this
     // connection and the internal test client. The state is generated
     // here so the portal can correlate the popup result.
-    // Prefer the tenant's custom domain so the whole popup flow — including
-    // the result page that posts back to the opener — runs on the same
-    // origin the end user's real logins use.
-    const customDomain = await getTenantCustomDomain(ctx.env, tenantId);
+    // Run the whole popup flow — /authorize and the result page that posts
+    // back to the opener — on the tenant's own host, the origin the end
+    // user's real logins use. Both are built from the same base so they
+    // never land on different hosts.
+    const tenantBase = await getTenantBaseUrl(ctx, tenantId);
 
     const state = nanoid();
-    const resultUrlObj = new URL(
-      getTryConnectionResultUrl(ctx.env, customDomain),
-    );
+    const resultUrlObj = new URL(getTryConnectionResultPath(), tenantBase.url);
     // Propagate the caller's origin so the result screen can post the
     // outcome back to the exact opener instead of broadcasting with '*'.
     const requestOrigin = ctx.req.header("origin");
@@ -844,8 +842,7 @@ const postByIdTry = defineRoute({
       }
     }
     const resultUrl = resultUrlObj.toString();
-    const authUrl = getAuthUrl(ctx.env, customDomain);
-    const authorizeUrl = new URL(`${authUrl}authorize`);
+    const authorizeUrl = new URL("authorize", tenantBase.url);
     authorizeUrl.searchParams.set("client_id", clientId);
     authorizeUrl.searchParams.set("response_type", "code");
     authorizeUrl.searchParams.set("scope", "openid profile email");

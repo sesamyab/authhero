@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { encodeBase64Url, encodeHex } from "@authhero/adapter-interfaces";
 import type { Bindings, Variables } from "../types";
-import { getIssuer } from "../variables";
+import { buildTenantUrl } from "./tenant-base-url";
 
 /**
  * Shared helpers for self-service tickets: the bearer links that let an
@@ -35,21 +35,25 @@ export const APP_TICKET_MAX_TTL_SEC = 30 * 24 * 60 * 60;
 export const TICKET_PARAM = "ticket";
 
 /**
- * The ticket URL for `path` on the tenant's login domain. On the shared
- * issuer host nothing else identifies the tenant, so `tenant_id` is added.
+ * The ticket URL for `path` on the tenant's own host (`getTenantBaseUrl`):
+ * its custom domain or subdomain, whichever host this request came in on.
+ * Shared by every ticket kind (email verification, password change, MFA
+ * enrollment, SSO access, app invites). On the shared issuer host nothing
+ * else identifies the tenant, so `tenant_id` is added there.
  */
 export function buildTicketUrl(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   path: string,
   ticketId: string,
   tenantId: string,
-): string {
-  const url = new URL(path, getIssuer(ctx.env, ctx.var.custom_domain));
-  url.searchParams.set(TICKET_PARAM, ticketId);
-  if (!ctx.var.custom_domain) {
-    url.searchParams.set("tenant_id", tenantId);
-  }
-  return url.toString();
+): Promise<string> {
+  return buildTenantUrl(
+    ctx,
+    tenantId,
+    path,
+    { [TICKET_PARAM]: ticketId },
+    { fallback: "issuer" },
+  );
 }
 
 const REDACTED = "[redacted]";

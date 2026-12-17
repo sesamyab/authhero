@@ -6,7 +6,7 @@ import { Bindings, Variables } from "../../types";
 import { managementValidationHook } from "../../errors/management-api-error";
 import { defineRoute } from "../../utils/define-route";
 import { logMessage } from "../../helpers/logging";
-import { getIssuer } from "../../variables";
+import { getTenantBaseUrl } from "../../helpers/tenant-base-url";
 import { requireTenantId } from "./helpers";
 import {
   BRANDING_ASSET_CACHE_CONTROL,
@@ -136,9 +136,12 @@ const postUpload = defineRoute({
       contentType === "image/svg+xml"
         ? undefined
         : await storage.getPublicUrl(key);
+    // The URL is stored (e.g. as logo_url) and rendered on login pages and in
+    // emails long after this request, so it goes on the tenant's own host,
+    // not whichever host the admin happened to upload through.
     const url =
       publicUrl ??
-      `${getIssuer(ctx.env, ctx.var.custom_domain)}assets/${storageKeyToUrlPath(key)}`;
+      `${(await getTenantBaseUrl(ctx, tenantId, { fallback: "issuer" })).url}assets/${storageKeyToUrlPath(key)}`;
 
     await storage.put(key, bytes, {
       contentType,

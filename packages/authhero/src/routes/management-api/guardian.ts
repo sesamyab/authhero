@@ -13,11 +13,11 @@ import {
   LogTypes,
   MfaPolicy,
 } from "@authhero/adapter-interfaces";
-import { getIssuer } from "../../variables";
 import { logMessage } from "../../helpers/logging";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
+import { buildTicketUrl } from "../../helpers/self-service-tickets";
 // Auth0-compatible Guardian MFA factor types
 const factorNames = [
   "sms",
@@ -604,14 +604,12 @@ const postEnrollmentsTicket = defineRoute({
       expires_at: expiresAt,
     });
 
-    // Build the ticket URL using the trusted issuer, not the request host header
-    const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
-    const url = new URL("u2/guardian/enroll", issuer);
-    url.searchParams.append("ticket", ticketId);
-    if (!ctx.var.custom_domain) {
-      url.searchParams.append("tenant_id", tenantId);
-    }
-    const ticketUrl = url.toString();
+    const ticketUrl = await buildTicketUrl(
+      ctx,
+      "u2/guardian/enroll",
+      ticketId,
+      tenantId,
+    );
 
     await logMessage(ctx, tenantId, {
       type: LogTypes.SUCCESS_API_OPERATION,

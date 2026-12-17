@@ -933,6 +933,25 @@ export interface AuthHeroConfig {
   rejectUnknownHosts?: boolean;
 
   /**
+   * Whether every tenant is served on its platform subdomain,
+   * `{tenant_id}.{issuer-host}` (for example `acme.auth.example.com` when
+   * `ISSUER` is `https://auth.example.com/`).
+   *
+   * Links that outlive the request (emails, tickets, invitations, setup links,
+   * URLs in Management API responses) always point at the tenant's own host.
+   * The order is: the tenant's ready custom domain, then the tenant host the
+   * request came in on, then — only when this is on — the platform subdomain.
+   * When none applies they fall back to the shared host with `?tenant_id=`.
+   *
+   * Turn it on only when DNS and certificates cover `*.{issuer-host}`. Never
+   * applied to the control-plane tenant (`multiTenancyConfig.controlPlaneTenantId`).
+   * Can also be set with the `TENANT_SUBDOMAINS` env var (`"true"`).
+   *
+   * @default false
+   */
+  tenantSubdomains?: boolean;
+
+  /**
    * Controls which action (code hook) console output is persisted to
    * `action_executions.logs`. Actions still capture and see their own
    * console output while they run; only what is written to the database

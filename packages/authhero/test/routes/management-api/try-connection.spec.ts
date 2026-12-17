@@ -156,6 +156,49 @@ describe("POST /api/v2/connections/:id/try", () => {
     expect(client?.callbacks).toContain(body.result_url);
   });
 
+  it("runs on the tenant's custom domain, where /authorize accepts the result URL", async () => {
+    const { managementApp, oauthApp, env } = await getTestServer();
+    await env.data.customDomains.create("tenantId", {
+      custom_domain_id: "cd-login",
+      domain: "login.example.org",
+      type: "auth0_managed_certs",
+    });
+    await env.data.customDomains.update("tenantId", "cd-login", {
+      status: "ready",
+    });
+    const managementClient = testClient(managementApp, env);
+    const token = await getAdminToken();
+
+    const response = await managementClient.connections[":id"].try.$post(
+      {
+        param: { id: "mock-strategy" },
+        header: { "tenant-id": "tenantId" },
+        json: {},
+      },
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    expect(response.status).toBe(200);
+    const body: { authorize_url: string; result_url: string } =
+      await response.json();
+    const authorizeUrl = new URL(body.authorize_url);
+    // /authorize and the result page share the tenant's own host.
+    expect(authorizeUrl.origin).toBe("https://login.example.org");
+    expect(new URL(body.result_url).origin).toBe("https://login.example.org");
+
+    const authorizeResponse = await oauthApp.request(
+      `${authorizeUrl.pathname}${authorizeUrl.search}`,
+      { headers: { host: "login.example.org" } },
+      env,
+    );
+    expect(
+      authorizeResponse.status,
+      await authorizeResponse.clone().text(),
+    ).toBe(302);
+    expect(new URL(authorizeResponse.headers.get("location")!).hostname).toBe(
+      "example.com",
+    );
+  });
+
   it("drives the full OIDC/mock-strategy flow end-to-end via /authorize + callback", async () => {
     const { managementApp, oauthApp, env } = await getTestServer();
     const managementClient = testClient(managementApp, env);

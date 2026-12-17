@@ -11,7 +11,7 @@ import { defineRoute } from "../../utils/define-route";
 import { getEnrichedClient } from "../../helpers/client";
 import { isCimdClientId } from "../../helpers/cimd";
 import { parseBasicAuthHeader } from "../../utils/auth-header";
-import { getAuthUrl } from "../../variables";
+import { buildTenantUrl } from "../../helpers/tenant-base-url";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { logMessage } from "../../helpers/logging";
 import { createLoginSessionWithData } from "../../state-machines/login-session-data";
@@ -165,13 +165,11 @@ const postCode = defineRoute({
           now.getTime() + DEVICE_CODE_LIFETIME * 1000,
         ).toISOString(),
       });
+      // On the tenant's own host: users type it in by hand. Only the shared
+      // host needs the tenant hint.
       const verification = new URL(
-        "activate",
-        getAuthUrl(ctx.env, ctx.var.custom_domain),
+        await buildTenantUrl(ctx, client.tenant.id, "activate"),
       );
-      // Shared-host deployments need the tenant hint. Host-derived tenants still win.
-      if (!ctx.var.custom_domain)
-        verification.searchParams.set("tenant_id", client.tenant.id);
       const verification_uri = verification.toString();
       verification.searchParams.set("user_code", user_code);
       const verification_uri_complete = verification.toString();

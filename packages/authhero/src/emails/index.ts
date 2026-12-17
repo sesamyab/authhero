@@ -18,7 +18,7 @@ import {
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../helpers/logging";
 import { createClientServiceToken } from "../helpers/service-token";
-import { getAuthUrl, getIssuer, getUniversalLoginUrl } from "../variables";
+import { buildTenantUrl, getTenantBaseUrl } from "../helpers/tenant-base-url";
 import { getConnectionFromIdentifier } from "../utils/username";
 import { resolveTenantLanguage } from "../utils/locale";
 import { getEnrichedClient } from "../helpers/client";
@@ -532,7 +532,13 @@ export async function sendResetPassword(
   language = emailContext.language;
 
   // the auth0 link looks like this:  https://auth.example.com/u/reset-verify?ticket={ticket}#
-  const passwordResetUrl = `${getUniversalLoginUrl(ctx.env, undefined, routePrefix)}reset-password?state=${state}&code=${code}`;
+  // On the tenant's own host, so the session cookie the reset sets is the
+  // one the tenant's logins read. The tenant comes from the login session.
+  const { url: resetBase } = await getTenantBaseUrl(ctx, tenant.id, {
+    fallback: "universal-login",
+    routePrefix,
+  });
+  const passwordResetUrl = `${resetBase}reset-password?state=${state}&code=${code}`;
 
   const data: Record<string, string> = {
     tenantId: tenant.id,
@@ -700,12 +706,9 @@ export async function sendCode(
   const buttonColor =
     branding?.colors?.primary || DEFAULT_BRANDING.colors!.primary;
 
-  const loginUrl = new URL(getUniversalLoginUrl(ctx.env));
-
   const options = {
     vendorName: tenant.friendly_name,
     vendorId: tenant.id,
-    loginDomain: loginUrl.hostname,
     code,
     lng: language || "en",
   };
@@ -790,7 +793,11 @@ export async function sendLink(
   const logo = emailLogoUrl(branding?.logo_url);
   const buttonColor = branding?.colors?.primary || "";
 
-  const magicLink = new URL(getAuthUrl(ctx.env));
+  // On the tenant's own host, so the login completes (and its session
+  // cookie lands) there. The tenant comes from client_id.
+  const magicLink = new URL(
+    (await getTenantBaseUrl(ctx, tenant.id, { fallback: "auth" })).url,
+  );
   magicLink.pathname = "passwordless/verify_redirect";
   magicLink.searchParams.set("verification_code", code);
   magicLink.searchParams.set("connection", connectionType);
@@ -966,15 +973,13 @@ export async function sendValidateEmailAddress(
     }),
   });
 
-  const validationUrl = new URL(
+  const emailValidationUrl = await buildTenantUrl(
+    ctx,
+    tenant.id,
     "u2/tickets/email-verification",
-    getIssuer(ctx.env, ctx.var.custom_domain),
+    { ticket: ticketId },
+    { fallback: "issuer" },
   );
-  validationUrl.searchParams.set("ticket", ticketId);
-  if (!ctx.var.custom_domain) {
-    validationUrl.searchParams.set("tenant_id", tenant.id);
-  }
-  const emailValidationUrl = validationUrl.toString();
 
   const data: Record<string, string> = {
     tenantId: tenant.id,
@@ -1256,7 +1261,10 @@ export async function sendTestEmail(
   }
 
   const sampleCode = "123456";
-  const sampleUrl = `${getAuthUrl(ctx.env)}u/preview?code=${sampleCode}`;
+  const { url: sampleBase } = await getTenantBaseUrl(ctx, tenant.id, {
+    fallback: "universal-login",
+  });
+  const sampleUrl = `${sampleBase}preview?code=${sampleCode}`;
 
   const vars: Record<string, unknown> = {
     tenant: {

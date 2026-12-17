@@ -48,7 +48,9 @@ import { isDeviceLoginSession } from "../../helpers/device-flow";
 import { isConnectLoginSession } from "../../helpers/dcr/connect-state";
 import { accountLoginSessionScreen } from "../../helpers/account-state";
 import { isMcpResourceUrl } from "../mcp/resource";
-import { getIssuer, getSelfCallbacks } from "../../variables";
+import { getAuthUrl, getIssuer, getSelfCallbacks } from "../../variables";
+import { getTryConnectionResultPath } from "../../helpers/try-connection-client";
+import { isTryConnectionClientId } from "../../constants";
 import { formPostResponse } from "../../utils/form-post";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { resolveClientDatabaseConnection } from "../../helpers/database-connection-scope";
@@ -686,6 +688,16 @@ const getRoot = defineRoute({
         validCallbacks.push(
           ...getSelfCallbacks(ctx.env, ctx.var.custom_domain),
         );
+        // The Try Connection client posts its result to a page on the auth
+        // server, on whichever of the tenant's hosts the test runs: its
+        // custom domain, its subdomain or the shared host. Accept that exact
+        // URL on the host this request came in on.
+        if (isTryConnectionClientId(client.client_id)) {
+          validCallbacks.push(
+            `${getIssuer(ctx.env, ctx.var.custom_domain)}${getTryConnectionResultPath()}`,
+            `${getAuthUrl(ctx.env, ctx.var.custom_domain)}${getTryConnectionResultPath()}`,
+          );
+        }
       }
 
       if (
