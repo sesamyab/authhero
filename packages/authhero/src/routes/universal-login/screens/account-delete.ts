@@ -109,7 +109,7 @@ async function handleAccountDeleteSubmit(
 > {
   const { ctx, tenant, state } = context;
 
-  const { user } = await resolveAccountUser(context);
+  const { user, session } = await resolveAccountUser(context);
   const { m } = createTranslation(
     "common",
     "account-delete",
@@ -143,8 +143,14 @@ async function handleAccountDeleteSubmit(
     if (!commitDeletion) throw new Error("User not found");
 
     // End every session of the account, not only this one, and notify the
-    // clients that took part in them (back-channel logout).
+    // clients that took part in them (back-channel logout). `user` is the
+    // primary; this session may belong to a secondary identity that a
+    // post-login action linked to it, which the primary's sessions don't
+    // include and the deletion would leave standalone, so end those too.
     await revokeUserSessions(ctx, tenant.id, user.user_id);
+    if (session.user_id !== user.user_id) {
+      await revokeUserSessions(ctx, tenant.id, session.user_id);
+    }
     await commitDeletion();
 
     // Get login session for redirect

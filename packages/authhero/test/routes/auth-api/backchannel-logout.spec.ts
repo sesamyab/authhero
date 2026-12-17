@@ -671,5 +671,67 @@ describe("backchannel logout", () => {
         sub: "email|userId",
       });
     });
+
+    it("ends the current session when it belongs to a linked identity of the deleted account", async () => {
+      const server = await getTestServer();
+      const { loginSession } = await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+      // A post-login action linked the identity this session was created for
+      // to the account after the session existed.
+      await server.env.data.users.create("tenantId", {
+        user_id: "email|secondary",
+        email: "secondary@example.com",
+        email_verified: true,
+        connection: "email",
+        provider: "email",
+        is_social: false,
+        linked_to: "email|userId",
+      });
+      await server.env.data.sessions.create("tenantId", {
+        id: "secondarySession",
+        login_session_id: loginSession.id,
+        user_id: "email|secondary",
+        clients: ["clientId"],
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        used_at: new Date().toISOString(),
+        device: {
+          last_ip: "",
+          initial_ip: "",
+          last_user_agent: "",
+          initial_user_agent: "",
+          initial_asn: "",
+          last_asn: "",
+        },
+      });
+
+      const response = await server.u2App.request(
+        `/screen/account-delete?state=${encodeURIComponent(loginSession.id)}`,
+        {
+          method: "POST",
+          headers: {
+            "tenant-id": "tenantId",
+            cookie: "tenantId-auth-token=secondarySession",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ data: { confirmation: "DELETE" } }),
+        },
+        server.env,
+      );
+
+      expect(response.status).toBe(302);
+      expect(await server.env.data.users.get("tenantId", "email|userId")).toBe(
+        null,
+      );
+      const session = await server.env.data.sessions.get(
+        "tenantId",
+        "secondarySession",
+      );
+      // Gone or revoked: either way it no longer logs anyone in.
+      expect(session === null || !!session.revoked_at).toBe(true);
+      const sids = fetchMock.mock.calls.map(
+        (_, index) => deliveredLogoutToken(index).payload.sid,
+      );
+      expect(sids).toContain("secondarySession");
+    });
   });
 });
