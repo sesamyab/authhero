@@ -1,5 +1,22 @@
 # @authhero/admin
 
+## 0.44.0
+
+### Minor Changes
+
+- 2288ae4: Configure OIDC Back-Channel Logout on an application: a "Back-Channel Logout URI" field (https only) on the Details tab, stored as `oidc_logout.backchannel_logout_urls`.
+
+  Saving an application now sends only the fields that changed instead of the whole record, and no longer writes `client_metadata.email_validation: "disabled"` to applications that never had it set.
+
+- f2c31cd: Connection pages show the real URLs to register at the identity provider instead of an `{auth-domain}` placeholder: the callback URL of OAuth/OIDC connections and the ACS and SP metadata URLs of SAML connections, on the host the admin reaches the tenant on, plus a second callback/ACS URL for logins on the tenant's ready custom domain (callbacks stay on the host a login starts on). The client SSO tab gets an "IdP entity ID (issuer)" field for `addons.samlp.issuer`.
+
+### Patch Changes
+
+- 6293848: Saving a connection sends only the fields that changed instead of echoing the whole record, so locked and read-only fields (`is_system`, `scope`, `override`, `enforce`, `*_hint` options) are no longer posted back and concurrent edits to other fields are not overwritten. A changed `options` object is still sent whole, as the API replaces it.
+- 2a44486: Keep the HTTP status of a refused request on multi-tenant deployments. The organization-scoped client dropped it, so a "not set up yet" 404 showed as an error: a Google Workspace connection without directory sync showed "Directory provisioning configuration not found" instead of the **Enable directory sync** button, and a connection without SCIM failed the same way. Other checks for a missing route or a refusal (universal login template, tenant operations, rollouts, tenant deployment options and creation limit, inherited branding) now read the status the same way.
+- a541041: Mask secrets in the admin's JSON views and exports. The Raw JSON tabs, the JSON copy and download actions, the CSV exports and the "Try connection" result now show secret values (client secrets, passwords, tokens, private keys, provider credentials) as their first 4 characters followed by `••••••••`, so a pasted record no longer leaks them. The Management API is unchanged. Secret fields in forms gained a copy button, and a resource server's signing secret can be read from its Details tab.
+- 787a197: The tenants empty state asks a user who cannot create a tenant yet because their email is not verified to verify it, instead of telling them to ask an admin.
+
 ## 0.43.2
 
 ### Patch Changes

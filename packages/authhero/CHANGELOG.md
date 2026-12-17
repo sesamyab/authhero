@@ -1,5 +1,59 @@
 # authhero
 
+## 10.3.0
+
+### Minor Changes
+
+- 0cb35a1: The default `redirect_uri` a connection hands to its identity provider is now `/login/callback` on a **stable** host, one that never changes by itself.
+
+  For connections **without** `options.callback_url` (social, OIDC, OAuth2, Entra, Google Workspace, SAML ACS) it is, in order:
+  1. the tenant's own host the login came in on: one of its custom domains (a secondary one too) or its subdomain;
+  2. else the tenant's platform subdomain `{tenant}.{issuer-host}`, when `tenantSubdomains` is on (never for the control-plane tenant);
+  3. else the shared host.
+
+  It never moves to a tenant's custom domain on its own: a custom domain becoming `ready`, or a change of the primary domain, doesn't change the callback of logins that start elsewhere. (Links that outlive the request, built with `getTenantBaseUrl`, still follow the custom domain.) The Google Workspace directory consent uses the same rule.
+
+  **Action needed only when you turn on `tenantSubdomains`:** Universal Logins that start on the shared host then send `https://{tenant}.{issuer-host}/login/callback`. Register that URL at the identity provider (Google OAuth client, Entra app, OIDC client, SAML IdP), or set `options.callback_url` on the connection to keep the current one. With the flag off the callback URL is the same as before. Connections with `options.callback_url` are unchanged.
+
+  Logins in flight keep working: the `redirect_uri` a login was started with is now stored on its state, and the callback redeems the code with exactly that URL; states written before this version fall back to the previous default. `/login/callback` on the shared host keeps working.
+
+  When the callback lands on another host than a Universal Login started on, the browser is sent back there through `/authorize/resume`, so the session cookie lands where the login started. The hop now also accepts the deployment's own hosts (the `ISSUER` and `OAUTH_API_URL` hosts and `{tenant}.{issuer-host}`), not only registered custom domains, and it always goes over `https:` unless `ISSUER` itself is `http:` (local development). Logins that go straight to a connection (`/authorize?connection=…`) can't be sent back, so their callback stays on the host they started on, where later `prompt=none` requests run.
+
+  The SAML SP metadata (`/samlp/metadata?connection=`) lists the default ACS URL first and then the ACS URL of every host a login can start on and keep (each ready custom domain, the request's host, the platform subdomain and the shared host), so an IdP configured from the metadata accepts each.
+
+- fb0d5d7: The SAML IdP entityID can now be set per client with `addons.samlp.issuer` (Auth0's override). It is used for the IdP metadata `entityID`, the `Issuer` of assertions and the `Issuer` of logout responses.
+
+  Existing SAML clients are not changed: a client without `addons.samlp.issuer` keeps using the deployment-wide `ISSUER`, exactly as before, so service providers that trust it keep working. A client that gets the SAML addon through the Management API (created with it, or adding it for the first time) is pinned to the tenant's issuer URL: its ready custom domain, else its subdomain when `tenantSubdomains` is on, else the shared `ISSUER`. The value is written to `addons.samlp.issuer` once, so adding a custom domain later doesn't move it. Saving the addon without `issuer` keeps whatever the client already had.
+
+  The SSO and single logout URLs in the IdP metadata now point at the tenant's own host. The shared host keeps serving `/samlp/{client_id}` and its logout endpoint.
+
+- 6cf5982: Links that outlive the request now point at the tenant's own host instead of the host the request happened to come in on.
+
+  A new helper, `getTenantBaseUrl(ctx, tenantId)`, answers "what is this tenant's public base URL?" in this order: the tenant's ready custom domain (primary first), then the tenant host the request came in on, then the platform subdomain `{tenant}.{issuer-host}` when the new `tenantSubdomains` init option (or `TENANT_SUBDOMAINS=true`) is on. Only when none applies does a link fall back to the shared host with `?tenant_id=`, exactly as before. The lookup is cached per request. The platform subdomain is never used for the control-plane tenant, and on a WFP tenant worker, where `ISSUER` already is the tenant's host, `ISSUER` is used as is.
+
+  It is used for:
+  - the Google Workspace `provisioning_ticket_url`;
+  - organization invitation links, which on the shared host now also carry `tenant_id` (before, they 404ed in multi-tenant deployments);
+  - password reset links and magic links, which before always went to the shared host;
+  - email verification, password change, MFA enrollment, SSO access, and app invite and edit tickets, now built by one shared ticket builder;
+  - the validation link in verification emails;
+  - the device flow `verification_uri`;
+  - try-connection, where `/authorize` and the result page now always share one host;
+  - uploaded branding asset URLs, which are stored;
+  - default avatar URLs and the sample URL in test emails.
+
+  Inbound requests on the shared host with `?tenant_id=` keep working, so links already sent stay valid. Try-connection on a custom domain or subdomain also works now: `/authorize` accepts the Try Connection client's result page on the host the request came in on. The unused `loginDomain` email variable is removed.
+
+### Patch Changes
+
+- 82bfb70: Back-channel logout now reaches every client whose session ends:
+  - A client that joins an existing session through silent authentication (`prompt=none`) is recorded on the session, so it is notified when the session ends.
+  - `/v2/logout` without `returnTo` always ends the browser's sessions. It returns to an allowed Referer, else the application's first Allowed Logout URL (as on Auth0), else answers `OK`. Previously it answered `OK` without logging out.
+  - Blocking a user, deleting a user (Management API, self-service account deletion) and the session revocations of session transfer tokens (user mismatch, cascade revocation) send back-channel logout tokens. Deleting a user (Management API, self-service, SCIM) ends the sessions and refresh tokens of the user and of every identity linked to it, after the pre-deletion hooks approved it.
+
+- Updated dependencies [0cb35a1]
+  - @authhero/saml@0.8.0
+
 ## 10.2.0
 
 ### Minor Changes

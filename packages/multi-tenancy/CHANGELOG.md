@@ -1,5 +1,16 @@
 # @authhero/multi-tenancy
 
+## 15.17.2
+
+### Patch Changes
+
+- 6293848: The synced-entity guard no longer applies to the control plane tenant itself. A control-plane connection or role carrying `is_system: true` could not be edited on the very tenant that owns it (403 "This connection is a system resource and cannot be modified"). `createProtectSyncedMiddleware` takes an optional `controlPlaneTenantId`, which `initMultiTenant` now passes.
+- Updated dependencies [82bfb70]
+- Updated dependencies [0cb35a1]
+- Updated dependencies [fb0d5d7]
+- Updated dependencies [6cf5982]
+  - authhero@10.3.0
+
 ## 15.17.1
 
 ### Patch Changes
