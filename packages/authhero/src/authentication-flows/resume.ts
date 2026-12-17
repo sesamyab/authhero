@@ -54,6 +54,10 @@ function isDeploymentHost(env: Bindings, targetHost: string): boolean {
   return label.length > 0 && !label.includes(".");
 }
 
+function allowsPlainHttp(env: Bindings): boolean {
+  return env.ISSUER.toLowerCase().startsWith("http:");
+}
+
 function hostOf(url: string | undefined): string | undefined {
   if (!url) return undefined;
   try {
@@ -133,6 +137,14 @@ export async function resumeLoginSession(
       );
       if (trusted) {
         const target = new URL("/authorize/resume", authzUrl.origin);
+        // `state` resumes an authenticated login session: never put it in a
+        // plaintext Location. A stored http: URL comes from a request that
+        // reached the app over HTTP (e.g. a TLS-terminating proxy that drops
+        // the scheme), so upgrade it. Only a deployment whose ISSUER is
+        // itself http: (local development) keeps http: hops.
+        if (target.protocol !== "https:" && !allowsPlainHttp(ctx.env)) {
+          target.protocol = "https:";
+        }
         target.searchParams.set("state", state);
         return new Response(null, {
           status: 302,

@@ -189,6 +189,33 @@ describe("connection callback URL", () => {
     expect(back.pathname).toBe("/authorize/resume");
   });
 
+  it("hops back over https when the deployment is https", async () => {
+    // The login was stored as http: (a TLS-terminating proxy that dropped the
+    // scheme); the hop carries the login session's state, so it is upgraded.
+    const server = await setup({ customDomain: true });
+    server.env.ISSUER = `https://${SHARED_HOST}/`;
+    const loginSession = await server.env.data.loginSessions.create(TENANT, {
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      csrf_token: "csrf",
+      authorization_url: `http://${SHARED_HOST}/authorize?client_id=clientId`,
+      authParams: {
+        client_id: "clientId",
+        redirect_uri: "https://example.com/callback",
+      },
+    });
+
+    const response = await server.oauthApp.request(
+      `https://${CUSTOM_DOMAIN}/authorize/resume?state=${loginSession.id}`,
+      { headers: { host: CUSTOM_DOMAIN } },
+      server.env,
+    );
+    expect(response.status, await response.clone().text()).toBe(302);
+    const back = new URL(response.headers.get("location") ?? "");
+    expect(back.protocol).toBe("https:");
+    expect(back.host).toBe(SHARED_HOST);
+    expect(back.pathname).toBe("/authorize/resume");
+  });
+
   it("doesn't hop to a host outside the deployment", async () => {
     const server = await setup({ customDomain: true });
     const loginSession = await server.env.data.loginSessions.create(TENANT, {
