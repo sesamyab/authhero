@@ -347,6 +347,12 @@ export function selectSamlEndpoint(
 export interface SamlSpMetadataParams {
   entityId: string;
   assertionConsumerServiceUrl: string;
+  /**
+   * Further ACS URLs the SP's AuthnRequests may carry, listed after the
+   * default one (index 1, 2, …) so an IdP configured from the metadata
+   * accepts each of them.
+   */
+  additionalAssertionConsumerServiceUrls?: string[];
   /** Base64 DER bodies of the SP signing certificates (for signed requests). */
   signingCertificates?: string[];
   authnRequestsSigned?: boolean;
@@ -374,12 +380,19 @@ export function createSamlSpMetadata(params: SamlSpMetadataParams): string {
     "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
     "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
   ];
-  spDescriptor.AssertionConsumerService = {
+  const acsUrls = [
+    ...new Set([
+      params.assertionConsumerServiceUrl,
+      ...(params.additionalAssertionConsumerServiceUrls || []),
+    ]),
+  ];
+  const acs = acsUrls.map((location, index) => ({
     "@_Binding": SAML_BINDING_HTTP_POST,
-    "@_Location": params.assertionConsumerServiceUrl,
-    "@_index": "0",
-    "@_isDefault": "true",
-  };
+    "@_Location": location,
+    "@_index": String(index),
+    ...(index === 0 ? { "@_isDefault": "true" } : {}),
+  }));
+  spDescriptor.AssertionConsumerService = acs.length === 1 ? acs[0] : acs;
 
   const builder = new XMLBuilder({
     ignoreAttributes: false,

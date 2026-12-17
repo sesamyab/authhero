@@ -674,6 +674,27 @@ ${cert}
         idpKey.certDer,
       );
     });
+    it("lists further ACS URLs after the default one", () => {
+      const other = "https://login.acme.example/login/callback?connection=okta";
+      const xml = createSamlSpMetadata({
+        entityId: SP,
+        assertionConsumerServiceUrl: ACS,
+        additionalAssertionConsumerServiceUrls: [ACS, other],
+      });
+      const acs = new XMLParser({
+        ignoreAttributes: false,
+        attributeNamePrefix: "@_",
+      }).parse(xml).EntityDescriptor.SPSSODescriptor.AssertionConsumerService;
+      expect(acs).toEqual([
+        expect.objectContaining({
+          "@_Location": ACS,
+          "@_index": "0",
+          "@_isDefault": "true",
+        }),
+        expect.objectContaining({ "@_Location": other, "@_index": "1" }),
+      ]);
+      expect(acs[1]["@_isDefault"]).toBeUndefined();
+    });
   });
 
   describe("normalizeCertificate", () => {

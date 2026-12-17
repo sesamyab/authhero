@@ -24,7 +24,13 @@ import { nanoid } from "nanoid";
 import { Bindings, Variables } from "../types";
 import { buildFederatedSubject } from "../helpers/federated-user-id";
 import { resolveSigningKeys } from "../helpers/signing-keys";
-import { getConnectionCallbackUrl, UserInfo, UserInfoWithRaw } from "./index";
+import {
+  getConnectionCallbackUrl,
+  resolveConnectionCallbackUrl,
+  UserInfo,
+  UserInfoWithRaw,
+} from "./index";
+import { getAuthUrl } from "../variables";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 
@@ -56,6 +62,35 @@ export function getSamlAcsUrl(ctx: Ctx, connection: Connection): string {
   const url = new URL(getConnectionCallbackUrl(ctx, connection));
   url.searchParams.set("connection", connection.name);
   return url.toString();
+}
+
+/**
+ * Every ACS URL the connection's AuthnRequests can carry, the default first:
+ * `/login/callback` on the tenant's own host (what Universal Logins send),
+ * then the request-host defaults that direct `/authorize?connection=` logins
+ * keep (see `resolveConnectionCallbackUrl`): this request's host and the
+ * shared host. SP metadata lists them all, so an IdP configured from it
+ * accepts each. An `options.callback_url` is the only one.
+ */
+export async function getSamlAcsUrls(
+  ctx: Ctx,
+  connection: Connection,
+  tenantId: string,
+): Promise<string[]> {
+  if (connection.options?.callback_url) {
+    return [connection.options.callback_url];
+  }
+  await resolveConnectionCallbackUrl(ctx, connection, tenantId);
+  const urls = [getSamlAcsUrl(ctx, connection)];
+  for (const base of [
+    getAuthUrl(ctx.env, ctx.var.custom_domain),
+    getAuthUrl(ctx.env),
+  ]) {
+    const url = new URL(`${base}login/callback`);
+    url.searchParams.set("connection", connection.name);
+    urls.push(url.toString());
+  }
+  return [...new Set(urls)];
 }
 
 /** All trusted IdP signing certificates of the connection. */

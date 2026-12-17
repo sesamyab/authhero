@@ -37,8 +37,7 @@ import { resolveSigningKeys } from "../../helpers/signing-keys";
 import { defineRoute } from "../../utils/define-route";
 import { createSamlSpMetadata } from "@authhero/saml/core";
 import { findConnectionByName } from "../../utils/connections";
-import { getSamlAcsUrl, getSamlSpEntityId } from "../../strategies/samlp";
-import { resolveConnectionCallbackUrl } from "../../strategies";
+import { getSamlAcsUrls, getSamlSpEntityId } from "../../strategies/samlp";
 
 // SP metadata for an inbound `samlp` connection (Auth0's
 // /samlp/metadata?connection=). The IdP admin imports it to register AuthHero.
@@ -106,12 +105,21 @@ const getSpMetadata = defineRoute({
       );
     }
 
-    // The same ACS URL the connection's logins send: on the tenant's own
-    // host, wherever the metadata is fetched from.
-    await resolveConnectionCallbackUrl(ctx, connection, tenantId);
+    // The ACS URLs the connection's logins send: on the tenant's own host
+    // (the default, wherever the metadata is fetched from), plus the
+    // request-host ones direct `/authorize?connection=` logins keep.
+    const [acsUrl, ...additionalAcsUrls] = await getSamlAcsUrls(
+      ctx,
+      connection,
+      tenantId,
+    );
+    if (!acsUrl) {
+      throw new JSONHTTPException(500, { message: "No ACS URL" });
+    }
     const metadata = createSamlSpMetadata({
       entityId: getSamlSpEntityId(tenantId, connection),
-      assertionConsumerServiceUrl: getSamlAcsUrl(ctx, connection),
+      assertionConsumerServiceUrl: acsUrl,
+      additionalAssertionConsumerServiceUrls: additionalAcsUrls,
       signingCertificates,
       authnRequestsSigned: Boolean(connection.options?.signSAMLRequest),
     });

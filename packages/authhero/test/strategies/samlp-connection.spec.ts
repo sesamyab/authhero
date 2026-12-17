@@ -640,6 +640,40 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("lists the ACS URL of direct logins when the tenant has a custom domain", async () => {
+    // A direct /authorize?connection= login on the shared host keeps its
+    // callback there; Universal Logins send the custom domain's. The
+    // metadata must list both, the custom domain's as the default.
+    const server = await setup();
+    await server.env.data.customDomains.create("tenantId", {
+      custom_domain_id: "cd-acme",
+      domain: "login.acme.example",
+      type: "auth0_managed_certs",
+    });
+    await server.env.data.customDomains.update("tenantId", "cd-acme", {
+      status: "ready",
+    });
+
+    const { request } = await redirectLogin(server);
+    expect(request["@_AssertionConsumerServiceURL"]).toBe(ACS);
+
+    const response = await server.samlApp.request(
+      `/metadata?connection=${CONNECTION}`,
+      { headers: { "tenant-id": "tenantId" } },
+      server.env,
+    );
+    expect(response.status).toBe(200);
+    const acs = parser.parse(await response.text()).EntityDescriptor
+      .SPSSODescriptor.AssertionConsumerService;
+    expect(acs).toEqual([
+      expect.objectContaining({
+        "@_Location": `https://login.acme.example/login/callback?connection=${CONNECTION}`,
+        "@_isDefault": "true",
+      }),
+      expect.objectContaining({ "@_Location": ACS, "@_index": "1" }),
+    ]);
+  });
+
   it("takes part in home realm discovery", async () => {
     const server = await setup({ domain_aliases: ["example.org"] });
     const { connections } = await server.env.data.connections.list("tenantId");
