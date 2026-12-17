@@ -269,6 +269,7 @@ Cascades to refresh tokens:
 | `DELETE /api/v2/sessions/{id}`            | deleted                  | revoked         |
 | `POST /api/v2/sessions/{id}/revoke`       | `revoked_at` set         | revoked         |
 | Blocking a user (`blocked: true`)         | all sessions revoked     | revoked         |
+| Deleting a user                           | all sessions revoked     | revoked         |
 | `GET /v2/logout`, `GET /oidc/logout`      | `revoked_at` set         | **not** revoked |
 | Absolute / idle expiry                    | expires on its own clock | **not** revoked |
 | `cleanupSessions` / `cleanupUserSessions` | row deleted              | **not** revoked |
@@ -286,7 +287,7 @@ Deleting or revoking a session also sends [back-channel logout](#logout-notifica
 
 ## Logout Notifications
 
-When a session is revoked — via `GET /v2/logout`, `GET /oidc/logout`, or the Management API session delete/revoke endpoints — AuthHero sends a signed logout token to every client that participated in the session and has back-channel logout URLs registered. See [OIDC Back-Channel Logout 1.0](/standards/backchannel-logout) for the token format, delivery semantics, and how to register a client.
+When a session is revoked — via `GET /v2/logout`, `GET /oidc/logout`, the Management API session delete/revoke endpoints, blocking or deleting the user, or a session transfer revocation — AuthHero sends a signed logout token to every client that participated in the session and has back-channel logout URLs registered. See [OIDC Back-Channel Logout 1.0](/standards/backchannel-logout) for the token format, delivery semantics, and how to register a client.
 
 ## Cleanup
 

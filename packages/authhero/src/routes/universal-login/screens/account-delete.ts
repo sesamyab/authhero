@@ -10,6 +10,10 @@ import { resolveAccountUser } from "./account-helpers";
 import { createTranslation } from "../../../i18n";
 import { escapeHtml } from "../sanitization-utils";
 import { prepareUserDeletion } from "../../../hooks/user-deletion";
+import {
+  revokeAccountSessions,
+  revokeUserSessions,
+} from "../../../helpers/revoke-user-sessions";
 
 // The literal word users must type; intentionally not localized.
 const CONFIRMATION_WORD = "DELETE";
@@ -141,10 +145,15 @@ async function handleAccountDeleteSubmit(
     );
     if (!commitDeletion) throw new Error("User not found");
 
-    // Revoke the session
-    await ctx.env.data.sessions.update(tenant.id, session.id, {
-      revoked_at: new Date().toISOString(),
-    });
+    // End every session of the account — the primary's and its linked
+    // identities' — and notify the clients that took part in them
+    // (back-channel logout). `user` is the primary, while this session may
+    // belong to a secondary identity a post-login action linked to it; it is
+    // ended explicitly in case it is no longer linked to the primary.
+    await revokeAccountSessions(ctx, tenant.id, user.user_id);
+    if (session.user_id !== user.user_id) {
+      await revokeUserSessions(ctx, tenant.id, session.user_id);
+    }
     await commitDeletion();
 
     // Get login session for redirect

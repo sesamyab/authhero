@@ -26,6 +26,10 @@ const getRoot = defineRoute({
       }),
     },
     responses: {
+      200: {
+        description:
+          "Logged out; no returnTo and no allowed logout URL to redirect to",
+      },
       302: {
         description: "Log the user out",
       },
@@ -63,27 +67,44 @@ const getRoot = defineRoute({
     ctx.set("client_id", client_id);
     setTenantId(ctx, client.tenant.id);
 
-    const redirectUri = returnTo || ctx.req.header("referer");
-    if (!redirectUri) {
-      return ctx.text("OK");
-    }
+    const allowedLogoutUrls = [
+      ...(client.allowed_logout_urls || []),
+      ...(defaultClient?.allowed_logout_urls || []),
+    ];
+    const isAllowedLogoutUrl = (url: string) =>
+      isValidRedirectUrl(url, allowedLogoutUrls, {
+        allowPathWildcards: true,
+        allowSubDomainWildcards: true,
+      });
 
-    if (
-      !isValidRedirectUrl(
-        redirectUri,
-        [
-          ...(client.allowed_logout_urls || []),
-          ...(defaultClient?.allowed_logout_urls || []),
-        ],
-        { allowPathWildcards: true, allowSubDomainWildcards: true },
-      )
-    ) {
+    // An explicit returnTo that isn't allowed fails the logout, as on Auth0.
+    if (returnTo && !isAllowedLogoutUrl(returnTo)) {
       logMessage(ctx, client.tenant.id, {
         type: LogTypes.FAILED_LOGOUT,
         description: "Invalid redirect uri",
       });
-      return renderInvalidLogoutUrlPage(ctx, client.tenant.id, redirectUri);
+      return renderInvalidLogoutUrlPage(ctx, client.tenant.id, returnTo);
     }
+
+    // Without returnTo, Auth0 sends the user to the first of the application's
+    // own Allowed Logout URLs. An allowed Referer is still honoured first, as
+    // it always has been here; one that isn't allowed is ignored rather than
+    // failing the logout. The stored client is read because the enriched one
+    // also lists the control plane's URLs and the issuer, which the
+    // application never registered. A pattern can't be redirected to, so
+    // wildcard entries are skipped. With no target the logout still happens
+    // and the response is a plain "OK".
+    const fallbackRedirectUri = async (): Promise<string | undefined> => {
+      const referer = ctx.req.header("referer");
+      if (referer && isAllowedLogoutUrl(referer)) return referer;
+      const storedClient = await ctx.env.data.clients
+        .get(client.tenant.id, client_id)
+        .catch(() => null);
+      return (storedClient?.allowed_logout_urls || []).find(
+        (url) => !url.includes("*"),
+      );
+    };
+    const redirectUri = returnTo || (await fallbackRedirectUri());
 
     const cookie = ctx.req.header("cookie");
 
@@ -129,6 +150,11 @@ const getRoot = defineRoute({
     clearCookies.forEach((cookie) => {
       headers.append("set-cookie", cookie);
     });
+
+    if (!redirectUri) {
+      return new Response("OK", { status: 200, headers });
+    }
+
     headers.set("location", redirectUri);
 
     return new Response("Redirecting", {

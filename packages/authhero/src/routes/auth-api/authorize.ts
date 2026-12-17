@@ -1,4 +1,5 @@
 import { verifyRequestOrigin } from "../../utils/request-origin";
+import { sendBackchannelLogout } from "../../helpers/backchannel-logout";
 import { HTTPException } from "hono/http-exception";
 import { readOperatorConstraints } from "../../helpers/dcr/presets";
 import { readIatConstraints } from "../../helpers/dcr/client-registration";
@@ -903,6 +904,7 @@ const getRoot = defineRoute({
         validSession,
         revokedAt,
       );
+      sendBackchannelLogout(ctx, client.tenant.id, validSession);
       validSession = undefined;
       sessionLookup = "revoked";
     }

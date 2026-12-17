@@ -551,6 +551,12 @@ export async function silentAuth({
       last_user_agent: ctx.var.useragent || "",
     },
     idle_expires_at: newIdleExpiresAt,
+    // A client that joins the session silently participates in it like one
+    // that went through the interactive flow (common.ts does the same), so
+    // back-channel logout has to notify it when the session ends.
+    ...(!session.clients.includes(client.client_id) && {
+      clients: [...session.clients, client.client_id],
+    }),
   });
 
   // Keep the login_session alive as long as the session is active. The
