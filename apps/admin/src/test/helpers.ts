@@ -35,8 +35,12 @@ export function installDomPolyfills(): void {
  */
 export function authProviderWith(
   permissions: string[] | null | "pending",
+  identity?: Record<string, unknown>,
 ): AuthProvider {
   return {
+    ...(identity && {
+      getIdentity: () => Promise.resolve({ id: "user", ...identity }),
+    }),
     login: () => Promise.resolve(),
     logout: () => Promise.resolve(),
     checkAuth: () => Promise.resolve(),

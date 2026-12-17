@@ -34,7 +34,10 @@ function renderList({
   url = "/tenants",
   creationLimit = null,
   listError,
+  identity,
 }: {
+  /** What getIdentity answers; none means the provider has no getIdentity. */
+  identity?: Record<string, unknown>;
   /** The tenants request fails with this. */
   listError?: Error;
   tenants?: {
@@ -66,7 +69,7 @@ function renderList({
     <TestMemoryRouter initialEntries={[url]}>
       <CoreAdminContext
         dataProvider={dataProvider}
-        authProvider={authProviderWith(permissions)}
+        authProvider={authProviderWith(permissions, identity)}
       >
         <ResourceContextProvider value="tenants">
           <Routes>
@@ -105,6 +108,37 @@ describe("TenantsList empty state", () => {
     expect(
       screen.queryByRole("link", { name: /Create your first tenant/ }),
     ).toBeNull();
+  });
+
+  it("asks a user without create:tenants to verify an unverified email", async () => {
+    renderList({
+      permissions: [],
+      identity: { email: "new@example.com", emailVerified: false },
+    });
+    await screen.findByText("Verify your email");
+    expect(screen.getByText("new@example.com")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /I've verified my email/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Ask an admin/)).toBeNull();
+  });
+
+  it("tells a verified user without create:tenants to ask an admin", async () => {
+    renderList({
+      permissions: [],
+      identity: { email: "new@example.com", emailVerified: true },
+    });
+    await screen.findByText(/Ask an admin of your organization/);
+    expect(screen.queryByText("Verify your email")).toBeNull();
+  });
+
+  it("offers to create a tenant even if the identity says unverified", async () => {
+    renderList({
+      permissions: ["create:tenants"],
+      identity: { emailVerified: false },
+    });
+    await screen.findByRole("link", { name: /Create your first tenant/ });
+    expect(screen.queryByText("Verify your email")).toBeNull();
   });
 
   it("shows neither the list nor the empty state until it knows which", async () => {
