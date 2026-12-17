@@ -24,26 +24,26 @@ GET /oidc/logout
 
 All parameters are optional; the OP MUST handle requests with any subset.
 
-| Parameter | Behavior |
-| --------- | -------- |
-| `id_token_hint` | Signed JWT previously issued to the RP. Signature is verified against the JWKS; failures return `400`. The `aud` claim identifies the client. |
-| `client_id` | Identifies the client when no `id_token_hint` is supplied. When both are present, `client_id` MUST equal `aud` from the `id_token_hint`. |
-| `post_logout_redirect_uri` | Must be registered for the client. Compared against `allowed_logout_urls` using **Simple String Comparison** (RFC 3986 §6.2.1) per OIDC RP-Initiated Logout 1.0 §2 — exact match including query/fragment, **no** wildcards. Without `id_token_hint` or `client_id` AuthHero refuses to redirect. |
-| `state` | Echoed back as a query parameter on the redirect. Has no effect when no redirect occurs. |
-| `logout_hint`, `ui_locales` | Accepted for spec compliance; AuthHero does not yet act on them. |
+| Parameter                   | Behavior                                                                                                                                                                                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id_token_hint`             | Signed JWT previously issued to the RP. Signature is verified against the JWKS; failures return `400`. The `aud` claim identifies the client.                                                                                                                                                     |
+| `client_id`                 | Identifies the client when no `id_token_hint` is supplied. When both are present, `client_id` MUST equal `aud` from the `id_token_hint`.                                                                                                                                                          |
+| `post_logout_redirect_uri`  | Must be registered for the client. Compared against `allowed_logout_urls` using **Simple String Comparison** (RFC 3986 §6.2.1) per OIDC RP-Initiated Logout 1.0 §2 — exact match including query/fragment, **no** wildcards. Without `id_token_hint` or `client_id` AuthHero refuses to redirect. |
+| `state`                     | Echoed back as a query parameter on the redirect. Has no effect when no redirect occurs.                                                                                                                                                                                                          |
+| `logout_hint`, `ui_locales` | Accepted for spec compliance; AuthHero does not yet act on them.                                                                                                                                                                                                                                  |
 
 ## Behavior
 
-| Scenario | Response |
-| -------- | -------- |
-| Valid `id_token_hint` and registered `post_logout_redirect_uri` | `302` to `post_logout_redirect_uri` with `state` appended. Session and refresh tokens are revoked, audit logs written, session cookie cleared. |
-| Valid `id_token_hint`, no `post_logout_redirect_uri` | `200` with a static "You are signed out" HTML page. Session cleared. |
-| `client_id` only (no `id_token_hint`) | Same as above, scoped to the client. |
-| No parameters at all | `200` with the signed-out page. Session cookie is *not* cleared because the tenant cannot be resolved. |
-| `id_token_hint` signature invalid | `400` — session is **not** terminated (per spec §3 the OP MUST NOT log the user out on invalid signatures). |
-| `post_logout_redirect_uri` not registered for the client | `400` — the OP never redirects to an unregistered URL. |
-| `client_id` and `id_token_hint.aud` disagree | `400`. |
-| `post_logout_redirect_uri` supplied without `id_token_hint` or `client_id` | `400` — there is no client context against which to validate. |
+| Scenario                                                                   | Response                                                                                                                                       |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Valid `id_token_hint` and registered `post_logout_redirect_uri`            | `302` to `post_logout_redirect_uri` with `state` appended. Session and refresh tokens are revoked, audit logs written, session cookie cleared. |
+| Valid `id_token_hint`, no `post_logout_redirect_uri`                       | `200` with a static "You are signed out" HTML page. Session cleared.                                                                           |
+| `client_id` only (no `id_token_hint`)                                      | Same as above, scoped to the client.                                                                                                           |
+| No parameters at all                                                       | `200` with the signed-out page. Session cookie is _not_ cleared because the tenant cannot be resolved.                                         |
+| `id_token_hint` signature invalid                                          | `400` — session is **not** terminated (per spec §3 the OP MUST NOT log the user out on invalid signatures).                                    |
+| `post_logout_redirect_uri` not registered for the client                   | `400` — the OP never redirects to an unregistered URL.                                                                                         |
+| `client_id` and `id_token_hint.aud` disagree                               | `400`.                                                                                                                                         |
+| `post_logout_redirect_uri` supplied without `id_token_hint` or `client_id` | `400` — there is no client context against which to validate.                                                                                  |
 
 When the registered URI itself contains a query string (e.g. `https://app.example/cb?env=prod`), the RP must request that exact URI; the redirect then preserves those query parameters and appends (or replaces) `state`.
 
@@ -69,21 +69,22 @@ The endpoint is advertised by default:
 }
 ```
 
-The `oidc_logout.rp_logout_end_session_endpoint_discovery` tenant flag is treated as opt-*out*: set it to `false` to suppress the entry from `/.well-known/openid-configuration` (e.g. when migrating an existing deployment that depends on `/v2/logout` only). Any other value — including unset — leaves the endpoint advertised.
+The `oidc_logout.rp_logout_end_session_endpoint_discovery` tenant flag is treated as opt-_out_: set it to `false` to suppress the entry from `/.well-known/openid-configuration` (e.g. when migrating an existing deployment that depends on `/v2/logout` only). Any other value — including unset — leaves the endpoint advertised.
 
 ## Differences from `/v2/logout`
 
 AuthHero also ships an Auth0-compatible `GET /v2/logout` route. The two endpoints share session-revocation logic but differ on the surface:
 
-| | `/oidc/logout` | `/v2/logout` |
-| --- | --- | --- |
-| Spec | OIDC RP-Initiated Logout 1.0 | Auth0 proprietary |
-| Token-bound logout | `id_token_hint` (signed JWT) | none |
-| Client identification | `client_id` or `id_token_hint.aud` | `client_id` |
-| Post-logout redirect | `post_logout_redirect_uri` + echoed `state` | `returnTo` |
-| Bad redirect | `400`, no redirect | `400`, no redirect |
-| Unknown client | `400` | `200 OK` text |
-| Discovery | Advertised by default (opt-out via tenant flag) | Not advertised |
+|                       | `/oidc/logout`                                  | `/v2/logout`                                                                                                             |
+| --------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Spec                  | OIDC RP-Initiated Logout 1.0                    | Auth0 proprietary                                                                                                        |
+| Token-bound logout    | `id_token_hint` (signed JWT)                    | none                                                                                                                     |
+| Client identification | `client_id` or `id_token_hint.aud`              | `client_id`                                                                                                              |
+| Post-logout redirect  | `post_logout_redirect_uri` + echoed `state`     | `returnTo`                                                                                                               |
+| Bad redirect          | `400`, no redirect                              | `400`, no redirect                                                                                                       |
+| No redirect parameter | `200`, session ended                            | Session ended; redirect to an allowed `Referer`, else the client's first Allowed Logout URL (as on Auth0), else `200 OK` |
+| Unknown client        | `400`                                           | `200 OK` text                                                                                                            |
+| Discovery             | Advertised by default (opt-out via tenant flag) | Not advertised                                                                                                           |
 
 Both endpoints use the same `allowed_logout_urls` registration list on the client.
 

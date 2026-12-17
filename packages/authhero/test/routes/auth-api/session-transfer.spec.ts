@@ -1686,4 +1686,82 @@ describe("session transfer tokens", () => {
       );
     });
   });
+
+  describe("back-channel logout", () => {
+    const BACKCHANNEL = "https://receiver.example/backchannel";
+    const fetchMock = vi.fn();
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function withBackchannel(server: Server) {
+      await server.env.data.clients.update(TENANT, RECEIVER, {
+        oidc_logout: { backchannel_logout_urls: [BACKCHANNEL] },
+      });
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+    }
+
+    function deliveredLogoutTokens() {
+      return fetchMock.mock.calls
+        .filter(([url]) => String(url) === BACKCHANNEL)
+        .map(([, init]) => {
+          const token = new URLSearchParams(String(init?.body)).get(
+            "logout_token",
+          );
+          return parseJWT(token ?? "")?.payload;
+        });
+    }
+
+    it("notifies the clients of another user's session it revokes", async () => {
+      const server = await setup();
+      await withBackchannel(server);
+      const other = await createOtherUserSession(server);
+      const { token } = await mint(server);
+
+      expectLoginPrompt(
+        await authorize(
+          server,
+          { session_transfer_token: token },
+          { cookie: `${TENANT}-auth-token=${other.id}` },
+        ),
+      );
+
+      expect(deliveredLogoutTokens()).toEqual([
+        expect.objectContaining({
+          aud: RECEIVER,
+          sub: "email|otherUser",
+          sid: other.id,
+        }),
+      ]);
+    });
+
+    it("notifies the session's clients when the parent refresh token ends it", async () => {
+      const server = await setup();
+      const { token, parentId } = await mint(server);
+      const response = await authorize(server, {
+        session_transfer_token: token,
+      });
+      expectLoggedIn(response);
+      const sessionId = sessionIdOf(response) ?? "";
+      await withBackchannel(server);
+
+      await server.env.data.refreshTokens.update(TENANT, parentId, {
+        revoked_at: new Date().toISOString(),
+      });
+      expectLoginPrompt(
+        await authorize(
+          server,
+          {},
+          { cookie: `${TENANT}-auth-token=${sessionId}` },
+        ),
+      );
+
+      expect(deliveredLogoutTokens()).toEqual([
+        expect.objectContaining({ aud: RECEIVER, sub: USER, sid: sessionId }),
+      ]);
+    });
+  });
 });

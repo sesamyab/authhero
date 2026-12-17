@@ -9,6 +9,7 @@ import { Bindings, Variables } from "../types";
 import { logMessage } from "./logging";
 import { revokeSessionRefreshTokens } from "./revoke-session-refresh-tokens";
 import { resolvePrimaryUser } from "./users";
+import { sendBackchannelLogout } from "./backchannel-logout";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 
@@ -83,6 +84,9 @@ async function revokeSessions(
     await ctx.env.data.sessions.update(tenant_id, session.id, {
       revoked_at: revokedAt,
     });
+    // Only sessions this call actually ends: one revoked earlier has already
+    // been announced to its clients.
+    sendBackchannelLogout(ctx, tenant_id, session);
   }
   return revokedRefreshTokens;
 }
@@ -183,9 +187,10 @@ async function revokeLinkedIdentitySignIns(
 }
 
 /**
- * Revoke all of a user's sessions and the refresh tokens issued under them.
- * Used when a user is blocked — Auth0 terminates a user's sessions on block —
- * and reused by SCIM deactivation and deletion (#1191).
+ * Revoke all of a user's sessions and the refresh tokens issued under them,
+ * notifying each session's clients through back-channel logout. Used when a
+ * user is blocked — Auth0 terminates a user's sessions on block — when a user
+ * is deleted, and by SCIM deactivation and deletion (#1191).
  *
  * When the user is a linked identity, the sign-ins made with it belong to the
  * user it is linked to; those made through the identity's connection are
@@ -213,7 +218,7 @@ export async function revokeUserSessions(
   if (revokedRefreshTokens > 0 || allSessions.length > 0) {
     logMessage(ctx, tenant_id, {
       type: LogTypes.SUCCESS_REVOCATION,
-      description: `Revoked ${allSessions.length} session(s) and ${revokedRefreshTokens} refresh token(s) on user block`,
+      description: `Revoked ${allSessions.length} session(s) and ${revokedRefreshTokens} refresh token(s) of the user`,
       userId: user_id,
     });
   }

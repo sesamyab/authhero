@@ -30,6 +30,8 @@ async function signIdToken(sid: string) {
   );
 }
 
+type Env = Awaited<ReturnType<typeof getTestServer>>["env"];
+
 describe("backchannel logout", () => {
   const fetchMock = vi.fn();
 
@@ -346,5 +348,280 @@ describe("backchannel logout", () => {
   it("delivers to private targets when ALLOW_PRIVATE_OUTBOUND_FETCH is set", async () => {
     await logoutWithPrivateTarget(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  async function registerBackchannel(env: Env, clientId = "clientId") {
+    await env.data.clients.update("tenantId", clientId, {
+      oidc_logout: {
+        backchannel_logout_urls: ["https://rp.example.com/backchannel"],
+      },
+    });
+  }
+
+  describe("/v2/logout without returnTo", () => {
+    async function logout(
+      server: Awaited<ReturnType<typeof getTestServer>>,
+      headers: Record<string, string> = {},
+    ) {
+      return server.oauthApp.request(
+        "/v2/logout?client_id=clientId",
+        {
+          method: "GET",
+          headers: {
+            host: "auth.example.com",
+            cookie: "tenantId-auth-token=sessionId",
+            ...headers,
+          },
+        },
+        server.env,
+      );
+    }
+
+    async function expectSessionEnded(env: Env) {
+      const session = await env.data.sessions.get("tenantId", "sessionId");
+      expect(session?.revoked_at).toBeTypeOf("string");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(deliveredLogoutToken().payload).toMatchObject({
+        aud: "clientId",
+        sid: "sessionId",
+      });
+    }
+
+    it("ends the session and redirects to the client's first allowed logout URL", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await logout(server);
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(
+        "https://example.com/callback",
+      );
+      await expectSessionEnded(server.env);
+    });
+
+    it("ignores a Referer that isn't an allowed logout URL", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await logout(server, {
+        referer: "https://evil.example.com/",
+      });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(
+        "https://example.com/callback",
+      );
+      await expectSessionEnded(server.env);
+    });
+
+    it("ends the session and answers OK when there is no URL to return to", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+      // A wildcard pattern is not a URL that can be redirected to.
+      await server.env.data.clients.update("tenantId", "clientId", {
+        allowed_logout_urls: ["https://*.example.com/logout"],
+      });
+
+      const response = await logout(server);
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("OK");
+      expect(response.headers.getSetCookie().join("\n")).toContain(
+        "tenantId-auth-token=",
+      );
+      await expectSessionEnded(server.env);
+    });
+
+    it("still refuses an explicit returnTo that isn't allowed, without logging out", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await server.oauthApp.request(
+        `/v2/logout?client_id=clientId&returnTo=${encodeURIComponent("https://evil.example.com/")}`,
+        {
+          method: "GET",
+          headers: {
+            host: "auth.example.com",
+            cookie: "tenantId-auth-token=sessionId",
+          },
+        },
+        server.env,
+      );
+
+      expect(response.status).toBe(400);
+      const session = await server.env.data.sessions.get(
+        "tenantId",
+        "sessionId",
+      );
+      expect(session?.revoked_at).toBeFalsy();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("notifies a client that joined the session through silent authentication", async () => {
+    const server = await getTestServer();
+    const { env, oauthApp } = server;
+    await createSessions(env.data);
+    await env.data.clients.create("tenantId", {
+      client_id: "silentClient",
+      name: "Silent client",
+      is_first_party: true,
+      callbacks: ["https://silent.example.com/callback"],
+      web_origins: ["https://silent.example.com"],
+      allowed_logout_urls: ["https://silent.example.com/"],
+    });
+    await registerBackchannel(env, "silentClient");
+
+    const params = new URLSearchParams({
+      client_id: "silentClient",
+      redirect_uri: "https://silent.example.com/callback",
+      response_type: "code",
+      response_mode: "query",
+      scope: "openid",
+      state: "state",
+      prompt: "none",
+    });
+    const silent = await oauthApp.request(
+      `/authorize?${params}`,
+      { headers: { cookie: "tenantId-auth-token=sessionId" } },
+      env,
+    );
+    expect(silent.status).toBe(302);
+    expect(
+      new URL(silent.headers.get("location") ?? "").searchParams.get("code"),
+    ).toBeTruthy();
+
+    const session = await env.data.sessions.get("tenantId", "sessionId");
+    expect(session?.clients).toEqual(["clientId", "silentClient"]);
+
+    const response = await oauthApp.request(
+      `/v2/logout?client_id=silentClient&returnTo=${encodeURIComponent("https://silent.example.com/")}`,
+      { headers: { cookie: "tenantId-auth-token=sessionId" } },
+      env,
+    );
+    expect(response.status).toBe(302);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(deliveredLogoutToken().payload).toMatchObject({
+      aud: "silentClient",
+      sid: "sessionId",
+      sub: "email|userId",
+    });
+  });
+
+  describe("sessions ended with the user", () => {
+    async function managementRequest(
+      server: Awaited<ReturnType<typeof getTestServer>>,
+      method: string,
+      body?: unknown,
+    ) {
+      const token = await getAdminToken();
+      return server.managementApp.request(
+        `/users/${encodeURIComponent("email|userId")}`,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${token}`,
+            "tenant-id": "tenantId",
+            ...(body ? { "content-type": "application/json" } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        },
+        server.env,
+      );
+    }
+
+    it("notifies when the user is blocked", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await managementRequest(server, "PATCH", {
+        blocked: true,
+      });
+
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(deliveredLogoutToken().payload).toMatchObject({
+        aud: "clientId",
+        sid: "sessionId",
+        sub: "email|userId",
+      });
+    });
+
+    it("ends the sessions and notifies when the user is deleted via the management API", async () => {
+      const server = await getTestServer();
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await managementRequest(server, "DELETE");
+
+      expect(response.status).toBe(204);
+      expect(await server.env.data.users.get("tenantId", "email|userId")).toBe(
+        null,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(deliveredLogoutToken().payload).toMatchObject({
+        aud: "clientId",
+        sid: "sessionId",
+        sub: "email|userId",
+      });
+    });
+
+    it("does not end the sessions when a pre-deletion hook cancels the deletion", async () => {
+      const server = await getTestServer({
+        hooks: {
+          onExecutePreUserDeletion: async (_event, api) => api.cancel(),
+        },
+      });
+      await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await managementRequest(server, "DELETE");
+
+      expect(response.status).toBe(400);
+      const session = await server.env.data.sessions.get(
+        "tenantId",
+        "sessionId",
+      );
+      expect(session?.revoked_at).toBeFalsy();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("notifies when the user deletes their own account", async () => {
+      const server = await getTestServer();
+      const { loginSession } = await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+
+      const response = await server.u2App.request(
+        `/screen/account-delete?state=${encodeURIComponent(loginSession.id)}`,
+        {
+          method: "POST",
+          headers: {
+            "tenant-id": "tenantId",
+            cookie: "tenantId-auth-token=sessionId",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ data: { confirmation: "DELETE" } }),
+        },
+        server.env,
+      );
+
+      // The screen sends the browser on; what matters here is the logout.
+      expect(response.status).toBe(302);
+      expect(await server.env.data.users.get("tenantId", "email|userId")).toBe(
+        null,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(deliveredLogoutToken().payload).toMatchObject({
+        aud: "clientId",
+        sid: "sessionId",
+        sub: "email|userId",
+      });
+    });
   });
 });

@@ -17,6 +17,7 @@ import { Bindings, Variables } from "../types";
 import { EnrichedClient } from "./client";
 import { logMessage } from "./logging";
 import { revokeSessionRefreshTokens } from "./revoke-session-refresh-tokens";
+import { sendBackchannelLogout } from "./backchannel-logout";
 import {
   createLoginSessionWithData,
   readLoginSessionData,
@@ -408,6 +409,7 @@ export async function redeemSessionTransferToken(
       existingSession,
       revokedAt,
     );
+    sendBackchannelLogout(ctx, tenantId, existingSession);
     logMessage(ctx, tenantId, {
       type: LogTypes.WARNING_DURING_LOGIN,
       description: SESSION_TRANSFER_WARNINGS.userMismatch,

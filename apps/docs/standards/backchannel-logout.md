@@ -29,16 +29,22 @@ A client with no registered URLs never receives logout tokens. The Auth0-shaped 
 
 A logout token is delivered to each participating client (tracked in `session.clients`, deduplicated) when a session is revoked via:
 
-| Trigger | Endpoint |
-| ------- | -------- |
-| Auth0-style logout | `GET /v2/logout` |
-| [RP-Initiated Logout](/standards/oidc-rp-initiated-logout) | `GET /oidc/logout` |
-| Management API session delete | `DELETE /api/v2/sessions/{id}` |
-| Management API session revoke | `POST /api/v2/sessions/{id}/revoke` |
+| Trigger                                                    | Endpoint                                                                   |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Auth0-style logout                                         | `GET /v2/logout` (with or without `returnTo`)                              |
+| [RP-Initiated Logout](/standards/oidc-rp-initiated-logout) | `GET /oidc/logout`                                                         |
+| Management API session delete                              | `DELETE /api/v2/sessions/{id}`                                             |
+| Management API session revoke                              | `POST /api/v2/sessions/{id}/revoke`                                        |
+| Blocking a user                                            | `PATCH /api/v2/users/{id}` with `blocked: true`, SCIM deactivation         |
+| Deleting a user                                            | `DELETE /api/v2/users/{id}`, self-service account deletion, SCIM delete    |
+| Session transfer token for another user                    | `/authorize` revokes the browser's session of the other user               |
+| Session transfer cascade revocation                        | `/authorize` ends a transferred session whose parent refresh token is gone |
+
+A client joins `session.clients` whenever it completes a login on the session: the interactive `/authorize` flow, silent authentication (`prompt=none`) and a redeemed session transfer token all record it. Tokens obtained without a browser session — custom token exchange, client credentials — belong to no session, so no logout token ever refers to them.
 
 Delivery happens **after** the revocation commits, so an RP that reacts to the token by calling back into AuthHero observes the session as already gone.
 
-Session-end paths that do **not** currently notify: password-change and user-deletion driven session revocation, and RFC 7009 token revocation (`POST /oauth/revoke`).
+Session-end paths that do **not** currently notify: password-change driven session revocation, the session revoked when an authorization code is redeemed twice, and RFC 7009 token revocation (`POST /oauth/revoke`).
 
 ## Logout token
 

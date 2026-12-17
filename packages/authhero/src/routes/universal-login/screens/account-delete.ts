@@ -10,6 +10,7 @@ import { resolveAccountUser } from "./account-helpers";
 import { createTranslation } from "../../../i18n";
 import { escapeHtml } from "../sanitization-utils";
 import { prepareUserDeletion } from "../../../hooks/user-deletion";
+import { revokeUserSessions } from "../../../helpers/revoke-user-sessions";
 
 // The literal word users must type; intentionally not localized.
 const CONFIRMATION_WORD = "DELETE";
@@ -108,7 +109,7 @@ async function handleAccountDeleteSubmit(
 > {
   const { ctx, tenant, state } = context;
 
-  const { user, session } = await resolveAccountUser(context);
+  const { user } = await resolveAccountUser(context);
   const { m } = createTranslation(
     "common",
     "account-delete",
@@ -141,10 +142,9 @@ async function handleAccountDeleteSubmit(
     );
     if (!commitDeletion) throw new Error("User not found");
 
-    // Revoke the session
-    await ctx.env.data.sessions.update(tenant.id, session.id, {
-      revoked_at: new Date().toISOString(),
-    });
+    // End every session of the account, not only this one, and notify the
+    // clients that took part in them (back-channel logout).
+    await revokeUserSessions(ctx, tenant.id, user.user_id);
     await commitDeletion();
 
     // Get login session for redirect

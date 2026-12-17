@@ -29,6 +29,7 @@ import { querySchema } from "../../types/auth0/Query";
 import { parseSort } from "../../utils/sort";
 import { logMessage } from "../../helpers/logging";
 import { revokeUserSessions } from "../../helpers/revoke-user-sessions";
+import { prepareUserDeletion } from "../../hooks/user-deletion";
 import { takeOverSyncBlock } from "../../helpers/directory-sync/provisioned-user";
 import { revokeUserRefreshTokens } from "../../helpers/revoke-user-refresh-tokens";
 import { invalidateRememberedBrowsers } from "../../authentication-flows/remember-browser";
@@ -503,7 +504,21 @@ const deleteByUser_id = defineRoute({
       return ctx.body(null, 204);
     }
 
-    const result = await ctx.env.data.users.remove(tenantId, user_id);
+    // Approve the deletion (pre-deletion hooks may cancel it) before ending
+    // anything, then end the user's sessions and refresh tokens — notifying
+    // the sessions' clients through back-channel logout — while the user row
+    // still exists, so a failed cleanup leaves the delete retryable.
+    const commitDeletion = await prepareUserDeletion(
+      ctx,
+      ctx.env.data,
+      tenantId,
+      user_id,
+    );
+    if (!commitDeletion) {
+      return ctx.body(null, 204);
+    }
+    await revokeUserSessions(ctx, tenantId, user_id);
+    const result = await commitDeletion();
 
     if (!result) {
       return ctx.body(null, 204);
