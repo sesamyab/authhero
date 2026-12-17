@@ -299,7 +299,8 @@ function pickChangedGroupFields(
  * back unchanged echoes read-only and locked fields (`is_system`, `scope`,
  * `override`, response-only `*_hint` options, ...) and overwrites fields
  * someone else changed in the meantime. A changed object, such as a
- * connection's `options`, is sent whole: the API replaces it as a unit.
+ * connection's `options` or a client's `oidc_logout`, is sent whole: the API
+ * replaces it as a unit.
  * Without a previous record everything is sent.
  */
 export function pickChangedFields(
@@ -3136,9 +3137,16 @@ export default (
       }
 
       if (resource === "clients") {
+        const changes = pickChangedFields(
+          cleanParams.data,
+          params.previousData,
+        );
+        if (Object.keys(changes).length === 0) {
+          return { data: { ...params.previousData, id: params.id } };
+        }
         const result = await managementClient.clients.update(
           params.id as string,
-          cleanParams.data,
+          changes,
         );
         return {
           data: {
