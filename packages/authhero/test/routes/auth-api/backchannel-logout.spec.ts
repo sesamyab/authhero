@@ -620,6 +620,51 @@ describe("backchannel logout", () => {
       });
     });
 
+    it("ends the sessions of identities linked to the deleted user", async () => {
+      const server = await getTestServer();
+      const { loginSession } = await createSessions(server.env.data);
+      await registerBackchannel(server.env);
+      await server.env.data.users.create("tenantId", {
+        user_id: "email|linkedIdentity",
+        email: "linked@example.com",
+        email_verified: true,
+        connection: "email",
+        provider: "email",
+        is_social: false,
+        linked_to: "email|userId",
+      });
+      // A session the identity still holds from before it was linked.
+      await server.env.data.sessions.create("tenantId", {
+        id: "linkedIdentitySession",
+        login_session_id: loginSession.id,
+        user_id: "email|linkedIdentity",
+        clients: ["clientId"],
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        used_at: new Date().toISOString(),
+        device: {
+          last_ip: "",
+          initial_ip: "",
+          last_user_agent: "",
+          initial_user_agent: "",
+          initial_asn: "",
+          last_asn: "",
+        },
+      });
+
+      const response = await managementRequest(server, "DELETE");
+
+      expect(response.status).toBe(204);
+      const linkedSession = await server.env.data.sessions.get(
+        "tenantId",
+        "linkedIdentitySession",
+      );
+      expect(linkedSession === null || !!linkedSession.revoked_at).toBe(true);
+      const sids = fetchMock.mock.calls.map(
+        (_, index) => deliveredLogoutToken(index).payload.sid,
+      );
+      expect(sids.sort()).toEqual(["linkedIdentitySession", "sessionId"]);
+    });
+
     it("does not end the sessions when a pre-deletion hook cancels the deletion", async () => {
       const server = await getTestServer({
         hooks: {

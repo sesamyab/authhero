@@ -4,7 +4,10 @@ import {
   isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
-import { revokeUserSessions } from "../revoke-user-sessions";
+import {
+  revokeAccountSessions,
+  revokeUserSessions,
+} from "../revoke-user-sessions";
 import { getAllUsersByEmail } from "../users";
 import { ScimError } from "../scim/responses";
 import { ProvisioningContext, ProvisioningCtx } from "./context";
@@ -170,7 +173,7 @@ export async function deleteProvisionedUser(
     user_id,
   );
   if (!commitDeletion) throw new ScimError(404, "User not found");
-  await revokeUserSessions(ctx, s.tenant_id, user_id);
+  await revokeAccountSessions(ctx, s.tenant_id, user_id);
   await s.data.scimExternalIds.remove(s.tenant_id, s.connection_id, user_id);
   await commitDeletion();
 }

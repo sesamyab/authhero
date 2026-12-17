@@ -230,3 +230,48 @@ export async function revokeUserSessions(
 
   return revokedRefreshTokens;
 }
+
+async function listLinkedUserIds(
+  ctx: Ctx,
+  tenant_id: string,
+  user_id: string,
+): Promise<string[]> {
+  const ids: string[] = [];
+  let page = 0;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const { users } = await ctx.env.data.users.list(tenant_id, {
+      page,
+      per_page: PER_PAGE,
+      q: `linked_to:${escapeLuceneValue(user_id)}`,
+    });
+    // Adapters that ignore `q` return every user; keep only the linked ones.
+    ids.push(
+      ...users
+        .filter((user) => user.linked_to === user_id)
+        .map((user) => user.user_id),
+    );
+    if (users.length < PER_PAGE) break;
+    page++;
+  }
+  return ids;
+}
+
+/**
+ * Revoke the sessions of an account that is about to be deleted: the user's
+ * own and those of every identity linked to it. Deleting the user unlinks
+ * those identities, so a session one of them still holds would otherwise
+ * live on for a standalone user. Each ended session is announced through
+ * back-channel logout. Call it after the deletion was approved and before it
+ * is committed.
+ */
+export async function revokeAccountSessions(
+  ctx: Ctx,
+  tenant_id: string,
+  user_id: string,
+): Promise<void> {
+  await revokeUserSessions(ctx, tenant_id, user_id);
+  for (const linkedUserId of await listLinkedUserIds(ctx, tenant_id, user_id)) {
+    await revokeUserSessions(ctx, tenant_id, linkedUserId);
+  }
+}
