@@ -58,14 +58,15 @@ describe("connection callback URL", () => {
     return server;
   }
 
-  /** /authorize on the shared host; returns Google's consent URL. */
-  async function startLogin(server: TestServer): Promise<URL> {
+  async function authorize(
+    server: TestServer,
+    params: Record<string, string>,
+  ): Promise<URL> {
     const query = new URLSearchParams({
       client_id: "clientId",
       redirect_uri: "https://example.com/callback",
-      state: "client-state",
-      connection: "acme",
       response_type: AuthorizationResponseType.CODE,
+      ...params,
     });
     const response = await server.oauthApp.request(
       `http://${SHARED_HOST}/authorize?${query}`,
@@ -73,7 +74,36 @@ describe("connection callback URL", () => {
       server.env,
     );
     expect(response.status, await response.clone().text()).toBe(302);
-    return new URL(response.headers.get("location") ?? "");
+    return new URL(
+      response.headers.get("location") ?? "",
+      `http://${SHARED_HOST}`,
+    );
+  }
+
+  /**
+   * A direct `/authorize?connection=` on the shared host; returns Google's
+   * consent URL. Its login session has no authorization_url.
+   */
+  async function startLogin(server: TestServer): Promise<URL> {
+    return authorize(server, { state: "client-state", connection: "acme" });
+  }
+
+  /**
+   * A universal login on the shared host where the user then picks the
+   * connection (like the login page's buttons): its login session keeps the
+   * authorization_url, so /authorize/resume can hop back. Returns Google's
+   * consent URL.
+   */
+  async function startUniversalLogin(server: TestServer): Promise<URL> {
+    const loginPage = await authorize(server, { state: "client-state" });
+    const loginState = loginPage.searchParams.get("state") ?? "";
+    expect(loginState).not.toBe("");
+    const loginSession = await server.env.data.loginSessions.get(
+      TENANT,
+      loginState,
+    );
+    expect(loginSession?.authorization_url).toContain(SHARED_HOST);
+    return authorize(server, { state: loginState, connection: "acme" });
   }
 
   async function callback(server: TestServer, host: string, state: string) {
@@ -100,9 +130,9 @@ describe("connection callback URL", () => {
     expect(exchangedRedirectUri()).toBe(redirectUri);
   });
 
-  it("uses the tenant's custom domain when the login starts on the shared host", async () => {
+  it("uses the tenant's custom domain when a universal login starts on the shared host", async () => {
     const server = await setup({ customDomain: true });
-    const consent = await startLogin(server);
+    const consent = await startUniversalLogin(server);
     const redirectUri = consent.searchParams.get("redirect_uri");
     expect(redirectUri).toBe(`https://${CUSTOM_DOMAIN}/login/callback`);
 
@@ -117,6 +147,21 @@ describe("connection callback URL", () => {
     // The IdP sends the browser to the custom domain; the code is redeemed
     // there with the same redirect_uri.
     const response = await callback(server, CUSTOM_DOMAIN, state);
+    expect(response.status, await response.clone().text()).toBe(302);
+    expect(exchangedRedirectUri()).toBe(redirectUri);
+  });
+
+  it("keeps a direct /authorize?connection= login on the host it started on", async () => {
+    // Nothing would hop the browser back to the shared host after the
+    // callback, and the session cookie is written on the callback's host: a
+    // later prompt=none on the shared host has to find it.
+    const server = await setup({ customDomain: true });
+    const consent = await startLogin(server);
+    const redirectUri = consent.searchParams.get("redirect_uri");
+    expect(redirectUri).toBe(`http://${SHARED_HOST}/login/callback`);
+
+    const state = consent.searchParams.get("state") ?? "";
+    const response = await callback(server, SHARED_HOST, state);
     expect(response.status, await response.clone().text()).toBe(302);
     expect(exchangedRedirectUri()).toBe(redirectUri);
   });

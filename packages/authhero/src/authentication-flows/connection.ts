@@ -126,10 +126,13 @@ export async function connectionAuth(
 
   const strategy = getStrategy(ctx, connection.strategy);
 
+  // Without an authorization_url /authorize/resume can't send the browser
+  // back to the host the login started on, so the callback stays there.
   const callbackUrl = await resolveConnectionCallbackUrl(
     ctx,
     connection,
     client.tenant.id,
+    { stayOnRequestHost: !loginSession.authorization_url },
   );
   const result = await strategy.getRedirect(
     ctx,

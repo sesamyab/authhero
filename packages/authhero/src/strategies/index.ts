@@ -44,15 +44,25 @@ export function getConnectionCallbackUrl(
  * `tenantSubdomains`; only when none applies the shared host. So the URL the
  * IdP sees doesn't depend on where the login started. `/login/callback`
  * resolves the tenant from the state, so it never needs `tenant_id`.
+ *
+ * `stayOnRequestHost`: the login can't be sent back to the host it started
+ * on after the callback (its login session has no `authorization_url` for
+ * /authorize/resume to hop to, e.g. a direct `/authorize?connection=`). The
+ * session cookie is written on the callback's host, so the callback then
+ * stays on the request's host, where the login and later `prompt=none`
+ * requests run.
  */
 export async function resolveConnectionCallbackUrl(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   connection: Connection,
   tenantId: string,
+  options: { stayOnRequestHost?: boolean } = {},
 ): Promise<string> {
   const callbackUrl =
     connection.options?.callback_url ??
-    `${(await getTenantBaseUrl(ctx, tenantId)).url}login/callback`;
+    (options.stayOnRequestHost
+      ? `${getAuthUrl(ctx.env, ctx.var.custom_domain)}login/callback`
+      : `${(await getTenantBaseUrl(ctx, tenantId)).url}login/callback`);
   ctx.set("connection_callback_url", callbackUrl);
   return callbackUrl;
 }
