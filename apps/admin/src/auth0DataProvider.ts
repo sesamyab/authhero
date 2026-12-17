@@ -293,6 +293,29 @@ function pickChangedGroupFields(
   return out;
 }
 
+/**
+ * The top-level fields of a PATCH body that differ from the record the form
+ * was loaded with. react-admin hands `update` the whole record, and sending it
+ * back unchanged echoes read-only and locked fields (`is_system`, `scope`,
+ * `override`, response-only `*_hint` options, ...) and overwrites fields
+ * someone else changed in the meantime. A changed object, such as a
+ * connection's `options`, is sent whole: the API replaces it as a unit.
+ * Without a previous record everything is sent.
+ */
+export function pickChangedFields(
+  data: ApiRecord,
+  previous: ApiRecord | undefined,
+): ApiRecord {
+  if (!previous) return data;
+  const out: ApiRecord = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (JSON.stringify(value) !== JSON.stringify(previous[key])) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 // GET /users/{id}/effective-permissions and /effective-roles (#1883 phase 2,
 // AuthHero extensions): checkpoint pages, filtered by `audience` and
 // `organization_id`. Permissions have no id of their own, so one is made
@@ -3126,8 +3149,15 @@ export default (
       }
 
       if (resource === "connections") {
+        const changes = pickChangedFields(
+          cleanParams.data,
+          params.previousData,
+        );
+        if (Object.keys(changes).length === 0) {
+          return { data: { ...params.previousData, id: params.id } };
+        }
         const result = await managementClient.connections
-          .update(params.id as string, cleanParams.data)
+          .update(params.id as string, changes)
           .catch(withSecretFieldErrors);
         return {
           data: {

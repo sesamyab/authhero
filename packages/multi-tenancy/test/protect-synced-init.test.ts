@@ -49,12 +49,15 @@ describe("initMultiTenant protects synced entities", () => {
     method: string,
     path: string,
     body?: unknown,
+    tenantId?: string,
   ) => Promise<Response>;
   let ids: {
     systemRole: string;
     customRole: string;
     systemConnection: string;
     customConnection: string;
+    controlPlaneConnection: string;
+    controlPlaneRole: string;
   };
 
   beforeEach(async () => {
@@ -90,7 +93,25 @@ describe("initMultiTenant protects synced entities", () => {
       name: "custom-connection",
       strategy: "Username-Password-Authentication",
     });
+    // The control plane owns its rows; a stray `is_system` on one of them
+    // must not lock it on the tenant that is meant to edit it.
+    const controlPlaneConnection = await adapters.connections.create(
+      CONTROL_PLANE,
+      {
+        name: "published-connection",
+        strategy: "google-oauth2",
+        scope: "shared",
+        override: "none",
+        is_system: true,
+      },
+    );
+    const controlPlaneRole = await adapters.roles.create(CONTROL_PLANE, {
+      name: "published-role",
+      is_system: true,
+    });
     ids = {
+      controlPlaneConnection: controlPlaneConnection.id,
+      controlPlaneRole: controlPlaneRole.id,
       systemRole: systemRole.id,
       customRole: customRole.id,
       systemConnection: systemConnection.id,
@@ -129,14 +150,14 @@ describe("initMultiTenant protects synced entities", () => {
       ENVIRONMENT: "test",
     };
 
-    request = (method, path, body) =>
+    request = (method, path, body, tenantId = CHILD) =>
       app.request(
         path,
         {
           method,
           headers: {
             authorization: `Bearer ${token}`,
-            "tenant-id": CHILD,
+            "tenant-id": tenantId,
             "content-type": "application/json",
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
@@ -184,5 +205,24 @@ describe("initMultiTenant protects synced entities", () => {
       { display_name: "changed" },
     );
     expect(connection.status).toBe(200);
+  });
+
+  it("lets the control plane edit its own is_system rows", async () => {
+    const connection = await request(
+      "PATCH",
+      `/api/v2/connections/${ids.controlPlaneConnection}`,
+      { display_name: "changed" },
+      CONTROL_PLANE,
+    );
+    expect(connection.status).toBe(200);
+    expect((await connection.json()).display_name).toBe("changed");
+
+    const role = await request(
+      "PATCH",
+      `/api/v2/roles/${ids.controlPlaneRole}`,
+      { description: "changed" },
+      CONTROL_PLANE,
+    );
+    expect(role.status).toBe(200);
   });
 });

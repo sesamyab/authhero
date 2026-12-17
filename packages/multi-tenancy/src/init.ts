@@ -873,7 +873,9 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
     // already-mounted management routes.
     managementApiMiddleware: [
       ...(restConfig.managementApiMiddleware ?? []),
-      ...(syncEnabled ? [createProtectSyncedMiddleware()] : []),
+      ...(syncEnabled
+        ? [createProtectSyncedMiddleware({ controlPlaneTenantId })]
+        : []),
     ],
   });
 
