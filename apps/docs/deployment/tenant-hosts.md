@@ -67,11 +67,11 @@ Only what AuthHero **generates** follows the rule. Requests arriving on the shar
 
 ## Connection callbacks
 
-A connection without `options.callback_url` hands its identity provider `/login/callback` on the tenant's host (the rule above), wherever the login starts. Logins, the Google Workspace consent and the SAML SP metadata therefore all use one URL, which you register once at the provider. The admin UI shows it on the connection's page.
+A connection without `options.callback_url` hands its identity provider `/login/callback` on the tenant's host (the rule above) for Universal Logins (the login page and its buttons), wherever they start, and for the Google Workspace consent. The admin UI shows that URL on the connection's page. If a tenant has a custom domain but its users start logins on the shared host, it is the custom domain's.
 
-If a tenant has a custom domain but its users start logins on the shared host, that URL is the custom domain's. Register it at the provider, or set `options.callback_url` to pin another one.
+**Exception: direct logins.** A login that goes straight to a connection (`/authorize?connection=…`, no login page) sends `/login/callback` on the host it **started on**, because nothing could send the browser back there afterwards and the session cookie has to land on that host. If your apps start logins that way on another host than the tenant host (typically the shared host), register that callback URL at the provider too, or set `options.callback_url` to pin one URL for every login. For SAML connections the SP metadata lists those ACS URLs as well, after the default one.
 
-The URL a login started with is stored with its state, and the callback redeems the code with exactly that URL. When the callback lands on another host than a Universal Login started on, `/authorize/resume` sends the browser back to where it started, so the session cookie is set there. Logins that go straight to a connection (`/authorize?connection=…`) finish on the callback host.
+The URL a login started with is stored with its state, and the callback redeems the code with exactly that URL. When the callback of a Universal Login lands on another host than it started on, the browser is sent back there (over https) through `/authorize/resume`, so the session cookie is set where the login started.
 
 ## SAML IdP entity ID
 

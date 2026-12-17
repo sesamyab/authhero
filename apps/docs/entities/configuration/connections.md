@@ -77,7 +77,7 @@ Enterprise identity providers that speak OpenID Connect, OAuth 2.0 or SAML 2.0. 
 }
 ```
 
-The upstream provider redirects back to `https://{tenant host}/login/callback` unless the connection sets `options.callback_url`. The tenant host is the tenant's ready custom domain, else its subdomain when `tenantSubdomains` is on, else the host the login came in on; it doesn't depend on where the login starts. Register that URL at the provider. See [Tenant hosts and generated links](/deployment/tenant-hosts).
+The upstream provider redirects back to `https://{tenant host}/login/callback` unless the connection sets `options.callback_url`. The tenant host is the tenant's ready custom domain, else its subdomain when `tenantSubdomains` is on, else the host the login came in on; for logins through the login page it doesn't depend on where the login starts. Register that URL at the provider. Logins that go straight to the connection (`/authorize?connection=…`) use `/login/callback` on the host they start on: register that URL too, or pin `options.callback_url`. See [Tenant hosts and generated links](/deployment/tenant-hosts).
 
 Users of `oidc`, `okta` and `oauth2` connections get the id `{strategy}|{connection name}|{sub}`, as in Auth0, and a login matches users of its own connection only. See [User ID Formats](/entities/identity/users#user-id-formats).
 

@@ -103,7 +103,9 @@ function CallbackUrlDetails() {
       <p className="mt-1 text-muted-foreground">
         Register this as a redirect URI at the provider. By default it is on the
         tenant&apos;s own host (its custom domain when it has a ready one),
-        wherever the login starts.
+        wherever a login through the login page starts. Logins sent straight to
+        the connection (/authorize?connection=…) use /login/callback on the host
+        they start on: register that one too, or set a callback URL override.
       </p>
     </div>
   );
