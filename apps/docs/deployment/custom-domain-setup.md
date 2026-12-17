@@ -36,6 +36,10 @@ maps the incoming host to a tenant in this order:
 5. `tenant_id` query param (enrollment ticket URLs)
 6. Single-tenant auto-detect
 
+That is the inbound direction. For the host AuthHero puts in the links it
+generates (emails, tickets, callbacks), see
+[Tenant hosts and generated links](/deployment/tenant-hosts).
+
 Step 4 is the one custom domains rely on. The middleware reads
 `x-forwarded-host` before `host`, so a proxy in front of AuthHero must forward
 the original browser host as `x-forwarded-host` for resolution to work.

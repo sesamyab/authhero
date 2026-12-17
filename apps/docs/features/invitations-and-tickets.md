@@ -131,9 +131,11 @@ Response:
 
 ```json
 {
-  "ticket": "https://your-tenant.example.com/u2/tickets/email-verification?ticket=xxx&tenant_id=tenantId"
+  "ticket": "https://login.acme.com/u2/tickets/email-verification?ticket=xxx"
 }
 ```
+
+The ticket URL is on the tenant's own host: its ready custom domain, or its subdomain when `tenantSubdomains` is on. Only when the tenant has neither is it on the shared host, with `&tenant_id=…` added so the server can find the tenant. See [Tenant hosts and generated links](/deployment/tenant-hosts).
 
 When the user opens that URL:
 

@@ -582,6 +582,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
               link: "/deployment/custom-domain-setup",
             },
             {
+              text: "Tenant Hosts and Generated Links",
+              link: "/deployment/tenant-hosts",
+            },
+            {
               text: "Outbox Relay (Cron)",
               link: "/deployment/outbox-cron",
             },

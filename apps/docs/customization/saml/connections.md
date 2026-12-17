@@ -90,7 +90,7 @@ On the details tab of the admin UI:
 
 ## Register AuthHero at the IdP
 
-Give the IdP administrator these values, with `{auth-domain}` the domain users sign in on (the tenant's custom domain if it has one):
+Give the IdP administrator these values, with `{auth-domain}` the tenant's own host: its ready custom domain, else its subdomain when `tenantSubdomains` is on, else the shared host (see [Tenant hosts and generated links](/deployment/tenant-hosts)). The admin UI shows them filled in. The ACS URL is the same wherever a login starts:
 
 | Setting                                      | Value                                                          |
 | -------------------------------------------- | -------------------------------------------------------------- |
