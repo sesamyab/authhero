@@ -139,21 +139,24 @@ describe("management-api tenant operations", () => {
     dataRef.current = env.data;
 
     const token = await getAdminToken();
-    const response = await app.request(
-      "/api/v2/tenants/tenantId/operations",
-      {
-        method: "POST",
-        headers: {
-          "tenant-id": "tenantId",
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
+    // A directory sync is requested on its connection, which says what to sync.
+    for (const kind of ["provision", "directory-sync"]) {
+      const response = await app.request(
+        "/api/v2/tenants/tenantId/operations",
+        {
+          method: "POST",
+          headers: {
+            "tenant-id": "tenantId",
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ kind }),
         },
-        body: JSON.stringify({ kind: "provision" }),
-      },
-      env,
-    );
+        env,
+      );
 
-    expect(response.status).toBe(400);
+      expect(response.status).toBe(400);
+    }
   });
 
   it("returns 501 for not-yet-supported kinds", async () => {

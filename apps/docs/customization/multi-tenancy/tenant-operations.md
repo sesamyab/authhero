@@ -84,6 +84,15 @@ POST /api/v2/tenants/acme/operations
 - **Any other error** (the database, the team backend, the write-back) fails the operation and leaves the request `pending`, so the sweep tries again. It gives up after five failed runs.
 - It runs once per request: an operation already pending, running or succeeded for the request is returned instead of a new one.
 
+## Directory syncs (`directory-sync`)
+
+`directory-sync` runs a requested [directory sync](../../features/directory-sync.md#manual-sync) to the end. `POST /connections/{id}/directory-provisioning/synchronizations` enqueues it when the deployment's executor lists the kind in `kinds`, never through `POST /tenants/{id}/operations`. With any other executor, or none, the request does one slice of the sync itself and the scheduled `runDirectorySync` does the rest. The same happens when enqueueing fails.
+
+- **`input`** is `{ connection_id, synchronization_id }`.
+- The engine calls `runDirectorySyncOperation({ config, env, executionCtx, operation_id, step })` from `authhero`. Each step is one slice of the sync, 25 seconds and 40 writes by default (`budgetMs`, `maxWrites`), and the steps stop when the sync is no longer pending. The sync keeps its progress and lease in its provisioning, as it does for the scheduled job, so a step that is repeated or that overlaps a scheduled run is safe.
+- **Another run holds the sync** (the scheduled job, say): the operation waits a minute with `step.sleep` and then continues. An engine without `sleep` leaves the sync to that run.
+- The operation **succeeds** when the sync has finished, whatever its outcome. `result.synchronization_status` reports the outcome (`completed` or `failed`), as do the provisioning and the logs. It fails when it gives up first (after 500 slices, or without `sleep`), and the scheduled job then finishes the sync.
+
 ## Durable provisioning on Cloudflare Workflows
 
 `@authhero/cloudflare-adapter/workflows` runs the full provision sequence as one durable engine instance per tenant:
@@ -98,7 +107,7 @@ Two steps close the "ready but empty D1" incident class permanently:
 - **seed-defaults** is a retried step _before_ `ready` whose per-entity errors fail the operation (not a `console.error`).
 - **verify** queries the tenant D1 (via the same REST path migrations use) and throws until it actually holds signing keys and the tenant row — a propagation race becomes a few retried verifies.
 
-The workflow writes back to the operation log inside every `step.do`, so the history is durable too. If an instance dies before its terminal write, `reconcileTenantOperations` (run from the worker's `scheduled` handler — at least daily; engine retention is 30 days) copies the engine's terminal state into the database. A `sync-defaults` instance that completed without throwing is marked `succeeded`; one that errored is marked `failed` with the engine's error.
+The workflow writes back to the operation log inside every `step.do`, so the history is durable too. If an instance dies before its terminal write, `reconcileTenantOperations` (run from the worker's `scheduled` handler — at least daily; engine retention is 30 days) copies the engine's terminal state into the database. A `sync-defaults`, `detach` or `directory-sync` instance that completed without throwing is marked `succeeded`; one that errored is marked `failed` with the engine's error.
 
 ### Wiring the downstream worker
 

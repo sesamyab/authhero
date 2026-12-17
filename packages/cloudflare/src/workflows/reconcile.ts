@@ -156,7 +156,11 @@ export async function reconcileTenantOperations(
       // snapshot is the source of truth for what actually happened.
       // A sync or a detach has no tenant snapshot to consult: an instance that
       // completed without throwing ran every step, including its terminal write.
-      if (current.kind === "sync-defaults" || current.kind === "detach") {
+      if (
+        current.kind === "sync-defaults" ||
+        current.kind === "detach" ||
+        current.kind === "directory-sync"
+      ) {
         result.markedSucceeded++;
         await recorder.appendEvent(current.id, {
           step: current.current_step ?? "reconcile",

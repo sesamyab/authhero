@@ -112,6 +112,25 @@ describe("createCloudflareWorkflowsExecutor", () => {
     });
   });
 
+  it("starts directory-sync operations with the same params shape", async () => {
+    const binding = fakeBinding();
+    const executor = createCloudflareWorkflowsExecutor({ binding });
+
+    await executor.start(
+      operation({
+        kind: "directory-sync",
+        engine_instance_id: "op-directory-sync-acme-op_abc123",
+        input: { connection_id: "con_google", synchronization_id: "dsync_1" },
+      }),
+    );
+
+    expect(JSON.parse(JSON.stringify(binding.created[0]!.params))).toEqual({
+      operation_id: "op_abc123",
+      tenant_id: "acme",
+      kind: "directory-sync",
+    });
+  });
+
   it("rejects unsupported kinds and fleet operations", async () => {
     const binding = fakeBinding();
     const executor = createCloudflareWorkflowsExecutor({ binding });

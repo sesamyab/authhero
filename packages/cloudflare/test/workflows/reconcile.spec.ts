@@ -156,6 +156,28 @@ describe("reconcileTenantOperations", () => {
     expect(stores.operations.get(id)?.status).toBe("succeeded");
   });
 
+  it("marks a completed but unfinalized directory-sync operation succeeded", async () => {
+    const stores = fakeStores();
+    const tenants = fakeTenants([{ id: "acme" }]);
+    const binding = fakeBinding();
+    const id = await seedStuckOperation(stores, { id: "op_dsync" });
+    stores.operations.set(id, {
+      ...stores.operations.get(id)!,
+      kind: "directory-sync",
+      current_step: "synchronizing",
+    });
+    binding.statuses.set(`wf-${id}`, { status: "complete" });
+
+    const result = await reconcileTenantOperations({
+      stores,
+      tenants,
+      binding,
+    });
+
+    expect(result.markedSucceeded).toBe(1);
+    expect(stores.operations.get(id)?.status).toBe("succeeded");
+  });
+
   it("marks an errored sync-defaults instance failed with the engine error", async () => {
     const stores = fakeStores();
     const tenants = fakeTenants([{ id: "acme", deployment_type: "wfp" }]);

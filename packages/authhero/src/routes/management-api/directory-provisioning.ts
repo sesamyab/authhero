@@ -26,6 +26,7 @@ import {
   GOOGLE_DEFAULT_MAPPING,
   isValidMapping,
 } from "../../helpers/directory-sync/mapping";
+import { DIRECTORY_SYNC_OPERATION_KIND } from "../../helpers/directory-sync/operation";
 import { directoryRequirementError } from "../../helpers/directory-sync/requirements";
 import {
   DEFAULT_MAX_WRITES,
@@ -639,14 +640,50 @@ const synchronize = (config: AuthHeroConfig) =>
       }
       await log(ctx, tenantId, connection, "Synchronization requested");
 
-      // A small directory is done before the next cron event.
-      waitUntil(ctx, startSync(ctx, config, tenantId, id));
+      waitUntil(
+        ctx,
+        continueSync(ctx, config, tenantId, id, synchronization_id),
+      );
       return ctx.json(
         { connection_id: id, synchronization_id, status: "pending" },
         201,
       );
     },
   });
+
+/**
+ * Run the requested sync. An executor that lists the `directory-sync`
+ * operation (a durable engine, such as Cloudflare Workflows) runs it to the
+ * end. Without one, or when enqueueing fails, this request does one slice,
+ * which is enough for a small directory, and the scheduled job
+ * (`runDirectorySync`) does the rest.
+ */
+async function continueSync(
+  ctx: Ctx,
+  config: AuthHeroConfig,
+  tenant_id: string,
+  connection_id: string,
+  synchronization_id: string,
+): Promise<void> {
+  const executor = ctx.env.tenantOperationExecutor;
+  if (executor?.kinds?.includes(DIRECTORY_SYNC_OPERATION_KIND)) {
+    try {
+      await executor.enqueue({
+        kind: DIRECTORY_SYNC_OPERATION_KIND,
+        tenant_id,
+        initiated_by: ctx.var.user?.sub,
+        input: { connection_id, synchronization_id },
+      });
+      return;
+    } catch (err) {
+      console.error(
+        `Enqueueing the directory sync of ${connection_id} (${tenant_id}) failed; running one slice instead:`,
+        err,
+      );
+    }
+  }
+  await startSync(ctx, config, tenant_id, connection_id);
+}
 
 async function startSync(
   ctx: Ctx,

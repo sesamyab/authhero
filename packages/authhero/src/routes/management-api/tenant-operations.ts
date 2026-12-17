@@ -375,6 +375,13 @@ const createTenantOperation = defineRoute({
       });
     }
 
+    if (kind === "directory-sync") {
+      throw new HTTPException(400, {
+        message:
+          'Operations of kind "directory-sync" are started by POST /api/v2/connections/{id}/directory-provisioning/synchronizations',
+      });
+    }
+
     if (kind === "seed" || kind === "backup") {
       throw new HTTPException(501, {
         message: `Operations of kind "${kind}" are not supported yet`,
