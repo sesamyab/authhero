@@ -42,6 +42,7 @@ import {
 import { LoadingState } from "@/components/states/LoadingState";
 import { getErrorMessage } from "@/utils/errorMessage";
 import { StatusBadge, statusTone } from "@/components/StatusBadge";
+import { httpStatusOf } from "@/utils/httpStatus";
 
 const OPEN: RolloutRecord["status"][] = ["pending", "canary", "rolling"];
 const POLL_INTERVAL_MS = 5000;
@@ -103,7 +104,7 @@ export function Rollouts() {
       setRollouts(rows);
       setAvailable(true);
     } catch (error) {
-      const status = (error as { status?: number } | undefined)?.status;
+      const status = httpStatusOf(error);
       if (status === 404 || status === 501) setAvailable(false);
       else
         notify(getErrorMessage(error, "Could not load rollouts"), {

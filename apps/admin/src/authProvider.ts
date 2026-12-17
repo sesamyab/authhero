@@ -945,11 +945,12 @@ export const createOrganizationHttpClient = (organizationId: string) => {
         .then(async (response) => {
           if (response.status < 200 || response.status >= 300) {
             const text = await response.text();
-            throw new Error(
+            throw httpStatusError(
               httpErrorMessage(
                 text,
                 response.statusText || `HTTP ${response.status}`,
               ),
+              response.status,
             );
           }
 
@@ -1023,9 +1024,13 @@ export const createOrganizationHttpClient = (organizationId: string) => {
       );
     }
 
-    request.finally(() => {
-      pendingRequests.delete(requestKey);
-    });
+    // As in `authorizedHttpClient`: the caller gets the rejection from
+    // `request`, so the one `finally` passes on is caught here.
+    request
+      .finally(() => {
+        pendingRequests.delete(requestKey);
+      })
+      .catch(() => {});
 
     pendingRequests.set(requestKey, request);
     return request;

@@ -48,6 +48,7 @@ import type {
   TenantOperationEventRecord,
 } from "@/auth0DataProvider";
 import { StatusBadge, statusTone } from "@/components/StatusBadge";
+import { httpStatusOf } from "@/utils/httpStatus";
 
 const ACTIVE_STATUSES: TenantOperationRecord["status"][] = [
   "pending",
@@ -151,10 +152,7 @@ export function TenantOperations() {
       setLoadState({ status: "ready" });
     } catch (error) {
       if (!mounted.current) return;
-      const status =
-        error && typeof error === "object" && "status" in error
-          ? Number(error.status)
-          : undefined;
+      const status = httpStatusOf(error);
       // 404 = the routes aren't mounted (no operations adapters on this
       // deployment); anything else is a real failure.
       setLoadState(
