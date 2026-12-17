@@ -1,5 +1,11 @@
 # @authhero/saml
 
+## 0.8.0
+
+### Minor Changes
+
+- 0cb35a1: `createSamlSpMetadata` takes `additionalAssertionConsumerServiceUrls`: further ACS URLs listed after the default one (index 1, 2, …), so an IdP configured from the metadata accepts every ACS URL the SP's AuthnRequests can carry.
+
 ## 0.7.8
 
 ### Patch Changes
