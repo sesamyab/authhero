@@ -2,9 +2,14 @@ import { useRecordContext } from "ra-core";
 import { BooleanInput, NumberInput, TextInput } from "@/components/admin";
 import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { Notice } from "@/components/Notice";
+import { SecretInput } from "@/common/SecretInput";
 
 export function DetailsTab() {
-  const record = useRecordContext<{ id?: string; is_system?: boolean }>();
+  const record = useRecordContext<{
+    id?: string;
+    is_system?: boolean;
+    signing_secret?: string;
+  }>();
   const isSystem = !!record?.is_system;
 
   return (
@@ -54,6 +59,9 @@ export function DetailsTab() {
             className="max-w-48"
             disabled={isSystem}
           />
+          {record?.signing_secret ? (
+            <SecretInput source="signing_secret" readOnly />
+          ) : null}
           <BooleanInput
             source="signing_alg_values_supported"
             defaultValue={true}

@@ -135,7 +135,7 @@ function ProviderCredentials() {
       <p className="text-sm text-muted-foreground">
         authhero has no built-in sender for <code>{provider}</code>. The server
         hands it to its configured email service adapter, if one is set. Its
-        stored credentials are kept as they are; see Raw JSON.
+        stored credentials are kept as they are.
       </p>
     );
   }

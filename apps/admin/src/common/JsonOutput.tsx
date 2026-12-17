@@ -5,7 +5,9 @@ import {
   fitEditorHeight,
   useMonacoTheme,
 } from "@/hooks/useMonacoTheme";
+import { maskSecrets } from "@/utils/maskSecrets";
 
+/** Read-only JSON of `data`, with secret values masked. */
 export function JsonOutput({
   data,
   filename = "data",
@@ -15,7 +17,7 @@ export function JsonOutput({
   filename?: string;
 }) {
   const monacoTheme = useMonacoTheme();
-  const text = JSON.stringify(data, null, 2) ?? "";
+  const text = JSON.stringify(maskSecrets(data), null, 2) ?? "";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex justify-end">

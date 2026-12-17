@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { maskSecrets } from "@/utils/maskSecrets";
 
 /**
  * Copies or downloads the rows of the surrounding list as JSON, e.g. to paste
@@ -45,17 +46,22 @@ export function JsonActionsButton({
 
 type Notify = ReturnType<typeof useNotify>;
 
-/** Copies `data` to the clipboard as pretty-printed JSON. */
+/** `data` as pretty-printed JSON, with secret values masked. */
+function toSharedJson(data: unknown) {
+  return JSON.stringify(maskSecrets(data), null, 2);
+}
+
+/** Copies `data` to the clipboard as JSON, with secret values masked. */
 export function copyJson(data: unknown, notify: Notify) {
   navigator.clipboard
-    .writeText(JSON.stringify(data, null, 2))
+    .writeText(toSharedJson(data))
     .then(() => notify("Copied JSON to clipboard", { type: "info" }))
     .catch(() => notify("Could not copy to clipboard", { type: "error" }));
 }
 
-/** Downloads `data` as `<filename>.json`, pretty-printed. */
+/** Downloads `data` as `<filename>.json`, with secret values masked. */
 export function downloadJson(data: unknown, filename: string) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
+  const blob = new Blob([toSharedJson(data)], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
@@ -68,7 +74,7 @@ export function downloadJson(data: unknown, filename: string) {
 
 /**
  * A "JSON" dropdown that copies `data` to the clipboard or downloads it as
- * `<filename>.json`, pretty-printed.
+ * `<filename>.json`, pretty-printed. Secret values are masked in both.
  */
 export function JsonActionsMenu({
   data,
