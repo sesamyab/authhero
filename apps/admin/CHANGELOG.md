@@ -1,5 +1,14 @@
 # @authhero/admin
 
+## 0.44.1
+
+### Patch Changes
+
+- Updated dependencies [8b3d70e]
+- Updated dependencies [2ebba43]
+  - @authhero/adapter-interfaces@4.46.0
+  - @authhero/widget@0.45.9
+
 ## 0.44.0
 
 ### Minor Changes
