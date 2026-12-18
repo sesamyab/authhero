@@ -221,8 +221,8 @@ export interface ErasureBlockServiceOptions {
 /**
  * Holds what has to outlive a restore of one tenant's database: whether the
  * tenant is open, its traffic generation, and which erasures are intended and
- * decided. Run it in a Durable Object per tenant (see
- * `durable-object.example.ts`).
+ * decided. Run it in a Durable Object per tenant, as in this example:
+ * https://github.com/sesamyab/authhero/blob/main/packages/cloudflare/src/erasure/durable-object.example.ts
  *
  * It starts closed. While anything about the journal is uncertain, the affected
  * subject or the whole tenant stays closed; nothing here times out into open.

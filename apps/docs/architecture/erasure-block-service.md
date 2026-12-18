@@ -73,7 +73,7 @@ If the Durable Object's state is lost while the journal has entries, `initialize
 
 ## Running it
 
-The package does not import `cloudflare:workers`, so the host owns a small Durable Object class around `ErasureBlockService` from `@authhero/cloudflare-adapter/erasure`. See `src/erasure/durable-object.example.ts` in the package. The host is responsible for this:
+The package does not import `cloudflare:workers`, so the host owns a small Durable Object class around `ErasureBlockService` from `@authhero/cloudflare-adapter/erasure`. There is an [example in the repository](https://github.com/sesamyab/authhero/blob/main/packages/cloudflare/src/erasure/durable-object.example.ts); it is not part of the published package. The host is responsible for this:
 
 - Always address each object by tenant id, with `getByName()` or `idFromName()`, and give it SQLite storage. The object then [knows its name](https://developers.cloudflare.com/durable-objects/api/id/#name), also when an alarm wakes it. With `idFromString()` it does not, and the example host refuses to start.
 - Call `alarm()` from the object's alarm handler.
