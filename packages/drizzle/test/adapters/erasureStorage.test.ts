@@ -261,6 +261,18 @@ describe("erasure storage", () => {
       expect(keyRows()).toEqual([]);
     });
 
+    it("rejects an empty wrapped key", async () => {
+      const subject = await openSubject(storage);
+      await expect(
+        storage.keys.insertFirst(
+          "t1",
+          { ...candidate(subject, "a"), wrapped_dek: "" },
+          GUARD,
+        ),
+      ).rejects.toThrow();
+      expect(keyRows()).toEqual([]);
+    });
+
     it("does not pass a wrapped key on in a database error", async () => {
       const subject = await openSubject(storage);
       const key = candidate(subject, "secretmarker");

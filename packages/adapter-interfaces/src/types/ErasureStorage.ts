@@ -78,6 +78,7 @@ export const userKeyInsertSchema = z.object({
   /** The data key, encrypted under the key named by `kek_id`. */
   wrapped_dek: z
     .string()
+    .min(1)
     .max(4096)
     .refine((value) => !fitsBareKey(value), {
       message: "Must be a wrapped key, not a bare one",
