@@ -255,6 +255,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
               link: "/architecture/audit-archive",
             },
             {
+              text: "Erasure Block Service (Pilot)",
+              link: "/architecture/erasure-block-service",
+            },
+            {
               text: "Hooks & Outbox Pipeline",
               link: "/architecture/hooks-pipeline",
             },

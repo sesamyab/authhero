@@ -25,14 +25,15 @@ export default defineConfig({
   build: {
     outDir: "./dist",
     lib: {
-      // Three entries: the main barrel (`.`), the WFP control-plane-sync
-      // surface (`./wfp`), and the durable tenant-operations surface
-      // (`./workflows`). The main bundle name is unchanged so the `.`
+      // Four entries: the main barrel (`.`), the WFP control-plane-sync
+      // surface (`./wfp`), the durable tenant-operations surface
+      // (`./workflows`) and the erasure block service (`./erasure`). The main bundle name is unchanged so the `.`
       // export stays byte-stable.
       entry: {
         [getPackageName()]: path.resolve(__dirname, "src/index.ts"),
         wfp: path.resolve(__dirname, "src/wfp/index.ts"),
         workflows: path.resolve(__dirname, "src/workflows/index.ts"),
+        erasure: path.resolve(__dirname, "src/erasure/index.ts"),
       },
       formats,
       fileName: (format, entryName) =>
