@@ -249,17 +249,20 @@ describe("deciding", () => {
     const linking = permit("sub_2", true);
     const first = await intend("sub_1");
     const second = await intend("sub_2");
-    // The linking work ends while the first decision is being written.
+    // The second is asked for while the first is being written, and the linking
+    // work ends before the first is done.
+    let two: ReturnType<typeof service.decide> | null = null;
     bucket.beforeGet = () => {
       bucket.beforeGet = () => {};
+      two = service.decide(second);
       service.closePermit(linking);
     };
-    const [one, two] = await Promise.all([
-      service.decide(first),
-      service.decide(second),
-    ]);
+    const one = await service.decide(first);
     expect(one).toMatchObject({ outcome: "journalled" });
-    expect(two).toEqual({ outcome: "refused", reason: "links_changing" });
+    expect(await two).toEqual({
+      outcome: "refused",
+      reason: "links_changing",
+    });
     expect(service.erasure(second)).toMatchObject({
       decision: null,
       links_changing: false,
