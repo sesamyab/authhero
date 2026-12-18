@@ -251,3 +251,38 @@ describe("tenant export/import round-trip", () => {
     expect(lines.some((l) => l.entity === "passwords")).toBe(false);
   });
 });
+
+describe("key and erasure storage", () => {
+  const TABLES = [
+    "user_keys",
+    "user_subjects",
+    "tombstones",
+    "erasure_steps",
+    "tenant_generations",
+  ];
+
+  it("is not an entity of the export", () => {
+    for (const table of TABLES) expect(EXPORT_ORDER).not.toContain(table);
+  });
+
+  it("is refused by the import", async () => {
+    const dst = await freshAdapters();
+    const result = await importTenant(
+      dst,
+      "dst",
+      [
+        { entity: "tenants", data: { id: "src", friendly_name: "Source" } },
+        ...TABLES.map((entity) => ({
+          entity,
+          data: { wrapped_dek: "importmarker" },
+        })),
+      ],
+      { includePasswordHashes: true },
+    );
+    expect(Object.keys(result.counts)).toEqual(["tenants"]);
+    expect(result.errors.map((e) => e.entity).sort()).toEqual(
+      [...TABLES].sort(),
+    );
+    expect(JSON.stringify(result)).not.toContain("importmarker");
+  });
+});

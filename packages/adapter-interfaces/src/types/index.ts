@@ -124,3 +124,4 @@ export * from "./codeHookApiTypes";
 export * from "./codeHookApiDeclarations";
 export * from "./NotificationProvider";
 export * from "./PreScreen";
+export * from "./ErasureStorage";

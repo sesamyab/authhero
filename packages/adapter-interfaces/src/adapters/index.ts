@@ -367,3 +367,4 @@ export * from "./Rollouts";
 export * from "./ActionCodeGenerator";
 export * from "./TenantMemberRequests";
 export * from "./Storage";
+export * from "./ErasureStorage";

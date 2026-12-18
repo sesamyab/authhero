@@ -14,3 +14,7 @@ export * as sqlite from "./schema/sqlite";
 // Standalone proxy adapter (CRUD + resolveHost) for a separate proxy worker
 export { createProxyRoutesAdapter } from "./adapters/proxyRoutes";
 export { createProxyDataAdapter } from "./adapters/proxyData";
+
+// Wrapped per-user data keys and permanent erasure. Not part of the adapters
+// above; nothing is stored unless a host creates it.
+export { createErasureStorage } from "./adapters/erasureStorage";
