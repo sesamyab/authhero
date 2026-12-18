@@ -37,6 +37,7 @@
  *   type TenantOperationWorkflowParams,
  * } from "@authhero/cloudflare-adapter/workflows";
  * import { enqueueTenantOperation } from "@authhero/multi-tenancy";
+ * import { runDirectorySyncOperation } from "authhero";
  * import {
  *   createWfpProvisionerSteps,
  *   createWfpTenantProvisioningHook,
@@ -120,6 +121,25 @@
  *           step,
  *         );
  *       }
+ *       case "directory-sync": {
+ *         // "Synchronize now" on a directory provisioning: runs the requested
+ *         // sync to the end, one slice per step, with the same config the
+ *         // app gets from init(). Steps share the sync's lease with the
+ *         // scheduled runDirectorySync, so both may run.
+ *         const adapters = createControlPlaneAdapters(this.env);
+ *         return runDirectorySyncOperation({
+ *           // The tenant's own data: for a tenant with its own database,
+ *           // its adapter in place of the control plane's.
+ *           config: buildAuthHeroConfig(this.env, event.payload.tenant_id),
+ *           env: { ...this.env, ISSUER: this.env.ISSUER },
+ *           executionCtx: this.ctx,
+ *           operation_id: event.payload.operation_id,
+ *           // The operation row is on the control plane, where it was
+ *           // enqueued and where the reconciler reads it.
+ *           stores: { tenantOperations: adapters.tenantOperations! },
+ *           step,
+ *         });
+ *       }
  *       default:
  *         return runProvisionOperation(buildProvisionDeps(this.env), event.payload, step);
  *     }
@@ -169,6 +189,23 @@
  * //   onDeprovision: workflowHook.onDeprovision,
  * //   recordProvisionOperations: false, // the workflow owns the operation row
  * // }
+ *
+ * // "Synchronize now" of a directory provisioning through the same workflow:
+ * // list the kind on the executor that the app gets as
+ * // `tenantOperationExecutor`. Without it, a manual sync does one slice in
+ * // its request and the scheduled runDirectorySync does the rest.
+ * const workflowsExecutor = createCloudflareWorkflowsExecutor({
+ *   binding: env.TENANT_OPERATIONS_WORKFLOW,
+ * });
+ * init({
+ *   ...config,
+ *   tenantOperationExecutor: {
+ *     engine: workflowsExecutor.engine,
+ *     kinds: ["sync-defaults", "detach", "directory-sync"],
+ *     enqueue: (params) =>
+ *       enqueueTenantOperation(stores, workflowsExecutor, params),
+ *   },
+ * });
  * ```
  *
  * Rollout order for existing deployments: apply the control-plane

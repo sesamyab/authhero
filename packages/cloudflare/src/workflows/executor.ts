@@ -35,10 +35,11 @@ export function createCloudflareWorkflowsExecutor(
       if (
         operation.kind !== "provision" &&
         operation.kind !== "sync-defaults" &&
-        operation.kind !== "detach"
+        operation.kind !== "detach" &&
+        operation.kind !== "directory-sync"
       ) {
         throw new Error(
-          `The Cloudflare Workflows executor does not support "${operation.kind}" operations yet (it runs provision, sync-defaults and detach)`,
+          `The Cloudflare Workflows executor does not support "${operation.kind}" operations yet (it runs provision, sync-defaults, detach and directory-sync)`,
         );
       }
       if (!operation.tenant_id) {

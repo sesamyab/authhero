@@ -5,7 +5,7 @@ import { SyncRunResult, runConnectionSync } from "./engine";
 import { SyncBudget } from "./run";
 import { withRunScopedReads } from "./run-data";
 
-const DEFAULT_BUDGET_MS = 25_000;
+export const DEFAULT_BUDGET_MS = 25_000;
 /**
  * Creating a user takes about 8 queries with the delivery of its outbox
  * event; blocking one also revokes its sessions, and group writes cost more.

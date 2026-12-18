@@ -114,7 +114,9 @@ Content-Type: application/json
 
 ### Manual sync
 
-`POST …/synchronizations` starts a sync. It answers `400` if the previous sync finished less than 30 minutes ago, and `409` if one is already waiting or running. A small directory is done within seconds. A large one is finished by the [scheduled job](#run-the-sync-on-your-server).
+`POST …/synchronizations` starts a sync. It answers `400` if the previous sync finished less than 30 minutes ago, and `409` if one is already waiting or running.
+
+Without a durable engine, the request does one slice of the sync (10 seconds and 40 writes). A small directory is done within seconds, and the [scheduled job](#run-the-sync-on-your-server) finishes a large one. On a deployment whose tenant operations executor lists `directory-sync` (Cloudflare Workflows, say), the request hands the whole sync to a [`directory-sync` operation](../customization/multi-tenancy/tenant-operations.md#directory-syncs-directory-sync) instead. That operation continues slice by slice until the sync is done, also when nothing runs the scheduled job.
 
 ## Run the sync on your server
 
