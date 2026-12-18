@@ -3,7 +3,9 @@ import { z } from "@hono/zod-openapi";
 // Rows of the key and erasure storage. They are internal to AuthHero: they are
 // not part of any Management API response and not part of a tenant export.
 
-const isoTimestampSchema = z.string().datetime();
+// UTC with exactly three decimals, as from toISOString(). Timestamps are compared
+// as text, which is only chronological when they all have the same form.
+const isoTimestampSchema = z.string().datetime({ precision: 3 });
 
 // Not a user_id: a user_id can contain an email address or an id from another
 // provider, and a tombstone is kept for good.

@@ -131,6 +131,8 @@ export interface ErasureStepStore {
  * Storage for wrapped per-user data keys and permanent erasure, in the tenant's
  * own database.
  *
+ * Timestamps have the form of `Date.toISOString()`; others are refused.
+ *
  * It is deliberately not a member of `DataAdapters`. Everything there passes
  * through generic wrappers (caching, deduplication, timing) and is within reach
  * of the Management API and the tenant export, and none of those may see these

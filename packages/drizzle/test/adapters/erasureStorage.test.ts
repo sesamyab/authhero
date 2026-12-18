@@ -446,6 +446,24 @@ describe("erasure storage", () => {
       expect(stored.map((s) => s.step)).toEqual(steps);
     });
 
+    it("rejects timestamps that would not sort as text", async () => {
+      await storage.steps.schedule("t1", "op_1", ["purge"], T0);
+      for (const other of ["2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00Z"]) {
+        await expect(
+          storage.steps.schedule("t1", "op_1", ["archive"], other),
+        ).rejects.toThrow();
+        await expect(
+          storage.steps.recordFailure("t1", "op_1", "purge", {
+            error_code: "d1_timeout",
+            next_attempt_at: other,
+          }),
+        ).rejects.toThrow();
+        await expect(
+          storage.steps.listDue("t1", { now: other, limit: 10 }),
+        ).rejects.toThrow();
+      }
+    });
+
     it("rejects free text as an error code", async () => {
       await storage.steps.schedule("t1", "op_1", ["purge"], T0);
       await expect(

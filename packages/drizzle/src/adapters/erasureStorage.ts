@@ -403,6 +403,7 @@ export function createErasureStorage(db: DrizzleDb): ErasureStorage {
       },
 
       async listDue(tenant_id, { now, limit }) {
+        const due = erasureStepSchema.shape.next_attempt_at.unwrap().parse(now);
         const rows = await db
           .select()
           .from(erasureSteps)
@@ -410,7 +411,7 @@ export function createErasureStorage(db: DrizzleDb): ErasureStorage {
             and(
               eq(erasureSteps.tenant_id, tenant_id),
               isNull(erasureSteps.done_at),
-              lte(erasureSteps.next_attempt_at, now),
+              lte(erasureSteps.next_attempt_at, due),
             ),
           )
           .orderBy(
