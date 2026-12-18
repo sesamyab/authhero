@@ -1,5 +1,13 @@
 # @authhero/aws-adapter
 
+## 1.19.4
+
+### Patch Changes
+
+- Updated dependencies [6145aa4]
+  - @authhero/adapter-interfaces@4.47.0
+  - @authhero/proxy@0.11.34
+
 ## 1.19.3
 
 ### Patch Changes
