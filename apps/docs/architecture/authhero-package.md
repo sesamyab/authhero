@@ -18,7 +18,7 @@ Standard OAuth2 and OpenID Connect endpoints:
 | `GET /userinfo`                         | Returns claims about the authenticated user    |
 | `GET /.well-known/openid-configuration` | OIDC discovery document                        |
 | `GET /.well-known/jwks.json`            | JSON Web Key Set for token verification        |
-| `POST /oauth/revoke`                    | Revoke a refresh token                         |
+| `POST /oauth/revoke`                    | Revoke a refresh token and its rotation family |
 | `GET /v2/logout`                        | End the user's session                         |
 
 These endpoints implement the standard flows: authorization code (with PKCE), client credentials, refresh token, and device authorization.

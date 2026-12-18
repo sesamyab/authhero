@@ -4,7 +4,6 @@ import {
   LogTypes,
   TokenResponse,
   tokenResponseSchema,
-  decodeBase64Url,
 } from "@authhero/adapter-interfaces";
 import {
   SESSION_TRANSFER_TOKEN_TTL_SECONDS,
@@ -52,15 +51,13 @@ import { JSONHTTPException } from "../../errors/json-http-exception";
 import { setTenantId } from "../../helpers/set-tenant-id";
 import { parseBasicAuthHeader } from "../../utils/auth-header";
 import {
-  verifyClientAssertion,
-  ClientAssertionError,
-  CLIENT_ASSERTION_TYPE,
-} from "../../helpers/client-assertion";
-import { consumeClientAssertionJti } from "../../helpers/client-assertion-replay";
+  authenticateClientAssertion,
+  peekAssertionClientId,
+} from "../../helpers/authenticate-client-assertion";
+import { isGrantTypeAllowed } from "../../helpers/grant-types";
 import { getEnrichedClient, EnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../../helpers/cimd";
-import { getAuthUrl, getIssuer } from "../../variables";
 import { resolveConnectionName } from "../../helpers/connection";
 import { defineRoute } from "../../utils/define-route";
 import { ssrfFetchOptionsFromEnv } from "../../utils/ssrf-fetch";
@@ -70,37 +67,6 @@ const optionalClientCredentials = z.object({
   client_assertion: z.string().optional(),
   client_assertion_type: z.string().optional(),
 });
-
-function peekAssertionClientId(jwt: string): string | undefined {
-  const parts = jwt.split(".");
-  if (parts.length !== 3 || !parts[1]) return undefined;
-  try {
-    const payload = JSON.parse(
-      new TextDecoder().decode(decodeBase64Url(parts[1])),
-    );
-    if (payload && typeof payload === "object") {
-      const iss = (payload as Record<string, unknown>).iss;
-      const sub = (payload as Record<string, unknown>).sub;
-      if (typeof sub === "string") return sub;
-      if (typeof iss === "string") return iss;
-    }
-  } catch {
-    /* fall through — invalid JSON is caught when we verify the assertion. */
-  }
-  return undefined;
-}
-
-/**
- * Short grant ids the admin console wrote into `client.grant_types` before it
- * switched to the canonical wire values. They are folded into their wire form
- * before the §5.2 comparison so existing client rows keep working without a
- * data migration. `mfa` is deliberately absent: no MFA grant is implemented at
- * the token endpoint, so it has no wire value to map onto yet.
- */
-const LEGACY_GRANT_TYPE_IDS: Record<string, string> = {
-  device_code: GrantType.DeviceCode,
-  passwordless_otp: GrantType.OTP,
-};
 
 /**
  * RFC 6749 §5.2: reject grants the client is not registered for. Only
@@ -112,14 +78,7 @@ function assertGrantTypeAllowed(
   client: EnrichedClient,
   grantType: string,
 ): void {
-  const allowedGrantTypes = client.grant_types?.map(
-    (allowed) => LEGACY_GRANT_TYPE_IDS[allowed] ?? allowed,
-  );
-  if (
-    allowedGrantTypes &&
-    allowedGrantTypes.length > 0 &&
-    !allowedGrantTypes.includes(grantType)
-  ) {
+  if (!isGrantTypeAllowed(client, grantType)) {
     logMessage(ctx, client.tenant.id, {
       type: LogTypes.FAILED_LOGIN,
       description: `Grant type "${grantType}" is not allowed for this client`,
@@ -312,119 +271,16 @@ const postRoot = defineRoute({
         : undefined;
 
     if (clientAssertion) {
-      if (clientAssertionType !== CLIENT_ASSERTION_TYPE) {
-        throw new JSONHTTPException(400, {
-          error: "invalid_request",
-          error_description: `client_assertion_type must be ${CLIENT_ASSERTION_TYPE}`,
-        });
-      }
-      // RFC 6749 §2.3: a client MUST NOT use more than one auth method.
-      if (
-        typeof params.client_secret === "string" ||
-        basicAuth?.client_secret
-      ) {
-        throw new JSONHTTPException(400, {
-          error: "invalid_request",
-          error_description:
-            "client_secret and client_assertion are mutually exclusive",
-        });
-      }
-
-      const explicitClientId =
-        typeof params.client_id === "string" ? params.client_id : undefined;
-      const assertionClientId =
-        explicitClientId ?? peekAssertionClientId(clientAssertion);
-      if (!assertionClientId) {
-        throw new JSONHTTPException(400, {
-          error: "invalid_request",
-          error_description:
-            "client_id could not be determined from client_assertion",
-        });
-      }
-
-      let assertionClient: EnrichedClient;
-      try {
-        assertionClient = await getEnrichedClient(
-          ctx.env,
-          assertionClientId,
-          ctx.var.tenant_id,
-        );
-      } catch {
-        throw new JSONHTTPException(401, {
-          error: "invalid_client",
-          error_description: "client not found",
-        });
-      }
-
-      const tokenEndpoint = `${getAuthUrl(ctx.env, ctx.var.custom_domain)}oauth/token`;
-      const issuer = getIssuer(ctx.env, ctx.var.custom_domain);
-
-      try {
-        const verified = await verifyClientAssertion(
-          clientAssertion,
-          assertionClient,
-          {
-            acceptedAudiences: [tokenEndpoint, issuer],
-            leewaySeconds: ctx.env.CLIENT_ASSERTION_LEEWAY_SECONDS,
-            maxLifetimeSeconds: ctx.env.CLIENT_ASSERTION_MAX_LIFETIME_SECONDS,
-          },
-        );
-        // RFC 7521 §4.2: the assertion authentication method MUST match the
-        // method the client registered. Block clients that registered with a
-        // non-assertion method (or `none`) from authenticating via assertion.
-        const registered = assertionClient.token_endpoint_auth_method;
-        if (registered === "none") {
-          throw new JSONHTTPException(401, {
-            error: "invalid_client",
-            error_description:
-              "public clients must not authenticate with client_assertion",
-          });
-        }
-        if (
-          (registered === "client_secret_jwt" ||
-            registered === "private_key_jwt") &&
-          registered !== verified.method
-        ) {
-          throw new JSONHTTPException(401, {
-            error: "invalid_client",
-            error_description: `client_assertion method ${verified.method} does not match registered token_endpoint_auth_method ${registered}`,
-          });
-        }
-        // RFC 7523 §3: the assertion's `jti` makes it single use. Spend it
-        // after the signature and method checks and before the client counts
-        // as authenticated, so a captured assertion cannot be replayed for the
-        // rest of its lifetime.
-        const jtiConsumed = await consumeClientAssertionJti(
-          ctx,
-          ctx.var.tenant_id,
-          {
-            clientId: verified.clientId,
-            jti: verified.jti,
-            exp: verified.exp,
-          },
-        );
-        if (!jtiConsumed) {
-          throw new JSONHTTPException(401, {
-            error: "invalid_client",
-            error_description: "client_assertion has already been used",
-          });
-        }
-
-        params.client_id = verified.clientId;
-        ctx.set("client_authenticated_via_assertion", true);
-      } catch (e) {
-        if (e instanceof ClientAssertionError) {
-          // RFC 6749 §5.2 enumerates the valid `error` values for the token
-          // endpoint. Translate internal assertion error codes to those.
-          const error =
-            e.code === "unsupported_alg" ? "invalid_request" : "invalid_client";
-          throw new JSONHTTPException(401, {
-            error,
-            error_description: e.message,
-          });
-        }
-        throw e;
-      }
+      params.client_id = await authenticateClientAssertion(ctx, {
+        client_assertion: clientAssertion,
+        client_assertion_type: clientAssertionType,
+        client_id:
+          typeof params.client_id === "string" ? params.client_id : undefined,
+        client_secret:
+          typeof params.client_secret === "string"
+            ? params.client_secret
+            : undefined,
+      });
     }
 
     if (typeof params.client_id !== "string" || !params.client_id) {
