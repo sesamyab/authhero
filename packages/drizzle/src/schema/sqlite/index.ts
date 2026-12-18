@@ -68,3 +68,6 @@ export * from "./migrationSources";
 
 export * from "./deviceCodes";
 export * from "./tenantMemberRequests";
+
+// Wrapped per-user data keys and permanent erasure
+export * from "./erasureStorage";

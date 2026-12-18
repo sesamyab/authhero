@@ -7,6 +7,9 @@
  *   - keys — global signing-key pool; the target generates its own.
  *   - ephemeral / audit: sessions, refresh_tokens, codes, login_sessions,
  *     logs, action_executions, outbox_events, grants.
+ *   - key and erasure storage: user_keys, user_subjects, tombstones,
+ *     erasure_steps, tenant_generations. A copy of a wrapped key outside the
+ *     database would outlive the erasure that removes it.
  */
 export const EXPORT_ORDER = [
   "tenants",
