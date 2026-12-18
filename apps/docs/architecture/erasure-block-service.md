@@ -41,7 +41,7 @@ Before all of them, `intended_at` marks the moment new work for the user is refu
 
 1. `intend(subject_id)` stores the intent and refuses new permits for the user at once. `withdraw` takes it back, but only until an entry is reserved.
 2. The caller verifies the user and its linked identities again.
-3. `decide(operation_id)` waits for work that may change the links, reserves the next number together with the finished entry, and writes it with `If-None-Match: *`.
+3. `decide(operation_id)` reserves the next number together with the finished entry, and writes it with `If-None-Match: *`. While a permit that may change the links is out, it refuses with `links_changing` instead. It does not continue by itself: when that work has ended, repeat step 2 and call `decide` again.
 4. The service reads the entry back. If it is exactly the reserved one, the anchor moves and the decision is final.
 
 A tenant has at most one entry on its way, so numbers have no gaps. Other decisions wait for it.
