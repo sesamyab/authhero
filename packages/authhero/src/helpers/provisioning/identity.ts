@@ -40,6 +40,18 @@ export interface FederatedIdentity {
 }
 
 /**
+ * What {@link findFederatedUser} reads about an identity whose external id
+ * has no mapping, when the caller has read it already (directory sync reads
+ * a whole page in a few queries).
+ */
+export interface UnmappedIdentityReads {
+  /** The user with the computed user id, of any connection. */
+  user: User | null;
+  /** The mapping of the computed user id. */
+  claimed: ScimExternalId | null;
+}
+
+/**
  * The AuthHero user of an external identity whose computed user id can change
  * (it is built from the email by default, and emails get renamed and reused):
  *
@@ -55,15 +67,19 @@ export interface FederatedIdentity {
 export async function findFederatedUser(
   data: Pick<DataAdapters, "users" | "scimExternalIds">,
   identity: FederatedIdentity,
+  /** Read by the caller, who knows that the external id has no mapping. */
+  unmapped?: UnmappedIdentityReads,
 ): Promise<User | null> {
   const { tenant_id, connection, external_id, user_id } = identity;
   const { scimExternalIds } = data;
 
-  const mapping = await scimExternalIds?.getByExternalId(
-    tenant_id,
-    connection.id,
-    external_id,
-  );
+  const mapping = unmapped
+    ? null
+    : await scimExternalIds?.getByExternalId(
+        tenant_id,
+        connection.id,
+        external_id,
+      );
   if (mapping) {
     const mapped = await data.users.get(tenant_id, mapping.user_id);
     if (mapped?.connection === connection.name) return mapped;
@@ -92,12 +108,12 @@ export async function findFederatedUser(
     }
   }
 
-  const user = await data.users.get(tenant_id, user_id);
-  const claimed = await scimExternalIds?.getByUserId(
-    tenant_id,
-    connection.id,
-    user_id,
-  );
+  const user = unmapped
+    ? unmapped.user
+    : await data.users.get(tenant_id, user_id);
+  const claimed = unmapped
+    ? unmapped.claimed
+    : await scimExternalIds?.getByUserId(tenant_id, connection.id, user_id);
   if (!user) {
     // A new user is claimed before it is created, so a recent claim of
     // another identity is a creation in progress. An old one is left by a
@@ -121,15 +137,27 @@ export async function findFederatedUser(
   return user;
 }
 
-/** Map the external id to the user, once. */
+/**
+ * Map the external id to the user, once. Resolves true when this call created
+ * the mapping (with `status`), false when it was there already.
+ */
 export async function rememberFederatedUser(
   data: Pick<DataAdapters, "scimExternalIds">,
   identity: Omit<FederatedIdentity, "user_id">,
   user_id: string,
   status?: ScimExternalId["status"],
-): Promise<void> {
+  options: {
+    /**
+     * The caller has just read that the external id has no mapping, so it is
+     * created without reading that again. A mapping that a concurrent
+     * operation created meanwhile still makes the creation fail, and is then
+     * read.
+     */
+    unmapped?: boolean;
+  } = {},
+): Promise<boolean> {
   const { scimExternalIds } = data;
-  if (!scimExternalIds) return;
+  if (!scimExternalIds) return false;
   const { tenant_id, connection, external_id } = identity;
   const mapped = async () =>
     (
@@ -139,7 +167,7 @@ export async function rememberFederatedUser(
         external_id,
       )
     )?.user_id === user_id;
-  if (await mapped()) return;
+  if (!options.unmapped && (await mapped())) return false;
   try {
     await scimExternalIds.create(tenant_id, {
       connection_id: connection.id,
@@ -147,8 +175,10 @@ export async function rememberFederatedUser(
       user_id,
       ...(status ? { status } : {}),
     });
+    return true;
   } catch (err) {
     // A sign-in and a sync can do this at the same time.
     if (!(await mapped())) throw err;
+    return false;
   }
 }
