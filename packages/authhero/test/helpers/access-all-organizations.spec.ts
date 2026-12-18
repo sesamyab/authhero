@@ -134,6 +134,103 @@ describe("access:all_organizations (#1437)", () => {
     ).resolves.toBe(true);
   });
 
+  describe("through a group's role", () => {
+    async function seedGroup(
+      env: Env,
+      userId: string,
+      permission: string,
+      { organizationId = "", nested = false } = {},
+    ) {
+      const { groups, userGroups, groupRoles } = env.data;
+      if (!groups?.setParent || !userGroups || !groupRoles) {
+        throw new Error("Group adapters missing from the test server");
+      }
+      const role = await env.data.roles.create(TENANT_ID, {
+        name: "Global Admin",
+      });
+      await env.data.rolePermissions.assign(TENANT_ID, role.id, [
+        {
+          role_id: role.id,
+          resource_server_identifier: MANAGEMENT_AUDIENCE,
+          permission_name: permission,
+        },
+        {
+          role_id: role.id,
+          resource_server_identifier: APP_AUDIENCE,
+          permission_name: "read:vendors",
+        },
+      ]);
+      const group = await groups.create(TENANT_ID, { name: "sesamy-admin" });
+      await groupRoles.assign(TENANT_ID, group.id, [role.id], organizationId);
+      let memberOf = group;
+      if (nested) {
+        memberOf = await groups.create(TENANT_ID, { name: "sesamy-support" });
+        await groups.setParent(TENANT_ID, memberOf.id, group.id);
+      }
+      await userGroups.assign(TENANT_ID, memberOf.id, [userId]);
+    }
+
+    it.each([false, true])(
+      "issues an org token without membership (nested group: %s)",
+      async (nested) => {
+        const { env } = await getTestServer();
+        const { organization } = await seedPortal(env);
+        await seedGroup(env, "email|userId", "access:all_organizations", {
+          nested,
+        });
+
+        const result = await calculateScopesAndPermissions(makeCtx(env), {
+          grantType: GrantType.AuthorizationCode,
+          tenantId: TENANT_ID,
+          clientId: "clientId",
+          userId: "email|userId",
+          audience: APP_AUDIENCE,
+          requestedScopes: ["read:vendors"],
+          organizationId: organization.id,
+        });
+
+        expect(result.permissions).toEqual(["read:vendors"]);
+      },
+    );
+
+    it("does not count a group role assigned for one organization", async () => {
+      const { env } = await getTestServer();
+      const { organization } = await seedPortal(env);
+      const otherOrg = await env.data.organizations.create(TENANT_ID, {
+        name: "publisher-b",
+      });
+      await seedGroup(env, "email|userId", "access:all_organizations", {
+        organizationId: otherOrg.id,
+      });
+
+      await expect(
+        userCanAccessOrganization(
+          makeCtx(env),
+          TENANT_ID,
+          "email|userId",
+          organization.id,
+        ),
+      ).resolves.toBe(false);
+    });
+
+    it("keeps admin:organizations gated on the inherit flag", async () => {
+      const { env } = await getTestServer();
+      await seedGroup(env, "email|userId", "admin:organizations");
+      const ctx = makeCtx(env);
+
+      await expect(
+        userCanAccessAllOrganizations(ctx, TENANT_ID, "email|userId"),
+      ).resolves.toBe(false);
+
+      await env.data.tenants.update(TENANT_ID, {
+        flags: { inherit_global_permissions_in_organizations: true },
+      });
+      await expect(
+        userCanAccessAllOrganizations(ctx, TENANT_ID, "email|userId"),
+      ).resolves.toBe(true);
+    });
+  });
+
   it("does not bypass membership when the permission is only in an org-scoped assignment", async () => {
     const { env } = await getTestServer();
     const { organization } = await seedPortal(env);

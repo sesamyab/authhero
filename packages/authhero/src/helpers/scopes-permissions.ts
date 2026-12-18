@@ -167,10 +167,12 @@ export const ACCESS_ALL_ORGANIZATIONS_PERMISSION = "access:all_organizations";
 
 /**
  * Returns which of `candidates` the user holds at global scope (organization
- * `""`) on the Management API audience. Directly-assigned user permissions and
- * role-derived permissions both count (#1198). These are management-plane
- * permissions, so they are always matched against the Management API audience,
- * never the requested token's audience.
+ * `""`) on the Management API audience: assigned directly, through a role
+ * (#1198), or through a role of one of their groups or a group those are
+ * nested in. Same resolution as token issuance, without an organization, so an
+ * org-scoped assignment never counts. These are management-plane permissions,
+ * so they are always matched against the Management API audience, never the
+ * requested token's audience.
  */
 async function getGlobalManagementPermissions(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
@@ -178,60 +180,17 @@ async function getGlobalManagementPermissions(
   userId: string,
   candidates: string[],
 ): Promise<Set<string>> {
-  const held = new Set<string>();
-  const collect = (
-    permissions: {
-      permission_name: string;
-      resource_server_identifier: string;
-    }[],
-  ) => {
-    for (const permission of permissions) {
-      if (
-        permission.resource_server_identifier === MANAGEMENT_API_AUDIENCE &&
-        candidates.includes(permission.permission_name)
-      ) {
-        held.add(permission.permission_name);
-      }
-    }
-  };
-
-  // Directly-assigned global user permissions.
-  collect(
-    await ctx.env.data.userPermissions.list(
-      tenantId,
-      userId,
-      undefined,
-      "", // Empty string for tenant-level (global) permissions
-    ),
-  );
-  if (held.size === candidates.length) {
-    return held;
-  }
-
-  // Role-derived global permissions.
-  const globalRoles = await ctx.env.data.userRoles.list(
+  const held = await resolveUserPermissionNames(ctx.env.data, {
     tenantId,
     userId,
-    undefined,
-    "", // Empty string for tenant-level (global) roles
-  );
-  for (const role of globalRoles) {
-    collect(
-      await ctx.env.data.rolePermissions.list(tenantId, role.id, {
-        per_page: 1000,
-      }),
-    );
-    if (held.size === candidates.length) {
-      break;
-    }
-  }
-
-  return held;
+    audience: MANAGEMENT_API_AUDIENCE,
+  });
+  return new Set(held.filter((name) => candidates.includes(name)));
 }
 
 /**
  * True when the user holds `permissionName` at global scope on the Management
- * API audience, directly or through a role.
+ * API audience, directly or through a role, including a group's role.
  */
 export async function userHasGlobalManagementPermission(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
