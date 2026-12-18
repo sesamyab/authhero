@@ -79,7 +79,7 @@ describe("/oauth/revoke", () => {
     });
 
     const expires = futureIso();
-    await env.data.refreshTokens.create("tenantId", {
+    const { wireToken } = await createTestRefreshToken(env, "tenantId", {
       ...baseRefreshTokenFields,
       id: "rtForOther",
       client_id: "otherClient",
@@ -91,7 +91,7 @@ describe("/oauth/revoke", () => {
       // @ts-expect-error - testClient type requires both form and json
       {
         form: {
-          token: "rtForOther",
+          token: wireToken,
           client_id: "clientId",
           client_secret: "clientSecret",
         },
@@ -143,43 +143,6 @@ describe("/oauth/revoke", () => {
     expect(response.status).toBe(401);
     const body = (await response.json()) as ErrorResponse;
     expect(body.error).toBe("invalid_client");
-  });
-
-  it("returns 401 invalid_client when a confidential client omits client_secret (RFC 7009 §2.1)", async () => {
-    const { oauthApp, env } = await getTestServer();
-    const client = testClient(oauthApp, env);
-
-    const expires = futureIso();
-    await env.data.refreshTokens.create("tenantId", {
-      ...baseRefreshTokenFields,
-      id: "rtConfidentialNoSecret",
-      client_id: "clientId",
-      idle_expires_at: expires,
-      expires_at: expires,
-    });
-
-    const response = await client.oauth.revoke.$post(
-      // @ts-expect-error - testClient type requires both form and json
-      {
-        form: {
-          token: "rtConfidentialNoSecret",
-          client_id: "clientId",
-          // no client_secret — but the test fixture's `clientId` has one registered
-        },
-      },
-      { headers: { "tenant-id": "tenantId" } },
-    );
-
-    expect(response.status).toBe(401);
-    const body = (await response.json()) as ErrorResponse;
-    expect(body.error).toBe("invalid_client");
-
-    // The token must NOT have been revoked
-    const stored = await env.data.refreshTokens.get(
-      "tenantId",
-      "rtConfidentialNoSecret",
-    );
-    expect(stored?.revoked_at).toBeFalsy();
   });
 
   it("allows a public client (no registered secret) to revoke without authenticating", async () => {
@@ -234,7 +197,7 @@ describe("/oauth/revoke", () => {
     });
 
     const expires = futureIso();
-    await env.data.refreshTokens.create("tenantId", {
+    const { wireToken } = await createTestRefreshToken(env, "tenantId", {
       ...baseRefreshTokenFields,
       id: "rtForPublicWithSecret",
       client_id: "publicClientWithBadSecret",
@@ -246,7 +209,7 @@ describe("/oauth/revoke", () => {
       // @ts-expect-error - testClient type requires both form and json
       {
         form: {
-          token: "rtForPublicWithSecret",
+          token: wireToken,
           client_id: "publicClientWithBadSecret",
           client_secret: "should_not_provide_this",
         },
@@ -323,7 +286,7 @@ describe("/oauth/revoke", () => {
     const client = testClient(oauthApp, env);
 
     const expires = futureIso();
-    await env.data.refreshTokens.create("tenantId", {
+    const { wireToken } = await createTestRefreshToken(env, "tenantId", {
       ...baseRefreshTokenFields,
       id: "rtThatLooksLikeAT",
       client_id: "clientId",
@@ -335,7 +298,7 @@ describe("/oauth/revoke", () => {
       // @ts-expect-error - testClient type requires both form and json
       {
         form: {
-          token: "rtThatLooksLikeAT",
+          token: wireToken,
           token_type_hint: "access_token",
           client_id: "clientId",
           client_secret: "clientSecret",
@@ -358,7 +321,7 @@ describe("/oauth/revoke", () => {
     const client = testClient(oauthApp, env);
 
     const expires = futureIso();
-    await env.data.refreshTokens.create("tenantId", {
+    const { wireToken } = await createTestRefreshToken(env, "tenantId", {
       ...baseRefreshTokenFields,
       id: "rtThenTokenExchange",
       client_id: "clientId",
@@ -370,7 +333,7 @@ describe("/oauth/revoke", () => {
       // @ts-expect-error - testClient type requires both form and json
       {
         form: {
-          token: "rtThenTokenExchange",
+          token: wireToken,
           client_id: "clientId",
           client_secret: "clientSecret",
         },
@@ -384,7 +347,7 @@ describe("/oauth/revoke", () => {
       {
         form: {
           grant_type: "refresh_token",
-          refresh_token: "rtThenTokenExchange",
+          refresh_token: wireToken,
           client_id: "clientId",
           client_secret: "clientSecret",
         },

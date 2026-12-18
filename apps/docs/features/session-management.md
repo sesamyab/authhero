@@ -281,6 +281,8 @@ The cascade (`packages/authhero/src/helpers/revoke-session-refresh-tokens.ts`) r
 
 Both sweeps guard on `revoked_at IS NULL`, so running them in sequence (or re-running the cascade on an already-revoked session) is idempotent rather than a double write. User block goes through `revoke-user-sessions.ts`, which pages every session for the user before mutating anything and runs the cascade even for sessions that were already revoked — those were revoked before the cascade existed and can still have live tokens.
 
+An application ends its own refresh token at logout with [`POST /oauth/revoke`](/standards/rfc-7009), which revokes the token and its whole rotation family and leaves the session alone.
+
 Separately, the authorization-code flow revokes refresh tokens by `login_id` when it detects a code being redeemed twice.
 
 Deleting or revoking a session also sends [back-channel logout](#logout-notifications) notifications.

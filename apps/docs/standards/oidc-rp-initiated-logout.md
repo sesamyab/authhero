@@ -34,30 +34,31 @@ All parameters are optional; the OP MUST handle requests with any subset.
 
 ## Behavior
 
-| Scenario                                                                   | Response                                                                                                                                       |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Valid `id_token_hint` and registered `post_logout_redirect_uri`            | `302` to `post_logout_redirect_uri` with `state` appended. Session and refresh tokens are revoked, audit logs written, session cookie cleared. |
-| Valid `id_token_hint`, no `post_logout_redirect_uri`                       | `200` with a static "You are signed out" HTML page. Session cleared.                                                                           |
-| `client_id` only (no `id_token_hint`)                                      | Same as above, scoped to the client.                                                                                                           |
-| No parameters at all                                                       | `200` with the signed-out page. Session cookie is _not_ cleared because the tenant cannot be resolved.                                         |
-| `id_token_hint` signature invalid                                          | `400` — session is **not** terminated (per spec §3 the OP MUST NOT log the user out on invalid signatures).                                    |
-| `post_logout_redirect_uri` not registered for the client                   | `400` — the OP never redirects to an unregistered URL.                                                                                         |
-| `client_id` and `id_token_hint.aud` disagree                               | `400`.                                                                                                                                         |
-| `post_logout_redirect_uri` supplied without `id_token_hint` or `client_id` | `400` — there is no client context against which to validate.                                                                                  |
+| Scenario                                                                   | Response                                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Valid `id_token_hint` and registered `post_logout_redirect_uri`            | `302` to `post_logout_redirect_uri` with `state` appended. Session is revoked, audit log written, session cookie cleared. |
+| Valid `id_token_hint`, no `post_logout_redirect_uri`                       | `200` with a static "You are signed out" HTML page. Session cleared.                                                      |
+| `client_id` only (no `id_token_hint`)                                      | Same as above, scoped to the client.                                                                                      |
+| No parameters at all                                                       | `200` with the signed-out page. Session cookie is _not_ cleared because the tenant cannot be resolved.                    |
+| `id_token_hint` signature invalid                                          | `400` — session is **not** terminated (per spec §3 the OP MUST NOT log the user out on invalid signatures).               |
+| `post_logout_redirect_uri` not registered for the client                   | `400` — the OP never redirects to an unregistered URL.                                                                    |
+| `client_id` and `id_token_hint.aud` disagree                               | `400`.                                                                                                                    |
+| `post_logout_redirect_uri` supplied without `id_token_hint` or `client_id` | `400` — there is no client context against which to validate.                                                             |
 
 When the registered URI itself contains a query string (e.g. `https://app.example/cb?env=prod`), the RP must request that exact URI; the redirect then preserves those query parameters and appends (or replaces) `state`.
 
-## Session and token cleanup
+## Session cleanup
 
-When the request resolves a client and locates an active session — either by the `sid` claim in `id_token_hint` or the AuthHero session cookie — AuthHero atomically:
+When the request resolves a client and locates an active session — either by the `sid` claim in `id_token_hint` or the AuthHero session cookie — AuthHero:
 
-1. Soft-revokes every refresh token bound to the originating login session (`revokeByLoginSession`).
-2. Sets `revoked_at` on the session row.
-3. Writes a `SUCCESS_REVOCATION` audit event when ≥1 refresh token was revoked.
-4. Writes a `SUCCESS_LOGOUT` audit event.
-5. Returns `Set-Cookie` headers that clear the partitioned and non-partitioned variants of the session cookie.
+1. Sets `revoked_at` on the session row.
+2. Notifies the clients that took part in the session through [back-channel logout](/standards/backchannel-logout).
+3. Writes a `SUCCESS_LOGOUT` audit event.
+4. Returns `Set-Cookie` headers that clear the partitioned and non-partitioned variants of the session cookie.
 
 If only the front-channel cookie is sent (no `id_token_hint.sid`), the cookie's session id is used as a fallback.
+
+**Refresh tokens are not revoked.** The session is shared by every client the user signed in to, while a refresh token belongs to one client and is designed to outlive the session. An application that holds a refresh token and wants to give it up at logout revokes it at [`POST /oauth/revoke`](/standards/rfc-7009) before it sends the browser here. See [Session Management](/features/session-management#revocation) for what ends a refresh token.
 
 ## Discovery
 
