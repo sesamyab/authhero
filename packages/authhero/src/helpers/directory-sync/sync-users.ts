@@ -27,10 +27,12 @@ import {
 } from "./mapping";
 import { LeaseLostError, SyncRun } from "./run";
 import { DirectoryUser } from "./source";
-import { addUserError } from "./state";
+import { addFailedUser, addUserError } from "./state";
 
 /** Small enough for D1's 100 bound parameters per statement. */
 const USER_LOOKUP_BATCH = 40;
+
+const CONFLICT_REASON = "email_or_username_is_taken";
 
 /**
  * Users of a page that are synced at the same time. Each one waits for a
@@ -42,52 +44,107 @@ export const USER_CONCURRENCY = 4;
 
 /**
  * Bring one page of the directory's users into the connection. Resolves false
- * when the budget ran out before the end of the page; the page then has to be
- * repeated, and the users that are done cost no writes.
+ * when the budget ran out before the end of the page. The next run then reads
+ * the page again and goes on with the users that are not in `state.page`, so
+ * users that fail can't keep it from the ones behind them.
  */
 export async function syncUsers(
   run: SyncRun,
   users: DirectoryUser[],
 ): Promise<boolean> {
-  const { mappings, existing, unmapped } = await loadKnownUsers(run, users, {
-    unmapped: true,
-  });
-
-  const conflicts: DirectoryUser[] = [];
-  const syncOne = async (user: DirectoryUser, isRetry: boolean) => {
-    const mapping = mappings.get(user.id);
+  const { state } = run;
+  const { page } = state;
+  const settled = new Set([...page.done, ...state.failed_users]);
+  const conflicted = new Set(page.conflicts);
+  const fresh = users.filter(
+    (it) => !settled.has(it.id) && !conflicted.has(it.id),
+  );
+  const syncOne = await userSyncer(run, fresh);
+  const complete = await forEachConcurrently(run, fresh, async (user) => {
     try {
-      if (user.in_scope) {
-        await syncUser(
-          run,
-          user,
-          mapping,
-          // A retry reads the user again: the first try may have blocked it.
-          mapping && !isRetry ? existing.get(mapping.user_id) : undefined,
-          // A retry reads everything again: the first try created the claim.
-          mapping || isRetry ? undefined : unmapped?.(user),
-        );
-      } else if (mapping) {
-        await deprovisionUser(run, mapping, existing.get(mapping.user_id));
-      }
+      await syncOne(user);
+      page.done.push(user.id);
     } catch (err) {
       // An email can be free once the rest of the page is done, when it was
       // moved from one person to another.
-      if (!isRetry && isConflict(err)) conflicts.push(user);
-      else reportUserError(run, user.id, "upsert", err);
+      if (isConflict(err)) {
+        run.wrote();
+        page.conflicts.push(user.id);
+      } else {
+        failUser(run, user.id, "upsert", err);
+      }
     }
-    await run.heartbeat();
-  };
+    await run.progress();
+  });
+  if (!complete) return false;
 
-  if (
-    !(await forEachConcurrently(run, users, (user) => syncOne(user, false)))
-  ) {
-    return false;
+  const done = new Set(page.done);
+  const waiting = new Set(page.conflicts.filter((id) => !done.has(id)));
+  const again = users.filter((it) => waiting.has(it.id));
+  // Everything is read again: the first try may have blocked the user or
+  // created the claim, and the users of the page have changed since.
+  const retryOne = await userSyncer(run, again);
+  for (const user of again) {
+    if (run.stopping) return false;
+    waiting.delete(user.id);
+    try {
+      await retryOne(user);
+      page.done.push(user.id);
+    } catch (err) {
+      failUser(run, user.id, "upsert", err);
+    }
+    await run.progress();
   }
-  for (const user of conflicts) {
-    await syncOne(user, true);
+  // No longer on the page since their first try. They may be on one that is
+  // done already, so they are not left out silently.
+  for (const id of waiting) {
+    addUserError(state, {
+      identity_user_id: id,
+      operation: "upsert",
+      reason: CONFLICT_REASON,
+    });
   }
   return true;
+}
+
+/** Syncs one of the users, with what a few queries tell about all of them. */
+async function userSyncer(
+  run: SyncRun,
+  users: DirectoryUser[],
+): Promise<(user: DirectoryUser) => Promise<void>> {
+  const { mappings, existing, unmapped } = await loadKnownUsers(run, users, {
+    unmapped: true,
+  });
+  return async (user) => {
+    const mapping = mappings.get(user.id);
+    if (user.in_scope) {
+      await syncUser(
+        run,
+        user,
+        mapping,
+        mapping && existing.get(mapping.user_id),
+        mapping ? undefined : unmapped?.(user),
+      );
+    } else if (mapping) {
+      await deprovisionUser(run, mapping, existing.get(mapping.user_id));
+    }
+  };
+}
+
+/**
+ * The user failed in this sync: reported, and left alone until the next one.
+ * Rethrows what is not about the user.
+ */
+function failUser(
+  run: SyncRun,
+  externalId: string,
+  operation: string,
+  err: unknown,
+): void {
+  reportUserError(run, externalId, operation, err);
+  run.wrote();
+  run.state.page.done.push(externalId);
+  addFailedUser(run.state, externalId);
 }
 
 /**
@@ -109,12 +166,14 @@ async function forEachConcurrently<T>(
   for (const item of items) {
     while (
       running.size > 0 &&
-      (running.size >= USER_CONCURRENCY || running.size >= run.writesLeft)
+      (running.size >= USER_CONCURRENCY ||
+        running.size >= run.writesLeft ||
+        run.exhausted)
     ) {
       await Promise.race(running);
     }
     if (failure) break;
-    if (run.exhausted) {
+    if (run.stopping) {
       complete = false;
       break;
     }
@@ -130,25 +189,32 @@ async function forEachConcurrently<T>(
   return complete;
 }
 
-/** End the access of a page of users that were deleted from the directory. */
+/**
+ * End the access of a page of users that were deleted from the directory.
+ * Resolves false as {@link syncUsers} does.
+ */
 export async function syncDeletedUsers(
   run: SyncRun,
   users: DirectoryUser[],
 ): Promise<boolean> {
-  const { mappings, existing } = await loadKnownUsers(run, users, {
+  const { page, failed_users } = run.state;
+  const settled = new Set([...page.done, ...failed_users]);
+  const left = users.filter((it) => !settled.has(it.id));
+  const { mappings, existing } = await loadKnownUsers(run, left, {
     unmapped: false,
   });
-  for (const user of users) {
-    if (run.exhausted) return false;
+  for (const user of left) {
     const mapping = mappings.get(user.id);
     if (!mapping) continue;
+    if (run.stopping) return false;
     await run.heartbeat();
     try {
       await deprovisionUser(run, mapping, existing.get(mapping.user_id));
+      page.done.push(user.id);
     } catch (err) {
-      reportUserError(run, user.id, "deprovision", err);
+      failUser(run, user.id, "deprovision", err);
     }
-    await run.heartbeat();
+    await run.progress();
   }
   return true;
 }
@@ -170,6 +236,12 @@ async function loadKnownUsers(
   options: { unmapped: boolean },
 ) {
   const { data, tenant_id, connection_id } = run.s;
+  if (users.length === 0) {
+    return {
+      mappings: new Map<string, ScimExternalId>(),
+      existing: new Map<string, User>(),
+    };
+  }
   const mappings = new Map(
     (
       (await data.scimExternalIds.listByExternalIds?.(
@@ -534,7 +606,7 @@ function reportUserError(
   if (err instanceof IdentityConflictError) {
     reason = "user_id_belongs_to_another_user";
   } else if (isConflict(err)) {
-    reason = "email_or_username_is_taken";
+    reason = CONFLICT_REASON;
   } else if (err instanceof HTTPException && err.status < 500) {
     // A pre-registration or pre-update action said no.
     reason = "refused";

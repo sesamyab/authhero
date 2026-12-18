@@ -150,16 +150,18 @@ setInterval(
 );
 ```
 
-| Option         | Description                                                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`       | The same config as `init()`. Synced users go through the same hooks, outbox and code executor as other users.                                              |
-| `env`          | The same environment as the app. `ISSUER` is required.                                                                                                     |
-| `executionCtx` | The Worker's execution context.                                                                                                                            |
-| `tenantId`     | Only sync this tenant's connections.                                                                                                                       |
-| `budgetMs`     | No new work is started after this time. Default 25 seconds.                                                                                                |
-| `maxWrites`    | How many users, groups and batches of memberships to write at most. The default, 40, keeps a run within D1's limit of 1,000 queries per Worker invocation. |
+| Option         | Description                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`       | The same config as `init()`. Synced users go through the same hooks, outbox and code executor as other users.                                                                                              |
+| `env`          | The same environment as the app. `ISSUER` is required.                                                                                                                                                     |
+| `executionCtx` | The Worker's execution context.                                                                                                                                                                            |
+| `tenantId`     | Only sync this tenant's connections.                                                                                                                                                                       |
+| `budgetMs`     | No new work is started after this time, except for the first user or group of a run. Default 25 seconds.                                                                                                   |
+| `maxWrites`    | How many users, groups and batches of memberships to write at most. Every try that fails for a user counts as well. The default, 40, keeps a run within D1's limit of 1,000 queries per Worker invocation. |
 
 A large directory takes several runs: a run that reaches a limit saves its position, and the next one continues. The result has `pending: true` when there is more to do, so you can call it again at once. The first sync is the big one, since later syncs only write what has changed. With the defaults it creates about 500 users an hour. Raise `maxWrites` on databases without D1's limit, or run the job every minute until the first sync is done.
+
+Users who can't be synced, for example because their email address belongs to another user, don't hold up the ones behind them. A run remembers which users of the directory's current page are done or have failed, and the next run goes on with the others. A failed user is reported, and tried again in the next sync. What is saved goes by the user's id in the directory, so the next run can also continue when users were added, removed or reordered in between, or when the previous run was killed. A user that no run has got to yet is left as it is, and is never blocked for that.
 
 Overlapping calls are allowed: only one run works on a connection at a time, and it holds a lease for that. A run that stalls for longer than its 3-minute lease, for example in a process that is suspended, can still make one more user or group write after another run has taken over. The run that took over doesn't undo it, but the next sync corrects it.
 
@@ -210,7 +212,7 @@ A synced user must be the primary account. Automatic linking always makes the sy
 - **Names** are kept as they are in Google, up to 150 characters, in any language. A group whose name has control or invisible characters is not synced, as described in [group names](./user-groups.md#group-names), and the sync error names it.
 - **Duplicate names** are not synced, because group names have to be unique. Upper and lower case count as the same. The sync is marked failed, with the names in the error. If such a group was synced before, its members are still updated.
 - **Nested groups** are flattened: the members of an inner group are also members of the outer group.
-- **Members** of a group are read from Google within one run. A group too large to read within `budgetMs` (tens of thousands of members with the default of 25 seconds) fails the sync. Raise `budgetMs` for such directories.
+- **Members** of a group are read from Google within one run. A group whose members can't be read keeps the members it has. After several runs without an answer, the sync goes on with the other groups and is marked failed, with the group's name in the error. This can happen to a group too large to read within `budgetMs` (tens of thousands of members with the default of 25 seconds). Raise `budgetMs` for such directories.
 - **Groups with everyone in the company** get all of the connection's users as members.
 - **Members from outside the connection** are ignored.
 - **Deleted and deselected groups** are removed at the next sync, with their roles. `synchronize_groups: "off"` leaves the groups as they are.
@@ -219,7 +221,7 @@ A group keeps its roles when it is renamed in Google.
 
 ## Logs
 
-Each sync writes `directory_sync_started`, and then `directory_sync_completed` or `directory_sync_failed`, to the tenant's log. `details.summary` has the number of users, groups and memberships that were created, updated, blocked and removed. `details.error` has the problems with single users and groups, at most 100 of each. One bad user doesn't stop the sync: the others are synced, and the sync is marked failed.
+Each sync writes `directory_sync_started`, and then `directory_sync_completed` or `directory_sync_failed`, to the tenant's log. `details.summary` has the number of users, groups and memberships that were created, updated, blocked and removed. `details.error` has the problems with single users and groups, at most 100 of each. One bad user or group doesn't stop the sync: the others are synced, and the sync is marked failed.
 
 ## Differences from Auth0
 

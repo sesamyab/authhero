@@ -14,7 +14,9 @@ import { directoryRequirementError } from "./requirements";
 import { LEASE_MS, LeaseLostError, SyncBudget, SyncRun } from "./run";
 import { DirectorySource, DirectorySourceError } from "./source";
 import {
+  MAX_STALLS,
   SyncState,
+  beginPage,
   describeErrors,
   newSyncState,
   syncStateSchema,
@@ -25,8 +27,6 @@ import { syncDeletedUsers, syncUsers } from "./sync-users";
 /** Auth0: 30 minutes after the previous sync has finished. */
 export const SYNC_INTERVAL_MS = 30 * 60 * 1000;
 
-/** Runs in a row without an answer from the directory before giving up. */
-const MAX_STALLS = 6;
 const MAX_RESTARTS = 5;
 
 /**
@@ -208,7 +208,9 @@ async function runSteps(run: SyncRun): Promise<"paused" | "done"> {
       }
       if (err.code === "invalid_page_token" && state.restarts < MAX_RESTARTS) {
         state.restarts++;
-        if (state.phase !== "members") state.cursor = undefined;
+        // The pages are read from the start again. What is done costs no
+        // writes, and `failed_users` are left out.
+        if (state.phase !== "members") beginPage(state, undefined);
         continue;
       }
       throw err;
@@ -233,12 +235,15 @@ async function runSteps(run: SyncRun): Promise<"paused" | "done"> {
           page_token: state.cursor,
           deleted,
         });
+        // The directory answers, also when the page takes several runs.
+        state.stalls = 0;
         const done = deleted
           ? await syncDeletedUsers(run, page.items)
           : await syncUsers(run, page.items);
         if (!done) return false;
-        state.cursor = page.next;
+        beginPage(state, page.next);
         if (page.next) return true;
+        state.failed_users = [];
         if (!deleted) state.phase = "deleted_users";
         else if (provisioning.synchronize_groups === "off")
           state.phase = "done";

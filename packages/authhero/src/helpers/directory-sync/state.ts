@@ -26,11 +26,32 @@ export type UserError = z.infer<typeof userErrorSchema>;
 /** Auth0's log events carry at most this many. */
 const MAX_USER_ERRORS = 100;
 const MAX_GROUP_ERRORS = 20;
+/** Runs in a row without an answer from the directory before giving up. */
+export const MAX_STALLS = 6;
+/** Keeps the saved state small (an id is about 21 characters). */
+const MAX_FAILED_USERS = 5000;
+
+/**
+ * How far a run got within the page of users at `cursor`. Kept by id and not
+ * by position, because the page can be another one when it is read again:
+ * users are added, removed and reordered meanwhile. A user that is in neither
+ * list has not been looked at, which never means that they are gone.
+ */
+const pageProgressSchema = z.object({
+  /** Synced or failed: the rest of this sync leaves them alone. */
+  done: z.array(z.string()).default([]),
+  /**
+   * Refused because an email or username is taken. They get a second try when
+   * the others are done.
+   */
+  conflicts: z.array(z.string()).default([]),
+});
 
 /**
  * The progress of one sync, saved between runs. Nothing in it is needed to
  * be correct: every step compares before it writes, so repeating one only
- * costs time.
+ * costs time. New fields need a default, for the syncs that an earlier
+ * version has paused.
  */
 export const syncStateSchema = z.object({
   /** Automatic, as opposed to requested. */
@@ -42,6 +63,13 @@ export const syncStateSchema = z.object({
     .default("users"),
   /** Where the phase continues; absent at its start. */
   cursor: z.string().optional(),
+  page: pageProgressSchema.prefault({}),
+  /**
+   * The users that failed in this phase. They are not tried again when the
+   * phase has to begin again, or they would use up every run. The next sync
+   * tries them.
+   */
+  failed_users: z.array(z.string()).default([]),
   summary: syncSummarySchema.prefault({}),
   user_errors: z.array(userErrorSchema).default([]),
   user_errors_summary: z.record(z.string(), z.number()).default({}),
@@ -60,8 +88,20 @@ export function newSyncState(params: {
   return syncStateSchema.parse(params);
 }
 
+/** The users of the page are done, or the page is read from the start. */
+export function beginPage(state: SyncState, cursor: string | undefined): void {
+  state.cursor = cursor;
+  state.page = { done: [], conflicts: [] };
+}
+
+export function addFailedUser(state: SyncState, externalId: string): void {
+  if (state.failed_users.length < MAX_FAILED_USERS) {
+    state.failed_users.push(externalId);
+  }
+}
+
 export function addUserError(state: SyncState, error: UserError): void {
-  // A page that is repeated after a pause reports its errors again.
+  // A step that is repeated after a pause reports its errors again.
   if (
     state.user_errors.some(
       (it) =>
