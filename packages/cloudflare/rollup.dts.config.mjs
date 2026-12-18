@@ -21,4 +21,10 @@ export default [
     external,
     plugins: [dts({ respectExternal: false })],
   },
+  {
+    input: "./dist/types/erasure/index.d.ts",
+    output: { file: "./dist/erasure.d.ts", format: "es" },
+    external,
+    plugins: [dts({ respectExternal: false })],
+  },
 ];

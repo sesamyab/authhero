@@ -33,6 +33,11 @@
       "types": "./dist/workflows.d.ts",
       "require": "./dist/workflows.cjs",
       "import": "./dist/workflows.mjs"
+    },
+    "./erasure": {
+      "types": "./dist/erasure.d.ts",
+      "require": "./dist/erasure.cjs",
+      "import": "./dist/erasure.mjs"
     }
   },
   "scripts": {
