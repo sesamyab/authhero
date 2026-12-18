@@ -9,6 +9,12 @@ import { SyncState } from "./state";
 /** How long a sync that has stopped reporting progress blocks others. */
 export const LEASE_MS = 3 * 60 * 1000;
 const HEARTBEAT_MS = 30 * 1000;
+/**
+ * The work a run that is killed loses at most. Saving is one query, so it is
+ * not done for every user.
+ */
+const SAVE_PROGRESS_MS = 5 * 1000;
+const SAVE_PROGRESS_WRITES = 20;
 
 /** Another process has taken over, or the configuration was deleted. */
 export class LeaseLostError extends Error {}
@@ -24,6 +30,10 @@ export interface SyncBudget {
 export class SyncRun {
   /** When the lease was last confirmed. */
   private savedAt: number;
+  /** When the last save began, and the writes that were left then. */
+  private lastSave: { at: number; writes: number };
+  /** Something was finished in this run. */
+  private progressed = false;
   readonly ctx: ProvisioningCtx;
   readonly s: ProvisioningContext;
   readonly provisionings: NonNullable<DataAdapters["directoryProvisionings"]>;
@@ -57,6 +67,7 @@ export class SyncRun {
     this.state = params.state;
     this.token = params.token;
     this.budget = params.budget;
+    this.lastSave = { at: params.claimedAt, writes: params.budget.writes };
   }
 
   /** For writes that must only apply while this run holds the lease. */
@@ -69,11 +80,21 @@ export class SyncRun {
     return this.budget.writes <= 0 || Date.now() >= this.budget.deadline;
   }
 
+  /**
+   * The run ends here. Reading can take the whole budget, and a run that
+   * finished nothing would be repeated forever, so the first user or group is
+   * always worked on.
+   */
+  get stopping(): boolean {
+    return this.progressed && this.exhausted;
+  }
+
   /** Writes the budget has left. */
   get writesLeft(): number {
     return this.budget.writes;
   }
 
+  /** Also for a write that failed, which costs as many queries. */
   wrote(): void {
     this.budget.writes--;
   }
@@ -81,6 +102,7 @@ export class SyncRun {
   /** Save the position and extend the lease. */
   async save(params: { release?: boolean } = {}): Promise<void> {
     const now = Date.now();
+    this.lastSave = { at: now, writes: this.budget.writes };
     const saved = await this.provisionings.checkpoint(
       this.s.tenant_id,
       this.s.connection_id,
@@ -105,5 +127,19 @@ export class SyncRun {
    */
   async heartbeat(): Promise<void> {
     if (Date.now() - this.savedAt > HEARTBEAT_MS) await this.save();
+  }
+
+  /**
+   * A user or group is finished and recorded in the state. Saved now and
+   * then, so that a run that is killed doesn't lose all of it.
+   */
+  async progress(): Promise<void> {
+    this.progressed = true;
+    if (
+      Date.now() - this.lastSave.at > SAVE_PROGRESS_MS ||
+      this.lastSave.writes - this.budget.writes >= SAVE_PROGRESS_WRITES
+    ) {
+      await this.save();
+    }
   }
 }

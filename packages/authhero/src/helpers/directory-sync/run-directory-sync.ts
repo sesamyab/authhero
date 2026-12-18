@@ -24,11 +24,14 @@ export interface RunDirectorySyncOptions {
   executionCtx?: ExecutionContext;
   /** Only this tenant's connections. */
   tenantId?: string;
-  /** No new work is started after this time. Default 25 seconds. */
+  /**
+   * No new work is started after this time, except for the first user or
+   * group of a run. Default 25 seconds.
+   */
   budgetMs?: number;
   /**
-   * Users, groups and batches of memberships to write at most. The default,
-   * 40, keeps a run within D1's limit of 1000 queries per Worker invocation.
+   * Users, groups and batches of memberships to write at most. Every try that
+   * fails for a user counts as well. The default, 40, keeps a run within D1's limit of 1000 queries per Worker invocation.
    * Hosts without such a limit can raise it to finish large directories in
    * fewer runs.
    */
