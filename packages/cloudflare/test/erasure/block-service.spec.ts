@@ -20,6 +20,14 @@ function restart(on = storage) {
   });
 }
 
+/** What the platform does when the alarm is due. False: none was set. */
+async function ring(): Promise<boolean> {
+  if (storage.alarmAt === null) return false;
+  storage.alarmAt = null;
+  await service.alarm();
+  return true;
+}
+
 async function intend(subject_id: string, on = service): Promise<string> {
   const result = await on.intend(subject_id);
   if (result.outcome !== "intended") throw new Error(result.reason);
@@ -125,7 +133,7 @@ describe("intent and permits", () => {
     await expect(service.intend("auth2|person@example.com")).rejects.toThrow();
   });
 
-  it("waits for work that may change the links, however old", async () => {
+  it("is refused while work may change the links, however old", async () => {
     const linking = permit("sub_1", true);
     const operation_id = await intend("sub_1");
     time += 365 * 24 * 60 * 60_000;
@@ -204,6 +212,7 @@ describe("deciding", () => {
       const first = await intend("sub_1");
       const second = await intend("sub_2");
       bucket.nextPut = [fault];
+      bucket.failGets = 1;
       expect(await service.decide(first)).toEqual({ outcome: "pending" });
 
       expect(service.erasure(first)?.decision).toBeNull();
@@ -240,8 +249,7 @@ describe("deciding", () => {
   it("accepts a write that lands after it was seen to be missing", async () => {
     const operation_id = await intend("sub_1");
     bucket.nextPut = ["late", "ignore"];
-    await service.decide(operation_id);
-    // The second attempt gets as far as reading: nothing is there.
+    expect(await service.decide(operation_id)).toEqual({ outcome: "pending" });
     expect(await service.decide(operation_id)).toEqual({ outcome: "pending" });
     expect(service.withdraw(operation_id)).toBe(false);
     expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
@@ -279,9 +287,61 @@ describe("deciding", () => {
     expect(storage.alarmAt).toBeNull();
   });
 
+  it("keeps an alarm when one goes off during an attempt that fails", async () => {
+    const operation_id = await intend("sub_1");
+    bucket.nextPut = ["fail"];
+    let rung: Promise<boolean> | null = null;
+    bucket.beforeGet = () => {
+      bucket.beforeGet = () => {};
+      rung = ring();
+    };
+    expect(await service.decide(operation_id)).toEqual({ outcome: "pending" });
+    expect(await rung).toBe(true);
+    expect(bucket.puts).toBe(1);
+    expect(storage.alarmAt).toBe(time + 30_000);
+
+    await ring();
+    expect(service.erasure(operation_id)?.decision).not.toBeNull();
+  });
+
+  it("reserves nothing when the alarm can't be set", async () => {
+    const operation_id = await intend("sub_1");
+    storage.before = (step) => {
+      if (step === "setAlarm") throw new Crash(step);
+    };
+    await expect(service.decide(operation_id)).rejects.toThrow(Crash);
+    expect(service.status()).toMatchObject({ unsettled: null });
+    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(bucket.puts).toBe(0);
+  });
+
+  it("sets a new alarm after waiting for another decision", async () => {
+    const first = await intend("sub_1");
+    const second = await intend("sub_2");
+    // The alarm goes off while the first is written, and can't be set again.
+    bucket.beforeGet = () => {
+      bucket.beforeGet = () => {};
+      storage.alarmAt = null;
+      storage.before = (step) => {
+        if (step === "setAlarm") throw new Crash(step);
+      };
+    };
+    const [one, two] = await Promise.allSettled([
+      service.decide(first),
+      service.decide(second),
+    ]);
+    expect(one).toMatchObject({ value: { outcome: "journalled" } });
+    expect(two).toMatchObject({ status: "rejected" });
+    expect(service.status()).toMatchObject({
+      journal: { seq: 1 },
+      unsettled: null,
+    });
+  });
+
   it("settles a reserved entry that was caught by a close", async () => {
     const operation_id = await intend("sub_1");
     bucket.nextPut = ["lost"];
+    bucket.failGets = 1;
     await service.decide(operation_id);
     service.close();
     expect(await service.open()).toMatchObject({
@@ -296,26 +356,41 @@ describe("deciding", () => {
 });
 
 describe("a foreign entry at the next position", () => {
-  it("closes the tenant for good and overwrites nothing", async () => {
-    const operation_id = await intend("sub_1");
-    const held = permit("sub_2");
-    bucket.set(journalKey(TENANT, 1), "{}");
-    expect(await service.decide(operation_id)).toMatchObject({
-      reason: "journal_mismatch",
-    });
-    expect(bucket.text(journalKey(TENANT, 1))).toBe("{}");
-    expect(service.status()).toMatchObject({ open: false });
-    expect(service.permitHolds(held)).toBe(false);
+  it.each([false, true])(
+    "closes the tenant for good (lock: %s)",
+    async (locked) => {
+      bucket.locked = locked;
+      const operation_id = await intend("sub_1");
+      const held = permit("sub_2");
+      bucket.set(journalKey(TENANT, 1), "{}");
+      expect(await service.decide(operation_id)).toMatchObject({
+        reason: "journal_mismatch",
+      });
+      expect(bucket.text(journalKey(TENANT, 1))).toBe("{}");
+      expect(service.status()).toMatchObject({ open: false });
+      expect(service.permitHolds(held)).toBe(false);
 
-    service = restart();
-    service.closePermit(held);
-    expect(await service.open()).toMatchObject({
-      reason: "unsettled_decision",
-    });
-    expect(await service.decide(operation_id)).toMatchObject({
-      reason: "journal_mismatch",
-    });
-  });
+      service = restart();
+      service.closePermit(held);
+      const status = service.status();
+      expect(status).toMatchObject({ unsettled: { seq: 1, mismatch: true } });
+      for (const operation of [operation_id, await intend("sub_3")]) {
+        expect(await service.decide(operation)).toMatchObject({
+          reason: "journal_mismatch",
+        });
+      }
+      expect(await service.open()).toMatchObject({
+        reason: "journal_mismatch",
+      });
+      expect(service.withdraw(operation_id)).toBe(false);
+
+      // The alarm of the attempt goes off once, and that is the end of it.
+      expect(await ring()).toBe(true);
+      expect(await ring()).toBe(false);
+      expect(bucket.puts).toBe(1);
+      expect(service.status()).toEqual(status);
+    },
+  );
 
   it("is what an old copy of the service's own state runs into", async () => {
     const copy = new FakeStorage();
@@ -514,13 +589,16 @@ describe("a crash at every durable step", () => {
         // And either the service knows, or it knows that it does not.
         expect(before.journal.seq + (before.unsettled ? 1 : 0)).toBe(1);
       }
-      // An unsettled entry always has an attempt ahead of it, or had none yet.
-      if (before.unsettled && before.unsettled.attempts > 0) {
-        if (crashedAt !== "setAlarm") expect(storage.alarmAt).not.toBeNull();
+      // A reserved entry is completed by its alarm, without another caller.
+      if (before.unsettled) {
+        expect(await ring(), crashedAt).toBe(true);
+        expect(service.status()).toMatchObject({
+          unsettled: null,
+          journal: { seq: 1 },
+        });
       }
 
       const id = await intend("sub_1");
-      await service.alarm();
       expect(await service.decide(id)).toMatchObject({
         outcome: "journalled",
       });
@@ -535,6 +613,7 @@ describe("a crash at every durable step", () => {
     expect(seen).toEqual([
       "INSERT INTO operations",
       "sync",
+      "setAlarm",
       "INSERT INTO reservation",
       "UPDATE reservation SET",
       "setAlarm",

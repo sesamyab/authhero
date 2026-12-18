@@ -44,8 +44,10 @@
  *   }
  *
  *   // One RPC method per operation the caller may use, for example:
- *   openPermit(subject_id: string) {
- *     return this.service.openPermit(subject_id);
+ *   // Work that links or unlinks identities passes changes_links: true, with
+ *   // a permit for every subject involved.
+ *   openPermit(subject_id: string, options: { changes_links: boolean }) {
+ *     return this.service.openPermit(subject_id, options);
  *   }
  * }
  * ```

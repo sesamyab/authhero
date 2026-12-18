@@ -46,20 +46,22 @@ Before all of them, `intended_at` marks the moment new work for the user is refu
 
 A tenant has at most one entry on its way, so numbers have no gaps. Other decisions wait for it.
 
-A write that fails or times out may still have landed. The service keeps the number and the bytes, reports `pending`, and tries the same write again from an alarm, with pauses from 30 seconds up to an hour. A `404` proves only that the entry was missing at that moment, so it never releases the number.
+A write that fails or times out may still have landed. The service keeps the number and the bytes, reports `pending`, and tries the same write again from an alarm, with pauses from 30 seconds up to an hour. The alarm is set before the number is reserved, so a reserved entry is completed even if nobody asks again. A `404` proves only that the entry was missing at that moment, so it never releases the number.
 
-| Interrupted                      | What is left                       | What happens next                                     |
-| -------------------------------- | ---------------------------------- | ----------------------------------------------------- |
-| Before the reservation           | The intent                         | The user stays blocked. `decide` is called again.     |
-| After the reservation, before R2 | The reserved entry                 | The same entry is written.                            |
-| After R2, before the anchor      | The reserved entry, and the object | The object is recognized and anchored.                |
-| Another entry is at the number   | The reservation                    | The tenant closes and can't be opened by the service. |
+| Interrupted                      | What is left                       | What happens next                                   |
+| -------------------------------- | ---------------------------------- | --------------------------------------------------- |
+| Before the reservation           | The intent                         | The user stays blocked. `decide` is called again.   |
+| After the reservation, before R2 | The reserved entry                 | The same entry is written.                          |
+| After R2, before the anchor      | The reserved entry, and the object | The object is recognized and anchored.              |
+| Another entry is at the number   | The reservation, marked            | The tenant closes for good. Nothing is tried again. |
 
 The last case means that something else wrote to the journal, or that the service runs on an old copy of its own state. It needs a person.
 
 ## Permits
 
 Protected work asks for a permit first, checks it with `permitHolds` right before it hands over a result, and gives it back with `closePermit`. A permit does not expire: a caller that went silent may still be working. `confirmBlockEffective` and `open` are refused while a relevant permit is out.
+
+Work that links or unlinks identities needs a permit with `changes_links: true` for **every** user involved. Other permits do not hold back `decide`, since `changes_links` is `false` unless it is asked for.
 
 How to settle a permit whose holder is gone for good is open. Until step 3 decides that, the block simply isn't confirmed.
 
@@ -75,6 +77,6 @@ The package does not import `cloudflare:workers`, so the host owns a small Durab
 
 - Address each object by tenant id, and give it SQLite storage.
 - Call `alarm()` from the object's alarm handler.
-- Use a private bucket that only this Worker can write to, with a [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) so no entry can be deleted or replaced. A conditional write protects an entry only as long as it exists.
+- Use a private bucket that only this Worker can write to, with a [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) so no entry can be deleted or replaced. The service handles that R2 answers a retry with an error under a lock. A conditional write protects an entry only as long as it exists.
 - Never restore the object with its own point-in-time recovery, and never call `deleteAll()` on it.
 - Never log entries or the ids in them.

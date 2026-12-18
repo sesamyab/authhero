@@ -84,24 +84,37 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
   return crypto.subtle.digest("SHA-256", bytes);
 }
 
-export async function digestOf(body: string): Promise<string> {
-  const hash = new Uint8Array(await sha256(encode(body)));
+export async function digestOf(
+  body: string | Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const bytes = typeof body === "string" ? encode(body) : body;
+  const hash = new Uint8Array(await sha256(bytes));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
     "",
   );
 }
 
-async function readBody(
+async function readBytes(
   bucket: JournalBucket,
   key: string,
-): Promise<string | null> {
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const object = await bucket.get(key);
-  if (!object) return null;
-  // Keep a byte order mark, so the text equals what was written only if the
-  // bytes do.
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-    await object.arrayBuffer(),
-  );
+  return object && new Uint8Array(await object.arrayBuffer());
+}
+
+/** Null for bytes that no entry is written as. A byte order mark is kept. */
+function decode(bytes: Uint8Array<ArrayBuffer>): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
+  } catch {
+    return null;
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
 /**
@@ -114,7 +127,9 @@ async function readBody(
  *   stays taken.
  * - `mismatch`: the position holds something else. Never overwrite it.
  *
- * Throws when R2 does, which says nothing about whether the write landed.
+ * Throws when the position can't be read. An error from the write itself is
+ * settled by the read: it may have landed, and under a bucket lock R2 answers a
+ * write to a taken position with an error instead of a failed condition.
  */
 export async function writeEntry(
   bucket: JournalBucket,
@@ -124,17 +139,20 @@ export async function writeEntry(
 ): Promise<"confirmed" | "unconfirmed" | "mismatch"> {
   const key = journalKey(tenant_id, seq);
   const bytes = encode(body);
-  await bucket.put(key, bytes, {
-    onlyIf: new Headers({ "If-None-Match": "*" }),
-    // R2 refuses the write if the bytes were damaged on the way.
-    sha256: await sha256(bytes),
-    httpMetadata: { contentType: "application/json" },
-  });
-  // The result of the put does not matter: a refused write and a lost answer
-  // are both settled by what is stored.
-  const stored = await readBody(bucket, key);
+  const checksum = await sha256(bytes);
+  try {
+    await bucket.put(key, bytes, {
+      onlyIf: new Headers({ "If-None-Match": "*" }),
+      // R2 refuses the write if the bytes were damaged on the way.
+      sha256: checksum,
+      httpMetadata: { contentType: "application/json" },
+    });
+  } catch {
+    // Whether it landed is seen below.
+  }
+  const stored = await readBytes(bucket, key);
   if (stored === null) return "unconfirmed";
-  return stored === body ? "confirmed" : "mismatch";
+  return sameBytes(stored, bytes) ? "confirmed" : "mismatch";
 }
 
 export type JournalProblem =
@@ -154,7 +172,7 @@ export type VerifyResult =
 /**
  * Check the journal from `from` (exclusive) to `expected`, which has to come
  * from outside the journal: a listing alone cannot show that an entry at the
- * end is missing. Reads at most `limit` entries.
+ * end is missing. Reads at most `limit` entries, which has to be 1 or more.
  */
 export async function verifyJournal(
   bucket: JournalBucket,
@@ -168,6 +186,9 @@ export async function verifyJournal(
     limit?: number;
   } = {},
 ): Promise<VerifyResult> {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error("The limit must be a positive integer");
+  }
   const decisions: Tombstone[] = [];
   let position = from;
 
@@ -176,9 +197,10 @@ export async function verifyJournal(
       return { outcome: "partial", position, decisions };
     }
     const seq = position.seq + 1;
-    const body = await readBody(bucket, journalKey(tenant_id, seq));
-    if (body === null) return { outcome: "invalid", problem: "gap", seq };
-    const entry = parseEntry(body);
+    const bytes = await readBytes(bucket, journalKey(tenant_id, seq));
+    if (bytes === null) return { outcome: "invalid", problem: "gap", seq };
+    const body = decode(bytes);
+    const entry = body === null ? null : parseEntry(body);
     if (
       !entry ||
       entry.tenant_id !== tenant_id ||
@@ -188,7 +210,7 @@ export async function verifyJournal(
       return { outcome: "invalid", problem: "broken_chain", seq };
     }
     decisions.push(entry.decision);
-    position = { seq, digest: await digestOf(body) };
+    position = { seq, digest: await digestOf(bytes) };
   }
   if (position.seq !== expected.seq || position.digest !== expected.digest) {
     return { outcome: "invalid", problem: "broken_chain", seq: position.seq };

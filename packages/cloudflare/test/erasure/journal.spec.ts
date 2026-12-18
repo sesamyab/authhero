@@ -101,6 +101,60 @@ describe("writing to the erasure journal", () => {
     );
   });
 
+  it("settles a write that R2 answers with an error by reading", async () => {
+    const bucket = new FakeBucket();
+    bucket.nextPut = ["lost"];
+    expect(await writeEntry(bucket, TENANT, 1, entry(1, null))).toBe(
+      "confirmed",
+    );
+    bucket.nextPut = ["fail"];
+    expect(await writeEntry(bucket, TENANT, 2, entry(2, null))).toBe(
+      "unconfirmed",
+    );
+  });
+
+  it("recognizes a taken position under a bucket lock", async () => {
+    const { bucket } = await journalOf(1);
+    bucket.locked = true;
+    expect(await writeEntry(bucket, TENANT, 1, entry(1, null))).toBe(
+      "confirmed",
+    );
+    expect(await writeEntry(bucket, TENANT, 1, entry(1, "0".repeat(64)))).toBe(
+      "mismatch",
+    );
+  });
+
+  it("keeps the entry that was first when a late write lands", async () => {
+    const bucket = new FakeBucket();
+    bucket.nextPut = ["late"];
+    await writeEntry(bucket, TENANT, 1, entry(1, null));
+    bucket.set(journalKey(TENANT, 1), "{}");
+    bucket.land();
+    expect(bucket.text(journalKey(TENANT, 1))).toBe("{}");
+  });
+
+  it("compares bytes, not text", async () => {
+    // The replacement character is what a damaged byte is decoded as.
+    const tenant = "tenant-\uFFFD";
+    const body = entry(1, null, tenant);
+    const bucket = new FakeBucket();
+    const key = journalKey(tenant, 1);
+    const anchor = { seq: 1, digest: await digestOf(body) };
+    expect(await writeEntry(bucket, tenant, 1, body)).toBe("confirmed");
+    expect(await verifyJournal(bucket, tenant, anchor)).toMatchObject({
+      outcome: "verified",
+    });
+
+    const bytes = [...bucket.objects.get(key)!];
+    bytes.splice(bytes.indexOf(0xef), 3, 0xff);
+    bucket.objects.set(key, new Uint8Array(bytes));
+    expect(bucket.text(key)).toBe(body);
+    expect(await writeEntry(bucket, tenant, 1, body)).toBe("mismatch");
+    expect(await verifyJournal(bucket, tenant, anchor)).toMatchObject({
+      problem: "broken_chain",
+    });
+  });
+
   it("sees a byte order mark as another entry", async () => {
     const bucket = new FakeBucket();
     bucket.set(journalKey(TENANT, 1), `\uFEFF${entry(1, null)}`);
@@ -135,6 +189,16 @@ describe("verifying the erasure journal", () => {
       }),
     ).toMatchObject({ outcome: "verified", decisions: [{ journal_seq: 3 }] });
   });
+
+  it.each([0, -1, 1.5, NaN, Infinity])(
+    "refuses a limit of %s",
+    async (limit) => {
+      const { bucket, end } = await journalOf(1);
+      await expect(
+        verifyJournal(bucket, TENANT, end, { limit }),
+      ).rejects.toThrow(/positive integer/);
+    },
+  );
 
   it.each([1, 2, 3])("notices that entry %i of 3 is missing", async (seq) => {
     const { bucket, end } = await journalOf(3);

@@ -53,7 +53,9 @@ const SCHEMA = [
     operation_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     body TEXT NOT NULL,
-    attempts INTEGER NOT NULL
+    attempts INTEGER NOT NULL,
+    -- 1 once another entry was read at the position. Never settled after that.
+    mismatch INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS permits (
     permit_id TEXT PRIMARY KEY,
@@ -89,6 +91,7 @@ const reservationRow = z.object({
   seq: z.number(),
   body: z.string(),
   attempts: z.number(),
+  mismatch: z.number(),
 });
 
 const permitRow = z.object({
@@ -127,8 +130,17 @@ export interface BlockServiceStatus {
   open: boolean;
   traffic_generation: number;
   journal: JournalPosition;
-  /** An entry whose outcome in the journal is not known yet. */
-  unsettled: { operation_id: string; seq: number; attempts: number } | null;
+  /** An entry that is reserved but not confirmed in the journal. */
+  unsettled: {
+    operation_id: string;
+    seq: number;
+    attempts: number;
+    /**
+     * The journal holds another entry at the position. This is final: nothing
+     * is tried again, and the tenant can't be opened. It needs a person.
+     */
+    mismatch: boolean;
+  } | null;
   open_permits: number;
 }
 
@@ -152,6 +164,8 @@ export type OpenResult =
   | Refused<
       | "not_initialized"
       | "unsettled_decision"
+      /** Final. See {@link BlockServiceStatus.unsettled}. */
+      | "journal_mismatch"
       | "open_permits"
       | JournalProblem
       /** Something changed while the journal was read. */
@@ -263,6 +277,7 @@ export class ErasureBlockService {
         operation_id: reservation.operation_id,
         seq: reservation.seq,
         attempts: reservation.attempts,
+        mismatch: reservation.mismatch === 1,
       },
       open_permits: this.countPermits(),
     };
@@ -336,8 +351,10 @@ export class ErasureBlockService {
    * Ask to carry out work for a subject. Refused while the tenant is closed and
    * from the moment an erasure of the subject is intended. Every permit has to
    * be given back with {@link closePermit}; none expires, because a caller that
-   * went silent may still be working. Work that links two subjects needs a
-   * permit for each.
+   * went silent may still be working.
+   *
+   * Work that links or unlinks identities needs a permit with `changes_links`
+   * for every subject involved. Only those hold back a decision.
    */
   openPermit(
     subject_id: string,
@@ -435,12 +452,20 @@ export class ErasureBlockService {
    * retry resolves with it.
    */
   async decide(operation_id: string): Promise<DecideResult> {
+    let armed = false;
     for (;;) {
       const next = this.storage.transactionSync(() =>
-        this.reserve(operation_id),
+        this.reserve(operation_id, armed),
       );
+      if (next === "arm_first") {
+        await this.arm(0);
+        armed = true;
+        continue;
+      }
       if (next !== "unsettled") return next;
       const settled = await this.settle();
+      // The alarm may have gone off by now.
+      armed = false;
       if (settled === "pending") return { outcome: "pending" };
       if (settled === "mismatch") {
         return { outcome: "refused", reason: "journal_mismatch" };
@@ -470,16 +495,24 @@ export class ErasureBlockService {
 
   /**
    * Finish an entry that was on its way when the last attempt ended. Call it
-   * from the Durable Object's alarm. Never rejects because of R2: it schedules
-   * the next attempt instead.
+   * from the Durable Object's alarm. Does not reject because of R2: it
+   * schedules the next attempt instead.
    */
   async alarm(): Promise<void> {
-    await this.settle();
+    if ((await this.settle()) !== "pending") return;
+    // This may have joined an attempt that set its alarm before this one went
+    // off, so there may be none left.
+    const reservation = this.reservation();
+    if (reservation) await this.arm(reservation.attempts - 1);
   }
 
   // --- internals -----------------------------------------------------------
 
-  private reserve(operation_id: string): DecideResult | "unsettled" {
+  /** Reserves only once an alarm is set, so no reservation is left without. */
+  private reserve(
+    operation_id: string,
+    armed: boolean,
+  ): DecideResult | "unsettled" | "arm_first" {
     const operation = this.operation(operation_id);
     if (!operation) {
       return { outcome: "refused", reason: "unknown_operation" };
@@ -494,6 +527,7 @@ export class ErasureBlockService {
     if (this.countPermits(operation.subject_id, true) > 0) {
       return { outcome: "refused", reason: "links_changing" };
     }
+    if (!armed) return "arm_first";
 
     const seq = tenant.anchor_seq + 1;
     const body = serializeEntry({
@@ -509,7 +543,7 @@ export class ErasureBlockService {
       }),
     });
     this.storage.sql.exec(
-      `INSERT INTO reservation VALUES (1, ?, ?, ?, 0)`,
+      `INSERT INTO reservation VALUES (1, ?, ?, ?, 0, 0)`,
       operation_id,
       seq,
       body,
@@ -529,15 +563,12 @@ export class ErasureBlockService {
   > {
     const reservation = this.reservation();
     if (!reservation) return "settled";
+    if (reservation.mismatch) return "mismatch";
 
     // Count the attempt and set the next alarm before R2 is called, so a crash
     // at any later point still leads to another attempt.
     this.storage.sql.exec(`UPDATE reservation SET attempts = attempts + 1`);
-    const delay = Math.min(
-      FIRST_RETRY_MS * 2 ** Math.min(reservation.attempts, 10),
-      MAX_RETRY_MS,
-    );
-    await this.storage.setAlarm(this.now().getTime() + delay);
+    await this.arm(reservation.attempts);
     // The entry must not be able to reach R2 before the reservation is on disk.
     await this.storage.sync();
 
@@ -557,8 +588,12 @@ export class ErasureBlockService {
     if (written === "unconfirmed") return "pending";
     if (written === "mismatch") {
       // Somebody else wrote to this journal, or this state is an old copy.
-      // Either way the anchor can't be trusted: close the tenant.
-      this.storage.transactionSync(() => this.closeTenant());
+      // Either way the anchor can't be trusted: close the tenant. An entry
+      // never changes, so trying again can't help.
+      this.storage.transactionSync(() => {
+        this.storage.sql.exec(`UPDATE reservation SET mismatch = 1`);
+        this.closeTenant();
+      });
       await this.storage.sync();
       return "mismatch";
     }
@@ -582,6 +617,15 @@ export class ErasureBlockService {
     });
     await this.storage.sync();
     return "settled";
+  }
+
+  /** Set the alarm for the attempt after this many earlier ones. */
+  private async arm(attempts: number): Promise<void> {
+    const delay = Math.min(
+      FIRST_RETRY_MS * 2 ** Math.min(attempts, 10),
+      MAX_RETRY_MS,
+    );
+    await this.storage.setAlarm(this.now().getTime() + delay);
   }
 
   private confirm(
@@ -628,8 +672,15 @@ export class ErasureBlockService {
     );
   }
 
-  private openHindrance(): "unsettled_decision" | "open_permits" | null {
-    if (this.reservation()) return "unsettled_decision";
+  private openHindrance():
+    | "unsettled_decision"
+    | "journal_mismatch"
+    | "open_permits"
+    | null {
+    const reservation = this.reservation();
+    if (reservation) {
+      return reservation.mismatch ? "journal_mismatch" : "unsettled_decision";
+    }
     return this.countPermits() > 0 ? "open_permits" : null;
   }
 

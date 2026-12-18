@@ -55,6 +55,8 @@ export class FakeBucket implements JournalBucket {
   failGets = 0;
   /** Awaited before a read is answered. */
   beforeGet: () => void | Promise<void> = () => {};
+  /** A bucket lock: a write to a taken key is an error, before any condition. */
+  locked = false;
 
   async put(
     ...[key, value, options]: Parameters<JournalBucket["put"]>
@@ -66,16 +68,25 @@ export class FakeBucket implements JournalBucket {
     if (fault === "fail") throw new Crash("put failed");
     if (fault === "ignore") return null;
     if (fault === "late") {
-      this.land = () => this.objects.set(key, value.slice());
+      // The condition is evaluated when the write commits.
+      this.land = () => void this.insert(key, value);
       throw new Crash("timeout");
     }
     if (options.onlyIf.get("If-None-Match") !== "*") {
       throw new Error("An unconditional write to the journal");
     }
-    const taken = this.objects.has(key);
-    if (!taken) this.objects.set(key, value.slice());
+    if (this.locked && this.objects.has(key)) {
+      throw new Error("ObjectLockedByBucketPolicy");
+    }
+    const inserted = this.insert(key, value);
     if (fault === "lost") throw new Crash("answer lost");
-    return taken ? null : {};
+    return inserted ? {} : null;
+  }
+
+  private insert(key: string, value: Uint8Array): boolean {
+    if (this.objects.has(key)) return false;
+    this.objects.set(key, value.slice());
+    return true;
   }
 
   async get(key: string) {
