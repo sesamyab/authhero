@@ -75,7 +75,7 @@ If the Durable Object's state is lost while the journal has entries, `initialize
 
 The package does not import `cloudflare:workers`, so the host owns a small Durable Object class around `ErasureBlockService` from `@authhero/cloudflare-adapter/erasure`. See `src/erasure/durable-object.example.ts` in the package. The host is responsible for this:
 
-- Address each object by tenant id, and give it SQLite storage.
+- Always address each object by tenant id, with `getByName()` or `idFromName()`, and give it SQLite storage. The object then [knows its name](https://developers.cloudflare.com/durable-objects/api/id/#name), also when an alarm wakes it. With `idFromString()` it does not, and the example host refuses to start.
 - Call `alarm()` from the object's alarm handler.
 - Use a private bucket that only this Worker can write to, with a [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) so no entry can be deleted or replaced. The service handles that R2 answers a retry with an error under a lock. A conditional write protects an entry only as long as it exists.
 - Never restore the object with its own point-in-time recovery, and never call `deleteAll()` on it.

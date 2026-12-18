@@ -31,7 +31,7 @@
  *   constructor(ctx: DurableObjectState, env: Env) {
  *     super(ctx, env);
  *     // Also set when an alarm wakes the object, as long as it is always
- *     // addressed with getByName() or idFromName().
+ *     // addressed with getByName() or idFromName(). Not with idFromString().
  *     const tenant_id = ctx.id.name;
  *     if (!tenant_id) throw new Error("Address the object by tenant id");
  *     this.service = new ErasureBlockService({
