@@ -112,6 +112,12 @@ export interface ErasureStatus {
   subject_id: string;
   /** New permits for the subject are refused from here on. */
   intended_at: string;
+  /**
+   * Work from before the intent may still change the subject's links. Verify
+   * them only once this is false: it then stays false, as no new permit is
+   * granted.
+   */
+  links_changing: boolean;
   /** 1. The decision is in the journal, for good. Null: not confirmed yet. */
   decision: Tombstone | null;
   /** 2. Work that was already running can no longer take effect. */
@@ -179,8 +185,8 @@ export type IntendResult =
 export type DecideResult =
   | { outcome: "journalled"; status: ErasureStatus }
   /**
-   * The outcome in the journal is not known. The subject stays blocked and the
-   * same entry is tried again, here or by the alarm.
+   * This operation's entry is reserved, but its outcome in the journal is not
+   * known. The subject stays blocked, and the alarm completes the decision.
    */
   | { outcome: "pending" }
   | Refused<
@@ -188,6 +194,11 @@ export type DecideResult =
       | "closed"
       /** A permit that may change the subject's links is still out. */
       | "links_changing"
+      /**
+       * The entry of another operation is in the way, and its outcome is not
+       * known. Nothing is reserved for this one: call `decide` again later.
+       */
+      | "another_decision_pending"
       /** The journal holds another entry at the reserved position. */
       | "journal_mismatch"
     >;
@@ -421,7 +432,7 @@ export class ErasureBlockService {
     await this.storage.sync();
     const operation = this.operationOf(subject_id);
     if (!operation) throw new Error("The erasure intent was not stored");
-    return { outcome: "intended", status: toStatus(operation) };
+    return { outcome: "intended", status: this.toStatus(operation) };
   }
 
   /**
@@ -448,7 +459,7 @@ export class ErasureBlockService {
 
   /**
    * Make an intended erasure permanent. The caller has verified the subject and
-   * its links after the intent. Idempotent: a decision is made once, and a
+   * its links after {@link ErasureStatus.links_changing} was false. Idempotent: a decision is made once, and a
    * retry resolves with it.
    */
   async decide(operation_id: string): Promise<DecideResult> {
@@ -466,7 +477,12 @@ export class ErasureBlockService {
       const settled = await this.settle();
       // The alarm may have gone off by now.
       armed = false;
-      if (settled === "pending") return { outcome: "pending" };
+      if (settled === "pending") {
+        // The alarm only completes the operation that holds the reservation.
+        return this.reservation()?.operation_id === operation_id
+          ? { outcome: "pending" }
+          : { outcome: "refused", reason: "another_decision_pending" };
+      }
       if (settled === "mismatch") {
         return { outcome: "refused", reason: "journal_mismatch" };
       }
@@ -476,7 +492,7 @@ export class ErasureBlockService {
 
   erasure(operation_id: string): ErasureStatus | null {
     const operation = this.operation(operation_id);
-    return operation ? toStatus(operation) : null;
+    return operation ? this.toStatus(operation) : null;
   }
 
   /**
@@ -518,15 +534,19 @@ export class ErasureBlockService {
       return { outcome: "refused", reason: "unknown_operation" };
     }
     if (operation.journal_seq !== null) {
-      return { outcome: "journalled", status: toStatus(operation) };
+      return { outcome: "journalled", status: this.toStatus(operation) };
     }
-    if (this.reservation()) return "unsettled";
-
-    const tenant = this.tenant();
-    if (!tenant?.open) return { outcome: "refused", reason: "closed" };
+    const reservation = this.reservation();
+    if (reservation?.operation_id === operation_id) return "unsettled";
+    // Before waiting for another operation: the links could change meanwhile,
+    // after the caller has verified them.
     if (this.countPermits(operation.subject_id, true) > 0) {
       return { outcome: "refused", reason: "links_changing" };
     }
+    if (reservation) return "unsettled";
+
+    const tenant = this.tenant();
+    if (!tenant?.open) return { outcome: "refused", reason: "closed" };
     if (!armed) return "arm_first";
 
     const seq = tenant.anchor_seq + 1;
@@ -653,7 +673,7 @@ export class ErasureBlockService {
           operation_id,
         );
       }
-      return { outcome: "confirmed", status: toStatus(operation) };
+      return { outcome: "confirmed", status: this.toStatus(operation) };
     });
   }
 
@@ -719,26 +739,27 @@ export class ErasureBlockService {
       .toArray();
     return z.object({ n: z.number() }).parse(row).n;
   }
-}
 
-function toStatus(operation: z.infer<typeof operationRow>): ErasureStatus {
-  const { operation_id, subject_id, journal_seq, decided_at } = operation;
-  return {
-    operation_id,
-    subject_id,
-    intended_at: operation.intended_at,
-    decision:
-      journal_seq === null || decided_at === null
-        ? null
-        : {
-            kind: "user",
-            entity_id: subject_id,
-            operation_id,
-            journal_seq,
-            decided_at,
-          },
-    block_effective_at: operation.block_effective_at,
-    live_erased_at: operation.live_erased_at,
-    recovery_passed_at: null,
-  };
+  private toStatus(operation: z.infer<typeof operationRow>): ErasureStatus {
+    const { operation_id, subject_id, journal_seq, decided_at } = operation;
+    return {
+      operation_id,
+      subject_id,
+      intended_at: operation.intended_at,
+      links_changing: this.countPermits(subject_id, true) > 0,
+      decision:
+        journal_seq === null || decided_at === null
+          ? null
+          : {
+              kind: "user",
+              entity_id: subject_id,
+              operation_id,
+              journal_seq,
+              decided_at,
+            },
+      block_effective_at: operation.block_effective_at,
+      live_erased_at: operation.live_erased_at,
+      recovery_passed_at: null,
+    };
+  }
 }

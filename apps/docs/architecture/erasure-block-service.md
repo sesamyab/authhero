@@ -40,13 +40,13 @@ Before all of them, `intended_at` marks the moment new work for the user is refu
 ## Deciding
 
 1. `intend(subject_id)` stores the intent and refuses new permits for the user at once. `withdraw` takes it back, but only until an entry is reserved.
-2. The caller verifies the user and its linked identities again.
-3. `decide(operation_id)` reserves the next number together with the finished entry, and writes it with `If-None-Match: *`. While a permit that may change the links is out, it refuses with `links_changing` instead. It does not continue by itself: when that work has ended, repeat step 2 and call `decide` again.
+2. The caller waits until `links_changing` in the status is `false`, and only then verifies the user and its linked identities again. Since no new permit is granted after the intent, the links can no longer change.
+3. `decide(operation_id)` reserves the next number together with the finished entry, and writes it with `If-None-Match: *`. While a permit that may change the links is out, it refuses with `links_changing` instead. It does not continue by itself, and links that were verified before that are out of date: go back to step 2.
 4. The service reads the entry back. If it is exactly the reserved one, the anchor moves and the decision is final.
 
-A tenant has at most one entry on its way, so numbers have no gaps. Other decisions wait for it.
+A tenant has at most one entry on its way, so numbers have no gaps. Other decisions wait for it. If its outcome is still unknown after a new attempt, they are refused with `another_decision_pending`. Nothing is reserved for them then, and no alarm completes them: the user stays blocked by the intent, and the caller has to call `decide` again.
 
-A write that fails or times out may still have landed. The service keeps the number and the bytes, reports `pending`, and tries the same write again from an alarm, with pauses from 30 seconds up to an hour. The alarm is set before the number is reserved, so a reserved entry is completed even if nobody asks again. A `404` proves only that the entry was missing at that moment, so it never releases the number.
+A write that fails or times out may still have landed. The service keeps the number and the bytes, reports `pending`, and tries the same write again from an alarm, with pauses from 30 seconds up to an hour. The alarm is set before the number is reserved, so an operation that got `pending` is completed even if nobody asks again. A `404` proves only that the entry was missing at that moment, so it never releases the number.
 
 | Interrupted                      | What is left                       | What happens next                                   |
 | -------------------------------- | ---------------------------------- | --------------------------------------------------- |

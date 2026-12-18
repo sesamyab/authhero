@@ -138,12 +138,18 @@ describe("intent and permits", () => {
     const operation_id = await intend("sub_1");
     time += 365 * 24 * 60 * 60_000;
     service = restart();
+    expect(service.erasure(operation_id)).toMatchObject({
+      links_changing: true,
+    });
     expect(await service.decide(operation_id)).toMatchObject({
       reason: "links_changing",
     });
     expect(bucket.objects.size).toBe(0);
     service.closePermit(linking);
     service.closePermit(linking);
+    expect(service.erasure(operation_id)).toMatchObject({
+      links_changing: false,
+    });
     expect(await service.decide(operation_id)).toMatchObject({
       outcome: "journalled",
     });
@@ -238,6 +244,51 @@ describe("deciding", () => {
       expect(await service.open()).toMatchObject({ outcome: "open" });
     },
   );
+
+  it("refuses, and does not wait, while links change behind another decision", async () => {
+    const linking = permit("sub_2", true);
+    const first = await intend("sub_1");
+    const second = await intend("sub_2");
+    // The linking work ends while the first decision is being written.
+    bucket.beforeGet = () => {
+      bucket.beforeGet = () => {};
+      service.closePermit(linking);
+    };
+    const [one, two] = await Promise.all([
+      service.decide(first),
+      service.decide(second),
+    ]);
+    expect(one).toMatchObject({ outcome: "journalled" });
+    expect(two).toEqual({ outcome: "refused", reason: "links_changing" });
+    expect(service.erasure(second)).toMatchObject({
+      decision: null,
+      links_changing: false,
+    });
+  });
+
+  it("tells a decision that nothing is reserved for it", async () => {
+    const first = await intend("sub_1");
+    const second = await intend("sub_2");
+    bucket.nextPut = ["fail", "fail"];
+    // Both while the first is being written, and when it is tried again.
+    const results = await Promise.all([
+      service.decide(first),
+      service.decide(second),
+    ]);
+    const refused = { outcome: "refused", reason: "another_decision_pending" };
+    expect(results).toEqual([{ outcome: "pending" }, refused]);
+    expect(await service.decide(second)).toEqual(refused);
+
+    // The alarm completes the first and leaves the second to its caller.
+    await ring();
+    expect(service.erasure(first)?.decision).not.toBeNull();
+    expect(service.erasure(second)?.decision).toBeNull();
+    expect(service.openPermit("sub_2")).toMatchObject({ reason: "erasing" });
+    expect(service.status()).toMatchObject({ unsettled: null });
+    expect(await service.decide(second)).toMatchObject({
+      status: { decision: { journal_seq: 2 } },
+    });
+  });
 
   it("stays pending when the entry can't be read back", async () => {
     const operation_id = await intend("sub_1");
