@@ -459,8 +459,8 @@ export class ErasureBlockService {
 
   /**
    * Make an intended erasure permanent. The caller has verified the subject and
-   * its links after {@link ErasureStatus.links_changing} was false. Idempotent: a decision is made once, and a
-   * retry resolves with it.
+   * its links after {@link ErasureStatus.links_changing} was false. Idempotent:
+   * a decision is made once, and a retry resolves with it.
    */
   async decide(operation_id: string): Promise<DecideResult> {
     let armed = false;
@@ -517,7 +517,9 @@ export class ErasureBlockService {
   async alarm(): Promise<void> {
     if ((await this.settle()) !== "pending") return;
     // This may have joined an attempt that set its alarm before this one went
-    // off, so there may be none left.
+    // off, so there may be none left. Keep one that is set: its time counts
+    // from the start of the attempt.
+    if ((await this.storage.getAlarm()) !== null) return;
     const reservation = this.reservation();
     if (reservation) await this.arm(reservation.attempts - 1);
   }

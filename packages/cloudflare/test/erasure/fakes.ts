@@ -40,6 +40,10 @@ export class FakeStorage implements BlockStorage {
     this.before("setAlarm");
     this.alarmAt = time;
   }
+
+  async getAlarm(): Promise<number | null> {
+    return this.alarmAt;
+  }
 }
 
 /** R2 with strong consistency and `If-None-Match: *`. */

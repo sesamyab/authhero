@@ -16,6 +16,8 @@ export interface BlockStorage {
   /** Resolves once every earlier write is on disk. */
   sync(): Promise<void>;
   setAlarm(scheduledTime: number): Promise<void>;
+  /** Null if none is set, also while one is handled and no new one was set. */
+  getAlarm(): Promise<number | null>;
 }
 
 /**

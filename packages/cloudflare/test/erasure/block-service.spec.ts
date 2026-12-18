@@ -358,6 +358,19 @@ describe("deciding", () => {
     expect(service.erasure(operation_id)?.decision).not.toBeNull();
   });
 
+  it("does not put off the next attempt by the time the last one took", async () => {
+    const operation_id = await intend("sub_1");
+    bucket.nextPut = ["fail", "fail"];
+    await service.decide(operation_id);
+    time = storage.alarmAt!;
+    const due = time + 60_000;
+    bucket.beforeGet = () => {
+      time += 50_000;
+    };
+    await ring();
+    expect(storage.alarmAt).toBe(due);
+  });
+
   it("reserves nothing when the alarm can't be set", async () => {
     const operation_id = await intend("sub_1");
     storage.before = (step) => {
