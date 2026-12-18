@@ -1,5 +1,16 @@
 # @authhero/docker
 
+## 1.4.173
+
+### Patch Changes
+
+- Updated dependencies [649de66]
+- Updated dependencies [bfa1c29]
+  - authhero@10.4.1
+  - @authhero/admin@0.44.2
+  - @authhero/kysely-adapter@12.32.1
+  - @authhero/widget@0.45.10
+
 ## 1.4.172
 
 ### Patch Changes

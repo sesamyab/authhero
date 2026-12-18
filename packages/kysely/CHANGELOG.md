@@ -1,5 +1,13 @@
 # @authhero/kysely-adapter
 
+## 12.32.1
+
+### Patch Changes
+
+- Updated dependencies [6145aa4]
+  - @authhero/adapter-interfaces@4.47.0
+  - @authhero/proxy@0.11.34
+
 ## 12.32.0
 
 ### Minor Changes
