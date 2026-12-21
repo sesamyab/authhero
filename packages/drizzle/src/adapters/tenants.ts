@@ -24,6 +24,7 @@ import {
 import { buildLuceneFilter } from "../helpers/filter";
 import type { DrizzleDb } from "./types";
 import { runAtomic } from "./atomic";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 const JSON_FIELDS = [
   "session_cookie",
@@ -101,18 +102,7 @@ export function createTenantsAdapter(db: DrizzleDb) {
       try {
         await db.insert(tenants).values(sqlTenant);
       } catch (error: any) {
-        const message: string = error?.message ?? "";
-        if (
-          message.includes("UNIQUE constraint failed") ||
-          message.includes("Duplicate entry") ||
-          message.includes("duplicate key") ||
-          message.includes("AlreadyExists") ||
-          error?.code === "SQLITE_CONSTRAINT" ||
-          error?.code === "SQLITE_CONSTRAINT_UNIQUE" ||
-          error?.code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
-          error?.code === "ER_DUP_ENTRY" ||
-          error?.code === "23505"
-        ) {
+        if (isUniqueViolation(error)) {
           throw new HTTPException(409, {
             message: `Tenant with ID '${tenant.id}' already exists`,
           });

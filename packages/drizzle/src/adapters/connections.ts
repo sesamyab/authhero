@@ -18,6 +18,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 function generateConnectionId(): string {
   const generate = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 17);
@@ -87,10 +88,7 @@ export function createConnectionsAdapter(db: DrizzleDb) {
       try {
         await db.insert(connections).values(connection);
       } catch (error: any) {
-        if (
-          error?.message?.includes("UNIQUE constraint failed") ||
-          error?.message?.includes("duplicate key")
-        ) {
+        if (isUniqueViolation(error)) {
           throw new HTTPException(409, {
             message: `Connection already exists`,
           });
