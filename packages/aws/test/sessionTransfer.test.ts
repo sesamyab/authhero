@@ -236,4 +236,39 @@ describe("session transfer provenance (#1710)", () => {
       expect(await data.refreshTokens.isFamilyActive("t2", "fam")).toBe(true);
     });
   });
+
+  it("revokeFamily revokes the live members of one family in one tenant", async () => {
+    for (const tenant of ["t1", "t2"]) {
+      await mkToken(tenant, `${tenant}-rotated`, {
+        family_id: "fam",
+        rotated_to: `${tenant}-leaf`,
+        rotated_at: past(),
+      });
+      await mkToken(tenant, `${tenant}-expired`, {
+        family_id: "fam",
+        idle_expires_at: past(),
+      });
+      await mkToken(tenant, `${tenant}-leaf`, { family_id: "fam" });
+    }
+    await mkToken("t1", "other-family", { family_id: "other" });
+    // A row without family_id is not matched, not even by its own id.
+    await mkToken("t1", "fam");
+
+    const revokedAt = new Date().toISOString();
+    expect(await data.refreshTokens.revokeFamily("t1", "fam", revokedAt)).toBe(
+      3,
+    );
+    expect(await data.refreshTokens.revokeFamily("t1", "fam", future())).toBe(
+      0,
+    );
+
+    const revokedAtOf = async (tenant: string, id: string) =>
+      (await data.refreshTokens.get(tenant, id))?.revoked_at;
+    for (const id of ["t1-rotated", "t1-expired", "t1-leaf"]) {
+      expect(await revokedAtOf("t1", id)).toBe(revokedAt);
+    }
+    expect(await revokedAtOf("t1", "other-family")).toBeUndefined();
+    expect(await revokedAtOf("t1", "fam")).toBeUndefined();
+    expect(await revokedAtOf("t2", "t2-leaf")).toBeUndefined();
+  });
 });

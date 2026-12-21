@@ -9,12 +9,10 @@ import {
 import {
   AuthorizationResponseMode,
   LogTypes,
-  RefreshToken,
   Session,
   resolveSessionTransfer,
 } from "@authhero/adapter-interfaces";
 import { z } from "@hono/zod-openapi";
-import { safeCompare } from "../utils/safe-compare";
 import { appendLog } from "../utils/append-log";
 import { getEnrichedClient, EnrichedClient } from "../helpers/client";
 import { ssrfFetchOptionsFromEnv } from "../utils/ssrf-fetch";
@@ -23,9 +21,11 @@ import {
   formatRefreshToken,
   generateRefreshTokenParts,
   hashRefreshTokenSecret,
-  isLegacyRefreshTokenAccepted,
-  parseRefreshToken,
 } from "../utils/refresh-token-format";
+import {
+  findPresentedRefreshToken,
+  isRefreshTokenClientAccepted,
+} from "../helpers/refresh-tokens";
 import { ulid } from "../utils/ulid";
 import { tryUpstreamRemint } from "./refresh-token-migration";
 import {
@@ -78,20 +78,15 @@ export async function refreshTokenGrant(
     ));
 
   // Validate client_secret if provided
-  if (params.client_secret) {
-    if (
-      client.client_secret &&
-      !safeCompare(client.client_secret, params.client_secret)
-    ) {
-      logMessage(ctx, client.tenant.id, {
-        type: LogTypes.FAILED_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
-        description: "Client authentication failed",
-      });
-      throw new JSONHTTPException(403, {
-        error: "invalid_client",
-        error_description: "Client authentication failed",
-      });
-    }
+  if (!isRefreshTokenClientAccepted(client, params.client_secret)) {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
+      description: "Client authentication failed",
+    });
+    throw new JSONHTTPException(403, {
+      error: "invalid_client",
+      error_description: "Client authentication failed",
+    });
   }
 
   // Auth0 returns 403 for invalid_grant on the token endpoint; RFC 6749 §5.2
@@ -104,28 +99,11 @@ export async function refreshTokenGrant(
     ? params.audience
     : undefined;
 
-  // Resolve the row from either the new `rt_<lookup>.<secret>` format or the
-  // legacy id-only format (back-compat window only).
-  const parsed = parseRefreshToken(params.refresh_token);
-  let refreshToken: RefreshToken | null = null;
-
-  if (parsed.kind === "new") {
-    const candidate = await ctx.env.data.refreshTokens.getByLookup(
-      client.tenant.id,
-      parsed.lookup,
-    );
-    if (candidate?.token_hash) {
-      const presentedHash = await hashRefreshTokenSecret(parsed.secret);
-      if (safeCompare(presentedHash, candidate.token_hash)) {
-        refreshToken = candidate;
-      }
-    }
-  } else if (isLegacyRefreshTokenAccepted()) {
-    refreshToken = await ctx.env.data.refreshTokens.get(
-      client.tenant.id,
-      parsed.id,
-    );
-  }
+  const refreshToken = await findPresentedRefreshToken(
+    ctx.env.data,
+    client.tenant.id,
+    params.refresh_token,
+  );
 
   // The failure logs below fire before the login-session/user lookup further
   // down, so on their own they'd omit the audience/scope/connection/strategy

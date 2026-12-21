@@ -101,7 +101,7 @@ The `error_description` distinguishes the cases:
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Invalid refresh token`          | No stored token matches the value presented (and no configured migration source accepted it).                                                                                                                                        |
 | `Invalid grant`                  | The token exists but was issued to a different `client_id`.                                                                                                                                                                          |
-| `Refresh token has been revoked` | The token was revoked explicitly — or its whole family was revoked by reuse detection (below).                                                                                                                                       |
+| `Refresh token has been revoked` | The token or another member of its family was revoked — explicitly, or by reuse detection (below).                                                                                                                                   |
 | `Refresh token has expired`      | Either the absolute `expires_at` or the idle `idle_expires_at` has passed. Idle expiry is the one people forget: an app that goes quiet for longer than the idle window loses the token even though the absolute lifetime is intact. |
 
 **Reuse detection revoked the family**

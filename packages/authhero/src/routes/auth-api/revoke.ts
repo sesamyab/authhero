@@ -4,15 +4,20 @@ import { JSONHTTPException } from "../../errors/json-http-exception";
 import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../../helpers/cimd";
-import { safeCompare } from "../../utils/safe-compare";
+import { isGrantTypeAllowed } from "../../helpers/grant-types";
+import {
+  authenticateClientAssertion,
+  peekAssertionClientId,
+} from "../../helpers/authenticate-client-assertion";
+import {
+  findPresentedRefreshToken,
+  isRefreshTokenClientAccepted,
+  revokeRefreshTokenFamily,
+} from "../../helpers/refresh-tokens";
+import { logMessage } from "../../helpers/logging";
 import { parseBasicAuthHeader } from "../../utils/auth-header";
 import { setTenantId } from "../../helpers/set-tenant-id";
-import {
-  hashRefreshTokenSecret,
-  isLegacyRefreshTokenAccepted,
-  parseRefreshToken,
-} from "../../utils/refresh-token-format";
-import { RefreshToken } from "@authhero/adapter-interfaces";
+import { GrantType, LogTypes } from "@authhero/adapter-interfaces";
 
 import { defineRoute } from "../../utils/define-route";
 // RFC 7009 §2.1 — only refresh_token is currently revocable. Access tokens
@@ -23,6 +28,8 @@ const revokeRequestSchema = z.object({
   token_type_hint: z.enum(["refresh_token", "access_token"]).optional(),
   client_id: z.string().optional(),
   client_secret: z.string().optional(),
+  client_assertion: z.string().optional(),
+  client_assertion_type: z.string().optional(),
 });
 const postRoot = defineRoute({
   route: createRoute({
@@ -72,33 +79,43 @@ const postRoot = defineRoute({
     const basicAuth = parseBasicAuthHeader(ctx.req.header("Authorization"));
     const params = { ...body, ...basicAuth };
 
-    if (!params.client_id) {
+    const requestedClientId =
+      params.client_id ||
+      (params.client_assertion
+        ? peekAssertionClientId(params.client_assertion)
+        : undefined);
+    if (!requestedClientId) {
       throw new JSONHTTPException(400, {
         error: "invalid_request",
         error_description: "client_id is required",
       });
     }
 
-    if (
-      typeof params.client_id === "string" &&
-      !isCimdClientId(params.client_id)
-    ) {
+    if (!isCimdClientId(requestedClientId)) {
       await prefetchClientBundle(ctx, {
-        client_id: params.client_id,
+        client_id: requestedClientId,
         tenant_id: ctx.var.tenant_id,
       }).catch(() => {});
     }
 
+    // An assertion that was sent must verify, whatever the client could have
+    // done without one.
+    const clientId = params.client_assertion
+      ? await authenticateClientAssertion(ctx, {
+          client_assertion: params.client_assertion,
+          client_assertion_type: params.client_assertion_type,
+          client_id: requestedClientId,
+          client_secret: params.client_secret,
+        })
+      : requestedClientId;
+    ctx.set("client_id", clientId);
+
     // Mask "client not found" (403 from getEnrichedClient) as 401 invalid_client
-    // so an unknown client_id is indistinguishable from a wrong client_secret —
-    // otherwise the response codes form an existence oracle.
+    // so a request with credentials gets the same answer for an unknown
+    // client_id as for a wrong client_secret.
     let client;
     try {
-      client = await getEnrichedClient(
-        ctx.env,
-        params.client_id,
-        ctx.var.tenant_id,
-      );
+      client = await getEnrichedClient(ctx.env, clientId, ctx.var.tenant_id);
     } catch (err) {
       if (err instanceof JSONHTTPException && err.status === 403) {
         throw new JSONHTTPException(401, {
@@ -109,70 +126,61 @@ const postRoot = defineRoute({
       throw err;
     }
 
-    // RFC 7009 §2.1 — confidential clients MUST authenticate. A client is
-    // considered confidential when it has a registered `client_secret` (the
-    // `token_endpoint_auth_method` of `none` corresponds to a public client
-    // with no secret). For those we require a matching secret on the request;
-    // public clients are allowed through without one. Wrong secrets always
-    // reject regardless of client type.
-    const isConfidential = !!client.client_secret;
-    if (isConfidential && !params.client_secret) {
+    // RFC 7009 §2.1 leaves client authentication to the token endpoint's
+    // terms, so this follows the refresh_token grant: the secret is checked
+    // when it is sent, and a client that the grant accepts without one may
+    // revoke without one too (a browser app signing out). Nothing here may
+    // depend on the token, or the answer would tell whether it exists.
+    if (
+      !isRefreshTokenClientAccepted(client, params.client_secret) ||
+      (params.client_secret && !client.client_secret)
+    ) {
+      throw new JSONHTTPException(401, {
+        error: "invalid_client",
+        error_description: "Client authentication failed",
+      });
+    }
+    const authenticated =
+      !!params.client_secret ||
+      ctx.var.client_authenticated_via_assertion === true;
+    if (
+      !authenticated &&
+      client.client_secret &&
+      !isGrantTypeAllowed(client, GrantType.RefreshToken)
+    ) {
       throw new JSONHTTPException(401, {
         error: "invalid_client",
         error_description: "Client authentication required",
       });
     }
-    if (params.client_secret) {
-      if (
-        !client.client_secret ||
-        !safeCompare(client.client_secret, params.client_secret)
-      ) {
-        throw new JSONHTTPException(401, {
-          error: "invalid_client",
-          error_description: "Client authentication failed",
-        });
-      }
-    }
 
     setTenantId(ctx, client.tenant.id);
 
-    // Per §2.2 the server SHOULD respond 200 whether or not the token exists,
-    // to prevent token-scanning probes. We only act when the token belongs to
-    // the authenticating client; mismatches are silently ignored.
+    // Per §2.2 the server responds 200 whether or not the token exists, to
+    // prevent token-scanning probes. We only act when the token belongs to the
+    // requesting client; mismatches are silently ignored. A token that is
+    // already rotated, expired or revoked still identifies its family, which
+    // may have a live member.
     if (params.token_type_hint !== "access_token") {
-      const parsed = parseRefreshToken(params.token);
-      let refreshToken: RefreshToken | null = null;
+      const refreshToken = await findPresentedRefreshToken(
+        ctx.env.data,
+        client.tenant.id,
+        params.token,
+      );
 
-      if (parsed.kind === "new") {
-        const candidate = await ctx.env.data.refreshTokens.getByLookup(
+      if (refreshToken && refreshToken.client_id === client.client_id) {
+        const revoked = await revokeRefreshTokenFamily(
+          ctx.env.data,
           client.tenant.id,
-          parsed.lookup,
+          refreshToken,
         );
-        if (candidate?.token_hash) {
-          const presentedHash = await hashRefreshTokenSecret(parsed.secret);
-          if (safeCompare(presentedHash, candidate.token_hash)) {
-            refreshToken = candidate;
-          }
+        if (revoked > 0) {
+          logMessage(ctx, client.tenant.id, {
+            type: LogTypes.SUCCESS_REVOCATION,
+            description: `Revoked ${revoked} refresh token(s)`,
+            userId: refreshToken.user_id,
+          });
         }
-      } else if (isLegacyRefreshTokenAccepted()) {
-        refreshToken = await ctx.env.data.refreshTokens.get(
-          client.tenant.id,
-          parsed.id,
-        );
-      }
-
-      if (
-        refreshToken &&
-        refreshToken.client_id === client.client_id &&
-        !refreshToken.revoked_at
-      ) {
-        await ctx.env.data.refreshTokens.update(
-          client.tenant.id,
-          refreshToken.id,
-          {
-            revoked_at: new Date().toISOString(),
-          },
-        );
       }
     }
 

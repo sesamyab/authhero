@@ -68,12 +68,13 @@ Refresh tokens allow obtaining new access tokens without requiring the user to r
 
 - Opaque strings (not JWTs)
 - Lifetime configured per application — see [Refresh token lifetimes](#refresh-token-lifetimes) below
-- Can be revoked, individually or per user
+- Can be revoked, together with the tokens rotated from the same one, or per user
 - Single-use or rotating (configurable via the client's `refresh_token.rotation_type`)
 
 A refresh token is bound to the session it was minted from. Revoking or deleting
-that session revokes the token with it, so a centralized logout takes the
-refresh token down too.
+that session through the Management API revokes the token with it. Logging out
+does not: an application that wants to give up its refresh token at logout
+revokes it at [`POST /oauth/revoke`](/standards/rfc-7009).
 
 **Usage:**
 
@@ -126,13 +127,13 @@ hours. Each refresh token carries two independent windows:
 
 Each window resolves in this order, first match wins:
 
-| Order | Absolute window                     | Idle window                              | Result                        |
-| ----- | ----------------------------------- | ---------------------------------------- | ----------------------------- |
-| 1     | `refresh_token.expiration_type: "non-expiring"` | same setting                 | Never expires — this is the master switch and overrides both windows |
-| 2     | `refresh_token.infinite_token_lifetime: true` | `refresh_token.infinite_idle_token_lifetime: true` | That window never expires |
-| 3     | `refresh_token.token_lifetime` (seconds) | `refresh_token.idle_token_lifetime` (seconds) | Expires after that many seconds |
-| 4     | tenant `session_lifetime` (hours)   | tenant `idle_session_lifetime` (hours)   | Falls back to the tenant setting |
-| 5     | neither set                         | neither set                              | No expiry stamped             |
+| Order | Absolute window                                 | Idle window                                        | Result                                                               |
+| ----- | ----------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
+| 1     | `refresh_token.expiration_type: "non-expiring"` | same setting                                       | Never expires — this is the master switch and overrides both windows |
+| 2     | `refresh_token.infinite_token_lifetime: true`   | `refresh_token.infinite_idle_token_lifetime: true` | That window never expires                                            |
+| 3     | `refresh_token.token_lifetime` (seconds)        | `refresh_token.idle_token_lifetime` (seconds)      | Expires after that many seconds                                      |
+| 4     | tenant `session_lifetime` (hours)               | tenant `idle_session_lifetime` (hours)             | Falls back to the tenant setting                                     |
+| 5     | neither set                                     | neither set                                        | No expiry stamped                                                    |
 
 A zero, negative or absent value at either level counts as unset and falls
 through to the next row, so tenants that never configured per-client lifetimes
