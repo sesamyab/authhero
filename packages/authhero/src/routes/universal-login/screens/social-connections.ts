@@ -40,9 +40,12 @@ export function hasRegisteredStrategyHandler(
   connection: Connection,
   envStrategies?: Record<string, StrategyHandler>,
 ): boolean {
+  // Own-property checks: a strategy named `constructor` or `toString` is not a
+  // registered handler just because it's inherited from `Object.prototype`.
   return (
-    connection.strategy in BUILTIN_STRATEGIES ||
-    (envStrategies !== undefined && connection.strategy in envStrategies)
+    Object.hasOwn(BUILTIN_STRATEGIES, connection.strategy) ||
+    (envStrategies !== undefined &&
+      Object.hasOwn(envStrategies, connection.strategy))
   );
 }
 

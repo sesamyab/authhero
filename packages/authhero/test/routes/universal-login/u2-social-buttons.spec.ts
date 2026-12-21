@@ -126,6 +126,16 @@ describe("social button rules", () => {
     ).toBe(false);
   });
 
+  it("hides strategies named after Object.prototype members", () => {
+    // `"constructor" in BUILTIN_STRATEGIES` is true via the prototype, but no
+    // such handler is registered — it must not be treated as registered.
+    for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+      expect(
+        isShownAsButton(connection(name, name), { embeddedBrowser: false }),
+      ).toBe(false);
+    }
+  });
+
   it("keeps a custom strategy registered through env.STRATEGIES", () => {
     const envStrategies = {
       "my-custom-strategy": {} as never,
