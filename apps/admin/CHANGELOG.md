@@ -1,5 +1,11 @@
 # @authhero/admin
 
+## 0.44.3
+
+### Patch Changes
+
+- 78b191e: Simplify the tenant creation copy to say a new cluster will be created for the tenant.
+
 ## 0.44.2
 
 ### Patch Changes
