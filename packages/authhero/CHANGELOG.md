@@ -1,5 +1,20 @@
 # authhero
 
+## 10.5.0
+
+### Minor Changes
+
+- f9e18ee: `POST /oauth/revoke` now works for browser applications at logout, and revokes the whole token family.
+  - **Client authentication follows the `refresh_token` grant.** A client that can use its refresh token without sending its `client_secret` can now also revoke it without one. Before, a client with a stored secret got `401 invalid_client`. A wrong secret is still refused, and a `client_assertion` is now accepted and checked as at `/oauth/token`.
+  - **The whole rotation family is revoked**, not only the token that was sent, so a copy that was rotated before the logout stops working. The token sent may itself be rotated or expired already.
+  - A revocation is written to the tenant logs as `srrt`.
+
+  An unknown token, or one that belongs to another client, still gives `200` without effect.
+
+### Patch Changes
+
+- a08d3c8: Don't render custom-strategy connections that have no login handler as buttons on the universal login (u2) identifier and login screens. A connection whose strategy is neither built-in nor registered through the `STRATEGIES` env (for example one created in the admin UI with a free-text strategy and empty options) can't complete a login — its button would throw "Strategy not found" — so it is now hidden unless it explicitly sets `show_as_button: true`. Built-in social/enterprise providers, custom OAuth2/OIDC strategies registered via `STRATEGIES`, home-realm-discovery routing and passwordless behaviour are unchanged.
+
 ## 10.4.1
 
 ### Patch Changes
