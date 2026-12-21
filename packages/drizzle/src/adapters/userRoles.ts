@@ -14,6 +14,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 export function createUserRolesAdapter(db: DrizzleDb) {
   return {
@@ -33,10 +34,7 @@ export function createUserRolesAdapter(db: DrizzleDb) {
         });
       } catch (error: any) {
         // Ignore duplicate constraint errors (idempotent)
-        if (
-          error?.message?.includes("UNIQUE constraint") ||
-          error?.message?.includes("SQLITE_CONSTRAINT_PRIMARYKEY")
-        ) {
+        if (isUniqueViolation(error)) {
           return true;
         }
         throw error;

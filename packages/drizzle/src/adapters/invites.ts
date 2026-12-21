@@ -13,6 +13,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 function generateInviteId(): string {
   const generate = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 17);
@@ -71,10 +72,7 @@ export function createInvitesAdapter(db: DrizzleDb) {
       try {
         await db.insert(invites).values(values);
       } catch (error: any) {
-        if (
-          error?.message?.includes("UNIQUE constraint failed") ||
-          error?.message?.includes("duplicate key")
-        ) {
+        if (isUniqueViolation(error)) {
           throw new HTTPException(409, { message: "Invite already exists" });
         }
         throw error;

@@ -22,6 +22,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 const BOOLEAN_FIELDS = [
   "global",
@@ -167,10 +168,7 @@ export function createClientsAdapter(db: DrizzleDb): ClientsAdapter {
       try {
         await db.insert(clients).values({ ...sqlClient, tenant_id });
       } catch (error: any) {
-        if (
-          error?.message?.includes("UNIQUE constraint failed") ||
-          error?.message?.includes("duplicate key")
-        ) {
+        if (isUniqueViolation(error)) {
           throw new HTTPException(409, {
             message: "Client already exists",
           });

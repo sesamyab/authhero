@@ -9,6 +9,7 @@ import {
 import { userPermissions, resourceServers } from "../schema/sqlite";
 import { keysetTake } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 // The composite tiebreaker travels as a JSON [permission_name, organization_id]
 // pair. A cursor minted by another endpoint (or edited by hand) is a client
@@ -54,10 +55,7 @@ export function createUserPermissionsAdapter(db: DrizzleDb) {
         });
       } catch (error: any) {
         // Ignore duplicate constraint errors (idempotent)
-        if (
-          error?.message?.includes("UNIQUE constraint") ||
-          error?.message?.includes("SQLITE_CONSTRAINT_PRIMARYKEY")
-        ) {
+        if (isUniqueViolation(error)) {
           return true;
         }
         throw error;

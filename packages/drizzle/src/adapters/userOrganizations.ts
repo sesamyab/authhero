@@ -16,6 +16,7 @@ import {
   sliceWithNext,
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
+import { isUniqueViolation } from "@authhero/adapter-interfaces";
 
 export function createUserOrganizationsAdapter(db: DrizzleDb) {
   return {
@@ -35,10 +36,7 @@ export function createUserOrganizationsAdapter(db: DrizzleDb) {
       try {
         await db.insert(userOrganizations).values(values);
       } catch (error: any) {
-        if (
-          error?.message?.includes("UNIQUE constraint") ||
-          error?.message?.includes("duplicate key")
-        ) {
+        if (isUniqueViolation(error)) {
           throw new HTTPException(409, {
             message: "User organization already exists",
           });

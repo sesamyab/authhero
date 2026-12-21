@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { getTestServer } from "../helpers/test-server";
+import createAdapters from "../../src/adapters";
 
 describe("tenants adapter", () => {
   let data: ReturnType<typeof getTestServer>["data"];
@@ -23,6 +25,37 @@ describe("tenants adapter", () => {
     expect(fetched).not.toBeNull();
     expect(fetched!.id).toBe("test-tenant");
     expect(fetched!.name).toBe("Test Tenant");
+  });
+
+  it("answers 409 for an existing tenant id", async () => {
+    await data.tenants.create({ id: "dup", friendly_name: "Dup" });
+    await expect(
+      data.tenants.create({ id: "dup", friendly_name: "Dup" }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "Tenant with ID 'dup' already exists",
+    });
+  });
+
+  it("answers 409 for a conflict drizzle wrapped, as its D1 driver does", async () => {
+    const error = new DrizzleQueryError(
+      "insert into tenants",
+      [],
+      new Error(
+        "D1_ERROR: UNIQUE constraint failed: tenants.id: SQLITE_CONSTRAINT",
+      ),
+    );
+    const wrapped = createAdapters({
+      insert: () => ({
+        values: () => ({
+          then: (_resolve: unknown, reject: (reason: unknown) => void) =>
+            reject(error),
+        }),
+      }),
+    } as never);
+    await expect(
+      wrapped.tenants.create({ id: "dup", friendly_name: "Dup" }),
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it("should list tenants", async () => {
