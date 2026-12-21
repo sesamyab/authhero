@@ -101,7 +101,7 @@ describe("TenantsCreate deployment type", () => {
       default_deployment_type: "wfp",
     });
 
-    await screen.findByText(/dedicated D1 database/);
+    await screen.findByText(/new cluster will be created/);
     expect(screen.queryByText(/Shared/)).toBeNull();
 
     await submit("Acme");
@@ -124,7 +124,7 @@ describe("TenantsCreate deployment type", () => {
         .getByRole("radio", { name: /Dispatch worker/ })
         .getAttribute("aria-checked"),
     ).toBe("false");
-    expect(screen.queryByText(/dedicated D1 database/)).toBeNull();
+    expect(screen.queryByText(/new cluster will be created/)).toBeNull();
 
     await submit("Acme");
 
@@ -161,14 +161,14 @@ describe("TenantsCreate first tenant", () => {
 
   it("opens the setup page of the created tenant", async () => {
     renderCreate(wfpOnly);
-    await screen.findByText(/dedicated D1 database/);
+    await screen.findByText(/new cluster will be created/);
     await submit("Acme");
     expect(await screen.findByText("Setup page for acme")).toBeTruthy();
   });
 
   it("lowercases the id as it is typed", async () => {
     const { create } = renderCreate(wfpOnly);
-    await screen.findByText(/dedicated D1 database/);
+    await screen.findByText(/new cluster will be created/);
     fireEvent.change(screen.getByLabelText(/Name/), {
       target: { value: "Acme" },
     });
@@ -223,7 +223,7 @@ describe("TenantsCreate first tenant", () => {
 
   it("hides the parent field when the user sees no other tenant", async () => {
     renderCreate(wfpOnly);
-    await screen.findByText(/dedicated D1 database/);
+    await screen.findByText(/new cluster will be created/);
     expect(screen.queryByLabelText(/Parent tenant/)).toBeNull();
   });
 
@@ -241,7 +241,7 @@ describe("TenantsCreate first tenant", () => {
         },
       ),
     });
-    await screen.findByText(/dedicated D1 database/);
+    await screen.findByText(/new cluster will be created/);
     await submit("Local");
     expect(
       await screen.findByText('The tenant id "local" is reserved.'),
