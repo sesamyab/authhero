@@ -116,12 +116,53 @@ describe("social button rules", () => {
     ).toEqual(["github"]);
   });
 
-  it("keeps strategies without a built-in handler", () => {
+  it("hides a custom strategy with no registered handler", () => {
+    // e.g. a connection created in the admin UI (#1960) with empty options and
+    // a free-text strategy name — its button would throw "Strategy not found".
+    expect(
+      isShownAsButton(connection("parat", "parat"), {
+        embeddedBrowser: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps a custom strategy registered through env.STRATEGIES", () => {
+    const envStrategies = {
+      "my-custom-strategy": {} as never,
+    };
+    expect(
+      isShownAsButton(connection("custom", "my-custom-strategy"), {
+        embeddedBrowser: true,
+        envStrategies,
+      }),
+    ).toBe(true);
+    // Without the env registration the same connection is hidden.
     expect(
       isShownAsButton(connection("custom", "my-custom-strategy"), {
         embeddedBrowser: true,
       }),
+    ).toBe(false);
+  });
+
+  it("keeps an unregistered custom strategy that opts in with show_as_button", () => {
+    expect(
+      isShownAsButton(connection("parat", "parat", { show_as_button: true }), {
+        embeddedBrowser: false,
+      }),
     ).toBe(true);
+  });
+
+  it("drops unregistered custom strategies from getButtonConnections", () => {
+    const result = getButtonConnections(
+      [
+        connection("github", Strategy.GITHUB),
+        connection("parat", "parat"),
+        connection("custom-oauth", "my-custom-strategy"),
+      ],
+      SAFARI,
+      { envStrategies: { "my-custom-strategy": {} as never } },
+    );
+    expect(result.map((c) => c.name)).toEqual(["github", "custom-oauth"]);
   });
 });
 
@@ -150,11 +191,20 @@ describe("u2 login screens", () => {
         strategy: Strategy.OIDC,
         options: { domain_aliases: ["acme.com"] },
       });
+      // Custom strategy with no registered handler (admin-created, #1960):
+      // must never be advertised as a button.
+      await env.data.connections.create("tenantId", {
+        id: "parat",
+        name: "parat",
+        strategy: "parat",
+        options: {},
+      });
       await env.data.clientConnections.updateByClient("tenantId", "clientId", [
         Strategy.USERNAME_PASSWORD,
         "github",
         "hidden",
         "acme",
+        "parat",
       ]);
       await env.data.promptSettings.set("tenantId", {
         identifier_first: identifierFirst,

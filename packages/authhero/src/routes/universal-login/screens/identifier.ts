@@ -68,6 +68,7 @@ function buildSocialButtons(
   const socialConnections = getButtonConnections(
     connections,
     context.ctx.req.header("user-agent"),
+    { envStrategies: context.ctx.env.STRATEGIES },
   );
 
   if (socialConnections.length === 0) {
