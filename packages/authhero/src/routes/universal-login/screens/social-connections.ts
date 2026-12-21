@@ -10,10 +10,15 @@
  *   email.
  * - Strategies that refuse embedded browsers (Google) are hidden in in-app
  *   browsers, where the provider would reject the sign-in.
+ * - A connection whose strategy has no registered redirect handler — neither a
+ *   built-in one nor a custom OAuth2/OIDC handler provided through the
+ *   `STRATEGIES` env — can't complete a login (its button throws "Strategy not
+ *   found"), so it is hidden unless `show_as_button: true` opts it in. This
+ *   leaves ordinary custom-strategy connections (e.g. one created in the admin
+ *   UI with empty options) off the login page.
  *
- * Unlike /u, strategies without a built-in handler (custom OAuth2/OIDC set up
- * through the `STRATEGIES` env) are kept: they fall back to their name and a
- * generic icon.
+ * Custom OAuth2/OIDC strategies registered through `STRATEGIES` are kept: they
+ * have a handler, and fall back to their name and a generic icon.
  */
 
 import type { Connection } from "@authhero/adapter-interfaces";
@@ -21,9 +26,28 @@ import {
   Strategy,
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
-import { BUILTIN_STRATEGIES } from "../../../strategies";
+import { BUILTIN_STRATEGIES, type StrategyHandler } from "../../../strategies";
 import { getHrdDomains } from "../../../helpers/hrd";
 import { detectEmbeddedBrowser } from "../../../utils/embedded-browser";
+
+/**
+ * Whether the connection's strategy has a registered redirect handler: a
+ * built-in one, or a custom OAuth2/OIDC handler supplied through the
+ * `STRATEGIES` env. Same test {@link findHrdConnection} uses before routing a
+ * domain, and what {@link getStrategy} resolves when the button is clicked.
+ */
+export function hasRegisteredStrategyHandler(
+  connection: Connection,
+  envStrategies?: Record<string, StrategyHandler>,
+): boolean {
+  // Own-property checks: a strategy named `constructor` or `toString` is not a
+  // registered handler just because it's inherited from `Object.prototype`.
+  return (
+    Object.hasOwn(BUILTIN_STRATEGIES, connection.strategy) ||
+    (envStrategies !== undefined &&
+      Object.hasOwn(envStrategies, connection.strategy))
+  );
+}
 
 export function isFormConnection(connection: Connection): boolean {
   return (
@@ -35,9 +59,21 @@ export function isFormConnection(connection: Connection): boolean {
 
 export function isShownAsButton(
   connection: Connection,
-  options: { embeddedBrowser: boolean; hideHrdConnections?: boolean },
+  options: {
+    embeddedBrowser: boolean;
+    hideHrdConnections?: boolean;
+    envStrategies?: Record<string, StrategyHandler>;
+  },
 ): boolean {
   if (connection.show_as_button === false) return false;
+  // A strategy with no registered handler can't complete a login; hide it
+  // unless the operator explicitly opted it in with show_as_button: true.
+  if (
+    connection.show_as_button !== true &&
+    !hasRegisteredStrategyHandler(connection, options.envStrategies)
+  ) {
+    return false;
+  }
   if (
     options.hideHrdConnections !== false &&
     getHrdDomains(connection).length > 0 &&
@@ -65,6 +101,12 @@ export function getButtonConnections(
      * connection's only way in.
      */
     hideHrdConnections?: boolean;
+    /**
+     * Custom strategy handlers from `ctx.env.STRATEGIES`. Connections whose
+     * strategy isn't built-in and isn't registered here are hidden (they can't
+     * complete a login) unless they set `show_as_button: true`.
+     */
+    envStrategies?: Record<string, StrategyHandler>;
   } = {},
 ): Connection[] {
   const embeddedBrowser = detectEmbeddedBrowser(userAgent) !== undefined;
@@ -82,6 +124,7 @@ export function getButtonConnections(
         embeddedBrowser,
         hideHrdConnections:
           options.hideHrdConnections !== false && asksForEmail,
+        envStrategies: options.envStrategies,
       }),
   );
 }

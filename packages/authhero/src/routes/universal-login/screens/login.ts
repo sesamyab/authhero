@@ -82,7 +82,7 @@ function buildSocialButtons(
   const nonPasswordlessConnections = getButtonConnections(
     socialConnections,
     context.ctx.req.header("user-agent"),
-    { hideHrdConnections: false },
+    { hideHrdConnections: false, envStrategies: context.ctx.env.STRATEGIES },
   );
 
   if (
