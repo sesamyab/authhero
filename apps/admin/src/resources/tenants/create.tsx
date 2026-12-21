@@ -201,7 +201,7 @@ function DeploymentFields({ options }: { options: TenantDeploymentOptions }) {
   }
   return options.default_deployment_type === "wfp" ? (
     <p className="text-sm text-muted-foreground">
-      A dedicated D1 database (Drizzle) will be provisioned for this tenant.
+      A new cluster will be created for this tenant.
     </p>
   ) : null;
 }
