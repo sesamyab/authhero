@@ -17,6 +17,10 @@ import { getEnrichedClient, EnrichedClient } from "../helpers/client";
 import { ssrfFetchOptionsFromEnv } from "../utils/ssrf-fetch";
 import { resolvePrimaryUser } from "../helpers/users";
 import { resolveTransferredRefreshTokenPolicy } from "../helpers/session-transfer";
+import {
+  resolveRequestedOrganization,
+  RequestedOrganization,
+} from "../helpers/requested-organization";
 
 // OAuth 2.1 / RFC 7636: client_secret and code_verifier are independent and may co-exist.
 // Proof-of-possession (one of client_secret, code_verifier, or RFC 7523 client_assertion)
@@ -351,6 +355,37 @@ export async function authorizationCodeGrantUser(
     throw new JSONHTTPException(403, { message: "User not found" });
   }
 
+  // Resolve the login session's organization (an id or a name) before the
+  // code is spent. One that no longer exists — deleted or renamed since the
+  // login, or written directly through an adapter — is refused like the
+  // refresh-token and token-exchange grants do: its raw value must never be
+  // signed into `org_id`, which a user allowed into every organization would
+  // otherwise get past the membership check (#1907).
+  let organization: RequestedOrganization | undefined;
+  try {
+    organization = await resolveRequestedOrganization(
+      ctx.env.data,
+      client.tenant.id,
+      loginSession.authParams.organization,
+    );
+  } catch (err) {
+    if (!(err instanceof JSONHTTPException)) {
+      throw err;
+    }
+    logMessage(ctx, client.tenant.id, {
+      ...(await buildFailedExchangeLogParams(
+        ctx,
+        client.tenant.id,
+        params,
+        code,
+        loginSession,
+      )),
+      type: LogTypes.FAILED_EXCHANGE_AUTHORIZATION_CODE_FOR_ACCESS_TOKEN,
+      description: `Organization '${loginSession.authParams.organization}' not found`,
+    });
+    throw err;
+  }
+
   await ctx.env.data.codes.used(client.tenant.id, params.code);
 
   // Loaded once: the refresh-token policy for transferred sessions and
@@ -388,28 +423,6 @@ export async function authorizationCodeGrantUser(
       audience: loginSession.authParams.audience,
     });
     refreshTokenWire = created.wireToken;
-  }
-
-  // Fetch organization data if organization ID is provided in the login session
-  let organization: { id: string; name: string } | undefined;
-  if (loginSession.authParams.organization) {
-    const orgData = await ctx.env.data.organizations.get(
-      client.tenant.id,
-      loginSession.authParams.organization,
-    );
-    if (orgData) {
-      organization = {
-        id: orgData.id,
-        name: orgData.name,
-      };
-    } else {
-      // Organization doesn't exist, but we still pass the requested ID
-      // so that membership validation can fail appropriately
-      organization = {
-        id: loginSession.authParams.organization,
-        name: "Unknown", // This will fail membership check anyway
-      };
-    }
   }
 
   // OIDC Core §2: auth_time is REQUIRED when max_age is used and OPTIONAL
