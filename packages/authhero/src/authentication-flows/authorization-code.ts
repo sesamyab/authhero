@@ -369,6 +369,50 @@ export async function authorizationCodeGrantUser(
   // The login session records who acts as this user. Its own user is the one
   // who signed in, so without the record the tokens would claim the target did.
   const recorded = loginSessionImpersonation(loginSession);
+
+  // The record can change after the code was issued, e.g. when the impersonate
+  // page is submitted twice. So the code has to be for the user it names, or
+  // without one for the user who signed in. Hooks may have linked that user,
+  // and login sessions of silent authentication don't name one.
+  const expectedUserId = recorded?.user.user_id ?? loginSession.user_id;
+  if (
+    expectedUserId &&
+    expectedUserId !== user.user_id &&
+    expectedUserId !== codeUser.user_id
+  ) {
+    const expectedUser = await ctx.env.data.users.get(
+      client.tenant.id,
+      expectedUserId,
+    );
+    const expectedPrimary =
+      expectedUser &&
+      (await resolvePrimaryUser(
+        ctx.env.data.users,
+        client.tenant.id,
+        expectedUser,
+      ));
+    if (expectedPrimary?.user_id !== user.user_id) {
+      logMessage(ctx, client.tenant.id, {
+        ...(await buildFailedExchangeLogParams(
+          ctx,
+          client.tenant.id,
+          params,
+          code,
+          loginSession,
+        )),
+        type: LogTypes.FAILED_EXCHANGE_AUTHORIZATION_CODE_FOR_ACCESS_TOKEN,
+        description: "Authorization code does not match the login's user",
+      });
+      throw new JSONHTTPException(
+        client.auth0_conformant === false ? 400 : 403,
+        {
+          error: "invalid_grant",
+          error_description: "Invalid authorization code",
+        },
+      );
+    }
+  }
+
   let impersonatingUser: User | undefined;
   if (recorded) {
     impersonatingUser =

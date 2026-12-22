@@ -176,6 +176,55 @@ describe("impersonation tokens", () => {
     expect(claims(tokens.access_token)).toMatchObject(AS_SUBJECT);
   });
 
+  it.each([
+    ["is gone", undefined],
+    [
+      "names another user",
+      { user_id: "email|userId", impersonator: { user_id: ACTOR_ID } },
+    ],
+  ])(
+    "the code can't be redeemed when the login's record %s",
+    async (_name, impersonation) => {
+      const server = await setup();
+      const { state, redirect } = await impersonate(server);
+      const code = redirect.searchParams.get("code");
+      // As a second submit of the same page can leave it.
+      await server.env.data.loginSessions.update("tenantId", state, {
+        state_data: JSON.stringify({ impersonation }),
+      });
+
+      const response = await exchangeCode(server, code);
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "invalid_grant" });
+      const row = await server.env.data.codes.get(
+        "tenantId",
+        code ?? "",
+        "authorization_code",
+      );
+      expect(row?.used_at).toBeFalsy();
+    },
+  );
+
+  it("a code for a user linked during the login can be redeemed", async () => {
+    const server = await setup();
+    const state = await seedLogin(server.env);
+    const submitted = await submit(server, state, { continue: "true" });
+    const body: { redirect: string } = await submitted.json();
+    await server.env.data.users.update("tenantId", ACTOR_ID, {
+      linked_to: SUBJECT_ID,
+    });
+
+    const response = await exchangeCode(
+      server,
+      new URL(body.redirect).searchParams.get("code"),
+    );
+
+    expect(response.status).toBe(200);
+    const tokens: TokenBody = await response.json();
+    expect(claims(tokens.access_token).sub).toBe(SUBJECT_ID);
+  });
+
   it("the code can't be redeemed once the acting user is blocked", async () => {
     const server = await setup();
     const { redirect } = await impersonate(server);
