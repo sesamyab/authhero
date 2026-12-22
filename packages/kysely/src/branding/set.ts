@@ -43,9 +43,18 @@ export function set(db: Kysely<Database>) {
         .execute();
     } catch (error) {
       // An empty update (e.g. a PATCH of `{}` when only the theme changed)
-      // would compile to `UPDATE ... SET WHERE`: the row exists, so there is
-      // nothing to do.
-      if (Object.values(values).every((value) => value === undefined)) return;
+      // would compile to `UPDATE ... SET WHERE`. If the insert failed because
+      // the row exists there is nothing to do; otherwise it failed for
+      // another reason, so report that.
+      if (Object.values(values).every((value) => value === undefined)) {
+        const existing = await db
+          .selectFrom("branding")
+          .select("tenant_id")
+          .where("tenant_id", "=", tenant_id)
+          .executeTakeFirst();
+        if (existing) return;
+        throw error;
+      }
 
       await db
         .updateTable("branding")

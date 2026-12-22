@@ -33,4 +33,11 @@ describe("branding set with no values (kysely)", () => {
     expect(branding?.logo_url).toBe("https://example.com/logo.png");
     expect(branding?.colors?.primary).toBe("#123456");
   });
+
+  it("reports an insert that failed for another reason", async () => {
+    const data = await setup();
+    // No such tenant: the insert fails on the foreign key, not on a conflict.
+    await expect(data.branding.set("missingTenant", {})).rejects.toThrow();
+    expect(await data.branding.get("missingTenant")).toBeNull();
+  });
 });
