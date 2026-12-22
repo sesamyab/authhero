@@ -2969,6 +2969,11 @@ describe("token", () => {
         },
       });
 
+      // An organization the user is not a member of
+      const organization = await env.data.organizations.create("tenantId", {
+        name: "Non-member Organization",
+      });
+
       // Create a user
       const user = await env.data.users.create("tenantId", {
         user_id: "email|token-test-user",
@@ -2985,7 +2990,7 @@ describe("token", () => {
           client_id: "clientId",
           audience: "https://org-token-api.example.com",
           scope: "read:users",
-          organization: "nonexistent-org-id", // User is not a member of this org
+          organization: organization.id, // User is not a member of this org
           redirect_uri: "https://example.com/callback",
           response_type: AuthorizationResponseType.CODE,
         },
@@ -3028,6 +3033,124 @@ describe("token", () => {
       // Clean up
       await env.data.resourceServers.remove("tenantId", resourceServer.id!);
       await env.data.users.remove("tenantId", user.user_id);
+    });
+
+    it("should return 400 when the login session's organization does not exist (#1907)", async () => {
+      const { oauthApp, env } = await getTestServer();
+      const client = testClient(oauthApp, env);
+
+      const user = await env.data.users.create("tenantId", {
+        user_id: "email|unknown-org-user",
+        email: "unknown-org@example.com",
+        provider: "email",
+        connection: "email",
+        email_verified: true,
+        is_social: false,
+      });
+
+      const loginSession = await env.data.loginSessions.create("tenantId", {
+        authParams: {
+          client_id: "clientId",
+          organization: "nonexistent-org-id",
+          redirect_uri: "https://example.com/callback",
+          response_type: AuthorizationResponseType.CODE,
+        },
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+        csrf_token: "test-csrf-token",
+      });
+
+      await env.data.codes.create("tenantId", {
+        code_id: "unknown-org-code",
+        user_id: user.user_id,
+        code_type: "authorization_code",
+        login_id: loginSession.id,
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+        redirect_uri: "https://example.com/callback",
+      });
+
+      const response = await client.oauth.token.$post(
+        // @ts-expect-error - testClient type requires both form and json
+        {
+          form: {
+            grant_type: "authorization_code",
+            client_id: "clientId",
+            client_secret: "clientSecret",
+            code: "unknown-org-code",
+            redirect_uri: "https://example.com/callback",
+          },
+        },
+      );
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "invalid_request",
+        error_description: "Organization 'nonexistent-org-id' not found",
+      });
+    });
+
+    it("should return 400 for a nonexistent organization even when the user has global access:all_organizations (#1907)", async () => {
+      const { oauthApp, env } = await getTestServer();
+      const client = testClient(oauthApp, env);
+
+      const user = await env.data.users.create("tenantId", {
+        user_id: "email|unknown-org-hq-user",
+        email: "unknown-org-hq@example.com",
+        provider: "email",
+        connection: "email",
+        email_verified: true,
+        is_social: false,
+      });
+
+      const role = await env.data.roles.create("tenantId", {
+        name: "All Organizations",
+      });
+      await env.data.rolePermissions.assign("tenantId", role.id, [
+        {
+          role_id: role.id,
+          resource_server_identifier: "urn:authhero:management",
+          permission_name: "access:all_organizations",
+        },
+      ]);
+      await env.data.userRoles.create("tenantId", user.user_id, role.id, "");
+
+      const loginSession = await env.data.loginSessions.create("tenantId", {
+        authParams: {
+          client_id: "clientId",
+          organization: "deleted-org-id",
+          redirect_uri: "https://example.com/callback",
+          response_type: AuthorizationResponseType.CODE,
+        },
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+        csrf_token: "test-csrf-token",
+      });
+
+      await env.data.codes.create("tenantId", {
+        code_id: "unknown-org-hq-code",
+        user_id: user.user_id,
+        code_type: "authorization_code",
+        login_id: loginSession.id,
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+        redirect_uri: "https://example.com/callback",
+      });
+
+      const response = await client.oauth.token.$post(
+        // @ts-expect-error - testClient type requires both form and json
+        {
+          form: {
+            grant_type: "authorization_code",
+            client_id: "clientId",
+            client_secret: "clientSecret",
+            code: "unknown-org-hq-code",
+            redirect_uri: "https://example.com/callback",
+          },
+        },
+      );
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "invalid_request",
+        error_description: "Organization 'deleted-org-id' not found",
+      });
     });
 
     it("should return tokens with calculated scopes for organization members", async () => {
