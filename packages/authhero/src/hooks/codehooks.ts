@@ -170,10 +170,12 @@ async function loadCodeForHook(
   tenant_id: string,
   hook: HookToRun,
   trigger_id: string,
-): Promise<(ResolvedCode & { hidden: boolean }) | null> {
+): Promise<{ code: ResolvedCode | null; hidden: boolean }> {
   const resolveInheritedHook = data.multiTenancyConfig?.resolveInheritedHook;
-  const withHidden = (code: ResolvedCode | null, inherited: boolean) =>
-    code && { ...code, hidden: runsHidden(hook, code.action, inherited) };
+  const withHidden = (code: ResolvedCode | null, inherited: boolean) => ({
+    code,
+    hidden: runsHidden(hook, code?.action ?? null, inherited),
+  });
 
   if (!hook.hook_id || !resolveInheritedHook) {
     return withHidden(
@@ -306,10 +308,16 @@ export function isFailClosedHook(hook: {
 }
 
 /**
- * Errors thrown while replaying the API calls of an action the tenant may not
- * see. The caller builds the record from the error, so the mark travels on it.
+ * Errors thrown while running an action the tenant may not see. The caller
+ * builds the record from the error, so the mark travels on it.
  */
 const errorsOfHiddenActions = new WeakSet<object>();
+
+function asHiddenError(err: unknown): object {
+  const error = typeof err === "object" && err ? err : new Error(String(err));
+  errorsOfHiddenActions.add(error);
+  return error;
+}
 
 /**
  * The outcome to record for an action that threw outside the executor (for
@@ -390,13 +398,20 @@ export async function executeCodeHook(params: {
 }): Promise<HandleCodeHookOutcome> {
   const { codeExecutor, data, tenantId, hook, event, triggerId, api } = params;
 
-  const codeRecord = await loadCodeForHook(data, tenantId, hook, triggerId);
+  const { code: codeRecord, hidden } = await loadCodeForHook(
+    data,
+    tenantId,
+    hook,
+    triggerId,
+  );
   const started_at = new Date().toISOString();
 
   if (!codeRecord) {
     return {
       result: {
         action_name: hook.code_id,
+        action_id: hook.code_id,
+        hidden,
         error: {
           id: "code_not_found",
           msg: `code_id ${hook.code_id} not found`,
@@ -442,6 +457,8 @@ export async function executeCodeHook(params: {
         }, timeoutMs);
       }),
     ]);
+  } catch (err) {
+    throw hidden ? asHiddenError(err) : err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -452,7 +469,8 @@ export async function executeCodeHook(params: {
     return {
       result: {
         action_name: codeRecord.name,
-        hidden: codeRecord.hidden,
+        action_id: hook.code_id,
+        hidden,
         error: {
           id: "execution_failed",
           msg: execResult.error || "Unknown error",
@@ -473,10 +491,7 @@ export async function executeCodeHook(params: {
   try {
     await replayApiCalls(execResult.apiCalls, api);
   } catch (err) {
-    if (codeRecord.hidden && typeof err === "object" && err) {
-      errorsOfHiddenActions.add(err);
-    }
-    throw err;
+    throw hidden ? asHiddenError(err) : err;
   }
 
   const denied = execResult.apiCalls.some((c) => c.method === "access.deny");
@@ -484,7 +499,8 @@ export async function executeCodeHook(params: {
   return {
     result: {
       action_name: codeRecord.name,
-      hidden: codeRecord.hidden,
+      action_id: hook.code_id,
+      hidden,
       error: null,
       started_at,
       ended_at,

@@ -24,6 +24,8 @@ export type ActionExecutionError = z.infer<typeof actionExecutionErrorSchema>;
 
 export const actionExecutionResultSchema = z.object({
   action_name: z.string(),
+  // Which action ran, since names are not unique. Internal, like `hidden`.
+  action_id: z.string().optional(),
   // Whether the tenant may see that this action ran, as decided when it ran:
   // `true` for an action it only runs for its control plane. Absent on older
   // records. Not part of Auth0's response shape, so public GET responses omit

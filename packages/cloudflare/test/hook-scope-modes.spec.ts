@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kysely, SqliteDialect } from "kysely";
 import SQLite from "better-sqlite3";
 import createAdapters, {
@@ -21,6 +21,7 @@ import {
 } from "@authhero/multi-tenancy";
 import { createWfpTenantApp } from "../src/wfp/tenant-app";
 import { createDispatchSyncConfig } from "../src/wfp/dispatch-sync-config";
+import { createAnalyticsEngineActionExecutionsAdapter } from "../src/analytics-engine-action-executions";
 
 /**
  * Which control plane hooks a tenant runs, for every value of the setting, in
@@ -105,6 +106,9 @@ type App = {
   ) => Response | Promise<Response>;
 };
 
+/** Code with this in it makes the executor itself fail. */
+const REJECTS = "the executor rejects";
+
 const claimCode = (claim: string, value: string) =>
   `exports.onExecuteCredentialsExchange = async (event, api) => {
     api.accessToken.setCustomClaim("${claim}", "${value}");
@@ -141,6 +145,7 @@ async function setup(ownDatabase: boolean) {
   const local = new LocalCodeExecutor();
   const codeExecutor: CodeExecutor = {
     execute: async (params) => {
+      if (params.code.includes(REJECTS)) throw "internal";
       const result = await local.execute(params);
       for (const { args } of result.apiCalls) executed.push(String(args[0]));
       return result;
@@ -613,7 +618,7 @@ describe.each(MODES)("the action of a shared hook is hidden: $name", (mode) => {
     expect(shown).toMatchObject({
       results: [{ action_name: "action-claim", error: null }],
     });
-    expect(JSON.stringify(shown)).not.toContain("hidden");
+    expect(JSON.stringify(shown)).not.toMatch(/hidden|action_id/);
     expect(isRecord(shown) && shown.results).toHaveLength(1);
 
     // The hook itself is shared: a synced tenant sees it and may edit it.
@@ -672,6 +677,7 @@ describe.each(MODES)(
     it.each([
       ["works", "console.log('internal');"],
       ["denies", "api.access.deny('denied', 'internal');"],
+      ["can't be executed", `// ${REJECTS}`],
     ])("stay hidden when the action %s", async (_name, statement) => {
       const s = await setup(mode.ownDatabase);
       const hook = await s.createHook(
@@ -722,6 +728,94 @@ describe.each(MODES)(
     });
   },
 );
+
+describe.each(MODES)("records in Analytics Engine: $name", (mode) => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("hide a failed action whose error does not fit, not the tenant's own of the same name", async () => {
+    const s = await setup(mode.ownDatabase);
+    await s.createHook(
+      { name: "claim", scope: "shared" },
+      {
+        actionNotShared: true,
+        code: `exports.onExecuteCredentialsExchange = async () => {
+          console.log("internal");
+          throw new Error("internal ".repeat(300));
+        };`,
+      },
+    );
+    await enter(s, mode.synced);
+    const own = await s.child.actions.create(CHILD, {
+      name: "action-claim",
+      code: `exports.onExecuteCredentialsExchange = async () => {
+        console.log("of the tenant");
+      };`,
+    });
+    await s.child.hooks.create(CHILD, {
+      trigger_id: "credentials-exchange",
+      code_id: own.id,
+      enabled: true,
+      synchronous: true,
+    });
+
+    const rows: Record<string, unknown>[] = [];
+    const stored = createAnalyticsEngineActionExecutionsAdapter({
+      accountId: "account",
+      apiToken: "token",
+      analyticsEngineBinding: {
+        writeDataPoint: ({ blobs = [], indexes = [] } = {}) => {
+          rows.push({
+            index1: indexes[0],
+            ...Object.fromEntries(blobs.map((b, i) => [`blob${i + 1}`, b])),
+          });
+        },
+      },
+    });
+    s.child.actionExecutions.create = stored.create;
+    s.child.actionExecutions.get = stored.get;
+    await s.login();
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    if (!row) return;
+    expect(JSON.parse(String(row.blob4))).toHaveLength(2);
+
+    const authorization = `Bearer ${await childAdminToken(s.child)}`;
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ success: true, data: [row] }),
+    );
+    const get = async (path = "") => {
+      const response = await s.request(
+        `/api/v2/actions/executions/${row.blob1}${path}`,
+        { headers: { authorization } },
+      );
+      return { status: response.status, text: await response.text() };
+    };
+    const record = await get();
+    expect(JSON.parse(record.text).results).toEqual([
+      expect.objectContaining({ action_name: "action-claim", error: null }),
+    ]);
+    expect(record.text).not.toContain("internal");
+    const logs = await get("/logs");
+    expect(logs.text).toContain("of the tenant");
+    expect(logs.text).not.toContain("internal");
+
+    // An older row: results cut in the middle, and logs without a mark, of an
+    // action that has been renamed since.
+    row.blob4 = '[{"action_name":"old-name","error":{"msg":"inter[truncated]';
+    row.blob5 = JSON.stringify([
+      {
+        action_name: "old-name",
+        lines: [{ level: "log", message: "internal" }],
+      },
+    ]);
+    expect(await get("/logs")).toEqual({
+      status: 200,
+      text: JSON.stringify({ logs: [] }),
+    });
+    // The control plane still gets all of it.
+    expect((await stored.get(CHILD, String(row.blob1)))?.logs).toHaveLength(1);
+  });
+});
 
 /** A management token of the child tenant itself, not of the control plane. */
 async function childAdminToken(data: DataAdapters) {

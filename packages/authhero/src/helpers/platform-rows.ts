@@ -218,14 +218,20 @@ export function withPlatformRowsHidden(
           ? !names.has(r.action_name) && !ids.has(r.action_name)
           : !r.hidden;
       const results = execution.results.filter(isVisible);
-      const logs = execution.logs?.filter(isVisible);
+      // Logs without a mark are only shown next to a visible result of the same
+      // name: the results may have been cut or lost when they were stored.
+      const shown = new Set(results.map((r) => r.action_name));
+      const logs = execution.logs?.filter(
+        (l) =>
+          isVisible(l) && (l.hidden !== undefined || shown.has(l.action_name)),
+      );
       if (
         results.length === execution.results.length &&
         logs?.length === execution.logs?.length
       ) {
         return execution;
       }
-      if (results.length === 0) return null;
+      if (results.length === 0 && execution.results.length > 0) return null;
       return {
         ...execution,
         // "partial" means an action failed: say so only for the ones shown.
