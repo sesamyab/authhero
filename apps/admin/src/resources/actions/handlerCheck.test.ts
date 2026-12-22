@@ -77,6 +77,12 @@ describe("findHandlerMismatch", () => {
     ["Object.assign", `Object.assign(exports, { ${handler}() {} });`],
     ["an alias", `const e = exports; e.${handler} = () => {};`],
     ["eval", `eval("exports.${handler} = () => {}");`],
+    ["array destructuring", `[exports.${handler}] = [() => {}];`],
+    ["object destructuring", `({ a: exports.${handler} } = source);`],
+    ["a rest target", `[...exports.${handler}] = [() => {}];`],
+    ["a default in a pattern", `[exports.${handler} = () => {}] = [];`],
+    ["a for...of target", `for (exports.${handler} of [() => {}]) {}`],
+    ["a for...in target", `for (exports.${handler} in source) {}`],
   ])("stays quiet for %s", (_case, code) => {
     expect(check(code)).toBeNull();
   });

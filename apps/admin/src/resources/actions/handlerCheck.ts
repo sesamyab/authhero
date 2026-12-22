@@ -64,12 +64,11 @@ export function findHandlerMismatch(
   });
 
   walk(program, undefined, (node) => {
+    // Destructuring and loop targets write `exports` too; we don't follow them.
+    if (writeTargets(node).some(isExportsMember)) unsure = true;
     if (node.type !== "AssignmentExpression") return;
     const { left } = node;
-    if (left.type !== "MemberExpression") return;
-    if (left.object.type !== "Identifier" || left.object.name !== "exports") {
-      return;
-    }
+    if (left.type !== "MemberExpression" || !isExportsMember(left)) return;
     if (!left.computed && left.property.type === "Identifier") {
       exported.add(left.property.name);
     } else if (
@@ -94,6 +93,34 @@ export function findHandlerMismatch(
     }),
     unsupportedSyntax: usesModuleExports,
   };
+}
+
+function isExportsMember(node: AnyNode | null): boolean {
+  return (
+    node?.type === "MemberExpression" &&
+    node.object.type === "Identifier" &&
+    node.object.name === "exports"
+  );
+}
+
+/** What a node assigns to, other than through a plain assignment. */
+function writeTargets(node: AnyNode): (AnyNode | null)[] {
+  switch (node.type) {
+    case "ArrayPattern":
+      return node.elements;
+    case "ObjectPattern":
+      return node.properties.map((property) =>
+        property.type === "Property" ? property.value : property.argument,
+      );
+    case "RestElement":
+      return [node.argument];
+    case "AssignmentPattern":
+    case "ForInStatement":
+    case "ForOfStatement":
+      return [node.left];
+    default:
+      return [];
+  }
 }
 
 function parseCode(code: string, sourceType: "script" | "module") {
