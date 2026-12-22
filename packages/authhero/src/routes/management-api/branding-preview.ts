@@ -158,11 +158,11 @@ export function buildPreviewScreen(screenId: string): PreviewScreen {
         components: [
           {
             id: "code",
-            type: "TEXT",
+            type: "CODE",
             category: "FIELD",
             visible: true,
             label: "Code",
-            config: { placeholder: "Enter the code", max_length: 6 },
+            config: { length: 6, mode: "numeric" },
             required: true,
             order: 0,
           },
@@ -187,11 +187,11 @@ export function buildPreviewScreen(screenId: string): PreviewScreen {
         components: [
           {
             id: "code",
-            type: "TEXT",
+            type: "CODE",
             category: "FIELD",
             visible: true,
             label: "Authenticator code",
-            config: { placeholder: "Authenticator code", max_length: 6 },
+            config: { length: 6, mode: "numeric" },
             required: true,
             order: 0,
           },

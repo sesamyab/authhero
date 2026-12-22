@@ -881,6 +881,9 @@ textarea.input-field {
 .code-input {
   position: absolute;
   inset: 0;
+  /* The boxes come later in the DOM and are position:relative, so without
+     this they paint over the input and swallow clicks/taps. */
+  z-index: 1;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -900,6 +903,7 @@ textarea.input-field {
 /* Outer row holds the groups; the larger gap separates one group from the
    next (with the optional separator glyph sitting in that gap). */
 .code-boxes {
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: var(--ah-code-group-gap, 12px);

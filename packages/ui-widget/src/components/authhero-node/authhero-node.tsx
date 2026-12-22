@@ -618,10 +618,39 @@ export class AuthheroNode {
       target.value = cleaned;
     }
     this.fieldChange.emit({ id: this.component.id, value: cleaned });
-    if (autoSubmit && cleaned.length === length) {
-      this.buttonClick.emit({ id: "submit", type: "submit", value: "next" });
+    if (cleaned.length === length) {
+      if (autoSubmit) {
+        this.buttonClick.emit({ id: "submit", type: "submit", value: "next" });
+      } else {
+        // Without auto-submit the form has more to fill in (e.g. a new
+        // password after a reset code): carry the caret on to the next field.
+        this.focusNextField();
+      }
     }
   };
+
+  /**
+   * Focus the first input of the next field after this one, in document
+   * order. Each field lives in its own shadow root, so this walks the sibling
+   * `authhero-node`s in the root that holds this one.
+   */
+  private focusNextField() {
+    const root = this.host.getRootNode() as Document | ShadowRoot;
+    const nodes: HTMLElement[] = Array.from(
+      root.querySelectorAll("authhero-node"),
+    );
+    const start = nodes.indexOf(this.host);
+    if (start === -1) return;
+    for (const node of nodes.slice(start + 1)) {
+      const input = node.shadowRoot?.querySelector(
+        'input:not([type="hidden"]):not([type="checkbox"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+      ) as HTMLElement | null;
+      if (input) {
+        input.focus();
+        return;
+      }
+    }
+  }
 
   private handleCheckbox = (e: Event) => {
     const target = e.target as HTMLInputElement;
