@@ -1010,12 +1010,12 @@ async function runPostUserLoginHooks(
         ? toLinkCandidates(linkCandidates)
         : [];
 
-      // `api.users.ensure` (issue #1802): create or update users in an
-      // `external` connection; setLinkedTo may then link under them.
+      // `api.users.ensure` (issue #1802): create or update users in a
+      // custom connection; setLinkedTo may then link under them.
       const externalConnections = createExternalConnectionLookup(
         data,
         tenant_id,
-        Object.keys(ctx.env.STRATEGIES ?? {}),
+        ctx.env.STRATEGIES,
       );
       const actionUsers = createActionUsersApi({
         ctx,

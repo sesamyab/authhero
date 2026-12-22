@@ -156,6 +156,25 @@ Email or SMS-based authentication without passwords:
 }
 ```
 
+## Custom Connections
+
+A connection whose `strategy` is a name of your own holds users that come from
+your systems instead of a login:
+
+```json
+{
+  "name": "crm",
+  "strategy": "crm"
+}
+```
+
+Users come from [Custom Token Exchange](../../features/custom-token-exchange)
+or from Actions that call
+[`api.users.ensure`](../../features/hooks.md#anchoring-users-to-an-external-record-api-users-ensure).
+Both give the user id `{strategy}|{id}`, so they work on the same user. Nobody
+can log in with the connection unless your deployment registers a handler for
+the strategy through `env.STRATEGIES`.
+
 ## Connection Configuration
 
 Connections can be configured per application, allowing different apps to use different authentication methods. The body is the ordered list of connection ids:

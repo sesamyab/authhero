@@ -1,35 +1,22 @@
 import { Context } from "hono";
 import {
   Connection,
-  DATABASE_CONNECTION_STRATEGY,
   DataAdapters,
   LogTypes,
   Strategy,
   User,
   UserInsert,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
 import { logMessage } from "../../helpers/logging";
 import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
+import { buildFederatedUserId } from "../../helpers/federated-user-id";
+import { isCustomNonLoginStrategy } from "../../strategies/custom-strategy";
 import { normalizeEmail } from "../../utils/email";
 
 /** Most `api.users.ensure` calls one action execution may make. */
 export const MAX_ENSURED_USERS_PER_EXECUTION = 5;
-
-/**
- * Connection names that collide with built-in provider prefixes. An external
- * connection with one of these names would mint user_ids (`email|…`,
- * `auth0|…`) that real login identities also use. Injected strategies and the
- * tenant's own login connections are added per lookup.
- */
-const BUILT_IN_PROVIDER_PREFIXES = new Set(
-  [
-    ...Object.values(Strategy),
-    DATABASE_CONNECTION_STRATEGY,
-    "auth2",
-    "samlp",
-  ].map((name) => name.toLowerCase()),
-);
 
 const PROFILE_STRING_FIELDS = [
   "email",
@@ -131,66 +118,82 @@ async function listAllConnections(
 }
 
 /**
+ * The `{provider}` prefix of the connection's user ids: its strategy, as for
+ * every other connection. Connections with the legacy `external` strategy
+ * use their name instead, since `external` says nothing about the system and
+ * several connections share it. Setting such a connection's strategy to its
+ * name therefore keeps its user ids.
+ */
+function actionUserProvider(connection: Connection): string {
+  return connection.strategy === Strategy.EXTERNAL
+    ? connection.name
+    : connection.strategy;
+}
+
+type ActionUsersConnection =
+  | { ok: true; connection: Connection; provider: string }
+  | {
+      ok: false;
+      detail: "not_found" | "login_strategy";
+      /** A connection whose name only differs in case. */
+      similarConnection?: string;
+    };
+
+/**
  * Lazily loads the tenant's connections once per execution. Used to resolve
  * the connection `ensure` writes to and to tell whether a user is an anchor
- * (a primary whose connection is an external connection) without a lookup
+ * (a primary in a custom connection nobody logs in with) without a lookup
  * per call.
  *
- * `injectedStrategies` are the names of strategies supplied through
- * `env.STRATEGIES`: a login connection using one stores its users under that
- * name, so an external connection must not reuse it.
+ * `envStrategies` is `env.STRATEGIES`: once a login handler is registered for
+ * a strategy, its connections are login connections and no longer qualify.
  */
 export function createExternalConnectionLookup(
   data: DataAdapters,
   tenantId: string,
-  injectedStrategies: Iterable<string> = [],
+  envStrategies?: Readonly<Record<string, unknown>>,
 ) {
-  let pending: Promise<{
-    external: Connection[];
-    reserved: Set<string>;
-  }> | null = null;
-  const load = () => {
-    if (!pending) {
-      pending = listAllConnections(data, tenantId).then((connections) => {
-        const reserved = new Set(BUILT_IN_PROVIDER_PREFIXES);
-        for (const name of injectedStrategies) reserved.add(name.toLowerCase());
-        for (const c of connections) {
-          if (c.strategy !== Strategy.EXTERNAL) {
-            reserved.add(c.strategy.toLowerCase());
-          }
-        }
-        return {
-          external: connections.filter((c) => c.strategy === Strategy.EXTERNAL),
-          reserved,
-        };
-      });
-    }
-    return pending;
-  };
+  let pending: Promise<Connection[]> | null = null;
+  const load = () => (pending ??= listAllConnections(data, tenantId));
+
+  const acceptsActionUsers = (connection: Connection) =>
+    isCustomNonLoginStrategy(actionUserProvider(connection), envStrategies);
 
   return {
-    /**
-     * The external connection named `name` if actions may create users in it:
-     * opted in with `allow_action_users`, and not named like a prefix that
-     * login identities use.
-     */
-    getActionUsersConnection: async (name: string) => {
-      const { external, reserved } = await load();
-      const connection = external.find((c) => c.name === name);
-      if (
-        !connection ||
-        connection.options?.allow_action_users !== true ||
-        reserved.has(connection.name.toLowerCase())
-      ) {
-        return undefined;
+    /** The connection named exactly `name`, if actions may create users in it. */
+    getActionUsersConnection: async (
+      name: string,
+    ): Promise<ActionUsersConnection> => {
+      const connections = await load();
+      const named = connections.filter((c) => c.name === name);
+      const connection = named.find(acceptsActionUsers);
+      if (connection) {
+        return {
+          ok: true,
+          connection,
+          provider: actionUserProvider(connection),
+        };
       }
-      return connection;
+      if (named.length > 0) return { ok: false, detail: "login_strategy" };
+      return {
+        ok: false,
+        detail: "not_found",
+        similarConnection: connections.find(
+          (c) => c.name.toLowerCase() === name.toLowerCase(),
+        )?.name,
+      };
     },
-    /** True when `user` lives in one of the tenant's external connections. */
+    /**
+     * True when `user` lives in one of the tenant's custom connections without
+     * a login handler, whether an action or Custom Token Exchange created it.
+     */
     isExternalUser: async (user: Pick<User, "connection" | "provider">) => {
-      const { external } = await load();
-      return external.some(
-        (c) => c.name === user.connection && c.name === user.provider,
+      const connections = await load();
+      return connections.some(
+        (c) =>
+          c.name === user.connection &&
+          actionUserProvider(c) === user.provider &&
+          acceptsActionUsers(c),
       );
     },
   };
@@ -204,8 +207,10 @@ export type ExternalConnectionLookup = ReturnType<
  * Builds the host implementation of `api.users.ensure` (issue #1802).
  *
  * The isolate only records the call; this runs when it is replayed. It
- * creates `<connection>|<id>` if missing, otherwise merges the profile and
- * `app_metadata` into it. Every refusal logs `FAILED_HOOK` and writes nothing.
+ * creates `<strategy>|<id>` if missing, otherwise merges the profile and
+ * `app_metadata` into it. That is the id Custom Token Exchange gives the same
+ * person, so both work on one user. Every refusal logs `FAILED_HOOK` and
+ * writes nothing.
  *
  * Writes go through the transaction's adapters, which are undecorated: no
  * registration or update hooks, no built-in email linking (which would demote
@@ -261,18 +266,35 @@ export function createActionUsersApi(params: {
       app_metadata,
     } = parsed.params;
 
-    const connection =
+    const resolved =
       await externalConnections.getActionUsersConnection(connectionName);
-    if (!connection) {
+    if (!resolved.ok) {
+      const { detail, similarConnection } = resolved;
+      const why =
+        detail === "login_strategy"
+          ? "which is a login connection"
+          : similarConnection
+            ? `which does not exist (did you mean ${similarConnection}?)`
+            : "which does not exist";
       refuse(
         "connection_not_allowed",
-        `${triggerId} action tried to ensure a user in connection ${connectionName}, which does not allow action users`,
-        { connection: connectionName },
+        `${triggerId} action tried to ensure a user in connection ${connectionName}, ${why}`,
+        {
+          connection: connectionName,
+          detail,
+          ...(similarConnection
+            ? { similar_connection: similarConnection }
+            : {}),
+        },
       );
       return;
     }
 
-    const userId = `${connectionName}|${id}`;
+    const { provider } = resolved;
+    const userId = buildFederatedUserId(
+      { name: connectionName, strategy: provider },
+      id,
+    );
 
     /** False when the row disappeared between the read and the write. */
     const merge = async (
@@ -302,6 +324,14 @@ export function createActionUsersApi(params: {
     const upsert = () =>
       data.transaction(async (trx) => {
         const existing = await trx.users.get(tenantId, userId);
+        // Connections can share a strategy, and with it the id prefix.
+        if (
+          existing &&
+          (existing.connection !== connectionName ||
+            existing.provider !== provider)
+        ) {
+          return "other_connection" as const;
+        }
         // An update that matched no row (deleted in between) recreates it.
         if (existing && (await merge(trx.users, existing))) {
           return "updated" as const;
@@ -311,7 +341,7 @@ export function createActionUsersApi(params: {
           ...profile,
           email_verified: profile.email_verified ?? false,
           user_id: userId,
-          provider: connectionName,
+          provider,
           connection: connectionName,
           is_social: false,
           app_metadata: app_metadata ?? {},
@@ -323,14 +353,35 @@ export function createActionUsersApi(params: {
         return "created" as const;
       });
 
-    let outcome: "created" | "updated";
+    const isConflict = (err: unknown) =>
+      isUniqueConstraintError(err) || isUniqueViolation(err);
+
+    let outcome: Awaited<ReturnType<typeof upsert>>;
     try {
-      outcome = await upsert();
+      // A concurrent ensure may create the row between our read and insert;
+      // retry once, which then takes the merge branch.
+      outcome = await upsert().catch((err) => {
+        if (!isConflict(err)) throw err;
+        return upsert();
+      });
     } catch (err) {
-      // A concurrent ensure created the row between our read and insert;
-      // retry once, which now takes the merge branch.
-      if (!isUniqueConstraintError(err)) throw err;
-      outcome = await upsert();
+      if (!isConflict(err)) throw err;
+      // Not a race: emails are unique per provider, and another user of this
+      // strategy has the address.
+      refuse(
+        "email_conflict",
+        `${triggerId} action could not ensure user ${userId}: another ${provider} user already has the same email`,
+        { connection: connectionName, user_id: userId },
+      );
+      return;
+    }
+    if (outcome === "other_connection") {
+      refuse(
+        "user_in_other_connection",
+        `${triggerId} action could not ensure user ${userId}: it does not belong to connection ${connectionName}`,
+        { connection: connectionName, user_id: userId },
+      );
+      return;
     }
 
     ensuredUserIds.add(userId);

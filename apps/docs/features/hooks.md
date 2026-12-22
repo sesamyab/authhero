@@ -528,36 +528,59 @@ exports.onExecutePostLogin = async (event, api) => {
   if (!member) return;
 
   api.users.ensure({
-    connection: "parat", // an `external` connection, see below
-    id: String(member.id), // the user_id becomes "parat|<id>"
+    connection: "crm", // a custom connection, see below
+    id: String(member.id), // the user_id becomes "<strategy>|<id>"
     profile: { email: member.email, given_name: member.firstName },
     app_metadata: { roles: member.roles },
   });
-  api.user.setLinkedTo(`parat|${member.id}`);
+  api.user.setLinkedTo(`crm|${member.id}`);
 };
 ```
 
-**The `external` connection.** Users can only be ensured in a connection with
-`strategy: "external"` and `options.allow_action_users: true`. It is not a way to
-sign in: it never shows on login screens, `/authorize?connection=` treats it as
-unknown, and it stores no credentials (keep the external system's API secrets in
-the Action's secrets). Names that clash with a prefix login identities use are
-refused: built-in providers (`email`, `sms`, `auth0`, `google-oauth2`…),
-strategies injected through `env.STRATEGIES`, and the strategy of any of the
-tenant's login connections. Create one through the Management API:
+**The connection.** Users are ensured in a custom connection: one whose
+strategy is a name of your own that nobody can log in with. Create one in the
+admin UI (strategy "Custom") or through the Management API:
 
 ```http
 POST /api/v2/connections
-{ "name": "parat", "strategy": "external", "options": { "allow_action_users": true } }
+{ "name": "crm", "strategy": "crm" }
 ```
+
+- The Action refers to the connection by its exact name, and case matters.
+- User ids are `<strategy>|<id>`, the same ids
+  [Custom Token Exchange](./custom-token-exchange.md#user-ids) gives in the
+  connection, so both work on the same user. `provider` is the strategy and
+  `connection` is the name.
+- Built-in strategies (`email`, `sms`, `auth0`, `google-oauth2`, `oidc`…),
+  strategies with a login handler in `env.STRATEGIES`, and names containing `|`
+  are refused.
+- Every Action of the tenant can create and update users in every such
+  connection, including users that Custom Token Exchange created there.
+- It stores no credentials. Keep the external system's API secrets in the
+  Action's secrets.
+
+If you later register a login handler for the strategy, `ensure` is refused for
+its connections and their users no longer always stay primary (see below). A
+login whose `sub` equals an ensured `id` signs in as that user, so only register
+a handler that uses the same key.
+
+::: info Connections with `strategy: "external"`
+Earlier versions needed `strategy: "external"` and `options.allow_action_users`.
+The option is gone: it is ignored, and such connections always accept `ensure`.
+The strategy still works, with `<name>|<id>` as user ids. To move to a custom
+strategy, set the connection's `strategy` to exactly its `name`. The user ids
+stay the same.
+:::
 
 **What `ensure` does.** Calls are applied after the Action returns, so `ensure`
 returns nothing. You choose the id, and the call is an upsert:
 
-- If `<connection>|<id>` doesn't exist, it is created with the profile and
+- If `<strategy>|<id>` doesn't exist, it is created with the profile and
   `app_metadata`. Otherwise non-blank profile fields overwrite the stored ones
   and `app_metadata` is shallow-merged. A new `email` without
-  `email_verified` is stored as unverified.
+  `email_verified` is stored as unverified. This includes the `email` and
+  `email_verified` of a user that Custom Token Exchange created, which the
+  exchange itself never changes on an existing user.
 - `id` is used exactly as given (no trimming), so pass the same string to
   `setLinkedTo`.
 - The write bypasses user hooks: no `pre-user-registration`, no update hooks, no
@@ -566,8 +589,14 @@ returns nothing. You choose the id, and the call is an upsert:
 - Accepted profile fields: `email`, `email_verified`, `phone_number`, `name`,
   `given_name`, `family_name`, `nickname`, `picture`. Others are ignored.
 - At most 5 calls per execution. A refused call writes nothing and logs a
-  `Failed Hook` (`fh`) entry whose `details.reason` is `connection_not_allowed`,
-  `invalid_id` (empty or containing `|`), `invalid_params` or `too_many_users`.
+  `Failed Hook` (`fh`) entry whose `details.reason` is one of:
+  - `connection_not_allowed`: no connection has that exact name, or users can
+    log in with it. `details.detail` says which.
+  - `user_in_other_connection`: the user belongs to another connection with the
+    same strategy.
+  - `email_conflict`: another user with the same strategy has the email.
+  - `invalid_id` (empty or containing `|`), `invalid_params` or
+    `too_many_users`.
 
 **How `setLinkedTo` treats these users.**
 
@@ -577,8 +606,9 @@ returns nothing. You choose the id, and the call is an upsert:
 - In `post-user-login`, a user ensured earlier in the same execution is a valid
   target, alongside `event.link_candidates`. The verified-email check doesn't
   apply to it: your Action matched the person against its own records.
-- A primary in an `external` connection always stays primary, whatever the
-  account ages. If the user signing in already has linked identities, they all
+- A primary in a custom connection without a login handler (an external
+  primary) always stays primary, whatever the account ages and whether an Action
+  or Custom Token Exchange created it. If the user signing in already has linked identities, they all
   move under it, and the token for this login is issued for it.
 - A user already under one external primary is never moved to another by a
   login (reason `already_anchored`). Moving a person between records is an

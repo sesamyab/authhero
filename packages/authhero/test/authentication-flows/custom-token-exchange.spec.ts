@@ -1753,4 +1753,126 @@ describe("custom token exchange on a custom connection type", () => {
       });
     },
   );
+
+  describe("together with api.users.ensure", () => {
+    const EMAIL = "member@acme.test";
+
+    /** A registration action that anchors every new user to member-42. */
+    async function setup() {
+      const server = await getTestServer({
+        codeExecutor: new LocalCodeExecutor(),
+      });
+      const { env } = server;
+      const keypair = await generateKeypair();
+      await seedClient(env);
+      await seedCustomConnection(server);
+      await seedJwtProfile(env, keypair, {
+        user_mapping: {
+          type: "connection",
+          connection: CUSTOM_CONNECTION,
+          create_if_not_exists: true,
+          trust_email_verified: false,
+        },
+      });
+      const bindAction = async () => {
+        const action = await env.data.actions.create(TENANT_ID, {
+          name: "anchor",
+          code: `
+            exports.onExecutePreUserRegistration = async (event, api) => {
+              api.users.ensure({
+                connection: "${CUSTOM_CONNECTION}",
+                id: "${SUB}",
+                profile: { email: "changed@acme.test", email_verified: true },
+                app_metadata: { anchored: true },
+              });
+              api.user.setLinkedTo("${USER_ID}");
+            };
+          `,
+        });
+        await env.data.hooks.create(TENANT_ID, {
+          trigger_id: "pre-user-registration",
+          enabled: true,
+          code_id: action.id,
+          synchronous: true,
+        });
+      };
+      const exchangeSub = async () =>
+        exchange(server.oauthApp, env, {
+          subject_token: await signSubjectToken(keypair, {
+            sub: SUB,
+            email: EMAIL,
+          }),
+        });
+      const register = async (email: string) => {
+        const response = await server.managementApp.request(
+          "/users",
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${await getAdminToken()}`,
+              "tenant-id": TENANT_ID,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ email, connection: "email" }),
+          },
+          env,
+        );
+        expect(response.status).toBe(201);
+      };
+      return { env, bindAction, exchangeSub, register };
+    }
+
+    const linkedToAnchor = async (env: Env) => {
+      const { users } = await env.data.users.list(TENANT_ID, {
+        per_page: 100,
+      });
+      return users.filter(
+        (u) => u.connection === CUSTOM_CONNECTION && u.user_id !== USER_ID,
+      );
+    };
+
+    it("ensures the user an exchange created, and may change its email", async () => {
+      const { env, bindAction, exchangeSub, register } = await setup();
+      expect((await exchangeSub()).status).toBe(200);
+      await bindAction();
+      await register("other@acme.test");
+
+      const user = await env.data.users.get(TENANT_ID, USER_ID);
+      expect(user).toMatchObject({
+        provider: CUSTOM_STRATEGY,
+        connection: CUSTOM_CONNECTION,
+        email: "changed@acme.test",
+        email_verified: true,
+        app_metadata: { anchored: true },
+      });
+      expect(user?.identities).toHaveLength(2);
+      expect(await linkedToAnchor(env)).toEqual([]);
+    });
+
+    it("exchanges into the user an action ensured", async () => {
+      const { env, bindAction, exchangeSub, register } = await setup();
+      await bindAction();
+      await register("other@acme.test");
+      expect(await env.data.users.get(TENANT_ID, USER_ID)).toBeTruthy();
+
+      const { status, body } = await exchangeSub();
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(USER_ID);
+      expect(await linkedToAnchor(env)).toEqual([]);
+    });
+
+    it("succeeds when the registration action ensures the user being exchanged", async () => {
+      const { env, bindAction, exchangeSub } = await setup();
+      await bindAction();
+
+      const { status, body } = await exchangeSub();
+
+      expect(status).toBe(200);
+      expect(parseJWT(body.access_token!)?.payload.sub).toBe(USER_ID);
+      const user = await env.data.users.get(TENANT_ID, USER_ID);
+      expect(user?.linked_to).toBeFalsy();
+      expect(await customUserIds(env)).toEqual([USER_ID]);
+    });
+  });
 });
