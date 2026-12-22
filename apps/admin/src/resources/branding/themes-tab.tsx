@@ -11,6 +11,14 @@ import { useSearchParams } from "react-router-dom";
 import { useRecordContext } from "ra-core";
 import { ChevronDown, ChevronRight, Moon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useConfirm } from "@/components/useConfirm";
 import { BooleanInput } from "@/components/admin";
 import { SelectInput } from "./select-input";
 import { ColorInput, type ColorInputProps } from "./color-input";
@@ -30,6 +38,12 @@ import {
   isValidColor,
   type ThemeColors,
 } from "./theme-colors";
+import {
+  THEME_PRESETS,
+  findThemePreset,
+  presetFieldValues,
+  type ThemePreset,
+} from "./themePresets";
 import { ViewSwitch } from "@/components/ViewSwitch";
 import { Notice } from "@/components/Notice";
 
@@ -279,7 +293,16 @@ function ResetDarkGroupButton({
  * in step with the core. A dependent the user has set to something else is
  * left alone.
  */
-function useFollowCore() {
+/**
+ * The core colours a preset is about to write. `useFollowCore` takes that
+ * change as its new starting point instead of re-deriving the dependents, so
+ * the preset's own dependent colours stay as set.
+ */
+const PresetWriteContext = createContext<{
+  current: ThemeColors | null;
+} | null>(null);
+
+function useFollowCore(presetWrite: { current: ThemeColors | null }) {
   const { getValues, setValue } = useFormContext();
   const values = useWatch({
     name: coreKeys.map((k) => `themes.colors.${k}`),
@@ -294,7 +317,19 @@ function useFollowCore() {
     if (Object.values(current).some((v) => v && !isValidColor(v))) return;
     const before = prev.current;
     prev.current = current;
+    const fromPreset = presetWrite.current;
+    presetWrite.current = null;
     if (!before) return;
+    if (
+      fromPreset &&
+      coreKeys.every(
+        (k) =>
+          (fromPreset[k] ?? "").toLowerCase() ===
+          (current[k] ?? "").toLowerCase(),
+      )
+    ) {
+      return;
+    }
     if (coreKeys.every((k) => before[k] === current[k])) return;
     const was = deriveDependentColors(before);
     const next = deriveDependentColors(current);
@@ -307,7 +342,7 @@ function useFollowCore() {
         setValue(path, derived, { shouldDirty: true });
       }
     }
-  }, [values, getValues, setValue]);
+  }, [values, getValues, setValue, presetWrite]);
 }
 
 function ContrastWarnings({ scheme }: { scheme: Scheme }) {
@@ -435,7 +470,8 @@ interface SchemeControl {
 }
 
 function ThemesFormFields({ onSchemeChange }: SchemeControl) {
-  useFollowCore();
+  const presetWrite = useRef<ThemeColors | null>(null);
+  useFollowCore(presetWrite);
   // Both read before combining, so the hooks run in the same order always.
   const themeLogo = useWatch({ name: "themes.widget.logo_url" }) as
     | string
@@ -467,274 +503,367 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
     | undefined;
 
   return (
-    <SchemeFocusContext.Provider value={(s) => onSchemeChange?.(s)}>
-      <div className="flex max-w-3xl flex-col gap-6">
-        <ContrastWarnings scheme="light" />
-        <ContrastWarnings scheme="dark" />
+    <PresetWriteContext.Provider value={presetWrite}>
+      <SchemeFocusContext.Provider value={(s) => onSchemeChange?.(s)}>
+        <div className="flex max-w-3xl flex-col gap-6">
+          <ThemePresetPicker />
 
-        <Group
-          id="colors"
-          title="Colors"
-          description="An empty dark field uses the AuthHero dark theme, not your light colors."
-          action={
-            <ResetDarkGroupButton keys={COLOR_GROUPS.general} label="general" />
-          }
-        >
-          <ColorPairs keys={COLOR_GROUPS.general} />
-          <p className="text-xs text-muted-foreground">
-            Button label, focus, hover, title and input colors follow the
-            primary, text and widget colors unless you set them yourself.
-          </p>
-        </Group>
+          <ContrastWarnings scheme="light" />
+          <ContrastWarnings scheme="dark" />
 
-        <Group
-          id="page"
-          title="Page"
-          description={
-            <>
-              The page behind the widget. The logo in a header bar, the theme
-              switch, the language picker and other page chrome are set by the{" "}
-              <TabLink tab="universal-login">Universal Login template</TabLink>.
-            </>
-          }
-        >
-          <LightDark
-            light={
-              <ColorInput
-                source="themes.page_background.background_color"
-                label="Background color"
+          <Group
+            id="colors"
+            title="Colors"
+            description="An empty dark field uses the AuthHero dark theme, not your light colors."
+            action={
+              <ResetDarkGroupButton
+                keys={COLOR_GROUPS.general}
+                label="general"
               />
             }
-            dark={
-              <DarkColorInput
-                source="themes.page_background.background_color_dark"
-                label="Background color (dark)"
-                clearable
-                effectiveValue={fallbackDarkPageBackground(pageBackground)}
-                effectiveLabel="Default"
-              />
+          >
+            <ColorPairs keys={COLOR_GROUPS.general} />
+            <p className="text-xs text-muted-foreground">
+              Button label, focus, hover, title and input colors follow the
+              primary, text and widget colors unless you set them yourself.
+            </p>
+          </Group>
+
+          <Group
+            id="page"
+            title="Page"
+            description={
+              <>
+                The page behind the widget. The logo in a header bar, the theme
+                switch, the language picker and other page chrome are set by the{" "}
+                <TabLink tab="universal-login">
+                  Universal Login template
+                </TabLink>
+                .
+              </>
             }
-          />
-          <LightDark
-            light={
-              <AssetUrlInput
-                source="themes.page_background.background_image_url"
-                label="Background image URL"
-                kind="background"
-                parse={keepEmptyString}
-              />
-            }
-            dark={
-              <AssetUrlInput
-                source="themes.page_background.background_image_url_dark"
-                label="Background image URL (dark)"
-                kind="background"
-                parse={keepEmptyString}
-              />
-            }
-          />
-          <SelectInput
-            source="themes.page_background.page_layout"
-            label="Widget position"
-            helperText="Where the widget sits on the page."
-            choices={[
-              { id: "center", name: "Center" },
-              { id: "left", name: "Left" },
-              { id: "right", name: "Right" },
-            ]}
-          />
-          <LightDark
-            light={
-              <AssetUrlInput
-                source="themes.widget.logo_url"
-                label="Logo URL"
-                kind="logo"
-                parse={keepEmptyString}
-                {...styleFallback(brandingLogo, BUILT_IN_ASSETS.logo_url)}
-              />
-            }
-            dark={
-              <AssetUrlInput
-                source="themes.widget.logo_url_dark"
-                label="Logo URL (dark)"
-                kind="logo"
-                parse={keepEmptyString}
-                fallbackValue={lightLogo || undefined}
-                fallbackLabel="Using the light logo"
-              />
-            }
-          />
-          <div className={twoColumns}>
+          >
+            <LightDark
+              light={
+                <ColorInput
+                  source="themes.page_background.background_color"
+                  label="Background color"
+                />
+              }
+              dark={
+                <DarkColorInput
+                  source="themes.page_background.background_color_dark"
+                  label="Background color (dark)"
+                  clearable
+                  effectiveValue={fallbackDarkPageBackground(pageBackground)}
+                  effectiveLabel="Default"
+                />
+              }
+            />
+            <LightDark
+              light={
+                <AssetUrlInput
+                  source="themes.page_background.background_image_url"
+                  label="Background image URL"
+                  kind="background"
+                  parse={keepEmptyString}
+                />
+              }
+              dark={
+                <AssetUrlInput
+                  source="themes.page_background.background_image_url_dark"
+                  label="Background image URL (dark)"
+                  kind="background"
+                  parse={keepEmptyString}
+                />
+              }
+            />
             <SelectInput
-              source="themes.widget.logo_position"
-              label="Logo position"
+              source="themes.page_background.page_layout"
+              label="Widget position"
+              helperText="Where the widget sits on the page."
               choices={[
                 { id: "center", name: "Center" },
                 { id: "left", name: "Left" },
                 { id: "right", name: "Right" },
-                { id: "none", name: "None" },
               ]}
             />
-            <UnitInput
-              source="themes.widget.logo_height"
-              label="Logo height"
-              unit="px"
+            <LightDark
+              light={
+                <AssetUrlInput
+                  source="themes.widget.logo_url"
+                  label="Logo URL"
+                  kind="logo"
+                  parse={keepEmptyString}
+                  {...styleFallback(brandingLogo, BUILT_IN_ASSETS.logo_url)}
+                />
+              }
+              dark={
+                <AssetUrlInput
+                  source="themes.widget.logo_url_dark"
+                  label="Logo URL (dark)"
+                  kind="logo"
+                  parse={keepEmptyString}
+                  fallbackValue={lightLogo || undefined}
+                  fallbackLabel="Using the light logo"
+                />
+              }
             />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Without a dark logo or background image the light one is used.
-          </p>
-        </Group>
+            <div className={twoColumns}>
+              <SelectInput
+                source="themes.widget.logo_position"
+                label="Logo position"
+                choices={[
+                  { id: "center", name: "Center" },
+                  { id: "left", name: "Left" },
+                  { id: "right", name: "Right" },
+                  { id: "none", name: "None" },
+                ]}
+              />
+              <UnitInput
+                source="themes.widget.logo_height"
+                label="Logo height"
+                unit="px"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Without a dark logo or background image the light one is used.
+            </p>
+          </Group>
 
-        <Group
-          id="widget"
-          title="Widget"
-          description="The card that holds the login form."
-          action={
-            <ResetDarkGroupButton keys={COLOR_GROUPS.widget} label="widget" />
-          }
-        >
-          <ColorPairs keys={COLOR_GROUPS.widget} />
-          <div className={twoColumns}>
-            <UnitInput
-              source="themes.borders.widget_border_weight"
-              label="Border weight"
-              unit="px"
+          <Group
+            id="widget"
+            title="Widget"
+            description="The card that holds the login form."
+            action={
+              <ResetDarkGroupButton keys={COLOR_GROUPS.widget} label="widget" />
+            }
+          >
+            <ColorPairs keys={COLOR_GROUPS.widget} />
+            <div className={twoColumns}>
+              <UnitInput
+                source="themes.borders.widget_border_weight"
+                label="Border weight"
+                unit="px"
+              />
+              <UnitInput
+                source="themes.borders.widget_corner_radius"
+                label="Corner radius"
+                unit="px"
+              />
+            </div>
+            <BooleanInput
+              source="themes.borders.show_widget_shadow"
+              label="Show shadow"
+              className="relative"
             />
-            <UnitInput
-              source="themes.borders.widget_corner_radius"
-              label="Corner radius"
-              unit="px"
-            />
-          </div>
-          <BooleanInput
-            source="themes.borders.show_widget_shadow"
-            label="Show shadow"
-            className="relative"
-          />
-        </Group>
+          </Group>
 
-        <Group
-          id="controls"
-          title="Buttons and inputs"
-          description="Shape and colors of buttons and form fields."
-          action={
-            <ResetDarkGroupButton
-              keys={COLOR_GROUPS.controls}
-              label="buttons and inputs"
-            />
-          }
-        >
-          <div className={twoColumns}>
-            <SelectInput
-              source="themes.borders.buttons_style"
-              label="Button style"
-              choices={shapeChoices}
-            />
-            <SelectInput
-              source="themes.borders.inputs_style"
-              label="Input style"
-              choices={shapeChoices}
-            />
-            <UnitInput
-              source="themes.borders.button_border_radius"
-              label="Button corner radius"
-              unit="px"
-            />
-            <UnitInput
-              source="themes.borders.input_border_radius"
-              label="Input corner radius"
-              unit="px"
-            />
-            <UnitInput
-              source="themes.borders.button_border_weight"
-              label="Button border weight"
-              unit="px"
-            />
-            <UnitInput
-              source="themes.borders.input_border_weight"
-              label="Input border weight"
-              unit="px"
-            />
-          </div>
-          <ColorPairs keys={COLOR_GROUPS.controls} />
-        </Group>
+          <Group
+            id="controls"
+            title="Buttons and inputs"
+            description="Shape and colors of buttons and form fields."
+            action={
+              <ResetDarkGroupButton
+                keys={COLOR_GROUPS.controls}
+                label="buttons and inputs"
+              />
+            }
+          >
+            <div className={twoColumns}>
+              <SelectInput
+                source="themes.borders.buttons_style"
+                label="Button style"
+                choices={shapeChoices}
+              />
+              <SelectInput
+                source="themes.borders.inputs_style"
+                label="Input style"
+                choices={shapeChoices}
+              />
+              <UnitInput
+                source="themes.borders.button_border_radius"
+                label="Button corner radius"
+                unit="px"
+              />
+              <UnitInput
+                source="themes.borders.input_border_radius"
+                label="Input corner radius"
+                unit="px"
+              />
+              <UnitInput
+                source="themes.borders.button_border_weight"
+                label="Button border weight"
+                unit="px"
+              />
+              <UnitInput
+                source="themes.borders.input_border_weight"
+                label="Input border weight"
+                unit="px"
+              />
+            </div>
+            <ColorPairs keys={COLOR_GROUPS.controls} />
+          </Group>
 
-        <Group
-          id="typography"
-          title="Typography"
-          description="A font file (woff2, woff, ttf, otf) or a stylesheet that defines the ulp-font family."
-        >
-          <AssetUrlInput
-            source="themes.fonts.font_url"
-            label="Font URL"
-            kind="font"
-            parse={keepEmptyString}
-            {...styleFallback(brandingFont, BUILT_IN_ASSETS.font_url)}
-          />
-          <div className={twoColumns}>
-            <UnitInput
-              source="themes.fonts.reference_text_size"
-              label="Base text size"
-              unit="px"
+          <Group
+            id="typography"
+            title="Typography"
+            description="A font file (woff2, woff, ttf, otf) or a stylesheet that defines the ulp-font family."
+          >
+            <AssetUrlInput
+              source="themes.fonts.font_url"
+              label="Font URL"
+              kind="font"
+              parse={keepEmptyString}
+              {...styleFallback(brandingFont, BUILT_IN_ASSETS.font_url)}
             />
-            <SelectInput
-              source="themes.fonts.links_style"
-              label="Link style"
-              choices={[
-                { id: "normal", name: "Normal" },
-                { id: "underlined", name: "Underlined" },
-              ]}
-            />
-          </div>
-          {/* Two styles per row when the form column is wide enough. A
+            <div className={twoColumns}>
+              <UnitInput
+                source="themes.fonts.reference_text_size"
+                label="Base text size"
+                unit="px"
+              />
+              <SelectInput
+                source="themes.fonts.links_style"
+                label="Link style"
+                choices={[
+                  { id: "normal", name: "Normal" },
+                  { id: "underlined", name: "Underlined" },
+                ]}
+              />
+            </div>
+            {/* Two styles per row when the form column is wide enough. A
               container query, since the preview beside the form decides the
               column's width more than the window does. */}
-          <div className="@container">
-            <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
-              {fontSections.map(({ key, label }) => (
-                <UnitInput
-                  key={key}
-                  source={`themes.fonts.${key}.size`}
-                  boldSource={`themes.fonts.${key}.bold`}
-                  label={label}
-                  unit="%"
-                />
-              ))}
+            <div className="@container">
+              <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
+                {fontSections.map(({ key, label }) => (
+                  <UnitInput
+                    key={key}
+                    source={`themes.fonts.${key}.size`}
+                    boldSource={`themes.fonts.${key}.bold`}
+                    label={label}
+                    unit="%"
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Text sizes are a percentage of the base text size.
-          </p>
-        </Group>
+            <p className="text-xs text-muted-foreground">
+              Text sizes are a percentage of the base text size.
+            </p>
+          </Group>
 
-        <Collapsible
-          id="auth0-compat"
-          title="Auth0 compatibility"
-          description="Rarely needed settings kept for compatibility with Auth0 themes."
-        >
-          <div className={twoColumns}>
-            <SelectInput
-              source="themes.widget.header_text_alignment"
-              label="Header text alignment"
-              choices={[
-                { id: "center", name: "Center" },
-                { id: "left", name: "Left" },
-                { id: "right", name: "Right" },
-              ]}
-            />
-            <SelectInput
-              source="themes.widget.social_buttons_layout"
-              label="Social buttons layout"
-              choices={[
-                { id: "bottom", name: "Bottom" },
-                { id: "top", name: "Top" },
-              ]}
-            />
-          </div>
-        </Collapsible>
-      </div>
-    </SchemeFocusContext.Provider>
+          <Collapsible
+            id="auth0-compat"
+            title="Auth0 compatibility"
+            description="Rarely needed settings kept for compatibility with Auth0 themes."
+          >
+            <div className={twoColumns}>
+              <SelectInput
+                source="themes.widget.header_text_alignment"
+                label="Header text alignment"
+                choices={[
+                  { id: "center", name: "Center" },
+                  { id: "left", name: "Left" },
+                  { id: "right", name: "Right" },
+                ]}
+              />
+              <SelectInput
+                source="themes.widget.social_buttons_layout"
+                label="Social buttons layout"
+                choices={[
+                  { id: "bottom", name: "Bottom" },
+                  { id: "top", name: "Top" },
+                ]}
+              />
+            </div>
+          </Collapsible>
+        </div>
+      </SchemeFocusContext.Provider>
+    </PresetWriteContext.Provider>
+  );
+}
+
+function PresetSwatches({ preset }: { preset: ThemePreset }) {
+  const swatch = (color: string | undefined, bg: string) => (
+    <span
+      aria-hidden
+      className="inline-flex size-4 items-center justify-center rounded-full border"
+      style={{ backgroundColor: bg }}
+    >
+      <span
+        className="size-2 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+    </span>
+  );
+  return swatch(
+    preset.colors_dark.primary_button,
+    preset.background_color_dark,
+  );
+}
+
+/**
+ * Fills the theme's light and dark colours and page background colours from
+ * a preset. Only the form changes; nothing is saved until the user saves.
+ */
+function ThemePresetPicker() {
+  const disabled = useContext(ThemeReadOnlyContext);
+  const { setValue } = useFormContext();
+  const presetWrite = useContext(PresetWriteContext);
+  const { confirm, confirmDialog } = useConfirm();
+  const theme = useWatch({ name: "themes" }) as
+    | Parameters<typeof findThemePreset>[0]
+    | undefined;
+  const current = findThemePreset(theme);
+
+  const handlePick = async (id: string) => {
+    const preset = THEME_PRESETS.find((p) => p.id === id);
+    if (!preset || preset.id === current?.id) return;
+    if (!current) {
+      const ok = await confirm({
+        title: `Use the ${preset.name} colors?`,
+        content:
+          "Every light and dark color and the page background colors are replaced. Fonts, borders, layout and images stay. Nothing is saved until you click Save.",
+        confirmLabel: "Replace colors",
+      });
+      if (!ok) return;
+    }
+    if (presetWrite) {
+      presetWrite.current = Object.fromEntries(
+        coreKeys.map((k) => [k, preset.colors[k]]),
+      );
+    }
+    for (const [path, value] of presetFieldValues(preset)) {
+      setValue(path, value, { shouldDirty: true });
+    }
+  };
+
+  return (
+    <Group
+      id="presets"
+      title="Color preset"
+      description="Sets every light and dark color and the page background colors in one go. Fonts, borders, layout and images stay. Adjust the colors below, then save."
+    >
+      <Select
+        value={current?.id ?? ""}
+        onValueChange={handlePick}
+        disabled={disabled}
+      >
+        <SelectTrigger className="w-56" aria-label="Color preset">
+          <SelectValue placeholder="Start from a color preset…" />
+        </SelectTrigger>
+        <SelectContent>
+          {THEME_PRESETS.map((preset) => (
+            <SelectItem key={preset.id} value={preset.id}>
+              <PresetSwatches preset={preset} />
+              {preset.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {confirmDialog}
+    </Group>
   );
 }
 

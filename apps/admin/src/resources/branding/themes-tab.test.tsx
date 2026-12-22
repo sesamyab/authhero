@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -9,6 +10,42 @@ import {
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemesTab } from "./themes-tab";
+import { THEME_PRESETS } from "./themePresets";
+
+const confirmMock = vi.fn(async () => true);
+vi.mock("@/components/useConfirm", () => ({
+  useConfirm: () => ({ confirm: confirmMock, confirmDialog: null }),
+}));
+// Radix Select needs pointer APIs jsdom lacks; a native select stands in.
+vi.mock("@/components/ui/select", () => ({
+  Select: ({
+    value,
+    onValueChange,
+    disabled,
+    children,
+  }: {
+    value: string;
+    onValueChange: (v: string) => void;
+    disabled?: boolean;
+    children: ReactNode;
+  }) => (
+    <select
+      aria-label="Color preset"
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onValueChange(e.target.value)}
+    >
+      <option value="" />
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
+}));
 
 vi.mock("./color-input", () => ({
   ColorInput: ({ source }: { source: string }) => {
@@ -76,12 +113,14 @@ function Location() {
 function Harness({
   onSchemeChange,
   readOnly,
+  colors = light,
 }: {
   onSchemeChange?: (s: "light" | "dark") => void;
   readOnly?: boolean;
+  colors?: Record<string, string>;
 }) {
   form = useForm<Record<string, unknown>>({
-    defaultValues: { themes: { colors: { ...light } } },
+    defaultValues: { themes: { colors: { ...colors } } },
   });
   return (
     <MemoryRouter>
@@ -104,6 +143,7 @@ describe("ThemesTab grouping", () => {
       el.getAttribute("data-group"),
     );
     expect(groups).toEqual([
+      "presets",
       "colors",
       "page",
       "widget",
@@ -262,5 +302,95 @@ describe("ThemesTab read-only", () => {
   it("leaves the fields editable otherwise", () => {
     render(<Harness />);
     expect(document.querySelector("fieldset")?.disabled).toBe(false);
+  });
+});
+
+describe("ThemesTab color presets", () => {
+  const picker = () =>
+    screen.getByRole("combobox", { name: "Color preset" }) as HTMLSelectElement;
+
+  it("fills the light, dark and page colors after confirming", async () => {
+    confirmMock.mockClear();
+    render(<Harness />);
+    const ocean = THEME_PRESETS.find((p) => p.id === "ocean")!;
+    fireEvent.change(picker(), { target: { value: "ocean" } });
+    await vi.waitFor(() =>
+      expect(form.getValues("themes.colors.primary_button")).toBe(
+        ocean.colors.primary_button,
+      ),
+    );
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+    expect(form.getValues("themes.colors.base_hover_color")).toBe(
+      ocean.colors.base_hover_color,
+    );
+    expect(form.getValues("themes.colors_dark.primary_button")).toBe(
+      ocean.colors_dark.primary_button,
+    );
+    expect(form.getValues("themes.page_background.background_color")).toBe(
+      ocean.background_color,
+    );
+    expect(form.getValues("themes.page_background.background_color_dark")).toBe(
+      ocean.background_color_dark,
+    );
+    await vi.waitFor(() => expect(picker().value).toBe("ocean"));
+  });
+
+  it("switches between presets without asking", async () => {
+    render(<Harness />);
+    fireEvent.change(picker(), { target: { value: "ocean" } });
+    await vi.waitFor(() => expect(picker().value).toBe("ocean"));
+    confirmMock.mockClear();
+    fireEvent.change(picker(), { target: { value: "indigo" } });
+    await vi.waitFor(() => expect(picker().value).toBe("indigo"));
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves the colors alone when the replace is cancelled", async () => {
+    confirmMock.mockResolvedValueOnce(false);
+    render(<Harness />);
+    fireEvent.change(picker(), { target: { value: "ocean" } });
+    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    expect(form.getValues("themes.colors.primary_button")).toBe(
+      light.primary_button,
+    );
+  });
+
+  it("keeps the preset's own borders when they equal the old derived ones", async () => {
+    // The old widget border derives an input border equal to AuthHero's
+    // explicit one; the core change must not re-derive it.
+    const authhero = THEME_PRESETS.find((p) => p.id === "default")!;
+    render(
+      <Harness
+        colors={{
+          ...light,
+          widget_border: authhero.colors.input_border!,
+          input_border: authhero.colors.input_border!,
+          secondary_button_border: authhero.colors.input_border!,
+        }}
+      />,
+    );
+    fireEvent.change(picker(), { target: { value: "default" } });
+    await vi.waitFor(() => expect(picker().value).toBe("default"));
+    expect(form.getValues("themes.colors.input_border")).toBe(
+      authhero.colors.input_border,
+    );
+    expect(form.getValues("themes.colors.secondary_button_border")).toBe(
+      authhero.colors.secondary_button_border,
+    );
+  });
+
+  it("still re-derives dependents on a manual edit after a preset", async () => {
+    render(<Harness />);
+    fireEvent.change(picker(), { target: { value: "ocean" } });
+    await vi.waitFor(() => expect(picker().value).toBe("ocean"));
+    form.setValue("themes.colors.primary_button", "#000000");
+    await vi.waitFor(() =>
+      expect(form.getValues("themes.colors.base_focus_color")).toBe("#000000"),
+    );
+  });
+
+  it("is disabled for an inherited theme", () => {
+    render(<Harness readOnly />);
+    expect(picker().disabled).toBe(true);
   });
 });
