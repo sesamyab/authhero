@@ -3,6 +3,7 @@ import { DataTable, SelectInput, TextInput } from "@/components/admin";
 import { useRecordContext } from "ra-core";
 import { Link } from "react-router-dom";
 import { LogStatusBadge } from "./LogStatusBadge";
+import { ImpersonationBadge } from "./impersonation";
 import { LogTypes, getLogTypeDescription } from "@/lib/logs";
 import { DateAgo } from "@/common/DateAgo";
 import { IdField } from "@/components/IdField";
@@ -92,19 +93,29 @@ function LogEventCell() {
   );
 }
 
-/** The user's name, linking to the user; the ID when there is no name. */
+/**
+ * The user's name, linking to the user; the ID when there is no name. Marked
+ * when somebody acted as this user, or this user as somebody else.
+ */
 function LogUserCell() {
-  const record = useRecordContext<{ user_id?: string; user_name?: string }>();
+  const record = useRecordContext<{
+    user_id?: string;
+    user_name?: string;
+    details?: unknown;
+  }>();
   if (!record?.user_id) return <>{record?.user_name || "—"}</>;
   return (
-    <Link
-      to={`/users/${encodeURIComponent(record.user_id)}`}
-      // The row opens the log entry; this link opens the user instead.
-      onClick={(e) => e.stopPropagation()}
-      className="underline-offset-2 hover:underline"
-    >
-      {record.user_name || record.user_id}
-    </Link>
+    <span className="flex min-w-0 items-center gap-2">
+      <Link
+        to={`/users/${encodeURIComponent(record.user_id)}`}
+        // The row opens the log entry; this link opens the user instead.
+        onClick={(e) => e.stopPropagation()}
+        className="underline-offset-2 hover:underline"
+      >
+        {record.user_name || record.user_id}
+      </Link>
+      <ImpersonationBadge record={record} />
+    </span>
   );
 }
 

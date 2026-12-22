@@ -93,14 +93,13 @@ describe("u2 impersonate with SAML", () => {
     expect(res.status).toBe(200);
     expect(decode(await res.text())).toContain("target@example.com");
   });
-  it("switch drops the impersonator's MFA from the session (#1668)", async () => {
+  it("switch leaves the browser session and its MFA to the signed-in user", async () => {
     const { impersonate, state, env } = await setup();
+    const methods = [
+      { name: "mfa", type: "totp", timestamp: new Date().toISOString() },
+    ];
     await env.data.sessions.update("tenantId", "session123", {
-      authentication: {
-        methods: [
-          { name: "mfa", type: "totp", timestamp: new Date().toISOString() },
-        ],
-      },
+      authentication: { methods },
     });
 
     const res = await impersonate.$post({
@@ -110,8 +109,19 @@ describe("u2 impersonate with SAML", () => {
     expect(res.status).toBe(200);
 
     const session = await env.data.sessions.get("tenantId", "session123");
-    expect(session?.user_id).toBe(TARGET);
-    expect(session?.authentication?.methods ?? []).toEqual([]);
+    expect(session?.user_id).toBe(ADMIN);
+    expect(session?.authentication).toMatchObject({
+      methods,
+      impersonations: [{ client_id: "clientId", user_id: TARGET }],
+    });
+    const { logs } = await env.data.logs.list("tenantId");
+    const issued = logs.find((log) =>
+      log.description?.includes("SAML assertion issued"),
+    );
+    expect(issued).toMatchObject({
+      user_id: TARGET,
+      details: { impersonation: { impersonator: { user_id: ADMIN } } },
+    });
   });
   it("continue returns the SAML form", async () => {
     const { impersonate, state } = await setup();

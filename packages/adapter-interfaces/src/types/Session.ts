@@ -31,8 +31,22 @@ export type SessionAuthenticationMethod = z.infer<
   typeof sessionAuthenticationMethodSchema
 >;
 
+export const sessionImpersonationSchema = z.object({
+  client_id: z.string().describe("The client that got the other user's tokens"),
+  user_id: z.string().describe("The user the session's user acted as"),
+  started_at: z.string().describe("When the impersonation started (ISO 8601)"),
+});
+
+export type SessionImpersonation = z.infer<typeof sessionImpersonationSchema>;
+
 export const sessionAuthenticationSchema = z.object({
   methods: z.array(sessionAuthenticationMethodSchema),
+  impersonations: z
+    .array(sessionImpersonationSchema)
+    .optional()
+    .describe(
+      "Clients where the session's user currently acts as another user. The session itself always belongs to `user_id`",
+    ),
 });
 
 export type SessionAuthentication = z.infer<typeof sessionAuthenticationSchema>;

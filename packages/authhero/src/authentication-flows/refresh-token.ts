@@ -36,6 +36,7 @@ import {
 import { userCanAccessOrganization } from "../helpers/scopes-permissions";
 import { touchSessionUsedAt } from "../helpers/session-usage";
 import { resolvePrimaryUser } from "../helpers/users";
+import { isReassignedSession } from "../helpers/impersonation";
 import {
   resolveAbsoluteRefreshTokenLifetime,
   resolveExchangeExpiryUpdate,
@@ -249,10 +250,13 @@ export async function refreshTokenGrant(
   // The user lookup and the login-session lookup are independent — the login
   // session is keyed on refreshToken.login_id, which we already have. Fire
   // them together so the two backend round-trips overlap instead of stacking.
-  const [tokenUser, loginSession] = await Promise.all([
+  const [tokenUser, loginSession, tokenSession] = await Promise.all([
     ctx.env.data.users.get(client.tenant.id, refreshToken.user_id),
     refreshToken.login_id && !hasDenormalisedFacts
       ? ctx.env.data.loginSessions.get(client.tenant.id, refreshToken.login_id)
+      : Promise.resolve(undefined),
+    refreshToken.session_id
+      ? ctx.env.data.sessions.get(client.tenant.id, refreshToken.session_id)
       : Promise.resolve(undefined),
   ]);
   if (!tokenUser) {
@@ -282,6 +286,33 @@ export async function refreshTokenGrant(
       error: "invalid_grant",
       error_description: "User is blocked",
     });
+  }
+
+  // Issued for a user the session was handed to without a sign-in. A token the
+  // session's first user got earlier is still good.
+  if (tokenSession && isReassignedSession(tokenSession)) {
+    const sessionUser = await ctx.env.data.users.get(
+      client.tenant.id,
+      tokenSession.user_id,
+    );
+    const sessionPrimary =
+      sessionUser &&
+      (await resolvePrimaryUser(
+        ctx.env.data.users,
+        client.tenant.id,
+        sessionUser,
+      ));
+    if (sessionPrimary?.user_id === user.user_id) {
+      logMessage(ctx, client.tenant.id, {
+        type: LogTypes.FAILED_EXCHANGE_REFRESH_TOKEN_FOR_ACCESS_TOKEN,
+        description: "The session has no sign-in for this user",
+        ...(await resolveFailureLogFields()),
+      });
+      throw new JSONHTTPException(invalidGrantStatus, {
+        error: "invalid_grant",
+        error_description: "Refresh token is no longer valid",
+      });
+    }
   }
 
   const resourceServer = refreshToken.resource_servers[0];

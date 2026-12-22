@@ -177,6 +177,16 @@ export interface JwtPayload {
   act?: { sub: string; client_id?: string };
 }
 
+/**
+ * The user who acts as the token's subject, from its `act` claim. An `act`
+ * that names a client is an ordinary delegation (e.g. a token exchange).
+ */
+export function impersonatorOf(
+  act: JwtPayload["act"] | undefined,
+): string | undefined {
+  return act && act.sub !== act.client_id ? act.sub : undefined;
+}
+
 function toSupportedAlg(alg: unknown): SupportedAlg {
   switch (alg) {
     case "RS256":

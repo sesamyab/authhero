@@ -25,6 +25,7 @@ import {
 import { computeMissingConsentScopes } from "../../../helpers/consent";
 import { createTranslation } from "../../../i18n";
 import { LOGIN_BASE_PATH } from "../../../login-path";
+import { isReassignedSession } from "../../../helpers/impersonation";
 
 function shouldUseFragment(
   response_type: AuthorizationResponseType | undefined,
@@ -80,7 +81,7 @@ export async function consentScreen(
   const session = sessionId
     ? await ctx.env.data.sessions.get(tenant.id, sessionId)
     : null;
-  if (!session || session.revoked_at) {
+  if (!session || session.revoked_at || isReassignedSession(session)) {
     throw new RedirectException(
       `${loginPath}?state=${encodeURIComponent(state)}`,
     );
@@ -267,7 +268,7 @@ async function handleConsentSubmit(
   const session = sessionId
     ? await ctx.env.data.sessions.get(tenant.id, sessionId)
     : null;
-  if (!session || session.revoked_at) {
+  if (!session || session.revoked_at || isReassignedSession(session)) {
     return {
       error: m.notAuthenticated(),
       screen: await consentScreen(context),

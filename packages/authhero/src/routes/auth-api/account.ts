@@ -17,6 +17,7 @@ import { defineRoute } from "../../utils/define-route";
 import { accountScreenPath } from "../../helpers/account-state";
 import { createLoginSessionWithData } from "../../state-machines/login-session-data";
 import { isSessionAllowedByWorkspacePolicy } from "../../helpers/workspace-enforcement";
+import { isReassignedSession } from "../../helpers/impersonation";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["oauth"],
@@ -118,7 +119,10 @@ const getRoot = defineRoute({
     const session = authCookie
       ? await env.data.sessions.get(client.tenant.id, authCookie)
       : undefined;
-    let validSession = session && !session.revoked_at ? session : undefined;
+    let validSession =
+      session && !session.revoked_at && !isReassignedSession(session)
+        ? session
+        : undefined;
 
     // If SSO is disabled for this client, ignore any existing session
     if (client.sso_disabled) {

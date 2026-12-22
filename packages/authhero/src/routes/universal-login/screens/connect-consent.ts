@@ -23,6 +23,7 @@ import {
 } from "./connect-authz";
 import { createTranslation } from "../../../i18n";
 import { LOGIN_BASE_PATH } from "../../../login-path";
+import { isReassignedSession } from "../../../helpers/impersonation";
 
 interface ConnectConsentData {
   integration_type?: string;
@@ -114,6 +115,7 @@ export async function connectConsentScreen(
   if (
     !session ||
     session.revoked_at ||
+    isReassignedSession(session) ||
     !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
   ) {
     throw new RedirectException(
@@ -285,6 +287,7 @@ async function handleConnectConsentSubmit(
   if (
     !session ||
     session.revoked_at ||
+    isReassignedSession(session) ||
     !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
   ) {
     return {

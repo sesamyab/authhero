@@ -12,10 +12,27 @@ import { escapeHtml } from "../sanitization-utils";
 import {
   createFrontChannelAuthResponse,
   completeLoginSessionHook,
+  supportsImpersonation,
 } from "../../../authentication-flows/common";
 import { logMessage } from "../../../helpers/logging";
-import { LogTypes } from "@authhero/adapter-interfaces";
 import { LOGIN_BASE_PATH } from "../../../login-path";
+import {
+  canImpersonate,
+  isReassignedSession,
+} from "../../../helpers/impersonation";
+import { getMissingConsentScopes } from "../../../helpers/consent";
+import { isSessionLive } from "../../../helpers/session-transfer";
+import { resolvePrimaryUser } from "../../../helpers/users";
+import {
+  AuthorizationResponseMode,
+  LogTypes,
+  User,
+} from "@authhero/adapter-interfaces";
+import { updateLoginSessionData } from "../../../state-machines/login-session-data";
+import {
+  LoginSessionEventType,
+  readLoginSessionData,
+} from "../../../state-machines/login-session";
 
 /**
  * Create the impersonate screen
@@ -51,7 +68,7 @@ export async function impersonateScreen(
     loginSession.session_id,
   );
 
-  if (!session) {
+  if (!isSessionLive(session) || isReassignedSession(session)) {
     throw new HTTPException(400, { message: "Session not found" });
   }
 
@@ -63,17 +80,7 @@ export async function impersonateScreen(
   }
 
   // Check if current user has impersonation permission
-  const userPermissions = await ctx.env.data.userPermissions.list(
-    tenant.id,
-    user.user_id,
-    undefined,
-    "", // tenant-level only; org-scoped grants must not apply here
-  );
-  const hasImpersonationPermission = userPermissions.some(
-    (perm) => perm.permission_name === "users:impersonate",
-  );
-
-  if (!hasImpersonationPermission) {
+  if (!(await canImpersonate(ctx, tenant.id, user))) {
     // Return an error screen
     const errorScreen: UiScreen = {
       name: "impersonate",
@@ -212,7 +219,7 @@ async function handleImpersonateSubmit(
     loginSession.session_id,
   );
 
-  if (!currentSession) {
+  if (!isSessionLive(currentSession) || isReassignedSession(currentSession)) {
     throw new HTTPException(400, { message: "Current session not found" });
   }
 
@@ -227,17 +234,7 @@ async function handleImpersonateSubmit(
   }
 
   // Check if current user has impersonation permission
-  const userPermissions = await ctx.env.data.userPermissions.list(
-    tenant.id,
-    currentUser.user_id,
-    undefined,
-    "", // tenant-level only; org-scoped grants must not apply here
-  );
-  const hasImpersonationPermission = userPermissions.some(
-    (perm) => perm.permission_name === "users:impersonate",
-  );
-
-  if (!hasImpersonationPermission) {
+  if (!(await canImpersonate(ctx, tenant.id, currentUser))) {
     throw new HTTPException(403, {
       message: "Access denied: insufficient permissions",
     });
@@ -261,93 +258,152 @@ async function handleImpersonateSubmit(
     };
   }
 
-  if (continueClicked || !userIdToImpersonate) {
-    await completeLoginSessionHook(ctx, tenant.id, loginSession);
-
-    const response = await createFrontChannelAuthResponse(ctx, {
-      client,
-      authParams: loginSession.authParams,
-      loginSession,
-      user: currentUser,
-      existingSessionIdToLink: currentSession.id,
-      skipHooks: true, // Skip post-login hooks during impersonation
-    });
-
-    // Extract redirect URL and cookies from response. Non-redirect responses
-    // (e.g. the SAML POST form) are passed through as-is.
-    const location = response.headers.get("Location");
-    const cookies = response.headers.getSetCookie?.() || [];
-    if (location) {
-      return { redirect: location, cookies };
-    }
-
-    return { response };
-  }
-
-  // Switch to impersonate another user
-  const targetUser = await ctx.env.data.users.get(
+  // The identity cluster's root: tokens name the primary user.
+  const enteredUser =
+    continueClicked || !userIdToImpersonate
+      ? undefined
+      : await ctx.env.data.users.get(tenant.id, userIdToImpersonate);
+  const targetUser = enteredUser
+    ? await resolvePrimaryUser(ctx.env.data.users, tenant.id, enteredUser)
+    : undefined;
+  const signedInPrimary = await resolvePrimaryUser(
+    ctx.env.data.users,
     tenant.id,
-    userIdToImpersonate,
+    currentUser,
   );
 
-  if (!targetUser) {
-    // Log failed impersonation attempt for security auditing
+  if (
+    continueClicked ||
+    !userIdToImpersonate ||
+    targetUser?.user_id === signedInPrimary.user_id
+  ) {
+    // Forget a user picked earlier in this login, e.g. before going back.
+    if (readLoginSessionData(loginSession.state_data).impersonation) {
+      await updateLoginSessionData(
+        ctx.env.data.loginSessions,
+        tenant.id,
+        loginSession.id,
+        {
+          type: LoginSessionEventType.UPDATE_CONTEXT,
+          data: { impersonation: undefined },
+        },
+      );
+    }
+    await completeLoginSessionHook(ctx, tenant.id, loginSession);
+
+    return toScreenResult(
+      await createFrontChannelAuthResponse(ctx, {
+        client,
+        authParams: loginSession.authParams,
+        loginSession,
+        user: currentUser,
+        existingSessionIdToLink: currentSession.id,
+        skipHooks: true, // They ran before this page was shown
+      }),
+    );
+  }
+
+  // Every refused attempt is logged for auditing, with both users.
+  const logRefusal = (reason: string, user?: User) =>
     logMessage(ctx, tenant.id, {
       type: LogTypes.FAILED_IMPERSONATION,
-      description: `User ${currentUser.email} failed to impersonate non-existent user: ${userIdToImpersonate}`,
+      description: `User ${currentUser.email || currentUser.user_id} failed to impersonate ${reason}`,
       userId: currentUser.user_id,
+      impersonation: {
+        impersonator: {
+          user_id: currentUser.user_id,
+          email: currentUser.email,
+        },
+        user: {
+          user_id: user?.user_id ?? userIdToImpersonate,
+          email: user?.email,
+        },
+      },
     });
-
+  const refuse = async (message: string, reason: string, user?: User) => {
+    logRefusal(reason, user);
     return {
-      error: "User not found",
+      error: message,
       screen: await impersonateScreen({
         ...context,
-        errors: { user_id: "User not found" },
+        errors: { user_id: message },
       }),
     };
+  };
+
+  // Still linked after resolving means the chain has no root to sign in as.
+  if (!targetUser || targetUser.linked_to) {
+    return refuse(
+      "User not found",
+      `non-existent user: ${userIdToImpersonate}`,
+    );
+  }
+  const targetName = targetUser.email || targetUser.user_id;
+
+  if (!supportsImpersonation(loginSession.state_data)) {
+    return refuse(
+      "Impersonation is not available for this login",
+      `${targetName}: not available for this login`,
+      targetUser,
+    );
+  }
+
+  // Consent is the user's own to give, so it has to be there already.
+  if (
+    !client.is_first_party &&
+    loginSession.authParams.response_mode !==
+      AuthorizationResponseMode.WEB_MESSAGE
+  ) {
+    const missing = await getMissingConsentScopes(ctx, {
+      tenantId: tenant.id,
+      userId: targetUser.user_id,
+      clientId: client.client_id,
+      requestedScopes:
+        loginSession.authParams.scope?.split(" ").filter(Boolean) ?? [],
+    });
+    if (missing.length > 0) {
+      return refuse(
+        "The user has not given this application consent",
+        `${targetName}: consent is missing for ${missing.join(" ")}`,
+        targetUser,
+      );
+    }
   }
 
   await completeLoginSessionHook(ctx, tenant.id, loginSession);
 
-  // Create auth response with impersonated user
-  const response = await createFrontChannelAuthResponse(ctx, {
-    client,
-    authParams: loginSession.authParams,
-    loginSession,
-    user: targetUser,
-    existingSessionIdToLink: currentSession.id,
-    impersonatingUser: currentUser,
-    skipHooks: true, // Skip post-login hooks during impersonation
-  });
-
-  // Extract redirect URL and cookies from response
-  const location = response.headers.get("Location");
-  const cookies = response.headers.getSetCookie?.() || [];
-
-  // Switch identity only after authorization succeeds, so rejected scopes or
-  // failures generating the response leave the original SSO identity intact.
-  // The impersonator's MFA must not carry over to the target (#1668).
-  await ctx.env.data.sessions.update(tenant.id, currentSession.id, {
-    user_id: targetUser.user_id,
-    authentication: { methods: [] },
-  });
-
-  // Log successful impersonation after auth response is confirmed
-  logMessage(ctx, tenant.id, {
-    type: LogTypes.SUCCESS_IMPERSONATION,
-    description: `User ${currentUser.email} impersonating ${targetUser.email || targetUser.user_id}`,
-    userId: targetUser.user_id,
-    actorUserId: currentUser.user_id,
-    targetType: "user",
-    targetId: targetUser.user_id,
-  });
-
-  // Non-redirect responses (e.g. the SAML POST form) are passed through as-is.
-  if (!location) {
-    return { response };
+  // Only the code and tokens are the target's: the browser session stays the
+  // current user's. The success is logged where the login completes.
+  try {
+    return toScreenResult(
+      await createFrontChannelAuthResponse(ctx, {
+        client,
+        authParams: loginSession.authParams,
+        loginSession,
+        user: targetUser,
+        existingSessionIdToLink: currentSession.id,
+        impersonatingUser: currentUser,
+        skipHooks: true, // Skip post-login hooks during impersonation
+      }),
+    );
+  } catch (error) {
+    // E.g. scopes or an organization the target has no access to.
+    logRefusal(`${targetName}: the login was refused`, targetUser);
+    throw error;
   }
+}
 
-  return { redirect: location, cookies };
+/**
+ * The redirect and cookies of an auth response. Non-redirect responses (e.g.
+ * the SAML POST form) are passed through as-is.
+ */
+function toScreenResult(
+  response: Response,
+): { redirect: string; cookies: string[] } | { response: Response } {
+  const location = response.headers.get("Location");
+  return location
+    ? { redirect: location, cookies: response.headers.getSetCookie?.() || [] }
+    : { response };
 }
 
 /**

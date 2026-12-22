@@ -146,9 +146,45 @@ Example permission assignment:
    - User can continue with their current session
    - User can expand options to impersonate another user by providing their user ID
 5. If impersonation is chosen:
-   - System validates the target user exists
-   - Session is updated to use the target user's identity
-   - Authentication flow continues with the impersonated user
+   - System validates the target user exists. The ID of a linked account selects its primary user
+   - The login session records who is acting as whom
+   - The login completes with the target user's identity. The browser session keeps belonging to the user who signed in
+
+## Tokens
+
+The tokens are the target user's (`sub`), for every response type and response mode. They differ from the tokens of a normal login:
+
+- `act.sub` holds the ID of the acting user ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-4.1)). Check this claim in your application, for example to show a banner.
+- They are valid for at most one hour, or shorter if the API's token lifetime is shorter.
+- No refresh token is issued, also when `offline_access` is requested.
+- They can't be used as a subject token in a token exchange.
+
+SAML assertions have no `act` claim. The log entry of the assertion names the acting user.
+
+## The browser session
+
+The session belongs to the user who signed in during the whole impersonation, and keeps that user's MFA and authentication methods.
+
+| Request in the same browser                             | Result                                                                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Silent authentication (`prompt=none`) from the same app | `login_required`. The app never changes identity without the user noticing                             |
+| New interactive login from the same app                 | Signs in as the session's own user, or shows the impersonation page again when the hook sends it there |
+| Login from another app that shares the session          | Signs in as the session's own user                                                                     |
+| Logout                                                  | Ends the session of the user who signed in. The target user's own sessions are not affected            |
+
+An app that only keeps tokens in memory loses the impersonation when the page is reloaded, because it relies on silent authentication. Start the impersonation again to continue.
+
+Back-channel logout tokens for an impersonated login contain `sid` but no `sub`, so that the target user's other sessions stay signed in.
+
+## Logs
+
+Starting an impersonation writes two `simp` entries: one for the target user and one for the acting user. Each later entry, such as the code exchange, is marked in `details.impersonation` with the ID and email of both users. Those entries leave out the connection, since the target user did not sign in. The actor of the matching audit event is the acting user.
+
+## Limits
+
+- Third-party applications need the target user's existing consent. The acting user can't give it.
+- Device logins, and logins to the account and connect pages, can't be continued as another user.
+- Post-login hooks and Actions run for the acting user when they sign in, not for the target user. Claims they set aren't added to the target user's tokens. Credentials-exchange hooks run as usual, with the target user in the event.
 
 ## Advanced Impersonation Patterns
 
@@ -261,15 +297,16 @@ onExecutePostLogin: async (event, api) => {
 
 - Only users with explicit `users:impersonate` permission can access the impersonation functionality
 - The impersonation page validates permissions on every request
-- Session updates are logged (implementation dependent)
-- The original user's session is replaced with the target user's identity
+- The permission is checked again when the login continues after another step
+- Impersonations are logged for both users, including refused attempts
+- The browser session is never handed over to the target user
 
 ## API Endpoints
 
 The impersonation functionality adds the following endpoints:
 
 - `GET /u/impersonate?state=<state>` - Display impersonation page
-- `POST /u/impersonate?state=<state>` - Submit the page: `continue=true` continues as the current user; `impersonate=true` with `user_id=<target>` switches to the target user
+- `POST /u/impersonate?state=<state>` - Submit the page: `continue=true` continues as the current user; `impersonate=true` with `user_id=<target>` completes the login as the target user
 
 The same screen is also available as JSON through the screen API (`GET`/`POST /u/screen/impersonate?state=<state>`).
 

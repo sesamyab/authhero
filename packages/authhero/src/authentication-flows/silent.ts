@@ -25,6 +25,10 @@ import {
 import { getMissingConsentScopes } from "../helpers/consent";
 import { resolvePrimaryUser } from "../helpers/users";
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
+import {
+  sessionImpersonation,
+  sessionImpersonationContext,
+} from "../helpers/impersonation";
 import { postLoginActionsForSilentAuth } from "../hooks/index";
 import {
   checkWorkspacePolicy,
@@ -154,7 +158,11 @@ export async function silentAuth({
   // only has to finish an interactive step (consent, MFA) that prompt=none
   // can't show, or a post-login action refused this request.
   function handleInteractionRequired(
-    error: "consent_required" | "interaction_required" | "access_denied",
+    error:
+      | "consent_required"
+      | "interaction_required"
+      | "access_denied"
+      | "login_required",
     description: string,
   ) {
     if (useIframeResponse) {
@@ -210,6 +218,25 @@ export async function silentAuth({
 
   if (isSessionExpired || isSessionTooOld) {
     return handleLoginRequired();
+  }
+
+  // This client holds tokens for another user than the session's own. Renewing
+  // silently would swap the identity under the application, so it has to ask
+  // for a login, which continues as the session's user. The session itself is
+  // fine and stays.
+  if (sessionImpersonation(session, client.client_id)) {
+    const description = "An impersonated login can't be renewed silently";
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_SILENT_AUTH,
+      description,
+      impersonation: await sessionImpersonationContext(
+        ctx,
+        client.tenant.id,
+        session,
+        client.client_id,
+      ),
+    });
+    return handleInteractionRequired("login_required", description);
   }
 
   const sessionUser = await env.data.users.get(

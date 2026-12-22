@@ -10,6 +10,17 @@ import type { PreferState } from "../middlewares/prefer";
 import type { EmbedLoginContext } from "../routes/universal-login/embed";
 import type { PostLoginActionClaims } from "../state-machines/login-session";
 
+/**
+ * Who acts as whom while a user impersonates another one. Written to the
+ * `details.impersonation` of every log entry of the request.
+ */
+export interface ImpersonationContext {
+  /** The signed-in user who acts. */
+  impersonator: { user_id: string; email?: string };
+  /** The user they act as. */
+  user: { user_id: string; email?: string };
+}
+
 export type Variables = {
   /**
    * The adapter stack for this request. Read this, not `ctx.env.data`.
@@ -77,7 +88,11 @@ export type Variables = {
     azp?: string;
     gty?: string;
     jti?: string;
+    // RFC 8693: who acts as `sub` (a user, or a client with its client_id)
+    act?: { sub: string; client_id?: string };
   };
+  /** Set when the request acts for an impersonated user. */
+  impersonation?: ImpersonationContext;
   // Organization claims from token (set by auth middleware)
   organization_id?: string;
   org_name?: string;

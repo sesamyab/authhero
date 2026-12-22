@@ -1021,6 +1021,45 @@ describe("session transfer tokens", () => {
       ) =>
         session ? new Date(session.authenticated_at).toISOString() : undefined;
 
+      it("a sender without recorded methods passes on an ordinary session", async () => {
+        const server = await setup();
+        const senderId = await createSenderSession(server);
+        await server.env.data.sessions.update(TENANT, senderId, {
+          authentication: {
+            methods: [],
+            impersonations: [
+              {
+                client_id: SENDER,
+                user_id: "email|otherUser",
+                started_at: AUTHENTICATED_AT,
+              },
+            ],
+          },
+        });
+        const { token } = await mint(server, {
+          refreshToken: { session_id: senderId },
+        });
+        const response = await authorize(server, {
+          session_transfer_token: token,
+        });
+        expectLoggedIn(response);
+
+        // The next request of that browser is still logged in.
+        const sessionId = sessionIdOf(response);
+        const next = await authorize(
+          server,
+          { prompt: "none" },
+          { cookie: `${TENANT}-auth-token=${sessionId}` },
+        );
+        expectLoggedIn(next);
+        const session = await server.env.data.sessions.get(
+          TENANT,
+          sessionId ?? "",
+        );
+        expect(session?.user_id).toBe(USER);
+        expect(session?.authentication).toBeUndefined();
+      });
+
       it("carries the login time and a completed MFA from a live session", async () => {
         const server = await setup();
         const senderId = await createSenderSession(server);

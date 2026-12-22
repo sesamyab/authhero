@@ -45,6 +45,7 @@ import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../../helpers/cimd";
 import { isSessionAllowedByWorkspacePolicy } from "../../helpers/workspace-enforcement";
+import { isReassignedSession } from "../../helpers/impersonation";
 import { isDeviceLoginSession } from "../../helpers/device-flow";
 import { isConnectLoginSession } from "../../helpers/dcr/connect-state";
 import { accountLoginSessionScreen } from "../../helpers/account-state";
@@ -859,6 +860,8 @@ const getRoot = defineRoute({
         cookieValue,
       );
       if (!session) continue;
+      // Nobody signed in as this session's user, see isReassignedSession.
+      if (isReassignedSession(session)) continue;
       // An expired session must not outrank an older live one: silent auth
       // would reject it and clear both cookies, logging the user out.
       const isExpired =

@@ -111,6 +111,13 @@ import {
   WorkspaceSignIn,
 } from "../helpers/workspace-enforcement";
 import { LOGIN_BASE_PATH } from "../login-path";
+import {
+  IMPERSONATION_TOKEN_LIFETIME_SECONDS,
+  endSessionImpersonation,
+  impersonationContext,
+  resumeImpersonation,
+  startSessionImpersonation,
+} from "../helpers/impersonation";
 
 /**
  * Minimal client properties actually used by createAuthTokens.
@@ -366,7 +373,7 @@ export async function createAuthTokens(
   // Like Auth0, only emit `amr` (["mfa"]) when an MFA factor was completed;
   // omit it otherwise rather than listing single-factor methods.
   // The login session's MFA only counts for the user who completed it:
-  // completeLogin can swap `user` (e.g. impersonation) and keep the session.
+  // while impersonating, `user` is not the user the login session belongs to.
   let amr =
     params.amr ??
     (user && params.loginSession?.user_id === user.user_id
@@ -619,13 +626,19 @@ export async function createAuthTokens(
   // Resolve the connection for hooks. Session sources win (correct even for
   // linked users); `user` is passed as the last-resort fallback so
   // event.connection is still populated on token-exchange / refresh requests
-  // that carry no session connection — matching Auth0's contract.
-  const connectionName = resolveConnectionName({
-    loginSession: params.loginSession,
-    authConnection: params.authConnection,
-    ctxConnection: ctx.var.connection,
-    user,
-  });
+  // that carry no session connection — matching Auth0's contract. While
+  // impersonating, those sources say how the impersonator signed in, so only
+  // the user's own connection counts.
+  const connectionName = resolveConnectionName(
+    impersonatingUser
+      ? { user }
+      : {
+          loginSession: params.loginSession,
+          authConnection: params.authConnection,
+          ctxConnection: ctx.var.connection,
+          user,
+        },
+  );
   const connectionInfo = await getConnectionInfo(
     ctx,
     ctx.var.tenant_id,
@@ -787,9 +800,13 @@ export async function createAuthTokens(
     }
   }
 
-  // Default: 86400s (24h), overridden by resource server config, 3600s (1h) for impersonation
+  // Default: 86400s (24h), overridden by resource server config. At most 3600s
+  // (1h) for impersonation.
   const effectiveTokenLifetime = impersonatingUser
-    ? 3600
+    ? Math.min(
+        IMPERSONATION_TOKEN_LIFETIME_SECONDS,
+        params.token_lifetime ?? IMPERSONATION_TOKEN_LIFETIME_SECONDS,
+      )
     : (params.token_lifetime ?? 86400);
 
   const header = {
@@ -834,7 +851,7 @@ export async function createAuthTokens(
 
   return {
     access_token,
-    refresh_token: params.refresh_token,
+    refresh_token: impersonatingUser ? undefined : params.refresh_token,
     id_token,
     token_type: "Bearer",
     expires_in: effectiveTokenLifetime,
@@ -1671,7 +1688,79 @@ export interface CreateAuthResponseParams {
   authConnection?: string;
   skipHooks?: boolean;
   organization?: { id: string; name: string };
-  impersonatingUser?: User; // The original user who is impersonating
+  /**
+   * The signed-in user, when they continue this login as `user`. Recorded on
+   * the login session, so it only has to be passed when the impersonation
+   * starts: a later request that resumes the login passes the signed-in user
+   * as `user` and picks the impersonation up again.
+   */
+  impersonatingUser?: User;
+}
+
+/**
+ * Whether a login can be continued as another user. Device logins, the
+ * connect screen and the account screens have no tokens to hand the browser:
+ * they go on with the browser session, which stays the signed-in user's.
+ */
+export function supportsImpersonation(stateData: string | undefined): boolean {
+  return (
+    !isDeviceLoginSession(stateData) &&
+    !isConnectLoginSession(stateData) &&
+    !accountLoginSessionScreen(stateData)
+  );
+}
+
+/**
+ * Keep the browser session's note of who each client got tokens for in step
+ * with the login that just completed. Awaited before the response is built:
+ * a client must not get an impersonated user's tokens without the note.
+ */
+async function updateSessionImpersonation(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  params: {
+    tenantId: string;
+    clientId: string;
+    sessionId?: string;
+    user: User;
+    impersonatingUser?: User;
+  },
+): Promise<void> {
+  const { tenantId, clientId, sessionId, user } = params;
+  if (!sessionId) return;
+  if (params.impersonatingUser) {
+    await startSessionImpersonation(
+      ctx,
+      tenantId,
+      sessionId,
+      clientId,
+      user.user_id,
+    );
+  } else {
+    // Not only when this request reused the session: a login that paused for
+    // consent, MFA or a hook completes in a later one. Without a note this
+    // writes nothing.
+    await endSessionImpersonation(ctx, tenantId, sessionId, clientId);
+  }
+}
+
+/** One entry per user, so the event is found from either user's logs. */
+function logImpersonation(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  impersonatingUser: User,
+  user: User,
+): void {
+  const description = `User ${impersonatingUser.email || impersonatingUser.user_id} impersonating ${user.email || user.user_id}`;
+  for (const { user_id } of [user, impersonatingUser]) {
+    logMessage(ctx, tenantId, {
+      type: LogTypes.SUCCESS_IMPERSONATION,
+      description,
+      userId: user_id,
+      targetType: "user",
+      targetId: user_id,
+      impersonation: impersonationContext(impersonatingUser, user),
+    });
+  }
 }
 
 export async function createFrontChannelAuthResponse(
@@ -1784,7 +1873,6 @@ export async function createFrontChannelAuthResponse(
   // to issue tokens, which will transition it to COMPLETED.
   // ============================================================================
 
-  let refresh_token = params.refreshToken;
   let session_id: string | undefined;
 
   if (!params.loginSession) {
@@ -1829,13 +1917,33 @@ export async function createFrontChannelAuthResponse(
   // exchange succeeded and we have a valid user. The TTL expiry should only
   // block new auth attempts, not in-flight completions.
 
+  // While impersonating, `user` is who the tokens are for. The login session,
+  // the browser session and MFA stay those of `signedInUser`.
+  let impersonatingUser = params.impersonatingUser;
+  if (!impersonatingUser && user) {
+    const resumed = await resumeImpersonation(
+      ctx,
+      client.tenant.id,
+      currentLoginSession,
+      user,
+    );
+    if (resumed) {
+      ({ user, impersonatingUser } = resumed);
+    }
+  }
+  let signedInUser = impersonatingUser ?? user;
+  if (impersonatingUser) {
+    ctx.set("impersonation", impersonationContext(impersonatingUser, user));
+  }
+  let refresh_token = impersonatingUser ? undefined : params.refreshToken;
+
   // If state is PENDING or EXPIRED, we need to authenticate
   if (
     currentState === LoginSessionState.PENDING ||
     currentState === LoginSessionState.EXPIRED
   ) {
     session_id = await authenticateLoginSession(ctx, {
-      user,
+      user: signedInUser,
       client,
       loginSession: params.loginSession,
       existingSessionId: params.existingSessionIdToLink,
@@ -1851,6 +1959,13 @@ export async function createFrontChannelAuthResponse(
     );
     if (refreshed) {
       currentLoginSession = refreshed;
+    }
+    // authenticateLoginSession checked the policy for the signed-in user.
+    if (impersonatingUser) {
+      await enforceWorkspacePolicy(ctx, client.tenant.id, {
+        user,
+        sessionId: session_id,
+      });
     }
   } else {
     // State is AUTHENTICATED (or AWAITING_* states that allow completion)
@@ -1874,26 +1989,79 @@ export async function createFrontChannelAuthResponse(
     }
   }
 
+  // Record who acts as whom before anything can send the browser away, and
+  // drop a record this login does not go on with.
+  const recorded = readLoginSessionData(
+    currentLoginSession.state_data,
+  ).impersonation;
+  if (impersonatingUser || recorded) {
+    await updateLoginSessionData(
+      ctx.env.data.loginSessions,
+      client.tenant.id,
+      currentLoginSession.id,
+      {
+        type: LoginSessionEventType.UPDATE_CONTEXT,
+        data: {
+          impersonation: impersonatingUser
+            ? {
+                user_id: user.user_id,
+                impersonator: {
+                  user_id: impersonatingUser.user_id,
+                  email: impersonatingUser.email,
+                },
+              }
+            : undefined,
+        },
+      },
+    );
+    currentLoginSession =
+      (await ctx.env.data.loginSessions.get(
+        client.tenant.id,
+        currentLoginSession.id,
+      )) ?? currentLoginSession;
+  }
+
+  // These logins end on a screen of the signed-in user, or in tokens for
+  // another device, which only ever belong to that user.
+  if (
+    impersonatingUser &&
+    !supportsImpersonation(currentLoginSession.state_data)
+  ) {
+    throw new JSONHTTPException(403, {
+      error: "access_denied",
+      error_description: "Impersonation is not available for this login",
+    });
+  }
+
   // Post-login hooks run at most once per login. When an action required MFA
   // (api.multifactor.enable, issue #1670) they already ran before the MFA
   // challenge, so the resume after MFA must not run them again.
   const hooksRanBeforeMfa = Boolean(
     readLoginSessionData(currentLoginSession.state_data).mfa_required_by_action,
   );
-  const skipHooks = params.skipHooks || hooksRanBeforeMfa;
+  const skipHooks =
+    params.skipHooks || hooksRanBeforeMfa || Boolean(impersonatingUser);
   // Hooks may have linked the user to a primary before requiring MFA. Resume
   // stages reload the user from the session, so resolve the primary again:
   // MFA and tokens must use the identity the hooks settled on.
   if (hooksRanBeforeMfa && user) {
-    user = await resolvePrimaryUser(ctx.env.data.users, client.tenant.id, user);
+    signedInUser = await resolvePrimaryUser(
+      ctx.env.data.users,
+      client.tenant.id,
+      signedInUser,
+    );
+    if (!impersonatingUser) user = signedInUser;
     // The MFA screens read the user from the login session.
-    if (currentLoginSession.user_id !== user.user_id) {
+    if (currentLoginSession.user_id !== signedInUser.user_id) {
       await ctx.env.data.loginSessions.update(
         client.tenant.id,
         currentLoginSession.id,
-        { user_id: user.user_id },
+        { user_id: signedInUser.user_id },
       );
-      currentLoginSession = { ...currentLoginSession, user_id: user.user_id };
+      currentLoginSession = {
+        ...currentLoginSession,
+        user_id: signedInUser.user_id,
+      };
     }
   }
 
@@ -1902,6 +2070,8 @@ export async function createFrontChannelAuthResponse(
   // ============================================================================
   // After authentication, check if the tenant requires MFA.
   // If MFA is required and user hasn't completed it yet, redirect to MFA flow.
+  // It is always the signed-in user's: an impersonated user's factors are
+  // neither asked for nor enrolled.
   // ============================================================================
   if (params.loginSession && user) {
     const mfaState = currentLoginSession.state || LoginSessionState.PENDING;
@@ -1923,7 +2093,7 @@ export async function createFrontChannelAuthResponse(
       if (stateData.authenticationMethodId) {
         const enrollments = await ctx.env.data.authenticationMethods.list(
           client.tenant.id,
-          user.user_id,
+          signedInUser.user_id,
         );
         const enrollment = enrollments.find(
           (e) => e.id === stateData.authenticationMethodId,
@@ -1974,7 +2144,7 @@ export async function createFrontChannelAuthResponse(
         if (
           session &&
           !session.revoked_at &&
-          session.user_id === user.user_id &&
+          session.user_id === signedInUser.user_id &&
           // Without a verification time (a login session from before this
           // was tracked) only record once, so re-entries don't stack entries.
           (verifiedAt || !getSessionMfaCompletion(session))
@@ -2007,7 +2177,7 @@ export async function createFrontChannelAuthResponse(
       const mfaCheck = await checkMfaRequired(
         ctx,
         client.tenant.id,
-        user.user_id,
+        signedInUser.user_id,
         // A post-login action called api.multifactor.enable (issue #1670).
         { force: Boolean(stateData.mfa_required_by_action) },
       );
@@ -2019,7 +2189,9 @@ export async function createFrontChannelAuthResponse(
           ? await ctx.env.data.sessions
               .get(client.tenant.id, session_id)
               .then((session) =>
-                session ? sessionSatisfiesMfa(session, user.user_id) : false,
+                session
+                  ? sessionSatisfiesMfa(session, signedInUser.user_id)
+                  : false,
               )
           : false;
 
@@ -2029,7 +2201,7 @@ export async function createFrontChannelAuthResponse(
         mfaCheck.required && mfaCheck.enrolled && !sessionCompletedMfa
           ? await isBrowserRememberedForMfa(ctx, {
               tenant: client.tenant,
-              userId: user.user_id,
+              userId: signedInUser.user_id,
               actionRequest: readLoginSessionData(
                 currentLoginSession.state_data,
               ).mfa_required_by_action,
@@ -2196,14 +2368,16 @@ export async function createFrontChannelAuthResponse(
         (await ctx.env.data.sessions
           .get(client.tenant.id, session_id)
           .then((session) =>
-            session ? sessionSatisfiesMfa(session, user.user_id) : false,
+            session
+              ? sessionSatisfiesMfa(session, signedInUser.user_id)
+              : false,
           ))
       ) &&
       !(await import("./remember-browser").then(
         ({ isBrowserRememberedForMfa }) =>
           isBrowserRememberedForMfa(ctx, {
             tenant: client.tenant,
-            userId: user.user_id,
+            userId: signedInUser.user_id,
             actionRequest: readLoginSessionData(currentLoginSession.state_data)
               .mfa_required_by_action,
           }),
@@ -2364,6 +2538,14 @@ export async function createFrontChannelAuthResponse(
       });
 
       if (missing.length > 0) {
+        // Nobody can consent on behalf of the user they act as.
+        if (impersonatingUser) {
+          throw new JSONHTTPException(403, {
+            error: "access_denied",
+            error_description:
+              "The user has not given this application consent",
+          });
+        }
         const { state: newState } = transitionLoginSession(
           LoginSessionState.AUTHENTICATED,
           { type: LoginSessionEventType.REQUIRE_CONSENT },
@@ -2388,11 +2570,13 @@ export async function createFrontChannelAuthResponse(
   // PASSKEY ENROLLMENT NUDGE CHECK
   // ============================================================================
   // After MFA, check if we should nudge the user to enroll a passkey.
-  // Only shown for interactive flows (not silent auth / web_message).
+  // Only shown for interactive flows (not silent auth / web_message), and only
+  // to the user who would enroll it.
   // ============================================================================
   if (
     params.loginSession &&
     user &&
+    !impersonatingUser &&
     responseMode !== AuthorizationResponseMode.WEB_MESSAGE
   ) {
     const nudgeState = currentLoginSession.state || LoginSessionState.PENDING;
@@ -2454,7 +2638,7 @@ export async function createFrontChannelAuthResponse(
     authParams.scope?.split(" ").includes("offline_access") &&
     responseType !== AuthorizationResponseType.TOKEN &&
     !responseTypeIncludesCode &&
-    !params.impersonatingUser
+    !impersonatingUser
   ) {
     // A session created from a session_transfer_token only yields a refresh
     // token when this client allows it; the login still succeeds without one.
@@ -2525,7 +2709,14 @@ export async function createFrontChannelAuthResponse(
       });
     }
 
-    return samlCallback(
+    await updateSessionImpersonation(ctx, {
+      tenantId: client.tenant.id,
+      clientId: client.client_id,
+      sessionId: session_id,
+      user: samlUser,
+      impersonatingUser,
+    });
+    const samlResponse = await samlCallback(
       ctx,
       params.client,
       params.authParams,
@@ -2533,6 +2724,10 @@ export async function createFrontChannelAuthResponse(
       session_id,
       params.loginSession?.id,
     );
+    if (impersonatingUser) {
+      logImpersonation(ctx, client.tenant.id, impersonatingUser, samlUser);
+    }
+    return samlResponse;
   }
 
   const tokens = await completeLogin(ctx, {
@@ -2550,7 +2745,7 @@ export async function createFrontChannelAuthResponse(
     responseType,
     skipHooks,
     organization,
-    impersonatingUser: params.impersonatingUser,
+    impersonatingUser,
     sessionReused: Boolean(params.existingSessionIdToLink),
   });
 
@@ -2566,6 +2761,17 @@ export async function createFrontChannelAuthResponse(
           ? "Redirect URI not allowed for WEB_MESSAGE response mode."
           : "Redirect uri not found for this response mode.",
     });
+  }
+
+  await updateSessionImpersonation(ctx, {
+    tenantId: client.tenant.id,
+    clientId: client.client_id,
+    sessionId: session_id,
+    user,
+    impersonatingUser,
+  });
+  if (impersonatingUser) {
+    logImpersonation(ctx, client.tenant.id, impersonatingUser, user);
   }
 
   const headers = new Headers();

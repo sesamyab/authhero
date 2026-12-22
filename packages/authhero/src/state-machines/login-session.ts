@@ -31,6 +31,13 @@ export interface PostLoginActionClaims {
   id_token?: Record<string, unknown>;
 }
 
+export interface LoginSessionImpersonation {
+  /** The user the tokens are issued for. */
+  user_id: string;
+  /** The signed-in user who acts as `user_id`. */
+  impersonator: { user_id: string; email?: string };
+}
+
 /** Persisted context, grouped by responsibility in types, flat on disk. */
 export interface LoginSessionData {
   passwordReset?: PasswordResetFlow;
@@ -66,6 +73,13 @@ export interface LoginSessionData {
    * redirects instead of rendering the POST result.
    */
   email_change_done?: { email: string };
+  /**
+   * Set when the signed-in user continues this login as another user. The
+   * login session and the browser session keep belonging to the signed-in
+   * user; only the code and tokens issued for this login carry `user_id`.
+   * See helpers/impersonation.ts.
+   */
+  impersonation?: LoginSessionImpersonation;
   // Hooks and continuation
   hookId?: string;
   form_values?: Record<string, unknown>;

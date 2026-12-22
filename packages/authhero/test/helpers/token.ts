@@ -52,6 +52,8 @@ export interface CreateTokenParams {
   org_name?: string;
   // JWT ID — surfaced in sapi logs as details.request.auth.credentials.jti.
   jti?: string;
+  // RFC 8693 actor: who acts as `user_id`.
+  act?: { sub: string; client_id?: string };
 }
 
 export async function createToken(params?: CreateTokenParams) {
@@ -71,6 +73,7 @@ export async function createToken(params?: CreateTokenParams) {
       ...(params?.org_id ? { org_id: params.org_id } : {}),
       ...(params?.org_name ? { org_name: params.org_name } : {}),
       ...(params?.jti ? { jti: params.jti } : {}),
+      ...(params?.act ? { act: params.act } : {}),
       ...(params?.requested_userinfo_claims
         ? { requested_userinfo_claims: params.requested_userinfo_claims }
         : {}),

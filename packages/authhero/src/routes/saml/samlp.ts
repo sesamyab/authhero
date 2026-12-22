@@ -26,6 +26,8 @@ import {
 } from "../../helpers/saml-request-signature";
 import { clearAuthCookie, getAuthCookie } from "../../utils/cookies";
 import { sendBackchannelLogout } from "../../helpers/backchannel-logout";
+import { sessionImpersonationContext } from "../../helpers/impersonation";
+import { ImpersonationContext } from "../../types/Variables";
 import { Context } from "hono";
 import { stringifyAuth0Client } from "../../utils/client-info";
 import { setTenantId } from "../../helpers/set-tenant-id";
@@ -426,6 +428,7 @@ async function handleSamlLogout(
   let requestId: string | undefined;
   let sessionIndex: string | undefined;
   let nameId: string | undefined;
+  let impersonation: ImpersonationContext | undefined;
 
   const respond = async (
     success: boolean,
@@ -436,6 +439,9 @@ async function handleSamlLogout(
       type: success ? LogTypes.SUCCESS_LOGOUT : LogTypes.FAILED_LOGOUT,
       description: `SAML: ${description}`,
       userId: ctx.var.user_id,
+      ...(impersonation
+        ? { impersonation, connection: ctx.var.connection }
+        : {}),
       details: {
         client_id,
         request_id: requestId,
@@ -537,6 +543,12 @@ async function handleSamlLogout(
     ctx.set("user_id", user.user_id);
     ctx.set("connection", user.connection);
   }
+  impersonation = await sessionImpersonationContext(
+    ctx,
+    tenantId,
+    session,
+    client.client_id,
+  );
 
   await ctx.env.data.sessions.update(tenantId, sessionId, {
     revoked_at: new Date().toISOString(),

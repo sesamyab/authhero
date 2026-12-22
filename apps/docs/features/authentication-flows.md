@@ -94,7 +94,7 @@ anything else — never trust the token header's `alg` on its own.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `iss`         | Must equal your issuer **exactly**, including the trailing slash as configured. AuthHero does not normalize it, and it is byte-identical to the `issuer` in the discovery document. |
 | `aud`         | For an **ID token**, the `client_id` it was issued to. For an **access token**, your own resource server identifier — see below. Reject anything else.                              |
-| `exp` / `iat` | Standard expiry and issued-at checks. Access tokens default to 24 hours, overridable per resource server; impersonation tokens are always 1 hour.                                   |
+| `exp` / `iat` | Standard expiry and issued-at checks. Access tokens default to 24 hours, overridable per resource server; impersonation tokens last at most 1 hour.                                 |
 | `nonce`       | On an ID token from an interactive flow, must match the `nonce` you sent to `/authorize`.                                                                                           |
 | `sub`         | The user ID. Use this as the stable account identifier, not `email`.                                                                                                                |
 

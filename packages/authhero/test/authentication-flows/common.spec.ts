@@ -1520,6 +1520,7 @@ describe("common", () => {
       var: {
         tenant_id: "tenantId",
       },
+      set: () => {},
       req: {
         header: () => {},
         queries: () => {},
