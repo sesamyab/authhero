@@ -113,12 +113,14 @@ function Location() {
 function Harness({
   onSchemeChange,
   readOnly,
+  colors = light,
 }: {
   onSchemeChange?: (s: "light" | "dark") => void;
   readOnly?: boolean;
+  colors?: Record<string, string>;
 }) {
   form = useForm<Record<string, unknown>>({
-    defaultValues: { themes: { colors: { ...light } } },
+    defaultValues: { themes: { colors: { ...colors } } },
   });
   return (
     <MemoryRouter>
@@ -350,6 +352,40 @@ describe("ThemesTab color presets", () => {
     await vi.waitFor(() => expect(confirmMock).toHaveBeenCalled());
     expect(form.getValues("themes.colors.primary_button")).toBe(
       light.primary_button,
+    );
+  });
+
+  it("keeps the preset's own borders when they equal the old derived ones", async () => {
+    // The old widget border derives an input border equal to AuthHero's
+    // explicit one; the core change must not re-derive it.
+    const authhero = THEME_PRESETS.find((p) => p.id === "default")!;
+    render(
+      <Harness
+        colors={{
+          ...light,
+          widget_border: authhero.colors.input_border!,
+          input_border: authhero.colors.input_border!,
+          secondary_button_border: authhero.colors.input_border!,
+        }}
+      />,
+    );
+    fireEvent.change(picker(), { target: { value: "default" } });
+    await vi.waitFor(() => expect(picker().value).toBe("default"));
+    expect(form.getValues("themes.colors.input_border")).toBe(
+      authhero.colors.input_border,
+    );
+    expect(form.getValues("themes.colors.secondary_button_border")).toBe(
+      authhero.colors.secondary_button_border,
+    );
+  });
+
+  it("still re-derives dependents on a manual edit after a preset", async () => {
+    render(<Harness />);
+    fireEvent.change(picker(), { target: { value: "ocean" } });
+    await vi.waitFor(() => expect(picker().value).toBe("ocean"));
+    form.setValue("themes.colors.primary_button", "#000000");
+    await vi.waitFor(() =>
+      expect(form.getValues("themes.colors.base_focus_color")).toBe("#000000"),
     );
   });
 

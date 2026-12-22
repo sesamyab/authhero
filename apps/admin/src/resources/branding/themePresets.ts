@@ -297,7 +297,13 @@ interface ThemeColorValues {
 export function findThemePreset(
   theme: ThemeColorValues | undefined,
 ): ThemePreset | undefined {
-  const light = completeLightColors(theme?.colors);
+  // No light colours at all: the server renders the built-in palette, which
+  // completing an empty palette would not reproduce (its control borders are
+  // not derived from the widget border).
+  const ownLight = Object.values(theme?.colors ?? {}).some(Boolean);
+  const light = ownLight
+    ? completeLightColors(theme?.colors)
+    : { ...DEFAULT_LIGHT_COLORS };
   const dark = effectiveDarkColors(theme?.colors_dark);
   const pb = theme?.page_background;
   const page = pb?.background_color || BUILT_IN_PAGE_BACKGROUND_COLOR;

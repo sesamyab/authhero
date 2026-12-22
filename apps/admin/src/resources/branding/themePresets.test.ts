@@ -67,6 +67,11 @@ describe("theme presets", () => {
     }
   });
 
+  it("recognises a theme without light colors as AuthHero", () => {
+    expect(findThemePreset(undefined)?.id).toBe("default");
+    expect(findThemePreset({ colors: {} })?.id).toBe("default");
+  });
+
   it("does not match a preset once a colour differs", () => {
     const p = THEME_PRESETS[1]!;
     expect(
