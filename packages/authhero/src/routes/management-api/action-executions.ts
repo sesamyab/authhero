@@ -19,7 +19,7 @@ const auth0ActionExecutionResponseSchema = z.object({
   id: z.string(),
   trigger_id: z.string(),
   status: actionExecutionStatusSchema,
-  results: z.array(actionExecutionResultSchema),
+  results: z.array(actionExecutionResultSchema.omit({ action_id: true })),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -62,7 +62,9 @@ const getById = defineRoute({
       id: execution.id,
       trigger_id: execution.trigger_id,
       status: execution.status,
-      results: execution.results,
+      results: execution.results.map(
+        ({ action_id: _actionId, ...result }) => result,
+      ),
       created_at: execution.created_at,
       updated_at: execution.updated_at,
     });

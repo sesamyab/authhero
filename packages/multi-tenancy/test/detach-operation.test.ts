@@ -161,6 +161,37 @@ describe("detach operation", () => {
     expect(tenant.config_sync_hash).toBeFalsy();
   });
 
+  it("keeps a hook and its hidden action as copies when the action was not shared", async () => {
+    await syncedChild();
+    const action = await raw.actions.create(CP, {
+      name: "private",
+      code: CODE,
+    });
+    await raw.hooks.create(CP, {
+      trigger_id: "post-user-login",
+      code_id: action.id,
+      enabled: true,
+      scope: "shared",
+    });
+    await applyResolvedConfigBlock(
+      await buildResolvedConfigBlock(raw, CHILD, { legacyControlPlane: CP }),
+      raw,
+      CHILD,
+    );
+
+    const result = await createInProcessDetach(raw)(CHILD, {
+      dryRun: false,
+      clean: false,
+    });
+
+    expect(result.status).toBe("detached");
+    const { actions, hooks } = await syRows();
+    const copy = actions.find((a) => a.name === "private");
+    expect(copy).toMatchObject({ scope: "platform" });
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0]).toMatchObject({ code_id: copy!.id });
+  });
+
   it("writes nothing on a dry run", async () => {
     await syncedChild();
 

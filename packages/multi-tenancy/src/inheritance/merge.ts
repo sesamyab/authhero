@@ -15,6 +15,7 @@ import {
 } from "../middleware/settings-inheritance";
 import {
   NON_INHERITED_BRANDING_FIELDS,
+  isSyncedRowId,
   mergeInheritedFields,
   resolveInheritedBranding,
   resolveInheritedTheme,
@@ -137,7 +138,9 @@ type Layer = ConfigRows;
  * - hooks and actions add up: an ancestor's shared rows appear in addition to
  *   the tenant's own;
  * - `local` rows of an ancestor are not visible; `platform` rows are merged
- *   but listed in `hidden`.
+ *   but listed in `hidden`;
+ * - an inherited hook brings the code it runs. An action that is not published
+ *   itself is listed in `hookActions`, not in `actions`.
  *
  * `enforce` does not affect the merged result yet, except that it locks
  * branding like `override: "none"`; it constrains edits and deletes, which
@@ -178,6 +181,8 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
   const ownConnections: Connection[] = [];
   let resourceServers = new Map<string, ResourceServer>();
   const hooks = new Map<string, Hook>();
+  // The actions of the ancestor each inherited hook comes from.
+  const hookLayerActions = new Map<string, Action[]>();
   const actions = new Map<string, Action>();
   // Branding of the ancestors, merged field by field, and whether one of them
   // allows no changes (`override: "none"`), which stops the merge below it.
@@ -218,8 +223,17 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
     }
     for (const row of visible("hook", layer.hooks, isOwn, hookKey)) {
       hooks.set(hookKey(row), row);
+      if (isOwn) hookLayerActions.delete(hookKey(row));
+      else hookLayerActions.set(hookKey(row), layer.actions);
     }
-    for (const row of visible("action", layer.actions, isOwn, actionKey)) {
+    // A platform copy an ancestor received only reaches its children through
+    // the hooks that run it. It has no say over actions with the same name.
+    const layerActions = isOwn
+      ? layer.actions
+      : layer.actions.filter(
+          (row) => !(row.scope === "platform" && isSyncedRowId(row.id)),
+        );
+    for (const row of visible("action", layerActions, isOwn, actionKey)) {
       const below = actions.get(actionKey(row));
       actions.set(actionKey(row), below ? overlayAction(below, row) : row);
     }
@@ -310,5 +324,18 @@ export function mergeConfig(chain: Layer[], tenant: Layer): ResolvedConfig {
   }
   out.hookCode = [...hookCode.values()];
   out.actions = [...actions.values()];
-  return { ...out, hidden: [...hidden] };
+
+  const published = new Set(out.actions.map((a) => a.id));
+  const hookActions = new Map<string, Action>();
+  for (const [key, layerActions] of hookLayerActions) {
+    const hook = hooks.get(key);
+    if (!hook || !("code_id" in hook) || published.has(hook.code_id)) continue;
+    const action = layerActions.find((a) => a.id === hook.code_id);
+    if (action) hookActions.set(action.id, { ...action, scope: "platform" });
+  }
+  return {
+    ...out,
+    hookActions: [...hookActions.values()],
+    hidden: [...hidden],
+  };
 }

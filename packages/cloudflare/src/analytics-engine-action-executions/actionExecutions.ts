@@ -66,6 +66,13 @@ function stringify(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Leaves the action ids out when they are what makes the blob too long. */
+function stringifyResults(results: ActionExecutionResult[]): string {
+  const full = stringify(results);
+  if (full.length <= BLOB_MAX_BYTES) return full;
+  return stringify(results.map(({ action_id: _id, ...result }) => result));
+}
+
 /**
  * Convert an AE SQL row back into an ActionExecution.
  */
@@ -141,7 +148,7 @@ function writeToAnalyticsEngine(
         truncate(execution.id),
         truncate(execution.trigger_id),
         truncate(execution.status),
-        truncate(stringify(execution.results)),
+        truncate(stringifyResults(execution.results)),
         truncate(stringify(execution.logs)),
         truncate(execution.created_at),
         truncate(execution.updated_at),

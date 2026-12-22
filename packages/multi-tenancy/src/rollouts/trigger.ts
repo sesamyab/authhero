@@ -1,5 +1,6 @@
-import type { Rollout } from "authhero";
-import { effectiveScope } from "../inheritance/scope";
+import { escapeLuceneValue } from "@authhero/adapter-interfaces";
+import { fetchAll, type Hook, type Rollout } from "authhero";
+import { effectiveScope, isInheritableHook } from "../inheritance/scope";
 import type { ConfigEntity } from "../inheritance/types";
 import { DEFAULT_ROLLOUT_SETTINGS, readRolloutConfig } from "./config";
 import { rolloutsOf } from "./plan";
@@ -118,6 +119,36 @@ async function mayHaveSubtree(
 }
 
 /**
+ * Whether a hook that tenants inherit runs this action. Such an action reaches
+ * them with the hook, whatever its own scope.
+ */
+async function runsInInheritedHook(
+  deps: RolloutDeps,
+  tenantId: string,
+  actionId: string,
+): Promise<boolean> {
+  try {
+    const hooks = await fetchAll<Hook>(
+      (params) => deps.adapters.hooks.list(tenantId, params),
+      "hooks",
+      {
+        cursorField: "hook_id",
+        q: `code_id:${escapeLuceneValue(actionId)}`,
+      },
+    );
+    return hooks.some(
+      (hook) =>
+        "code_id" in hook &&
+        hook.code_id === actionId &&
+        isInheritableHook(hook),
+    );
+  } catch {
+    // Ask for a rollout that may find nothing rather than miss a change.
+    return true;
+  }
+}
+
+/**
  * Entity hooks for the write trigger (design 4.3, trigger 1). After a published
  * row is created, updated or deleted, `requestRollout` records the change; a
  * burst of writes becomes one rollout. A failure here never fails the write:
@@ -144,8 +175,14 @@ export function createRolloutWriteHooks(
     afterCreate: async (ctx, row) => {
       if (isPublishedRow(entity, row)) await request(ctx.tenantId);
     },
-    afterUpdate: async (ctx, _id, row) => {
-      if (isPublishedRow(entity, row)) await request(ctx.tenantId);
+    afterUpdate: async (ctx, id, row) => {
+      if (
+        isPublishedRow(entity, row) ||
+        (entity === "action" &&
+          (await runsInInheritedHook(deps, ctx.tenantId, id)))
+      ) {
+        await request(ctx.tenantId);
+      }
     },
     // The row is gone, so whether it was published is unknown: ask anyway.
     afterDelete: async (ctx) => request(ctx.tenantId),

@@ -24,6 +24,9 @@ export type ActionExecutionError = z.infer<typeof actionExecutionErrorSchema>;
 
 export const actionExecutionResultSchema = z.object({
   action_name: z.string(),
+  // Which action ran, since names are not unique. Not part of Auth0's response
+  // shape, so public GET responses omit it.
+  action_id: z.string().optional(),
   error: actionExecutionErrorSchema.nullable(),
   started_at: z.string(),
   ended_at: z.string(),

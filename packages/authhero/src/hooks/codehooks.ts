@@ -419,6 +419,7 @@ export async function executeCodeHook(params: {
     return {
       result: {
         action_name: codeRecord.name,
+        action_id: hook.code_id,
         error: {
           id: "execution_failed",
           msg: execResult.error || "Unknown error",
@@ -443,6 +444,7 @@ export async function executeCodeHook(params: {
   return {
     result: {
       action_name: codeRecord.name,
+      action_id: hook.code_id,
       error: null,
       started_at,
       ended_at,

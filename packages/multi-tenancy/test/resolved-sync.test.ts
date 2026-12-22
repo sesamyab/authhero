@@ -411,6 +411,101 @@ describe("resolved config sync", () => {
     expect(block.actions[0]!.code).toBe("// mid");
   });
 
+  describe("a synced tenant in the middle of the chain", () => {
+    const sync = async (tenantId: string) =>
+      applyResolvedConfigBlock(
+        await buildResolvedConfigBlock(raw, tenantId, {
+          legacyControlPlane: CP,
+        }),
+        raw,
+        tenantId,
+      );
+
+    async function publish(scope?: "shared") {
+      const code = await cpData.hookCode.create(CP, { code: CODE });
+      const action = await cpData.actions.create(CP, {
+        name: "enrich",
+        code: CODE,
+        ...(scope ? { scope } : {}),
+      });
+      for (const code_id of [code.id, action.id]) {
+        await raw.hooks.create(CP, {
+          trigger_id: "post-user-login",
+          code_id,
+          enabled: true,
+          scope: "shared",
+        });
+      }
+    }
+
+    it.each([undefined, "shared"] as const)(
+      "hands each hook on once, with its code (action scope %s)",
+      async (scope) => {
+        await raw.tenants.update("mid", { parent_tenant_id: CP });
+        await raw.tenants.update(CHILD, { parent_tenant_id: "mid" });
+        await publish(scope);
+        await sync("mid");
+        await sync(CHILD);
+
+        const { hooks } = await raw.hooks.list(CHILD);
+        expect(hooks).toHaveLength(2);
+        for (const hook of hooks) {
+          const codeId = "code_id" in hook ? hook.code_id : "";
+          expect(
+            (await raw.actions.get(CHILD, codeId)) ??
+              (await raw.hookCode.get(CHILD, codeId)),
+          ).toBeTruthy();
+        }
+        expect((await sync(CHILD)).status).toBe("up-to-date");
+      },
+    );
+
+    it("does not let a hidden copy replace the middle tenant's own action", async () => {
+      // The control plane is not in the child's chain, only in the middle's.
+      await raw.tenants.update(CHILD, { parent_tenant_id: "mid" });
+      await publish();
+      await raw.actions.create("mid", {
+        name: "enrich",
+        code: "// of mid",
+        scope: "shared",
+      });
+      await sync("mid");
+      await sync(CHILD);
+
+      const { actions } = await raw.actions.list(CHILD);
+      expect(actions.map((a) => [a.scope, a.code]).sort()).toEqual([
+        ["platform", CODE],
+        ["shared", "// of mid"],
+      ]);
+    });
+  });
+
+  it("copies the action of a hook with its secrets as stored", async () => {
+    const action = await cpData.actions.create(CP, {
+      name: "enrich",
+      code: CODE,
+      secrets: [{ name: "API_KEY", value: "action-secret" }],
+    });
+    await cpData.actions.create(CP, { name: "unused", code: CODE });
+    await raw.hooks.create(CP, {
+      trigger_id: "post-user-login",
+      code_id: action.id,
+      enabled: true,
+      scope: "shared",
+    });
+    const block = await buildResolvedConfigBlock(raw, CHILD, {
+      legacyControlPlane: CP,
+    });
+    expect(block.hookActionIds).toEqual([action.id]);
+    await applyResolvedConfigBlock(block, raw, CHILD);
+
+    const { actions } = await raw.actions.list(CHILD);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ name: "enrich", scope: "platform" });
+    expect(isSyncedRowId(actions[0]!.id)).toBe(true);
+    expect(actions[0]!.secrets?.[0]?.value).toContain("enc:v1:cp:");
+  });
+
   it("leaves the tenant's own rows alone", async () => {
     await seedControlPlane();
     await raw.actions.create(CHILD, { name: "enrich", code: "// mine" });

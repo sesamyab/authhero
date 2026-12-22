@@ -46,6 +46,8 @@ export interface PlatformRowsOptions {
   isOperator: boolean;
 }
 
+type HiddenAction = { id: string; name?: string };
+
 type Idd = { id?: string | null; scope?: string | null };
 
 const isHidden = (row: Idd | null | undefined): boolean =>
@@ -68,7 +70,7 @@ export function withPlatformRowsHidden(
 
   // Per-wrapper (so per-request) memo of the ids to hide.
   let hiddenActions: Promise<Action[]> | undefined;
-  let inheritedActionNames: Promise<Set<string>> | undefined;
+  let inheritedActions: Promise<HiddenAction[]> | undefined;
   let hiddenConnectionIds: Promise<Set<string>> | undefined;
 
   const platformActions = () =>
@@ -79,17 +81,17 @@ export function withPlatformRowsHidden(
     ).then((all) => all.filter(isHidden)));
 
   /**
-   * The names that the actions of platform hooks inherited at read time leave
-   * in execution records. There is no copied row to recognise them by, so they
-   * come from the hooks the tenant runs. An action that is gone from the
-   * control plane is recorded under its id.
+   * The actions that hooks inherited at read time run and that the tenant may
+   * not see: those of platform hooks, and those the control plane has not
+   * shared. There is no copied row to recognise them by, so they come from the
+   * hooks the tenant runs. The name is missing for an action that is gone.
    */
-  const inheritedPlatformActionNames = () =>
-    (inheritedActionNames ??= (async () => {
-      const names = new Set<string>();
+  const inheritedHiddenActions = () =>
+    (inheritedActions ??= (async () => {
+      const hidden: HiddenAction[] = [];
       const { executorHooks, resolveInheritedHook } =
         data.multiTenancyConfig ?? {};
-      if (!executorHooks || !resolveInheritedHook) return names;
+      if (!executorHooks || !resolveInheritedHook) return hidden;
       const hooks = await fetchAll<Hook>(
         (params) => executorHooks.list(tenantId, params),
         "hooks",
@@ -105,11 +107,13 @@ export function withPlatformRowsHidden(
         });
         if (!source) continue;
         const action = await data.actions.get(source.tenantId, hook.code_id);
-        if (hook.scope !== "platform" && action?.scope !== "platform") continue;
-        names.add(hook.code_id);
-        if (action) names.add(action.name);
+        const shared =
+          !action ||
+          (action.scope ? action.scope === "shared" : !!action.is_system);
+        if (hook.scope !== "platform" && shared) continue;
+        hidden.push({ id: hook.code_id, name: action?.name });
       }
-      return names;
+      return hidden;
     })());
 
   const platformConnectionIds = () =>
@@ -180,13 +184,36 @@ export function withPlatformRowsHidden(
     get: async (tid, id) => {
       const execution = await data.actionExecutions.get(tid, id);
       if (!execution) return execution;
-      const names = new Set([
-        ...(await platformActions()).map((a) => a.name),
-        ...(await inheritedPlatformActionNames()),
-      ]);
-      return execution.results?.some((r) => names.has(r.action_name))
-        ? null
-        : execution;
+      const hidden = [
+        ...(await platformActions()),
+        ...(await inheritedHiddenActions()),
+      ];
+      const ids = new Set(hidden.map((a) => a.id));
+      const names = new Set(hidden.map((a) => a.name));
+      // One record holds every action of the trigger, the tenant's own too. A
+      // failed lookup is recorded under the id, and older records have no id.
+      const results = execution.results.filter((r) =>
+        r.action_id
+          ? !ids.has(r.action_id)
+          : !names.has(r.action_name) && !ids.has(r.action_name),
+      );
+      if (results.length === execution.results.length) return execution;
+      if (results.length === 0) return null;
+      // Logs only carry the name, so a name both sides use is left out.
+      const visible = new Set(results.map((r) => r.action_name));
+      const logs = execution.logs?.filter(
+        (l) => visible.has(l.action_name) && !names.has(l.action_name),
+      );
+      return {
+        ...execution,
+        // "partial" means an action failed: say so only for the ones shown.
+        status:
+          execution.status === "partial" && !results.some((r) => r.error)
+            ? "final"
+            : execution.status,
+        results,
+        logs: logs?.length ? logs : undefined,
+      };
     },
   };
 
@@ -206,9 +233,16 @@ export function withPlatformRowsHidden(
       return { ...result, hooks: result.hooks.filter((h) => !isHiddenHook(h)) };
     },
     update: async (tid, id, hook) => {
-      if (isHiddenHook(await data.hooks.get(tid, id))) return false;
+      const current = await data.hooks.get(tid, id);
+      if (isHiddenHook(current)) return false;
       const codeId = (hook as { code_id?: string }).code_id;
-      if (codeId && (await codeIsHidden(codeId))) throw notFound("Code");
+      // A shared hook may run an action the tenant can't see. Sending the hook
+      // back as it was read, `code_id` included, is not a new reference.
+      const unchanged =
+        !!current && "code_id" in current && current.code_id === codeId;
+      if (codeId && !unchanged && (await codeIsHidden(codeId))) {
+        throw notFound("Code");
+      }
       return data.hooks.update(tid, id, hook);
     },
     remove: async (tid, id) => {

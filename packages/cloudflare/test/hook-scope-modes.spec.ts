@@ -105,6 +105,11 @@ type App = {
   ) => Response | Promise<Response>;
 };
 
+const claimCode = (claim: string, value: string) =>
+  `exports.onExecuteCredentialsExchange = async (event, api) => {
+    api.accessToken.setCustomClaim("${claim}", "${value}");
+  };`;
+
 const key = (seed: number) =>
   Buffer.from(new Uint8Array(32).fill(seed)).toString("base64");
 
@@ -195,15 +200,17 @@ async function setup(ownDatabase: boolean) {
   };
 
   /** What the `sync-defaults` operation does: store the resolved config. */
-  const syncConfig = async () => {
+  const syncConfig = async (
+    options: { dryRun?: boolean; force?: boolean; prune?: boolean } = {},
+  ) => {
     if (!ownDatabase) {
       const block = await buildResolvedConfigBlock(cp, CHILD, {
         legacyControlPlane: CP,
       });
-      await applyResolvedConfigBlock(block, cp, CHILD, {
+      return applyResolvedConfigBlock(block, cp, CHILD, {
         continueOnError: false,
+        ...options,
       });
-      return;
     }
     const sync = createDispatchSyncConfig({
       dispatcher: {
@@ -219,8 +226,7 @@ async function setup(ownDatabase: boolean) {
       controlPlaneTenantId: CP,
       controlPlaneAdapters: cp,
     });
-    const result = await sync(CHILD, { dryRun: false, force: false });
-    expect(result.status).toBe("applied");
+    return sync(CHILD, { dryRun: false, force: false, ...options });
   };
 
   const setMode = (config_sync: "synced" | "inherit-on-read") =>
@@ -251,8 +257,8 @@ async function setup(ownDatabase: boolean) {
   };
 
   let codes = 100_000;
-  /** Logs in on the child: the claims of the token, and what ran for it. */
-  const login = async () => {
+  /** Logs in on the child and returns the raw token response. */
+  const requestToken = async () => {
     const expires_at = new Date(Date.now() + 600_000).toISOString();
     const session = await child.loginSessions.create(CHILD, {
       expires_at,
@@ -273,7 +279,7 @@ async function setup(ownDatabase: boolean) {
       state: JSON.stringify({ recipient: EMAIL }),
     });
     executed.length = 0;
-    const response = await request("/oauth/token", {
+    return request("/oauth/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -284,6 +290,11 @@ async function setup(ownDatabase: boolean) {
         username: EMAIL,
       }).toString(),
     });
+  };
+
+  /** Logs in on the child: the claims of the token, and what ran for it. */
+  const login = async () => {
+    const response = await requestToken();
     expect(response.status, await response.clone().text()).toBe(200);
     const claims = claimsOf(await response.json());
     return { claims, ran: [...executed].sort() };
@@ -291,16 +302,20 @@ async function setup(ownDatabase: boolean) {
 
   const createHook = async (
     { name, scope, inheritable }: Omit<Case, "runs">,
-    actionScope: ConfigScope | undefined = scope === "platform"
-      ? "platform"
-      : "shared",
+    options: {
+      /** The action's own scope is left unset. */
+      actionNotShared?: boolean;
+      metadata?: Record<string, unknown>;
+      code?: string;
+    } = {},
   ) => {
     const action = await cp.actions.create(CP, {
       name: `action-${name}`,
-      code: `exports.onExecuteCredentialsExchange = async (event, api) => {
-        api.accessToken.setCustomClaim("${name}", "ran");
-      };`,
-      scope: actionScope,
+      code: options.code ?? claimCode(name, "ran"),
+      secrets: [{ name: "KEY", value: "control-plane-secret" }],
+      ...(options.actionNotShared
+        ? {}
+        : { scope: scope === "platform" ? "platform" : "shared" }),
     });
     return cp.hooks.create(CP, {
       trigger_id: "credentials-exchange",
@@ -308,7 +323,10 @@ async function setup(ownDatabase: boolean) {
       enabled: true,
       synchronous: true,
       scope,
-      ...(inheritable === undefined ? {} : { metadata: { inheritable } }),
+      metadata: {
+        ...(inheritable === undefined ? {} : { inheritable }),
+        ...options.metadata,
+      },
     });
   };
 
@@ -322,6 +340,7 @@ async function setup(ownDatabase: boolean) {
     setMode,
     seedChild,
     login,
+    requestToken,
   };
 }
 
@@ -332,18 +351,23 @@ async function enter(s: Setup, synced: boolean) {
   await s.projectDefaults();
   await s.seedChild();
   if (synced) {
-    await s.syncConfig();
+    expect((await s.syncConfig()).status).toBe("applied");
     await s.setMode("synced");
   }
 }
 
-describe.each(MODES)("control plane hooks: $name", (mode) => {
+describe.each(
+  MODES.flatMap((mode) => [
+    { ...mode, action: "shared", actionNotShared: false },
+    { ...mode, action: "not shared", actionNotShared: true },
+  ]),
+)("control plane hooks, action $action: $name", (mode) => {
   let s: Setup;
   let result: Awaited<ReturnType<Setup["login"]>>;
 
   beforeEach(async () => {
     s = await setup(mode.ownDatabase);
-    for (const hook of CASES) await s.createHook(hook);
+    for (const hook of CASES) await s.createHook(hook, mode);
     await enter(s, mode.synced);
     result = await s.login();
   });
@@ -357,13 +381,21 @@ describe.each(MODES)("control plane hooks: $name", (mode) => {
   });
 });
 
-describe.each([
+const DATABASES = [
   { name: "shared database", ownDatabase: false },
   { name: "own database", ownDatabase: true },
-])("switching a tenant to synced: $name", ({ ownDatabase }) => {
+];
+
+describe.each(
+  DATABASES.flatMap((database) => [
+    { ...database, action: "shared", actionNotShared: false },
+    { ...database, action: "not shared", actionNotShared: true },
+  ]),
+)("switching a tenant to synced, action $action: $name", (options) => {
+  const { ownDatabase } = options;
   it("runs each hook once before, during and after the switch", async () => {
     const s = await setup(ownDatabase);
-    for (const hook of CASES) await s.createHook(hook);
+    for (const hook of CASES) await s.createHook(hook, options);
     await enter(s, false);
     const expected = CASES.filter((c) => c.runs)
       .map((c) => c.name)
@@ -380,19 +412,234 @@ describe.each([
   });
 });
 
-/**
- * The one difference that remains. Read-time inheritance runs the action a
- * shared hook points at; the config sync copies an action only when the action
- * is shared itself.
- */
-describe.each(MODES)("shared hook, action not shared: $name", (mode) => {
-  it(mode.synced ? "does not run" : "runs", async () => {
+describe.each(DATABASES)("an action copied for a hook: $name", (database) => {
+  const { ownDatabase } = database;
+
+  it("does not change on a second sync, and leaves no drift", async () => {
+    const s = await setup(ownDatabase);
+    await s.createHook(
+      { name: "claim", scope: "shared" },
+      { actionNotShared: true },
+    );
+    await enter(s, true);
+
+    expect((await s.syncConfig()).status).toBe("up-to-date");
+    const forced = await s.syncConfig({ force: true });
+    expect(forced.changes).toEqual([]);
+    // What `verify` runs for a synced tenant.
+    expect((await s.syncConfig({ dryRun: true })).changes).toEqual([]);
+    expect((await s.child.actions.list(CHILD)).actions).toHaveLength(1);
+    expect((await s.login()).ran).toEqual(["claim"]);
+  });
+
+  it("follows the original, and goes when no published hook runs it", async () => {
+    const s = await setup(ownDatabase);
+    const hook = await s.createHook(
+      { name: "claim", scope: "shared" },
+      { actionNotShared: true },
+    );
+    await enter(s, true);
+    const [original] = (await s.cp.actions.list(CP)).actions;
+    await s.cp.actions.update(CP, original!.id, {
+      code: claimCode("claim", "changed"),
+    });
+    await s.syncConfig();
+    expect((await s.login()).claims.claim).toBe("changed");
+
+    await s.cp.hooks.update(CP, hook.hook_id, { scope: "local" });
+    const result = await s.syncConfig({ prune: true });
+    expect(result.entities.action.deleted).toBe(1);
+    expect((await s.child.actions.list(CHILD)).actions).toEqual([]);
+    expect((await s.login()).ran).toEqual([]);
+  });
+
+  it("keeps its own scope when the action is shared too", async () => {
+    const s = await setup(ownDatabase);
+    await s.createHook({ name: "claim", scope: "shared" });
+    await enter(s, true);
+    const { actions } = await s.child.actions.list(CHILD);
+    expect(actions.map((a) => a.scope)).toEqual(["shared"]);
+  });
+});
+
+describe.each(
+  MODES.flatMap((mode) => [
+    { ...mode, action: "shared", actionNotShared: false },
+    { ...mode, action: "not shared", actionNotShared: true },
+  ]),
+)(
+  "the tenant has an action with the same name, action $action: $name",
+  (mode) => {
+    it("runs the control plane's code and leaves the tenant's action alone", async () => {
+      const s = await setup(mode.ownDatabase);
+      await s.createHook({ name: "claim", scope: "shared" }, mode);
+      await s.projectDefaults();
+      await s.seedChild();
+      const { id } = await s.child.actions.create(CHILD, {
+        name: "action-claim",
+        code: claimCode("claim", "from the tenant"),
+        secrets: [{ name: "KEY", value: "tenant-secret" }],
+      });
+      const own = await s.child.actions.get(CHILD, id);
+      if (mode.synced) {
+        await s.syncConfig();
+        await s.setMode("synced");
+      }
+
+      const { ran, claims } = await s.login();
+      expect(ran).toEqual(["claim"]);
+      expect(claims.claim).toBe("ran");
+      expect(await s.child.actions.get(CHILD, id)).toEqual(own);
+
+      // The tenant's own hook still runs the tenant's own action.
+      await s.child.hooks.create(CHILD, {
+        trigger_id: "credentials-exchange",
+        code_id: id,
+        enabled: true,
+        synchronous: true,
+        priority: -1,
+      });
+      expect((await s.login()).ran).toEqual(["claim", "claim"]);
+      if (mode.synced) {
+        expect((await s.syncConfig({ force: true })).status).toBe("applied");
+        expect((await s.login()).ran).toEqual(["claim", "claim"]);
+      }
+    });
+  },
+);
+
+describe.each(MODES)("fail_closed, action not shared: $name", (mode) => {
+  it("lets logins through when the action works, and denies when it fails", async () => {
     const s = await setup(mode.ownDatabase);
-    await s.createHook({ name: "claim", scope: "shared" }, "local");
+    await s.createHook(
+      { name: "claim", scope: "shared" },
+      { actionNotShared: true, metadata: { fail_closed: true } },
+    );
     await enter(s, mode.synced);
-    const { ran, claims } = await s.login();
-    expect(ran).toEqual(mode.synced ? [] : ["claim"]);
-    expect(claims.claim).toBe(mode.synced ? undefined : "ran");
+    expect((await s.login()).ran).toEqual(["claim"]);
+
+    await s.createHook(
+      { name: "broken", scope: "shared" },
+      {
+        actionNotShared: true,
+        metadata: { fail_closed: true },
+        code: `exports.onExecuteCredentialsExchange = async () => {
+          throw new Error("broken");
+        };`,
+      },
+    );
+    await s.projectDefaults();
+    if (mode.synced) await s.syncConfig();
+    expect((await s.requestToken()).status).toBe(400);
+  });
+});
+
+/** Keeps the ids of the execution records the child writes. */
+function recordExecutions(s: Setup): string[] {
+  const executions: string[] = [];
+  const create = s.child.actionExecutions.create;
+  s.child.actionExecutions.create = async (tenantId, execution) => {
+    const stored = await create(tenantId, execution);
+    executions.push(stored.id);
+    return stored;
+  };
+  return executions;
+}
+
+describe.each(MODES)("the action of a shared hook is hidden: $name", (mode) => {
+  it("from the child's management API", async () => {
+    const s = await setup(mode.ownDatabase);
+    await s.createHook(
+      { name: "claim", scope: "shared" },
+      { actionNotShared: true },
+    );
+    await enter(s, mode.synced);
+    // Same name on purpose: the tenant keeps seeing its own.
+    const own = await s.child.actions.create(CHILD, {
+      name: "action-claim",
+      code: claimCode("own", "ran"),
+    });
+    const executions = recordExecutions(s);
+    await s.login();
+    const stored = (await s.child.actions.list(CHILD)).actions.find(
+      (a) => a.id !== own.id,
+    );
+    const [original] = (await s.cp.actions.list(CP)).actions;
+    const hiddenId = stored?.id ?? original!.id;
+    const ownHook = await s.child.hooks.create(CHILD, {
+      trigger_id: "credentials-exchange",
+      code_id: own.id,
+      enabled: true,
+      synchronous: true,
+    });
+    await s.login();
+
+    const authorization = `Bearer ${await childAdminToken(s.child)}`;
+    const call = (path: string, method = "GET", body?: unknown) =>
+      s.request(`/api/v2${path}`, {
+        method,
+        headers: { authorization, "content-type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+    const list = await call("/actions/actions");
+    const listed = await list.text();
+    expect(list.status, listed).toBe(200);
+    expect(listed).toContain(own.id);
+    expect(listed).not.toContain(hiddenId);
+    const path = `/actions/actions/${hiddenId}`;
+    expect((await call(path)).status).toBe(404);
+    expect((await call(path, "PATCH", { name: "mine" })).status).toBe(404);
+    expect((await call(`${path}/deploy`, "POST")).status).toBe(404);
+    expect((await call(path, "DELETE")).status).toBe(404);
+    if (mode.synced) {
+      expect(
+        (
+          await call("/hooks", "POST", {
+            trigger_id: "credentials-exchange",
+            code_id: hiddenId,
+            enabled: true,
+          })
+        ).status,
+      ).toBe(404);
+    }
+
+    // The first record holds the hidden action only, the second both.
+    expect(executions).toHaveLength(2);
+    const execution = (id?: string) => call(`/actions/executions/${id}`);
+    expect((await execution(executions[0])).status).toBe(404);
+    const both = await execution(executions[1]);
+    const shown: unknown = await both.json();
+    expect(shown).toMatchObject({
+      results: [{ action_name: "action-claim", error: null }],
+    });
+    expect(JSON.stringify(shown)).not.toContain("action_id");
+    expect(isRecord(shown) && shown.results).toHaveLength(1);
+
+    // The hook itself is shared: a synced tenant sees it and may edit it.
+    const copy = (await s.child.hooks.list(CHILD)).hooks.find(
+      (h) => h.hook_id !== ownHook.hook_id,
+    );
+    expect(!!copy).toBe(mode.synced);
+    if (!copy) return;
+    const read = await call(`/hooks/${copy.hook_id}`);
+    const {
+      created_at: _c,
+      updated_at: _u,
+      ...record
+    } = Object(await read.json());
+    const saved = await call(`/hooks/${copy.hook_id}`, "PATCH", record);
+    expect(saved.status, await saved.text()).toBe(200);
+    expect((await s.login()).ran).toEqual(["claim", "own"]);
+
+    // Replacing the trigger's bindings only replaces the listed ones.
+    const bindings = await call(
+      "/actions/triggers/credentials-exchange/bindings",
+      "PATCH",
+      { bindings: [{ ref: { type: "action_id", value: own.id } }] },
+    );
+    expect(bindings.status, await bindings.text()).toBe(200);
+    expect((await s.login()).ran).toEqual(["claim", "own"]);
   });
 });
 
@@ -401,13 +648,7 @@ describe.each(MODES)("platform hooks are hidden: $name", (mode) => {
     const s = await setup(mode.ownDatabase);
     const hook = await s.createHook({ name: "claim", scope: "platform" });
     await enter(s, mode.synced);
-    const executions: string[] = [];
-    const create = s.child.actionExecutions.create;
-    s.child.actionExecutions.create = async (tenantId, execution) => {
-      const stored = await create(tenantId, execution);
-      executions.push(stored.id);
-      return stored;
-    };
+    const executions = recordExecutions(s);
     expect((await s.login()).ran).toEqual(["claim"]);
     expect(executions).toHaveLength(1);
 
@@ -450,7 +691,10 @@ async function childAdminToken(data: DataAdapters) {
       aud: "urn:authhero:management",
       sub: "admin",
       tenant_id: CHILD,
-      permissions: ["read:hooks", "read:actions"],
+      permissions: ["create", "read", "update", "delete"].flatMap((verb) => [
+        `${verb}:hooks`,
+        `${verb}:actions`,
+      ]),
       iat: now,
       exp: now + 3600,
     },

@@ -219,7 +219,11 @@ export async function compareShadow(params: {
       ? await readConfigRows(adapters, legacyControlPlane)
       : undefined;
 
-  const { hidden, ...resolved } = mergeConfig(chainRows, tenantRows);
+  const {
+    hidden,
+    hookActions: _hookActions,
+    ...resolved
+  } = mergeConfig(chainRows, tenantRows);
   const hiddenKeys = new Set(hidden);
   const diffs = await diffConfig(
     computeLegacyConfig(tenantRows, legacyRows),

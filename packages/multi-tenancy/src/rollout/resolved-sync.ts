@@ -75,6 +75,12 @@ export interface ResolvedConfigBlock {
   promptSettings: PromptSetting | null;
   /** `<entity>:<key>` of rows from `platform`-scoped ancestor rows. */
   hidden: string[];
+  /**
+   * Ids of the rows in `actions` that are only there because an inherited hook
+   * runs them. Left out when there are none, so other blocks keep their hash. A
+   * tenant worker that does not know the field copies them by name.
+   */
+  hookActionIds?: string[];
   /** Explicit deletes. Only executed when the apply asks for `deletes`. */
   deletes: Array<{ entity: SyncEntity; key: string }>;
   /** Content hash of everything above; equal hash means nothing to apply. */
@@ -114,12 +120,15 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
-const ID_PREFIX: Record<SyncEntity, string> = {
+const ID_PREFIX: Record<SyncEntity | "hookAction", string> = {
   connection: "con_",
   resourceServer: "api_",
   hook: "h_",
   hookCode: "hc_",
   action: "act_",
+  // An action copied for a hook. Keyed by the id of the original, so it never
+  // meets the copy of a published action with the same name.
+  hookAction: "act_",
 };
 
 /**
@@ -128,7 +137,7 @@ const ID_PREFIX: Record<SyncEntity, string> = {
  * prefix, the same shape as the ids each adapter generates.
  */
 export async function syncedRowId(
-  entity: SyncEntity,
+  entity: SyncEntity | "hookAction",
   tenantId: string,
   key: string,
 ): Promise<string> {
@@ -158,6 +167,37 @@ export function keyOf(entity: SyncEntity, row: unknown): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Leaves out a hook that an ancestor nearer to the tenant holds a copy of. Both
+ * would reach the tenant and run otherwise. The nearest one wins, as for every
+ * other row. `layers` belong to `chain`, nearest first.
+ */
+async function withoutHooksReceivedBelow(
+  chain: string[],
+  layers: ConfigRows[],
+): Promise<ConfigRows[]> {
+  const nearer: Array<{ tenantId: string; hookIds: Set<string> }> = [];
+  const result: ConfigRows[] = [];
+  for (const [index, layer] of layers.entries()) {
+    const hooks: Hook[] = [];
+    for (const hook of layer.hooks) {
+      const key = keyOf("hook", hook);
+      const copies = await Promise.all(
+        nearer.map(async ({ tenantId, hookIds }) =>
+          hookIds.has(await syncedRowId("hook", tenantId, key)),
+        ),
+      );
+      if (!copies.includes(true)) hooks.push(hook);
+    }
+    result.push({ ...layer, hooks });
+    nearer.push({
+      tenantId: chain[index]!,
+      hookIds: new Set(layer.hooks.map((hook) => keyOf("hook", hook))),
+    });
+  }
+  return result;
+}
+
+/**
  * Resolves `tenantId`'s parent chain into the block to push. Reads from
  * `adapters`, which should be the layer that returns secrets as stored
  * (ciphertext), so they are copied without being decrypted.
@@ -173,8 +213,9 @@ export async function buildResolvedConfigBlock(
     legacyControlPlane: options.legacyControlPlane,
     maxDepth: options.maxDepth,
   });
-  const chainRows = await Promise.all(
-    chain.map((id) => readConfigRows(adapters, id)),
+  const chainRows = await withoutHooksReceivedBelow(
+    chain,
+    await Promise.all(chain.map((id) => readConfigRows(adapters, id))),
   );
 
   // Ancestors only: the tenant's own rows are never part of the block.
@@ -186,13 +227,16 @@ export async function buildResolvedConfigBlock(
     connections: merged.connections,
     resourceServers: merged.resourceServers,
     hookCode: merged.hookCode,
-    actions: merged.actions,
+    actions: [...merged.actions, ...merged.hookActions],
     hooks: merged.hooks,
     emailProvider: merged.emailProvider,
     branding: merged.branding,
     ...(merged.theme ? { theme: merged.theme } : {}),
     promptSettings: merged.promptSettings,
     hidden: merged.hidden,
+    ...(merged.hookActions.length > 0
+      ? { hookActionIds: merged.hookActions.map((a) => a.id) }
+      : {}),
     deletes: options.deletes ?? [],
   };
   return { ...content, hash: await sha256Hex(canonicalJson(content)) };
@@ -449,8 +493,23 @@ export async function applyResolvedConfigBlock(
   for (const code of block.hookCode) {
     codeIds.set(code.id, await id("hookCode", keyOf("hookCode", code)));
   }
+  // An action that is only here for a hook, or that a hook needs although the
+  // tenant's own action with the same name wins, gets a copy of its own that the
+  // tenant never sees. The hook then runs the parent's code either way.
+  const hookActionIds = new Set(block.hookActionIds);
+  const hookCodeIds = new Set(
+    block.hooks.flatMap((hook) => ("code_id" in hook ? [hook.code_id] : [])),
+  );
+  const copiedForHook = (actionId: string, key: string) =>
+    hookActionIds.has(actionId) ||
+    (hookCodeIds.has(actionId) && ownKeys.action.has(key));
   for (const action of block.actions) {
-    codeIds.set(action.id, await id("action", keyOf("action", action)));
+    codeIds.set(
+      action.id,
+      copiedForHook(action.id, keyOf("action", action))
+        ? await syncedRowId("hookAction", tenantId, action.id)
+        : await id("action", keyOf("action", action)),
+    );
   }
 
   /**
@@ -565,9 +624,14 @@ export async function applyResolvedConfigBlock(
   for (const row of block.actions) {
     const key = keyOf("action", row);
     const rowId = codeIds.get(row.id)!;
+    const forHook = copiedForHook(row.id, key);
     await attempt("action", key, async () => {
-      if (collides("action", key)) return "unchanged";
-      const desired = actionInsertSchema.parse(row);
+      if (!hookActionIds.has(row.id) && collides("action", key) && !forHook) {
+        return "unchanged";
+      }
+      const desired = actionInsertSchema.parse(
+        forHook ? { ...row, scope: "platform" } : row,
+      );
       const found = await target.actions.get(tenantId, rowId);
       return upsert({
         existing: found ? actionInsertSchema.parse(found) : null,
@@ -755,7 +819,11 @@ export async function applyResolvedConfigBlock(
         if (
           (entity === "connection" ||
             entity === "resourceServer" ||
-            entity === "action") &&
+            (entity === "action" &&
+              !copiedForHook(
+                (row as { id: string }).id,
+                keyOf(entity, row),
+              ))) &&
           ownKeys[entity].has(keyOf(entity, row))
         ) {
           continue;
