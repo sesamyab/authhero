@@ -42,13 +42,11 @@ const storedOptions = {
   set_user_root_attributes: "on_first_login",
 };
 
-function renderEdit(options: Record<string, unknown>) {
-  const record = {
-    id: "con_workspace",
-    name: "acme",
-    strategy: "google-apps",
-    options,
-  };
+function renderEdit(
+  options: Record<string, unknown>,
+  connection = { name: "acme", strategy: "google-apps" },
+) {
+  const record = { id: "con_workspace", ...connection, options };
   const update = vi.fn(async (_resource, { data }) => ({ data }));
   render(
     <TestMemoryRouter initialEntries={["/connections/con_workspace"]}>
@@ -128,3 +126,19 @@ it.each([undefined, false, true])(
   },
   15_000,
 );
+
+it("opens and saves a connection with the legacy external strategy", async () => {
+  const update = renderEdit({}, { name: "crm", strategy: "external" });
+  await screen.findByRole("switch", { name: toggleLabel });
+  fireEvent.change(screen.getByLabelText(/Display name/), {
+    target: { value: "CRM" },
+  });
+  await save();
+  await waitFor(() => expect(update).toHaveBeenCalled());
+
+  expect(update.mock.calls[0][1].data).toMatchObject({
+    name: "crm",
+    strategy: "external",
+    display_name: "CRM",
+  });
+}, 15_000);

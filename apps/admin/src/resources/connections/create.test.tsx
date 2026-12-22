@@ -80,6 +80,23 @@ it.each(["", "   "])("rejects a blank custom strategy %j", async (value) => {
   expect(create).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["external", /is a legacy strategy/],
+  [" External ", /is a legacy strategy/],
+  ["EXTERNAL", /is a legacy strategy/],
+  ["crm|eu", /cannot contain/],
+  ["|", /cannot contain/],
+])("rejects the custom strategy %j", async (value, message) => {
+  const create = renderCreate();
+  await selectStrategy("Custom");
+  fireEvent.change(screen.getByLabelText(/Custom strategy/), {
+    target: { value },
+  });
+  await save();
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+});
+
 it("directs google-apps to Google Workspace and submits its options", async () => {
   const create = renderCreate();
   await selectStrategy("Custom");
