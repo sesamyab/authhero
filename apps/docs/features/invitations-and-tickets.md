@@ -145,7 +145,7 @@ When the user opens that URL:
 
 ### `POST /api/v2/tickets/password-change`
 
-Issue a URL that drops the user into the standard reset-password screen with an authenticated session pre-bound to their account.
+Issue a URL that takes the user to the standard reset-password screen for their account. Opening it does not sign the user in: they set a new password and then log in with it.
 
 ```bash
 curl -X POST https://your-tenant.example.com/api/v2/tickets/password-change \
@@ -164,9 +164,11 @@ Optional flags:
 
 | Flag                       | Behavior                                                                           |
 | -------------------------- | ---------------------------------------------------------------------------------- |
-| `mark_email_as_verified`   | Marks the user's email verified before opening the reset screen.                   |
+| `mark_email_as_verified`   | Marks the user's email verified before opening the reset screen. Without it, the reset leaves the email's verification status unchanged. |
 | `client_id` / `result_url` | Used to build the redirect target after the password reset completes. If both omitted, falls back to the first configured client's first callback. |
 | `connection_id`            | Reserved for multi-connection tenants; v1 always uses the user's connection.       |
+
+The user must have a password identity in a database connection that the client offers. Otherwise the link returns `400` and is not used up. Once opened, the user has 30 minutes to set the new password, the same as with an emailed reset link.
 
 ### Ticket lifetime
 

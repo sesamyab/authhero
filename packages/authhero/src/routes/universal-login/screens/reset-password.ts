@@ -148,6 +148,8 @@ export async function executePasswordReset(params: {
     !foundCode ||
     foundCode.login_id !== loginSessionId ||
     foundCode.nonce !== reset.requestId ||
+    // A code from a password-change ticket is only good for the ticket's user.
+    (foundCode.user_id && foundCode.user_id !== user.user_id) ||
     foundCode.used_at ||
     Date.parse(foundCode.expires_at) <= Date.now()
   ) {
@@ -188,8 +190,9 @@ export async function executePasswordReset(params: {
       is_current: true,
     });
 
-    // Mark email as verified if it wasn't
-    if (!user.email_verified) {
+    // An emailed code proves the address. A ticket can be delivered any way,
+    // so there only its `mark_email_as_verified` flag verifies the email.
+    if (!user.email_verified && !foundCode.user_id) {
       await env.data.users.update(client.tenant.id, user.user_id, {
         email_verified: true,
       });
