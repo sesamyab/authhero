@@ -3,6 +3,7 @@ import {
   AuthorizationResponseType,
   LoginSessionState,
 } from "@authhero/adapter-interfaces";
+import { MFA_LOCKOUT_REASON } from "../../../src/authentication-flows/mfa-attempts";
 import { getTestServer } from "../../helpers/test-server";
 
 const USER_ID = "email|userId";
@@ -212,6 +213,38 @@ describe("MFA screens and the login session state", () => {
     expect.soft(chosen.status).toBe(400);
     expect(server.getSentSms()).toEqual([]);
   });
+
+  it.each(MFA_SCREENS)(
+    "report too many failed attempts when $screenId is reloaded",
+    async ({ screenId, path }) => {
+      const server = await setup();
+      const { id } = await createLoginSession(server, LoginSessionState.FAILED);
+      await server.env.data.loginSessions.update("tenantId", id, {
+        failure_reason: MFA_LOCKOUT_REASON,
+      });
+      const verifiesCode = ![
+        "mfa-login-options",
+        "mfa-phone-enrollment",
+      ].includes(screenId);
+      for (const basePath of BASE_PATHS) {
+        for (const url of [
+          `${basePath}/${path}?state=${encodeURIComponent(id)}`,
+          `${basePath}/screen/${screenId}?state=${encodeURIComponent(id)}`,
+        ]) {
+          const response = await request(server, url);
+          const body = await response.text();
+          expect.soft(response.status, url).toBe(verifiesCode ? 200 : 400);
+          if (verifiesCode) {
+            expect.soft(body, url).toContain("maximum number of failed");
+          }
+          expect.soft(body, url).not.toContain("secret_key");
+          expect.soft(body, url).not.toContain('name="code"');
+        }
+      }
+      expect(await listMethods(server)).toEqual([]);
+      expect(server.getSentSms()).toEqual([]);
+    },
+  );
 
   const accountSubmissions: Record<string, string>[] = [
     { action: "submit_phone", phone_number: PHONE },

@@ -7,6 +7,7 @@
 import { HTTPException } from "hono/http-exception";
 import { LoginSessionState } from "@authhero/adapter-interfaces";
 import { isMfaLockedOut } from "../../authentication-flows/mfa-attempts";
+import { createTranslation } from "../../i18n";
 import { invalidSessionScreen } from "./screens/invalid-session";
 import type {
   ScreenContext,
@@ -15,15 +16,15 @@ import type {
 } from "./screens/types";
 
 /**
- * The MFA screens. `verifiesCode` marks those whose submission reports a
- * login session that ran out of attempts, so it is passed on to them.
+ * The MFA screens. Those that verify a code name the prompt with their texts:
+ * they also report a login session that ran out of attempts.
  */
-const MFA_SCREENS = new Map([
-  ["mfa-login-options", { verifiesCode: false }],
-  ["mfa-phone-enrollment", { verifiesCode: false }],
-  ["mfa-phone-challenge", { verifiesCode: true }],
-  ["mfa-totp-enrollment", { verifiesCode: true }],
-  ["mfa-totp-challenge", { verifiesCode: true }],
+const MFA_SCREENS = new Map<string, { codePrompt?: string }>([
+  ["mfa-login-options", {}],
+  ["mfa-phone-enrollment", {}],
+  ["mfa-phone-challenge", { codePrompt: "mfa-phone" }],
+  ["mfa-totp-enrollment", { codePrompt: "mfa-otp" }],
+  ["mfa-totp-challenge", { codePrompt: "mfa-otp" }],
 ]);
 
 /**
@@ -37,23 +38,46 @@ function getUserLoginSession({ ctx, state }: ScreenContext) {
     : undefined;
 }
 
-/** A screen rather than a throw, so the widget can show it. */
-async function refuseSubmission(
+/** The closed-session screen with `text` as its message, and no form. */
+async function closedSessionScreen(
   context: ScreenContext,
+  text: string | undefined,
+  title?: string,
 ): Promise<{ error: string; screen: ScreenResult }> {
   const { screen, branding } = await invalidSessionScreen(context);
-  const error = screen.description ?? "Login session not found";
+  const error = text ?? screen.description ?? "Login session not found";
   return {
     error,
     screen: {
       branding,
       screen: {
         ...screen,
+        title: title ?? screen.title,
         description: undefined,
         messages: [{ text: error, type: "error" }],
       },
     },
   };
+}
+
+/** What reloading a code screen shows once the attempts have run out. */
+async function lockedOutScreen(
+  context: ScreenContext,
+  screenId: string,
+  codePrompt: string,
+): Promise<ScreenResult> {
+  const { m } = createTranslation(
+    codePrompt,
+    screenId,
+    context.language || "en",
+    context.customText,
+  );
+  const { screen } = await closedSessionScreen(
+    context,
+    m["too-many-failures"]?.(),
+    m.title?.(),
+  );
+  return screen;
 }
 
 /** Wrap an MFA screen with the session check; other screens are unchanged. */
@@ -63,6 +87,7 @@ export function withMfaSession(
 ): ScreenDefinition {
   const mfaScreen = MFA_SCREENS.get(screenId);
   if (!mfaScreen) return definition;
+  const { codePrompt } = mfaScreen;
   const { get, post } = definition.handler;
 
   return {
@@ -71,6 +96,9 @@ export function withMfaSession(
       get: async (context) => {
         const loginSession = getUserLoginSession(context);
         if (loginSession?.state !== LoginSessionState.AWAITING_MFA) {
+          if (codePrompt && loginSession && isMfaLockedOut(loginSession)) {
+            return lockedOutScreen(context, screenId, codePrompt);
+          }
           throw new HTTPException(400, { message: "Login session not found" });
         }
         return get(context);
@@ -82,8 +110,11 @@ export function withMfaSession(
               const allowed =
                 loginSession &&
                 (loginSession.state === LoginSessionState.AWAITING_MFA ||
-                  (mfaScreen.verifiesCode && isMfaLockedOut(loginSession)));
-              return allowed ? post(context, data) : refuseSubmission(context);
+                  (codePrompt && isMfaLockedOut(loginSession)));
+              // A screen rather than a throw, so the widget can show it.
+              return allowed
+                ? post(context, data)
+                : closedSessionScreen(context, undefined);
             },
           }
         : {}),
