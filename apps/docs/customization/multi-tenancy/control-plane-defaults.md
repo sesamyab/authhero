@@ -164,9 +164,9 @@ flowchart LR
     subgraph T1DB["acme D1"]
         direction TB
         own["tenant_id = acme<br/>• clients<br/>• users<br/>• own connections"]
-        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• inheritable hooks<br/>• email provider / branding / prompts"]
+        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• shared hooks and their code<br/>• email provider / branding / prompts"]
     end
-    own -. "runtime fallback<br/>merges by strategy / is_system / inheritable" .-> cp
+    own -. "runtime fallback<br/>merges by strategy / is_system / scope" .-> cp
 ```
 
 Because the rows live under the control plane tenant id,
@@ -175,14 +175,15 @@ code** it uses in a shared database. Nothing on the read path is WFP-aware.
 
 What gets projected (the "defaults bundle"):
 
-| Entity           | Filter                          | Consumed on read by                      |
-| ---------------- | ------------------------------- | ---------------------------------------- |
-| Connections      | all                             | runtime fallback, matched by `strategy`  |
-| Resource servers | `is_system === true`            | runtime fallback scope inheritance       |
-| Hooks            | `metadata.inheritable === true` | runtime fallback hook inheritance        |
-| Email provider   | singleton                       | runtime fallback email-provider fallback |
-| Branding         | singleton                       | tenant resolving control-plane branding  |
-| Prompt settings  | singleton                       | tenant resolving control-plane prompts   |
+| Entity           | Filter                                                                                                  | Consumed on read by                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Connections      | all                                                                                                     | runtime fallback, matched by `strategy`  |
+| Resource servers | `is_system === true`                                                                                    | runtime fallback scope inheritance       |
+| Hooks            | `scope` `shared` or `platform` ([who runs a hook](./runtime-fallback.md#who-runs-a-control-plane-hook)) | runtime fallback hook inheritance        |
+| Actions / code   | run by a projected hook                                                                                 | code hook execution                      |
+| Email provider   | singleton                                                                                               | runtime fallback email-provider fallback |
+| Branding         | singleton                                                                                               | tenant resolving control-plane branding  |
+| Prompt settings  | singleton                                                                                               | tenant resolving control-plane prompts   |
 
 ## The rollout
 
@@ -444,12 +445,16 @@ const result = await applyResolvedConfigBlock(block, tenantAdapters, tenantId, {
   rest like connection secrets (see [encryption at rest](/security/encryption-at-rest)).
 - **Platform rows** (`scope: "platform"`) are included, because they have to run,
   and listed in `block.hidden` so the management API can redact them.
+- **Actions of shared hooks** come along with the hook, also when the action is
+  not shared itself. `block.hookActionIds` names them. They are stored as
+  platform rows, under an id made from the original's id.
 - **Singletons** have no id to mark a copy by. A row the tenant already has is
   replaced only when the parent's row has `override: none` or `enforce`;
   otherwise it stays.
 - **Collisions:** a tenant row with the same key (connection strategy and name,
   resource server identifier, action name) wins. No copy is added next to it and
-  the change list shows `skip entity:key (the tenant has its own)`.
+  the change list shows `skip entity:key (the tenant has its own)`. An action
+  that a shared hook runs is still copied, hidden, next to the tenant's own.
 - **Clients:** a connection's `enabled_clients` is not copied. A new synced
   connection is added to the tenant's clients that list their connections
   explicitly, once, when it is created.
@@ -465,6 +470,8 @@ A row published with `scope: "platform"` is copied into the child so it can run,
 - It still runs: login, pre-registration and other hooks load it directly, and hooks that run inside a management request read an unfiltered view.
 - Control-plane credentials (operators) still see it, and the tenant that publishes it still sees its own copy.
 - A copy is recognised by its id (the `sy` marker), so the filter needs no extra column.
+- Hooks that a tenant inherits on read follow the same rule: a `platform` hook runs, but the tenant's management API does not list it.
+- An execution record holds every action of a trigger. The results of hidden actions are left out of it, and a record with nothing else in it is not found. This is decided when the action runs and stored with the result, so it stays hidden after the hook is removed or its action is shared. Control plane credentials see every result.
 - Hiding is applied after the query, so page totals and cursors in list responses can include hidden rows.
 
 **Limit:** the code and the (encrypted) secrets are still stored in the tenant's database and are available to the tenant's worker. Hiding them protects against the tenant's management API only, not against someone with access to the worker environment or the database. Action code is not encrypted at rest. If a piece of logic must never reach a tenant, run it on the control plane instead.

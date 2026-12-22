@@ -105,4 +105,49 @@ describe("trigger binding navigation and creation", () => {
     expect(create.mock.calls[0][1].data).not.toHaveProperty("type");
     expect(await screen.findByText("Unified Triggers")).toBeTruthy();
   });
+
+  it("has one setting for who runs the hook, and stores it as the scope", async () => {
+    const create = vi.fn(async (_resource, { data }) => ({
+      data: { ...data, id: "h_new", hook_id: "h_new" },
+    }));
+    const getOne = vi
+      .fn()
+      .mockResolvedValue({ data: { id: "settings", has_children: true } });
+    const source = encodeURIComponent(
+      JSON.stringify({
+        type: "url",
+        trigger_id: "post-user-login",
+        url: "https://example.com/hook",
+      }),
+    );
+    render(
+      <TestMemoryRouter initialEntries={[`/hooks/create?source=${source}`]}>
+        <CoreAdminContext dataProvider={testDataProvider({ create, getOne })}>
+          <Routes>
+            <Route
+              path="/hooks/create"
+              element={
+                <ResourceContextProvider value="hooks">
+                  <HooksCreate />
+                </ResourceContextProvider>
+              }
+            />
+            <Route path="*" element={<div>Unified Triggers</div>} />
+          </Routes>
+        </CoreAdminContext>
+      </TestMemoryRouter>,
+    );
+    const field = await screen.findByRole("combobox", { name: /Who runs it/ });
+    expect(field.textContent).toContain("Only here");
+    expect(screen.queryByText("Inheritable")).toBeNull();
+
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Shared with tenants" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /save/i }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][1].data.scope).toBe("shared");
+    expect(create.mock.calls[0][1].data).not.toHaveProperty("metadata");
+  });
 });

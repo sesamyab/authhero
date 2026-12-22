@@ -170,8 +170,8 @@ const hookBaseCommonProperties = {
   /**
    * Free-form key/value bag for hook properties. Two well-known keys:
    *
-   * - `inheritable: true` — when set on a hook on the control-plane tenant,
-   *   the multi-tenancy sync surfaces this hook to sub-tenants (Phase 2).
+   * - `inheritable: true` — shares a control-plane hook with its sub-tenants.
+   *   Only read when `scope` is not set. Use `scope` instead: it always wins.
    * - Template-specific options. Templates read their config here, e.g.
    *   `account-linking` reads `copy_user_metadata: true` to merge secondary
    *   user_metadata into the primary on link.

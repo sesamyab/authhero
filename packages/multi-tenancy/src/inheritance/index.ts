@@ -1,5 +1,6 @@
 export { resolveTenantChain } from "./chain";
-export { effectiveOverride, effectiveScope, mergeConfig } from "./merge";
+export { effectiveOverride, mergeConfig } from "./merge";
+export { effectiveScope, isInheritableHook } from "./scope";
 export { computeLegacyConfig } from "./legacy";
 export { readConfigRows } from "./read";
 export { compareShadow, diffConfig } from "./shadow";

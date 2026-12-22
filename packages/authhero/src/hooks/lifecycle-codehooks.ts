@@ -10,6 +10,7 @@ import {
   HandleCodeHookOutcome,
   isCodeHook,
   persistActionExecution,
+  thrownOutcome,
 } from "./codehooks";
 
 /**
@@ -98,19 +99,7 @@ export async function runBlockingActions(
         };
       }
     } catch (error) {
-      outcome = {
-        result: {
-          action_name: hook.code_id,
-          error: {
-            id: "execution_threw",
-            msg: error instanceof Error ? error.message : String(error),
-          },
-          started_at: new Date().toISOString(),
-          ended_at: new Date().toISOString(),
-        },
-        denied: false,
-        logs: [],
-      };
+      outcome = thrownOutcome(hook.code_id, error);
     }
     outcomes.push(outcome);
     if (outcome.denied || outcome.result.error) {

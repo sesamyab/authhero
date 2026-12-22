@@ -8,6 +8,7 @@ import {
   ReferenceInput,
   AutocompleteInput,
 } from "@/components/admin";
+import { PublishingFields } from "@/components/inheritance/PublishingFields";
 import { FieldPair, FormSection, FormSections } from "@/components/FormSection";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -109,11 +110,6 @@ function BindingOptions() {
         placeholder="0 (default)"
         className="max-w-48"
       />
-      <BooleanInput
-        source="metadata.inheritable"
-        label="Inheritable"
-        helperText="On the control plane: every tenant runs this hook too."
-      />
       {type === "template" && templateId === "account-linking" && (
         <BooleanInput
           source="metadata.copy_user_metadata"
@@ -186,6 +182,7 @@ export function HooksCreate() {
           <FormSection title="Options">
             <BindingOptions />
           </FormSection>
+          <PublishingFields />
         </FormSections>
       </SimpleForm>
     </Create>

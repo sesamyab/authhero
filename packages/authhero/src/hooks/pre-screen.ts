@@ -30,6 +30,7 @@ import {
   HandleCodeHookOutcome,
   isCodeHook,
   persistActionExecution,
+  thrownOutcome,
 } from "./codehooks";
 import { listEnabledCodeHooks } from "./lifecycle-codehooks";
 import { RedirectException } from "../errors/redirect-exception";
@@ -342,17 +343,7 @@ export async function runPreScreen(
   ) => {
     const message = error instanceof Error ? error.message : String(error);
     if (recordOutcome) {
-      const now = new Date().toISOString();
-      outcomes.push({
-        result: {
-          action_name: actionName,
-          error: { id: "execution_threw", msg: message },
-          started_at: now,
-          ended_at: now,
-        },
-        logs: [],
-        denied: false,
-      });
+      outcomes.push(thrownOutcome(actionName, error));
     }
     if (failClosed) {
       decision = { type: "deny", reason: DEFAULT_PRE_SCREEN_DENIAL };

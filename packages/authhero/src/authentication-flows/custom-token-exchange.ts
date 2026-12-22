@@ -41,6 +41,7 @@ import {
   HandleCodeHookOutcome,
   executeCodeHook,
   persistActionExecution,
+  thrownOutcome,
 } from "../hooks/codehooks";
 import {
   TOKEN_EXCHANGE_GRANT_TYPE,
@@ -705,19 +706,11 @@ async function resolveUserFromAction(
     });
   } catch (error) {
     const denied = error instanceof HTTPException;
-    await recordExecution(ctx, tenantId, {
-      result: {
-        action_name: actionId,
-        error: {
-          id: denied ? "access_denied" : "execution_threw",
-          msg: error instanceof Error ? error.message : String(error),
-        },
-        started_at: new Date().toISOString(),
-        ended_at: new Date().toISOString(),
-      },
-      logs: [],
-      denied,
-    });
+    await recordExecution(
+      ctx,
+      tenantId,
+      thrownOutcome(actionId, error, denied),
+    );
     if (error instanceof ActionContractError) {
       logMessage(ctx, tenantId, {
         type: LogTypes.FAILED_EXCHANGE_CUSTOM_TOKEN,

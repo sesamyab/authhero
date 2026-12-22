@@ -1,14 +1,15 @@
-import { useRecordContext } from "ra-core";
+import { useRecordContext, useResourceContext } from "ra-core";
 import { useWatch } from "react-hook-form";
 import { BooleanInput, SelectInput } from "@/components/admin";
 import { useHasChildren } from "@/hooks/useHasChildren";
+import { hookScope } from "@/lib/hookScope";
 import { isSyncedRowId, rowIdOf } from "@/lib/syncedRows";
 import { FormSection } from "@/components/FormSection";
 
 export const SCOPE_CHOICES = [
-  { id: "local", name: "Local - only this tenant" },
-  { id: "shared", name: "Shared - child tenants inherit it" },
-  { id: "platform", name: "Platform - child tenants run it, never see it" },
+  { id: "local", name: "Only here" },
+  { id: "shared", name: "Shared with tenants" },
+  { id: "platform", name: "Runs for every tenant, hidden from them" },
 ];
 
 export const OVERRIDE_CHOICES = [
@@ -25,7 +26,9 @@ export const OVERRIDE_CHOICES = [
  */
 export function PublishingFields() {
   const record = useRecordContext<{ id?: string; hook_id?: string }>();
-  const scope = useWatch({ name: "scope" }) as string | undefined;
+  const isHook = useResourceContext() === "hooks";
+  const [ownScope, metadata] = useWatch({ name: ["scope", "metadata"] });
+  const scope = isHook ? hookScope({ scope: ownScope, metadata }) : ownScope;
   const hasChildren = useHasChildren();
   // Nobody below this tenant to receive the row, so there is nothing to set.
   if (!hasChildren || isSyncedRowId(rowIdOf(record))) return null;
@@ -37,18 +40,31 @@ export function PublishingFields() {
       title="Publishing"
       description={
         <>
-          Control whether tenants below this one receive this row. Takes effect
-          the next time their config is synced.
+          {isHook
+            ? "Choose which tenants run this hook. Tenants that read this tenant's config directly follow a change right away. Tenants with a synced copy or their own database follow at their next sync."
+            : "Control whether tenants below this one receive this row. Takes effect the next time their config is synced."}
         </>
       }
     >
-      <SelectInput
-        source="scope"
-        label="Scope"
-        choices={SCOPE_CHOICES}
-        emptyText="Not set (local)"
-        helperText="Unset behaves as local for new rows."
-      />
+      {isHook ? (
+        <SelectInput
+          source="scope"
+          label="Who runs it"
+          choices={SCOPE_CHOICES}
+          // An old hook has no scope: show who runs it, and store a scope only
+          // when another one is chosen.
+          format={(value) => hookScope({ scope: value, metadata })}
+          parse={(value) => value || "local"}
+        />
+      ) : (
+        <SelectInput
+          source="scope"
+          label="Scope"
+          choices={SCOPE_CHOICES}
+          emptyText="Not set (local)"
+          helperText="Unset behaves as local for new rows."
+        />
+      )}
       {published && (
         <>
           <SelectInput

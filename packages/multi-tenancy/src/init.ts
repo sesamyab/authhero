@@ -43,6 +43,7 @@ import {
   type RolloutDeps,
 } from "./rollouts";
 import { createTenantsOpenAPIRouter } from "./routes";
+import { createExecutorHookInheritance } from "./middleware/settings-inheritance";
 import {
   buildResolver,
   createConfigSyncResolver,
@@ -508,6 +509,9 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
         controlPlaneTenantId,
         controlPlaneClientId,
         resolveControlPlane: configSync.resolve,
+        ...createExecutorHookInheritance(rawDataAdapter, (tenant_id) =>
+          configSync.resolve({ tenant_id }),
+        ),
       },
     };
   }

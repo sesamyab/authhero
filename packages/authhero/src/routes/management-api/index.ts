@@ -45,7 +45,11 @@ import {
   serverTimingMiddleware,
 } from "../../helpers/server-timing";
 import { applyConfigMiddleware } from "../../middlewares/apply-config";
-import { getBaseData, setRequestData } from "../../helpers/request-data";
+import {
+  getBaseData,
+  setRequestData,
+  withExecutorHooks,
+} from "../../helpers/request-data";
 import {
   ensureMutableResponse,
   isWebSocketUpgrade,
@@ -439,7 +443,12 @@ export default function create(config: AuthHeroConfig) {
     // this layer and never reaches it, so cache hits produce no timing entry.
     const timedData = addTimingLogs(ctx, data);
 
-    const dataWithHooks = addDataHooks(ctx, timedData);
+    // User writes run hooks from the executor's list. The hooks this stack
+    // exposes to the routes stay the tenant's own.
+    const dataWithHooks = {
+      ...addDataHooks(ctx, withExecutorHooks(timedData)),
+      hooks: timedData.hooks,
+    };
 
     // Time the cache backend itself — the caching/purge layers call it
     // directly, so its Cache API round-trips would otherwise be invisible.
@@ -481,9 +490,13 @@ export default function create(config: AuthHeroConfig) {
             const token = await createServiceToken(ctx, tenantId, "webhook");
             return token.access_token;
           }),
-          new CodeHookDestination(base, ctx.env.codeExecutor, {
-            logCapture: ctx.env.actionExecutionLogs,
-          }),
+          new CodeHookDestination(
+            withExecutorHooks(base),
+            ctx.env.codeExecutor,
+            {
+              logCapture: ctx.env.actionExecutionLogs,
+            },
+          ),
           ...(config.controlPlaneSync
             ? [
                 new ControlPlaneSyncDestination({
@@ -638,7 +651,7 @@ export default function create(config: AuthHeroConfig) {
     // unfiltered stack through `getExecutorData`.
     .use(async (ctx, next) => {
       if (ctx.var.tenant_id && ctx.var.data) {
-        ctx.set("executorData", ctx.var.data);
+        ctx.set("executorData", withExecutorHooks(ctx.var.data));
         setRequestData(
           ctx,
           withPlatformRowsHidden(ctx.var.data, {

@@ -10,6 +10,7 @@ import {
   createOperationRecorder,
   createRolloutController,
   getConfigSyncStatus,
+  createRolloutWriteHooks,
   isPublishedRow,
   listSyncedDescendants,
   planRollout,
@@ -486,6 +487,28 @@ describe("fleet rollouts", () => {
 
       expect(result.outcome).toBe("planned-empty");
       expect(await adapters.rollouts!.get(request.id)).toBeNull();
+    });
+
+    it("rolls out a change of an action that a shared hook runs", async () => {
+      const [used, unused] = await Promise.all(
+        ["used", "unused"].map((name) =>
+          adapters.actions.create(CP, { name, code: "// v1" }),
+        ),
+      );
+      await adapters.hooks.create(CP, {
+        trigger_id: "post-user-login",
+        code_id: used!.id,
+        enabled: true,
+        scope: "shared",
+      });
+      const { actions } = createRolloutWriteHooks(deps);
+      const pending = async () =>
+        (await adapters.rollouts!.list({ status: "pending" })).rollouts;
+
+      await actions.afterUpdate({ tenantId: CP }, unused!.id, unused);
+      expect(await pending()).toHaveLength(0);
+      await actions.afterUpdate({ tenantId: CP }, used!.id, used);
+      expect(await pending()).toHaveLength(1);
     });
 
     it("treats scoped and legacy-published rows as published, and local ones not", () => {

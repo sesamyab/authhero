@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import {
+  Action,
   ActionExecutionLogEntry,
   ActionExecutionLogs,
   ActionExecutionResult,
@@ -17,6 +18,7 @@ import type { ActionExecutionLogCapture } from "../types/AuthHeroConfig";
 import { HookEvent, OnExecuteCredentialsExchangeAPI } from "../types/Hooks";
 import { EnrichedClient } from "../helpers/client";
 import { getExecutorData } from "../helpers/request-data";
+import { runsHidden } from "../helpers/platform-rows";
 
 /**
  * Auth0 uses `post-login` for what we internally call `post-user-login`.
@@ -138,7 +140,11 @@ type ResolvedCode = {
   code: string;
   name: string;
   secrets?: Record<string, string>;
+  /** The action as stored; null for hook code. */
+  action: Action | null;
 };
+
+type HookToRun = { code_id: string; hook_id?: string; scope?: string | null };
 
 function secretsToMap(
   secrets: Array<{ name: string; value?: string }> | undefined,
@@ -150,7 +156,53 @@ function secretsToMap(
   }, {});
 }
 
+/**
+ * Loads the code a hook runs. The tenant's own hooks only ever see the tenant's
+ * own code. A hook the tenant inherits at read time points at an action (or
+ * hook code) of the control plane, so its code and secrets come from there.
+ *
+ * Which of the two applies is decided by `resolveInheritedHook` from the stored
+ * rows. A `code_id` that is missing in the tenant is never enough: a tenant can
+ * create a hook with the id of a control plane action.
+ */
 async function loadCodeForHook(
+  data: Pick<DataAdapters, "actions" | "hookCode" | "multiTenancyConfig">,
+  tenant_id: string,
+  hook: HookToRun,
+  trigger_id: string,
+): Promise<{ code: ResolvedCode | null; hidden: boolean }> {
+  const resolveInheritedHook = data.multiTenancyConfig?.resolveInheritedHook;
+  const withHidden = (code: ResolvedCode | null, inherited: boolean) => ({
+    code,
+    hidden: runsHidden(hook, code?.action ?? null, inherited),
+  });
+
+  if (!hook.hook_id || !resolveInheritedHook) {
+    return withHidden(
+      await loadTenantCode(data, tenant_id, hook.code_id),
+      false,
+    );
+  }
+
+  // In parallel, so the tenant's own hooks don't wait for the extra lookup.
+  const [own, source] = await Promise.all([
+    loadTenantCode(data, tenant_id, hook.code_id),
+    resolveInheritedHook({
+      tenant_id,
+      hook_id: hook.hook_id,
+      code_id: hook.code_id,
+      trigger_id,
+    }),
+  ]);
+  return source
+    ? withHidden(
+        await loadTenantCode(data, source.tenantId, hook.code_id),
+        true,
+      )
+    : withHidden(own, false);
+}
+
+async function loadTenantCode(
   data: Pick<DataAdapters, "actions" | "hookCode" | "multiTenancyConfig">,
   tenant_id: string,
   code_id: string,
@@ -195,6 +247,7 @@ async function loadCodeForHook(
             ...secretsToMap(upstream.secrets),
             ...secretsToMap(action.secrets),
           },
+          action,
         };
       }
     }
@@ -202,13 +255,19 @@ async function loadCodeForHook(
       code: action.code,
       name: action.name,
       secrets: secretsToMap(action.secrets),
+      action,
     };
   }
 
   const hookCode = await data.hookCode.get(tenant_id, code_id);
   if (hookCode) {
     // Legacy hookCode entries have no display name — fall back to the id.
-    return { code: hookCode.code, name: code_id, secrets: hookCode.secrets };
+    return {
+      code: hookCode.code,
+      name: code_id,
+      secrets: hookCode.secrets,
+      action: null,
+    };
   }
 
   return null;
@@ -249,6 +308,18 @@ export function isFailClosedHook(hook: {
 }
 
 /**
+ * Errors thrown while running an action the tenant may not see. The caller
+ * builds the record from the error, so the mark travels on it.
+ */
+const errorsOfHiddenActions = new WeakSet<object>();
+
+function asHiddenError(err: unknown): object {
+  const error = typeof err === "object" && err ? err : new Error(String(err));
+  errorsOfHiddenActions.add(error);
+  return error;
+}
+
+/**
  * The outcome to record for an action that threw outside the executor (for
  * example a replayed API call throwing a plain `Error`).
  */
@@ -267,6 +338,9 @@ export function thrownOutcome(
       },
       started_at: now,
       ended_at: now,
+      ...(typeof err === "object" && err && errorsOfHiddenActions.has(err)
+        ? { hidden: true }
+        : {}),
     },
     logs: [],
     denied,
@@ -316,7 +390,7 @@ export async function executeCodeHook(params: {
   codeExecutor: CodeExecutor;
   data: CodeHookData;
   tenantId: string;
-  hook: { code_id: string; hook_id?: string };
+  hook: HookToRun;
   event: CodeHookEventInput;
   triggerId: string;
   api: CodeHookApi;
@@ -324,13 +398,20 @@ export async function executeCodeHook(params: {
 }): Promise<HandleCodeHookOutcome> {
   const { codeExecutor, data, tenantId, hook, event, triggerId, api } = params;
 
-  const codeRecord = await loadCodeForHook(data, tenantId, hook.code_id);
+  const { code: codeRecord, hidden } = await loadCodeForHook(
+    data,
+    tenantId,
+    hook,
+    triggerId,
+  );
   const started_at = new Date().toISOString();
 
   if (!codeRecord) {
     return {
       result: {
         action_name: hook.code_id,
+        action_id: hook.code_id,
+        hidden,
         error: {
           id: "code_not_found",
           msg: `code_id ${hook.code_id} not found`,
@@ -376,6 +457,8 @@ export async function executeCodeHook(params: {
         }, timeoutMs);
       }),
     ]);
+  } catch (err) {
+    throw hidden ? asHiddenError(err) : err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -386,6 +469,8 @@ export async function executeCodeHook(params: {
     return {
       result: {
         action_name: codeRecord.name,
+        action_id: hook.code_id,
+        hidden,
         error: {
           id: "execution_failed",
           msg: execResult.error || "Unknown error",
@@ -403,13 +488,19 @@ export async function executeCodeHook(params: {
   // blocking calls such as api.access.deny and api.validation.error fire
   // (throw), where setCustomClaim mutates the real token, and where
   // user.setLinkedTo performs (and awaits) the link.
-  await replayApiCalls(execResult.apiCalls, api);
+  try {
+    await replayApiCalls(execResult.apiCalls, api);
+  } catch (err) {
+    throw hidden ? asHiddenError(err) : err;
+  }
 
   const denied = execResult.apiCalls.some((c) => c.method === "access.deny");
 
   return {
     result: {
       action_name: codeRecord.name,
+      action_id: hook.code_id,
+      hidden,
       error: null,
       started_at,
       ended_at,
@@ -431,7 +522,7 @@ export async function executeCodeHook(params: {
 export async function handleCodeHook(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   data: DataAdapters,
-  hook: { code_id: string; hook_id: string },
+  hook: HookToRun & { hook_id: string },
   event: HookEvent,
   triggerId: string,
   api: CodeHookApi,
@@ -518,7 +609,7 @@ export function capActionExecutionLogs(
       }
     }
     if (lines.length > 0) {
-      capped.push({ action_name: entry.action_name, lines });
+      capped.push({ ...entry, lines });
     }
   }
 
@@ -579,7 +670,11 @@ export async function persistActionExecution(
   const logs = capActionExecutionLogs(
     selectPersistedLogOutcomes(outcomes, options.logCapture)
       .filter((o) => o.logs.length > 0)
-      .map((o) => ({ action_name: o.result.action_name, lines: o.logs })),
+      .map((o) => ({
+        action_name: o.result.action_name,
+        lines: o.logs,
+        ...(o.result.hidden === undefined ? {} : { hidden: o.result.hidden }),
+      })),
   );
 
   await data.actionExecutions.create(tenant_id, {

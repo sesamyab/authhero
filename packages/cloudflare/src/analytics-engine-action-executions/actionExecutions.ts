@@ -66,6 +66,29 @@ function stringify(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const ERROR_MAX_CHARS = 80;
+
+/**
+ * Results that don't fit the blob are cut so that they still parse: first the
+ * error texts, then whole results from the end. The `hidden` marks stay.
+ */
+function stringifyResults(results: ActionExecutionResult[]): string {
+  const fits = (json: string) =>
+    new TextEncoder().encode(json).length <= BLOB_MAX_BYTES;
+  const full = stringify(results);
+  if (fits(full)) return full;
+
+  const kept = results.map((result) => ({
+    ...result,
+    error: result.error && {
+      id: result.error.id,
+      msg: truncate(result.error.msg, ERROR_MAX_CHARS),
+    },
+  }));
+  while (kept.length > 0 && !fits(stringify(kept))) kept.pop();
+  return stringify(kept);
+}
+
 /**
  * Convert an AE SQL row back into an ActionExecution.
  */
@@ -141,7 +164,7 @@ function writeToAnalyticsEngine(
         truncate(execution.id),
         truncate(execution.trigger_id),
         truncate(execution.status),
-        truncate(stringify(execution.results)),
+        truncate(stringifyResults(execution.results)),
         truncate(stringify(execution.logs)),
         truncate(execution.created_at),
         truncate(execution.updated_at),

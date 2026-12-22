@@ -2,6 +2,7 @@ import {
   DataAdapters,
   Connection,
   Client,
+  Hook,
   ResourceServer,
   ResourceServerScope,
   connectionSchema,
@@ -11,6 +12,7 @@ import {
   InheritanceShadowOptions,
   createShadowReporter,
 } from "../inheritance/report";
+import { isInheritableHook } from "../inheritance/scope";
 import { syncedRowId } from "../rollout/resolved-sync";
 import {
   resolveInheritedBranding,
@@ -509,6 +511,10 @@ export function createRuntimeFallbackAdapter(
       // that read it (client URLs, inherited actions, service tokens) must
       // respect a tenant's `synced` mode too.
       resolveControlPlane: modes.resolve,
+      resolveInheritedHook: createInheritedHookResolver(
+        baseAdapters,
+        resolveLegacy,
+      ),
     },
 
     connections: {
@@ -730,22 +736,10 @@ export function wrapBrandingWithInheritance(
 }
 
 /**
- * Returns true when a hook is marked as inheritable by the control plane.
- * Inheritable hooks surface on every sub-tenant's `hooks.list` so a single
- * control-plane row drives behaviour fleet-wide. Reads `metadata.inheritable`
- * on any hook variant (web/form/template/code).
- */
-export function isInheritableHook(hook: unknown): boolean {
-  if (!hook || typeof hook !== "object") return false;
-  const metadata = (hook as { metadata?: unknown }).metadata;
-  if (!metadata || typeof metadata !== "object") return false;
-  return (metadata as Record<string, unknown>).inheritable === true;
-}
-
-/**
- * Wraps the hooks adapter so child tenants see hooks the control plane
- * marked as inheritable (`metadata.inheritable === true`) merged into their
- * own list/get results. Inherited hooks are read-only from a sub-tenant's
+ * Wraps the hooks adapter so child tenants see the hooks the control plane
+ * shares (`isInheritableHook`: `scope` shared or platform, or the older
+ * `metadata.inheritable` when no scope is set) merged into their own list/get
+ * results. Inherited hooks are read-only from a sub-tenant's
  * perspective: writes go through the base adapter's `tenant_id` clause and
  * therefore can't touch a row owned by the control plane.
  *
@@ -758,6 +752,7 @@ export function isInheritableHook(hook: unknown): boolean {
 function wrapHooksWithInheritance(
   baseAdapters: DataAdapters,
   resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+  include: (hook: Hook) => boolean = isInheritableHook,
 ): DataAdapters["hooks"] {
   return {
     ...baseAdapters.hooks,
@@ -775,9 +770,7 @@ function wrapHooksWithInheritance(
         params,
       );
 
-      const inherited = (controlPlaneResult.hooks || []).filter(
-        isInheritableHook,
-      );
+      const inherited = (controlPlaneResult.hooks || []).filter(include);
 
       if (inherited.length === 0) {
         return result;
@@ -824,9 +817,110 @@ function wrapHooksWithInheritance(
         cp.tenantId,
         hookId,
       );
-      return controlPlaneHook && isInheritableHook(controlPlaneHook)
+      return controlPlaneHook && include(controlPlaneHook)
         ? controlPlaneHook
         : null;
+    },
+  };
+}
+
+/**
+ * Answers `multiTenancyConfig.resolveInheritedHook`: does this tenant get the
+ * hook from its control plane, so that the hook's code must be loaded there?
+ *
+ * Both sides are read from storage. The hook must not exist in the tenant (its
+ * own hook runs its own code, whatever `code_id` it carries) and must exist on
+ * the control plane as an inheritable hook with the same code and trigger.
+ */
+function createInheritedHookResolver(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): NonNullable<
+  NonNullable<DataAdapters["multiTenancyConfig"]>["resolveInheritedHook"]
+> {
+  return async ({ tenant_id, hook_id, code_id, trigger_id }) => {
+    const cp = await resolve(tenant_id);
+    if (!cp || cp.tenantId === tenant_id) return undefined;
+
+    if (await baseAdapters.hooks.get(tenant_id, hook_id)) return undefined;
+
+    const hook = await baseAdapters.hooks.get(cp.tenantId, hook_id);
+    return hook &&
+      isInheritableHook(hook) &&
+      "code_id" in hook &&
+      hook.code_id === code_id &&
+      hook.trigger_id === trigger_id
+      ? { tenantId: cp.tenantId }
+      : undefined;
+  };
+}
+
+/**
+ * What a management adapter needs on its `multiTenancyConfig` to run inherited
+ * code hooks for user writes made through the management API. Its own `hooks`
+ * keep returning only the tenant's rows, so nothing inherited is exposed.
+ */
+export function createExecutorHookInheritance(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): Pick<
+  NonNullable<DataAdapters["multiTenancyConfig"]>,
+  "resolveInheritedHook" | "executorHooks"
+> {
+  const { list } = wrapHooksWithInheritance(
+    baseAdapters,
+    resolve,
+    (hook) => isInheritableHook(hook) && "code_id" in hook,
+  );
+  return {
+    resolveInheritedHook: createInheritedHookResolver(baseAdapters, resolve),
+    executorHooks: { list },
+  };
+}
+
+/**
+ * For a management API served from an adapter that merges inherited hooks into
+ * its own (a tenant worker with its own database): leaves out the inherited
+ * hooks with `scope: "platform"`, which run in the tenant but are not shown to
+ * it. The full list stays available to run hooks from.
+ *
+ * `ownHooks` is the adapter before the merge. A platform-scoped hook the tenant
+ * stores itself is not inherited, and stays visible.
+ */
+export function withInheritedPlatformHooksHidden(
+  data: DataAdapters,
+  ownHooks: DataAdapters["hooks"],
+): DataAdapters {
+  const isHidden = async (tenantId: string, hook: Hook) =>
+    hook.scope === "platform" && !(await ownHooks.get(tenantId, hook.hook_id));
+
+  return {
+    ...data,
+    hooks: {
+      ...data.hooks,
+      list: async (tenantId, params) => {
+        const result = await data.hooks.list(tenantId, params);
+        const hidden = await Promise.all(
+          result.hooks.map((hook) => isHidden(tenantId, hook)),
+        );
+        const hooks = result.hooks.filter((_, index) => !hidden[index]);
+        return {
+          ...result,
+          hooks,
+          length:
+            typeof result.length === "number"
+              ? result.length - (result.hooks.length - hooks.length)
+              : result.length,
+        };
+      },
+      get: async (tenantId, hookId) => {
+        const hook = await data.hooks.get(tenantId, hookId);
+        return hook && !(await isHidden(tenantId, hook)) ? hook : null;
+      },
+    },
+    multiTenancyConfig: {
+      ...data.multiTenancyConfig,
+      executorHooks: { list: data.hooks.list },
     },
   };
 }

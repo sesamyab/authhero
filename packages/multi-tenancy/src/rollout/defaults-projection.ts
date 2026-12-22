@@ -1,19 +1,24 @@
 import {
+  Action,
   DataAdapters,
   Connection,
   ResourceServer,
   Hook,
+  HookCode,
   EmailProvider,
   Branding,
   PromptSetting,
   Theme,
   UniversalLoginTemplate,
+  actionInsertSchema,
   connectionInsertSchema,
+  hookCodeInsertSchema,
   resourceServerInsertSchema,
   hookInsertSchema,
   fetchAll,
   isRetiredHookTrigger,
 } from "authhero";
+import { isInheritableHook } from "../inheritance/scope";
 
 /**
  * Which control plane entities to project into a tenant's own database. Every
@@ -30,6 +35,7 @@ import {
 export interface DefaultsProjectionEntities {
   connections?: boolean;
   resourceServers?: boolean;
+  /** Inheritable hooks, with the actions and hook code they run. */
   hooks?: boolean;
   emailProvider?: boolean;
   branding?: boolean;
@@ -76,6 +82,12 @@ export interface ProjectableDefaults {
   connections: Connection[];
   resourceServers: ResourceServer[];
   hooks: Hook[];
+  /**
+   * The actions and hook code that inheritable hooks run, secrets included.
+   * Optional so older payloads still parse.
+   */
+  actions?: Action[];
+  hookCode?: HookCode[];
   emailProvider: EmailProvider | null;
   branding: Branding | null;
   /** The `default` theme. Optional so older payloads still parse. */
@@ -130,6 +142,8 @@ export interface DefaultsProjectionResult {
   connections: EntityProjectionOutcome;
   resourceServers: EntityProjectionOutcome;
   hooks: EntityProjectionOutcome;
+  /** The actions and hook code that the projected hooks run. */
+  hookCode: EntityProjectionOutcome;
   emailProvider: EntityProjectionOutcome;
   branding: EntityProjectionOutcome;
   themes: EntityProjectionOutcome;
@@ -147,6 +161,7 @@ export function emptyResult(tenantId: string): DefaultsProjectionResult {
     connections: emptyOutcome(),
     resourceServers: emptyOutcome(),
     hooks: emptyOutcome(),
+    hookCode: emptyOutcome(),
     emailProvider: emptyOutcome(),
     branding: emptyOutcome(),
     themes: emptyOutcome(),
@@ -158,9 +173,41 @@ export function emptyResult(tenantId: string): DefaultsProjectionResult {
 /** The theme id the universal login renders with. */
 const DEFAULT_THEME_ID = "default";
 
-export function isInheritableHook(hook: Hook): boolean {
-  const metadata = (hook as { metadata?: Record<string, unknown> }).metadata;
-  return Boolean(metadata && metadata.inheritable === true);
+/** The hooks that are projected: inheritable, and on a trigger that exists. */
+function isProjectedHook(hook: Hook): boolean {
+  return isInheritableHook(hook) && !isRetiredHookTrigger(hook.trigger_id);
+}
+
+/** The ids of the actions and hook code that the projected hooks run. */
+function projectedCodeIds(hooks: Hook[]): Set<string> {
+  const ids = new Set<string>();
+  for (const hook of hooks) {
+    if (isProjectedHook(hook) && "code_id" in hook) ids.add(hook.code_id);
+  }
+  return ids;
+}
+
+/**
+ * Reads the actions and hook code that the inheritable hooks among `hooks` run.
+ * No other control plane code is read, so none can reach a tenant's database.
+ */
+export async function readProjectedHookCode(
+  cp: DataAdapters,
+  cpId: string,
+  hooks: Hook[],
+): Promise<Required<Pick<ProjectableDefaults, "actions" | "hookCode">>> {
+  const actions: Action[] = [];
+  const hookCode: HookCode[] = [];
+  for (const id of projectedCodeIds(hooks)) {
+    const action = await cp.actions.get(cpId, id);
+    if (action) {
+      actions.push(action);
+      continue;
+    }
+    const code = await cp.hookCode.get(cpId, id);
+    if (code) hookCode.push(code);
+  }
+  return { actions, hookCode };
 }
 
 /**
@@ -304,6 +351,55 @@ export async function writeControlPlaneDefaults(
   }
 
   if (project.hooks) {
+    // Code before the hooks that run it. A payload is filtered here as well, so
+    // only code that a projected hook points at is stored. Empty secrets are
+    // written out: leaving them away would keep the ones stored earlier.
+    const codeIds = projectedCodeIds(data.hooks);
+    for (const action of data.actions ?? []) {
+      if (!codeIds.has(action.id)) continue;
+      await attempt(
+        result.hookCode,
+        `action ${action.id}`,
+        continueOnError,
+        async () => {
+          const insert = {
+            ...actionInsertSchema.parse(action),
+            secrets: action.secrets ?? [],
+          };
+          if (await target.actions.get(cpId, action.id)) {
+            await target.actions.update(cpId, action.id, insert);
+          } else {
+            await target.actions.create(cpId, insert, {
+              importMetadata: { id: action.id },
+            });
+          }
+          result.hookCode.upserted += 1;
+        },
+      );
+    }
+    for (const code of data.hookCode ?? []) {
+      if (!codeIds.has(code.id)) continue;
+      await attempt(
+        result.hookCode,
+        `hook_code ${code.id}`,
+        continueOnError,
+        async () => {
+          const insert = {
+            ...hookCodeInsertSchema.parse(code),
+            secrets: code.secrets ?? {},
+          };
+          if (await target.hookCode.get(cpId, code.id)) {
+            await target.hookCode.update(cpId, code.id, insert);
+          } else {
+            await target.hookCode.create(cpId, insert, {
+              importMetadata: { id: code.id },
+            });
+          }
+          result.hookCode.upserted += 1;
+        },
+      );
+    }
+
     for (const hook of data.hooks) {
       if (!isInheritableHook(hook) || !hook.hook_id) continue;
       if (isRetiredHookTrigger(hook.trigger_id)) {
@@ -419,7 +515,11 @@ export async function projectControlPlaneDefaults(
   const project = resolveDefaultsEntities(entities);
 
   const cp = await getControlPlaneAdapters();
-  const data = await readControlPlaneDefaults(cp, cpId, project);
+  const defaults = await readControlPlaneDefaults(cp, cpId, project);
+  const data = {
+    ...defaults,
+    ...(await readProjectedHookCode(cp, cpId, defaults.hooks)),
+  };
   const target = await getAdapters(targetTenantId);
 
   const result = emptyResult(targetTenantId);

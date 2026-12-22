@@ -75,6 +75,12 @@ export interface ResolvedConfigBlock {
   promptSettings: PromptSetting | null;
   /** `<entity>:<key>` of rows from `platform`-scoped ancestor rows. */
   hidden: string[];
+  /**
+   * Ids of the rows in `actions` that are only there because an inherited hook
+   * runs them. Left out when there are none, so other blocks keep their hash. A
+   * tenant worker that does not know the field copies them by name.
+   */
+  hookActionIds?: string[];
   /** Explicit deletes. Only executed when the apply asks for `deletes`. */
   deletes: Array<{ entity: SyncEntity; key: string }>;
   /** Content hash of everything above; equal hash means nothing to apply. */
@@ -114,12 +120,15 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
-const ID_PREFIX: Record<SyncEntity, string> = {
+const ID_PREFIX: Record<SyncEntity | "hookAction", string> = {
   connection: "con_",
   resourceServer: "api_",
   hook: "h_",
   hookCode: "hc_",
   action: "act_",
+  // An action copied for a hook. Keyed by the id of the original, so it never
+  // meets the copy of a published action with the same name.
+  hookAction: "act_",
 };
 
 /**
@@ -128,7 +137,7 @@ const ID_PREFIX: Record<SyncEntity, string> = {
  * prefix, the same shape as the ids each adapter generates.
  */
 export async function syncedRowId(
-  entity: SyncEntity,
+  entity: SyncEntity | "hookAction",
   tenantId: string,
   key: string,
 ): Promise<string> {
@@ -158,6 +167,37 @@ export function keyOf(entity: SyncEntity, row: unknown): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Leaves out a hook that an ancestor nearer to the tenant holds a copy of. Both
+ * would reach the tenant and run otherwise. The nearest one wins, as for every
+ * other row. `layers` belong to `chain`, nearest first.
+ */
+async function withoutHooksReceivedBelow(
+  chain: string[],
+  layers: ConfigRows[],
+): Promise<ConfigRows[]> {
+  const nearer: Array<{ tenantId: string; hookIds: Set<string> }> = [];
+  const result: ConfigRows[] = [];
+  for (const [index, layer] of layers.entries()) {
+    const hooks: Hook[] = [];
+    for (const hook of layer.hooks) {
+      const key = keyOf("hook", hook);
+      const copies = await Promise.all(
+        nearer.map(async ({ tenantId, hookIds }) =>
+          hookIds.has(await syncedRowId("hook", tenantId, key)),
+        ),
+      );
+      if (!copies.includes(true)) hooks.push(hook);
+    }
+    result.push({ ...layer, hooks });
+    nearer.push({
+      tenantId: chain[index]!,
+      hookIds: new Set(layer.hooks.map((hook) => keyOf("hook", hook))),
+    });
+  }
+  return result;
+}
+
+/**
  * Resolves `tenantId`'s parent chain into the block to push. Reads from
  * `adapters`, which should be the layer that returns secrets as stored
  * (ciphertext), so they are copied without being decrypted.
@@ -173,8 +213,9 @@ export async function buildResolvedConfigBlock(
     legacyControlPlane: options.legacyControlPlane,
     maxDepth: options.maxDepth,
   });
-  const chainRows = await Promise.all(
-    chain.map((id) => readConfigRows(adapters, id)),
+  const chainRows = await withoutHooksReceivedBelow(
+    chain,
+    await Promise.all(chain.map((id) => readConfigRows(adapters, id))),
   );
 
   // Ancestors only: the tenant's own rows are never part of the block.
@@ -186,13 +227,16 @@ export async function buildResolvedConfigBlock(
     connections: merged.connections,
     resourceServers: merged.resourceServers,
     hookCode: merged.hookCode,
-    actions: merged.actions,
+    actions: [...merged.actions, ...merged.hookActions],
     hooks: merged.hooks,
     emailProvider: merged.emailProvider,
     branding: merged.branding,
     ...(merged.theme ? { theme: merged.theme } : {}),
     promptSettings: merged.promptSettings,
     hidden: merged.hidden,
+    ...(merged.hookActions.length > 0
+      ? { hookActionIds: merged.hookActions.map((a) => a.id) }
+      : {}),
     deletes: options.deletes ?? [],
   };
   return { ...content, hash: await sha256Hex(canonicalJson(content)) };
@@ -401,7 +445,7 @@ export async function applyResolvedConfigBlock(
     entity: keyof ApplyResolvedBlockResult["entities"],
     label: string,
     fn: () => Promise<"added" | "changed" | "unchanged">,
-  ) => {
+  ): Promise<boolean> => {
     const outcome = result.entities[entity];
     try {
       const kind = await fn();
@@ -410,12 +454,14 @@ export async function applyResolvedConfigBlock(
         result.changes.push(`${entity}:${label}`);
         result.rows.push({ entity, key: label, action: kind });
       }
+      return true;
     } catch (error) {
       const message = `${entity} ${label}: ${
         error instanceof Error ? error.message : String(error)
       }`;
       if (!continueOnError) throw new Error(message, { cause: error });
       outcome.errors.push(message);
+      return false;
     }
   };
 
@@ -449,8 +495,23 @@ export async function applyResolvedConfigBlock(
   for (const code of block.hookCode) {
     codeIds.set(code.id, await id("hookCode", keyOf("hookCode", code)));
   }
+  // An action that is only here for a hook, or that a hook needs although the
+  // tenant's own action with the same name wins, gets a copy of its own that the
+  // tenant never sees. The hook then runs the parent's code either way.
+  const hookActionIds = new Set(block.hookActionIds);
+  const hookCodeIds = new Set(
+    block.hooks.flatMap((hook) => ("code_id" in hook ? [hook.code_id] : [])),
+  );
+  const copiedForHook = (actionId: string, key: string) =>
+    hookActionIds.has(actionId) ||
+    (hookCodeIds.has(actionId) && ownKeys.action.has(key));
   for (const action of block.actions) {
-    codeIds.set(action.id, await id("action", keyOf("action", action)));
+    codeIds.set(
+      action.id,
+      copiedForHook(action.id, keyOf("action", action))
+        ? await syncedRowId("hookAction", tenantId, action.id)
+        : await id("action", keyOf("action", action)),
+    );
   }
 
   /**
@@ -495,6 +556,9 @@ export async function applyResolvedConfigBlock(
     result.rows.push({ entity, key, action: "skipped" });
     return true;
   };
+
+  // Source ids of code that could not be written in this apply.
+  const failedCode = new Set<string>();
 
   // Order matters: code before the hooks that reference it.
   for (const row of block.connections) {
@@ -546,7 +610,7 @@ export async function applyResolvedConfigBlock(
   for (const row of block.hookCode) {
     const key = keyOf("hookCode", row);
     const rowId = codeIds.get(row.id)!;
-    await attempt("hookCode", key, async () => {
+    const written = await attempt("hookCode", key, async () => {
       const desired = hookCodeInsertSchema.parse(row);
       const found = await target.hookCode.get(tenantId, rowId);
       return upsert({
@@ -560,14 +624,18 @@ export async function applyResolvedConfigBlock(
         view: (r) => r,
       });
     });
+    if (!written) failedCode.add(row.id);
   }
 
   for (const row of block.actions) {
     const key = keyOf("action", row);
     const rowId = codeIds.get(row.id)!;
-    await attempt("action", key, async () => {
-      if (collides("action", key)) return "unchanged";
-      const desired = actionInsertSchema.parse(row);
+    const forHook = copiedForHook(row.id, key);
+    const written = await attempt("action", key, async () => {
+      if (!forHook && collides("action", key)) return "unchanged";
+      const desired = actionInsertSchema.parse(
+        forHook ? { ...row, scope: "platform" } : row,
+      );
       const found = await target.actions.get(tenantId, rowId);
       return upsert({
         existing: found ? actionInsertSchema.parse(found) : null,
@@ -580,6 +648,7 @@ export async function applyResolvedConfigBlock(
         view: (r) => r,
       });
     });
+    if (!written) failedCode.add(row.id);
   }
 
   for (const row of block.hooks) {
@@ -592,15 +661,22 @@ export async function applyResolvedConfigBlock(
     const key = keyOf("hook", row);
     const rowId = await id("hook", key);
     await attempt("hook", key, async () => {
-      const sourceCode = (row as { code_id?: string }).code_id;
+      const sourceCode = "code_id" in row ? row.code_id : undefined;
+      const found = await target.hooks.get(tenantId, rowId);
+      let codeId = sourceCode && (codeIds.get(sourceCode) ?? sourceCode);
+      if (sourceCode && failedCode.has(sourceCode)) {
+        // The new code may not be there. Keep running what the hook ran until
+        // now; the next sync tries again.
+        if (!found || !("code_id" in found)) {
+          throw new Error("not written because its code could not be written");
+        }
+        codeId = found.code_id;
+      }
       const desired = hookInsertSchema.parse({
         ...row,
         hook_id: rowId,
-        ...(sourceCode
-          ? { code_id: codeIds.get(sourceCode) ?? sourceCode }
-          : {}),
+        ...(codeId ? { code_id: codeId } : {}),
       });
-      const found = await target.hooks.get(tenantId, rowId);
       return upsert({
         existing: found ? hookInsertSchema.parse(found) : null,
         desired,
@@ -755,7 +831,11 @@ export async function applyResolvedConfigBlock(
         if (
           (entity === "connection" ||
             entity === "resourceServer" ||
-            entity === "action") &&
+            (entity === "action" &&
+              !copiedForHook(
+                (row as { id: string }).id,
+                keyOf(entity, row),
+              ))) &&
           ownKeys[entity].has(keyOf(entity, row))
         ) {
           continue;

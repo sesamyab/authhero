@@ -17,6 +17,7 @@ import {
 } from "authhero";
 import { controlPlaneOrgGuard } from "./control-plane-org-guard";
 import {
+  withInheritedPlatformHooksHidden,
   withRuntimeFallback,
   applyControlPlaneDefaultsPayload,
   applyControlPlaneSigningKeys,
@@ -262,14 +263,20 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
   // hide whether a row exists (a first theme PATCH would update a row that is
   // not there) and would be saved back as the tenant's own. What the tenant
   // inherits is reported by `GET /branding/inherited`, through the resolver on
-  // `multiTenancyConfig`. A host that sets its own management adapter keeps it.
+  // `multiTenancyConfig`. Inherited platform hooks run here, but the tenant's
+  // management API does not show them. A host that sets its own management
+  // adapter keeps it.
   const managementDataAdapter: DataAdapters =
-    configured.managementDataAdapter ?? {
-      ...configured.dataAdapter,
-      branding: encrypted.branding,
-      themes: encrypted.themes,
-      universalLoginTemplates: encrypted.universalLoginTemplates,
-    };
+    configured.managementDataAdapter ??
+    withInheritedPlatformHooksHidden(
+      {
+        ...configured.dataAdapter,
+        branding: encrypted.branding,
+        themes: encrypted.themes,
+        universalLoginTemplates: encrypted.universalLoginTemplates,
+      },
+      encrypted.hooks,
+    );
   // Added after `configure`, so a host that replaces `managementApiMiddleware`
   // cannot drop it.
   const config: AuthHeroConfig = {

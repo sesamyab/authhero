@@ -293,12 +293,25 @@ const patchByTriggerIdBindings = defineRoute({
 
     // Binding replacement removes hooks through adapters, so path-based
     // management middleware cannot enforce the copied row's deletion lock.
-    const existingHooks = await ctx.env.data.hooks.list(tenantId, {
+    const listedHooks = await ctx.env.data.hooks.list(tenantId, {
       q: `trigger_id:${escapeLuceneValue(internalTriggerId)}`,
       per_page: 100,
     });
+    // An inherited hook whose action the tenant can't see is not listed as a
+    // binding either, so a caller can't send it back. Leave it in place.
+    const replaceable = await Promise.all(
+      listedHooks.hooks.map(
+        async (hook) =>
+          !("code_id" in hook) ||
+          !isSyncedRowId(hook.hook_id) ||
+          !!(await ctx.env.data.actions.get(tenantId, hook.code_id)),
+      ),
+    );
+    const existingHooks = {
+      hooks: listedHooks.hooks.filter((_hook, index) => replaceable[index]),
+    };
     if (
-      existingHooks.hooks.some(
+      listedHooks.hooks.some(
         (hook) =>
           "code_id" in hook &&
           isSyncedRowId(hook.hook_id) &&

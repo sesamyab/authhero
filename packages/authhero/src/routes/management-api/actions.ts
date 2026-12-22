@@ -410,6 +410,12 @@ const deleteById = defineRoute({
     const tenantId = requireTenantId(ctx);
     const { id } = ctx.req.valid("param");
 
+    // First, so an action the caller can't see is not found, bound or not.
+    const existing = await ctx.env.data.actions.get(tenantId, id);
+    if (!existing) {
+      throw notFound.action();
+    }
+
     // Check if action is bound to any triggers via hooks
     const hooks = await ctx.env.data.hooks.list(tenantId, {
       q: `code_id:${escapeLuceneValue(id)}`,
@@ -428,8 +434,6 @@ const deleteById = defineRoute({
         "Action is used by a token exchange profile. Delete the profile before deleting the action.",
       );
     }
-
-    const existing = await ctx.env.data.actions.get(tenantId, id);
 
     const result = await ctx.env.data.actions.remove(tenantId, id);
     if (!result) {
@@ -456,7 +460,7 @@ const deleteById = defineRoute({
       targetType: "action",
       targetId: id,
       // A delete has no after state — consumers fall back to `before`.
-      ...(existing ? { beforeState: auditState(existing) } : {}),
+      beforeState: auditState(existing),
     });
 
     return ctx.text("OK");

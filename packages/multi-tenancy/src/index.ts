@@ -86,6 +86,7 @@ export {
   createDatabaseMiddleware,
   createProtectSyncedMiddleware,
   createRuntimeFallbackAdapter,
+  withInheritedPlatformHooksHidden,
   withRuntimeFallback,
   withSystemResourceServerInheritance,
   mergeClientWithFallback,

@@ -322,6 +322,7 @@ export { createProtectSyncedMiddleware } from "./protect-synced";
 // Re-export runtime fallback adapter (for settings inheritance from control plane)
 export {
   createRuntimeFallbackAdapter,
+  withInheritedPlatformHooksHidden,
   withRuntimeFallback,
   withSystemResourceServerInheritance,
   mergeClientWithFallback,

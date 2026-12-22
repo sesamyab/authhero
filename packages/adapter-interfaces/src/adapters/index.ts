@@ -293,6 +293,30 @@ export interface DataAdapters {
       | { tenantId: string; clientId?: string }
       | undefined
       | Promise<{ tenantId: string; clientId?: string } | undefined>;
+    /**
+     * Tells whether `tenant_id` gets this hook from its control plane at read
+     * time, and from which tenant. The code hook executor then loads the
+     * action or hook code (and its secrets) from that tenant instead of the
+     * tenant the hook runs for.
+     *
+     * Must be answered from the stored rows, never from the hook that is about
+     * to run: a tenant can create a hook with any `hook_id` and `code_id`.
+     * Returns `undefined` for the tenant's own hooks, and for tenants that do
+     * not inherit (opted out, synced, or the control plane itself).
+     */
+    resolveInheritedHook?: (params: {
+      tenant_id: string;
+      hook_id: string;
+      code_id: string;
+      trigger_id: string;
+    }) => Promise<{ tenantId: string } | undefined>;
+    /**
+     * Set on a management adapter, whose `hooks` hold only the tenant's own
+     * rows. Code hooks that run because of a management write are listed through
+     * this instead, so inherited ones run too. Never use it to answer a
+     * management read.
+     */
+    executorHooks?: Pick<HooksAdapter, "list">;
   };
 }
 
