@@ -1,5 +1,17 @@
 # @authhero/admin
 
+## 0.45.1
+
+### Patch Changes
+
+- 8235ff9: Don't send an empty `PATCH /api/v2/branding` when a save only changed the theme (for example picking a theme preset). The admin now skips the branding request, reads the tenant's own branding for the form instead, and leaves its branding ownership as it was, so a theme-only save no longer creates an empty branding row.
+- 39d9d80: The test-login button keeps using `/u2/info`, which older AuthHero servers require; `authhero` now serves the login under `/u` and accepts both addresses.
+
+  **Upgrade note:** if a proxy or firewall in front of the auth server picks out the login by its path, allow `/u/*` as well as `/u2/*`.
+
+- Updated dependencies [39d9d80]
+  - @authhero/widget@0.45.12
+
 ## 0.45.0
 
 ### Minor Changes

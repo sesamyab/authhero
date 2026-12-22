@@ -1,5 +1,21 @@
 # authhero
 
+## 10.7.0
+
+### Minor Changes
+
+- 39d9d80: The universal login is now served under `/u`. Every URL AuthHero generates starts with `/u`: the redirects from `/authorize`, screens and form actions, and the links in emails and tickets. `/u/info` is the built-in test callback.
+
+  `/u2` is deprecated, to be removed in a future major version at the earliest. It still serves the same pages without redirecting, so old links, tickets and logins in progress keep working, and `/u2/info` is still accepted.
+
+  **Upgrade note:** if a proxy, firewall, rate limit, cache rule, log filter or analytics report picks out the login by its path, allow `/u/*`. Keep `/u2/*` allowed as long as old links can arrive.
+
+### Patch Changes
+
+- 86c8a68: Fix the OAuth device flow on MySQL: `/activate` and the user code submit created login sessions with a CSRF token longer than the `login_sessions.csrf_token` column.
+- Updated dependencies [39d9d80]
+  - @authhero/widget@0.45.12
+
 ## 10.6.0
 
 ### Minor Changes
