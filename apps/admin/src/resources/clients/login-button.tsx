@@ -28,7 +28,14 @@ export function getAdminDomain(): string | undefined {
 // The auth server behind it also serves /authorize, so it is the last resort
 // for a login. Connection callback and SCIM URLs are built on it too.
 export function getTokenBaseUrl(tenantId: string): string | null {
-  const base = resolveTenantApiBase(tenantId, getAdminDomain());
+  return tokenBaseUrlFor(tenantId, getAdminDomain());
+}
+
+function tokenBaseUrlFor(
+  tenantId: string,
+  adminDomain: string | undefined,
+): string | null {
+  const base = resolveTenantApiBase(tenantId, adminDomain);
   return base ? base.replace(/\/+$/, "") : null;
 }
 
@@ -76,6 +83,9 @@ export async function resolveLoginBaseUrl(
   dataProvider: AuthHeroDataProvider,
   tenantId: string | undefined,
 ): Promise<string | null> {
+  // Read once: the selection can change while the lookups below are running,
+  // and one login must not mix two installations.
+  const adminDomain = getAdminDomain();
   try {
     const customBaseUrl = await resolveCustomBaseUrl(dataProvider);
     if (customBaseUrl) return customBaseUrl;
@@ -85,9 +95,9 @@ export async function resolveLoginBaseUrl(
   if (!tenantId) return null;
   const tenantHostUrl = await findTenantHostUrl(
     tenantId,
-    resolveApiBase(getAdminDomain()),
+    resolveApiBase(adminDomain),
   );
-  return tenantHostUrl ?? getTokenBaseUrl(tenantId);
+  return tenantHostUrl ?? tokenBaseUrlFor(tenantId, adminDomain);
 }
 
 export function ClientLoginButton() {

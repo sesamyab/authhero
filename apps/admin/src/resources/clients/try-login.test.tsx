@@ -19,7 +19,7 @@ import {
   SELECTED_DOMAIN_STORAGE_KEY,
 } from "@/utils/domainUtils";
 import { TenantInfo } from "../dashboard/TenantInfo";
-import { ClientLoginButton } from "./login-button";
+import { ClientLoginButton, resolveLoginBaseUrl } from "./login-button";
 
 const fetchMock = vi.fn<typeof fetch>();
 const openMock = vi.fn<typeof window.open>();
@@ -243,6 +243,22 @@ describe("Try login on an application", () => {
     tryLogin();
 
     await waitFor(() => expect(win.close).toHaveBeenCalled());
+  });
+});
+
+describe("a domain change during the lookup", () => {
+  it("keeps the installation the login started on", async () => {
+    connect("api-j.example.com", []);
+    const dataProvider = testDataProvider({
+      getList: vi.fn(() => {
+        localStorage.setItem(SELECTED_DOMAIN_STORAGE_KEY, "other.example.org");
+        return Promise.resolve({ data: [], total: 0 });
+      }) as never,
+    });
+
+    expect(await resolveLoginBaseUrl(dataProvider as never, "acme")).toBe(
+      "https://api-j.example.com",
+    );
   });
 });
 

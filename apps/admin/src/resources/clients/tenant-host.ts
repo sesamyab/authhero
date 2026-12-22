@@ -42,6 +42,7 @@ function tenantHostFor(issuer: URL, tenantId: string): string | null {
   const derived = deriveTenantSubdomainUrl(issuer.origin, tenantId);
   if (!derived) return null;
   // A WFP tenant's issuer already is its own host: don't prefix it again.
+  // The server's getTenantPlatformHost applies the same rule.
   return issuer.hostname.split(".")[0] === tenantId
     ? issuer.host
     : new URL(derived).host;
