@@ -137,8 +137,12 @@ export async function impersonate(
   return { state, redirect: new URL(body.redirect) };
 }
 
-/** Redeem a code with PKCE only. */
-export function exchangeCode(server: TestServer, code: string | null) {
+/** Redeem a code with PKCE only, or with the secret for a login without PKCE. */
+export function exchangeCode(
+  server: TestServer,
+  code: string | null,
+  pkce = true,
+) {
   return server.oauthApp.request(
     "/oauth/token",
     {
@@ -149,7 +153,9 @@ export function exchangeCode(server: TestServer, code: string | null) {
         client_id: "clientId",
         code: code ?? "",
         redirect_uri: "https://example.com/callback",
-        code_verifier: CODE_VERIFIER,
+        ...(pkce
+          ? { code_verifier: CODE_VERIFIER }
+          : { client_secret: "clientSecret" }),
       }).toString(),
     },
     server.env,

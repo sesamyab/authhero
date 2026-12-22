@@ -3,7 +3,7 @@
 "@authhero/adapter-interfaces": minor
 ---
 
-Impersonation is recorded on the login session, and the browser session keeps belonging to the user who signed in. No database migration is needed.
+Impersonation is recorded on the login session, and the browser session keeps belonging to the user who signed in. No database migration is needed. Upgrade `@authhero/aws` together with `authhero` if you use it: an older version drops the new session field.
 
 Behaviour changes for applications that use impersonation:
 

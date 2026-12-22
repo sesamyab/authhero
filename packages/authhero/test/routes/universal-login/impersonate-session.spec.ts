@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { LoginSessionState } from "@authhero/adapter-interfaces";
+import { LoginSessionState, Session } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../../helpers/test-server";
 import {
   ACTOR_ID,
   SESSION_ID,
   SUBJECT_ID,
   TestServer,
+  TokenBody,
   authorize,
+  claims,
+  exchangeCode,
   impersonate,
   impersonateAndExchange,
   seedLogin,
@@ -14,6 +17,7 @@ import {
   submit,
   userIdOfCode,
 } from "../../helpers/impersonation";
+import { isReassignedSession } from "../../../src/helpers/impersonation";
 import { parseJWT } from "../../../src/utils/jwt";
 import {
   formatRefreshToken,
@@ -358,6 +362,107 @@ describe("logins that can't be continued as another user", () => {
     });
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("a single-page app with the code flow and PKCE", () => {
+  it("first page load gets the tokens, a reload asks for a login", async () => {
+    const server = await setup();
+
+    // The first load: redeem the code from the redirect, then call an API.
+    const { tokens } = await impersonateAndExchange(server);
+    expect(claims(tokens.access_token)).toMatchObject({
+      sub: SUBJECT_ID,
+      act: { sub: ACTOR_ID },
+    });
+    const userinfo = await server.oauthApp.request(
+      "/userinfo",
+      { headers: { authorization: `Bearer ${tokens.access_token}` } },
+      server.env,
+    );
+    expect(await userinfo.json()).toMatchObject({ sub: SUBJECT_ID });
+
+    // The reload: the SDK's hidden iframe.
+    const silent = await authorize(server, {
+      prompt: "none",
+      response_mode: "web_message",
+    });
+    expect(silent.status).toBe(200);
+    const page = await silent.text();
+    expect(page).toContain("login_required");
+    expect(page).not.toContain(SUBJECT_ID);
+
+    // The app then sends the browser to log in: the signed-in user, unmarked.
+    const login = await authorize(server);
+    const response = await exchangeCode(
+      server,
+      locationOf(login).searchParams.get("code"),
+      false,
+    );
+    expect(response.status).toBe(200);
+    const next: TokenBody = await response.json();
+    expect(claims(next.access_token).sub).toBe(ACTOR_ID);
+    expect(claims(next.access_token)).not.toHaveProperty("act");
+  });
+});
+
+describe("ordinary sessions are never taken for a reassigned one", () => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const stored: [string, Session["authentication"]][] = [
+    ["no record (password, code, social, SAML, older sessions)", undefined],
+    ["a completed MFA", { methods: [{ name: "mfa", timestamp }] }],
+    [
+      "a Google Workspace sign-in",
+      {
+        methods: [
+          {
+            name: "federated",
+            timestamp,
+            connection: "workspace",
+            hosted_domain: "example.com",
+          },
+        ],
+      },
+    ],
+    [
+      "no methods, acting as another user in another client",
+      {
+        methods: [],
+        impersonations: [
+          {
+            client_id: "otherClient",
+            user_id: SUBJECT_ID,
+            started_at: timestamp,
+          },
+        ],
+      },
+    ],
+    [
+      "no methods, after acting as another user",
+      { methods: [], impersonations: [] },
+    ],
+  ];
+
+  // The first drizzle test also loads that adapter.
+  const options = { timeout: 20_000 };
+  describe.each(["kysely", "drizzle"] as const)("%s", options, (adapter) => {
+    it.each(stored)("%s", async (_name, authentication) => {
+      const server = await getTestServer({ adapter });
+      await seedUsers(server.env, { authentication });
+      // An unrelated write must not turn it into one either.
+      await server.env.data.sessions.update("tenantId", SESSION_ID, {
+        used_at: new Date().toISOString(),
+      });
+
+      const session = await getSession(server);
+      expect(session?.authentication).toEqual(authentication);
+      expect(session && isReassignedSession(session)).toBe(false);
+
+      const silent = await authorize(server, { prompt: "none" });
+      expect(
+        await userIdOfCode(server, locationOf(silent).searchParams.get("code")),
+      ).toBe(ACTOR_ID);
+    });
   });
 });
 

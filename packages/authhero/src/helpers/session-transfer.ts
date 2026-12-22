@@ -207,10 +207,13 @@ export async function mintSessionTransferToken(
   // way, and dropping it would make the transferred login look fresher than
   // it is.
   // Only the methods: who the sender's user acts as stays with that session.
+  // An empty list is left out, since it means something else on a session of
+  // its own, see isReassignedSession.
+  const senderMethods = isSessionLive(senderSession)
+    ? (senderSession.authentication?.methods ?? [])
+    : [];
   const senderAuthentication =
-    isSessionLive(senderSession) && senderSession.authentication
-      ? { methods: senderSession.authentication.methods }
-      : undefined;
+    senderMethods.length > 0 ? { methods: senderMethods } : undefined;
 
   const state: SessionTransferCarrierState = {
     family_id: familyId,

@@ -126,5 +126,24 @@ describe("sessions", () => {
     expect(
       (await data.sessions.get("tenantId", "session-mfa"))?.authentication,
     ).toEqual(authentication);
+
+    // Who the user acts as in which client is kept, also as an empty list.
+    for (const impersonations of [
+      [
+        {
+          client_id: "client-1",
+          user_id: "user-2",
+          started_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      [],
+    ]) {
+      await data.sessions.update("tenantId", "session-mfa", {
+        authentication: { methods: [], impersonations },
+      });
+      expect(
+        (await data.sessions.get("tenantId", "session-mfa"))?.authentication,
+      ).toEqual({ methods: [], impersonations });
+    }
   });
 });
