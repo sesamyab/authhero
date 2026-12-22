@@ -46,15 +46,13 @@ export async function mfaTotpChallengeScreen(
   const components: FormNodeComponent[] = [
     {
       id: "code",
-      type: "TEXT",
+      type: "CODE",
       category: "FIELD",
       visible: true,
       label: m.codePlaceholder(),
       config: {
-        placeholder: m.codePlaceholder(),
-        max_length: 6,
-        input_mode: "numeric",
-        autocomplete: "one-time-code",
+        length: 6,
+        mode: "numeric",
       },
       required: true,
       order: 0,
@@ -70,6 +68,12 @@ export async function mfaTotpChallengeScreen(
     1,
   );
   if (rememberBrowser) {
+    // Auto-submit would post the code before the user can tick "remember
+    // this browser" below it; a full code moves focus to the checkbox instead.
+    const code = components[0];
+    if (code?.type === "CODE") {
+      code.config = { ...code.config, auto_submit: false };
+    }
     components.push(rememberBrowser);
   }
 

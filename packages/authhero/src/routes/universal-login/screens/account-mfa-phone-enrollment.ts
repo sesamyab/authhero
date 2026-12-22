@@ -141,15 +141,13 @@ function codeInputScreen(
     },
     {
       id: "code",
-      type: "TEXT",
+      type: "CODE",
       category: "FIELD",
       visible: true,
       label: m.codeLabel(),
       config: {
-        placeholder: m.codePlaceholder(),
-        max_length: 6,
-        input_mode: "numeric",
-        autocomplete: "one-time-code",
+        length: 6,
+        mode: "numeric",
       },
       required: true,
       order: 2,

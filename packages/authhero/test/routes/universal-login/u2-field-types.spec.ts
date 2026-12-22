@@ -94,16 +94,15 @@ describe("identifier field", () => {
 });
 
 describe("code fields", () => {
-  it("ask for a numeric keypad and one-time-code autofill", async () => {
+  it("use the numeric CODE field, which auto-submits", async () => {
     const server = await getTestServer();
     const state = await startLogin(server, "foo@example.com");
     const code = (await components(server, "email-otp-challenge", state)).find(
       (c) => c.id === "code",
     );
-    expect(code?.config).toMatchObject({
-      input_mode: "numeric",
-      autocomplete: "one-time-code",
-    });
+    expect(code?.type).toBe("CODE");
+    expect(code?.config).toMatchObject({ length: 6, mode: "numeric" });
+    expect(code?.config).not.toHaveProperty("auto_submit", false);
   });
 });
 
