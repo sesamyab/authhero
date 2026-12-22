@@ -309,6 +309,24 @@ describe("brandingAfterSave", () => {
     );
     expect(result.colors).toMatchObject({ primary: "" });
   });
+
+  it("keeps branding inherited when the save sent no branding", () => {
+    const previous = applyBrandingInheritance(
+      { id: "branding" },
+      inheritance(false),
+    );
+    const after = brandingAfterSave(
+      previous,
+      {},
+      { displayName: "Saved" },
+      { brandingSaved: false },
+    );
+    expect(after).toMatchObject({
+      logo_url: "https://cp.example/logo.svg",
+      themes: { displayName: "Saved" },
+      [OWN_KEY]: { branding: false, theme: true },
+    });
+  });
 });
 
 describe("Color scheme Reset", () => {

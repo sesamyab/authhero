@@ -644,6 +644,41 @@ describe("update for the branding resource", () => {
   });
 });
 
+describe("update for the branding resource when only the theme changed", () => {
+  it("saves the theme without sending an empty branding PATCH", async () => {
+    managementClient.branding.get.mockResolvedValue({});
+    const { client, calls } = createHttpClient(({ url }) =>
+      url.endsWith("/api/v2/branding/themes/default")
+        ? { themeId: "default", colors: { primary_button: "#24292F" } }
+        : {},
+    );
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    const result = await provider.update("branding", {
+      id: "branding",
+      previousData: { id: "branding" },
+      data: {
+        id: "branding",
+        themes: { colors: { primary_button: "#24292F" } },
+      },
+    });
+
+    expect(managementClient.branding.update).not.toHaveBeenCalled();
+    expect(managementClient.branding.get).toHaveBeenCalled();
+    const themeCall = calls.find((c) =>
+      c.url.endsWith("/api/v2/branding/themes/default"),
+    );
+    expect(themeCall?.options?.method).toBe("PATCH");
+    expect(bodyOf(themeCall)).toEqual({
+      colors: { primary_button: "#24292F" },
+    });
+    expect(result.data).toMatchObject({
+      id: "branding",
+      themes: { colors: { primary_button: "#24292F" } },
+    });
+  });
+});
+
 describe("update for the branding resource when re-reading fails", () => {
   it("reports the save with the saved row", async () => {
     managementClient.branding.update.mockResolvedValue({ dark_mode: "dark" });

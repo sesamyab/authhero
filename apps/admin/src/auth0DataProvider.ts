@@ -3069,9 +3069,14 @@ export default (
         // Extract themes from the payload - it's updated via a separate endpoint
         const { themes, ...brandingData } = cleanParams.data;
 
-        // Update branding (without themes)
-        const brandingResult =
-          await managementClient.branding.update(brandingData);
+        // Update branding (without themes). A save that only changed the
+        // theme leaves nothing here: skip the PATCH, which would otherwise
+        // send `{}` (and create an empty branding row), and read the
+        // tenant's own branding as it stands instead.
+        const brandingSaved = Object.keys(brandingData).length > 0;
+        const brandingResult = brandingSaved
+          ? await managementClient.branding.update(brandingData)
+          : await managementClient.branding.get();
 
         // Update themes if provided
         let savedThemes: unknown;
@@ -3110,6 +3115,7 @@ export default (
               params.previousData,
               brandingResult as Record<string, unknown>,
               savedThemes,
+              { brandingSaved },
             ) as ApiRecord,
           };
         }

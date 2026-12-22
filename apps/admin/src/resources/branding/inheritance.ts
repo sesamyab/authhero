@@ -135,11 +135,14 @@ export function applyBrandingInheritance(
  * tenant's own) with the last known inherited values merged in, and the
  * ownership updated (the tenant now stores branding, and a theme if one was
  * saved), so Raw JSON and Reset see the saved values as the tenant's own.
+ * `brandingSaved: false` when the save sent no branding (only the theme
+ * changed): the tenant's branding ownership is then as before.
  */
 export function brandingAfterSave(
   previous: Obj,
   saved: Obj,
   savedThemes?: unknown,
+  { brandingSaved = true }: { brandingSaved?: boolean } = {},
 ): Obj {
   const record = {
     ...saved,
@@ -150,7 +153,7 @@ export function brandingAfterSave(
   if (!ownBefore) return record;
   const own = {
     ...ownBefore,
-    branding: true,
+    branding: ownBefore.branding || brandingSaved,
     theme: ownBefore.theme || savedThemes !== undefined,
   };
   const inheritance = getInheritance(previous);
