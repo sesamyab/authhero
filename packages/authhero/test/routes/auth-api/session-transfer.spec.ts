@@ -1368,10 +1368,22 @@ describe("session transfer tokens", () => {
         refreshToken: { user_id: "crm|1001" },
       });
 
-      expectLoggedIn(
-        await authorize(server, { session_transfer_token: token }),
-      );
+      const transferred = await authorize(server, {
+        session_transfer_token: token,
+      });
+      expectLoggedIn(transferred);
       expect(await warnings(server)).toEqual([]);
+
+      // Later requests carry only the session cookie, and keep that session.
+      const session = sessionIdOf(transferred);
+      expect(session).toBeTruthy();
+      expectLoggedIn(
+        await authorize(
+          server,
+          {},
+          { cookie: `${TENANT}-auth-token=${session}` },
+        ),
+      );
     });
 
     it("keeps an existing session of the same user", async () => {

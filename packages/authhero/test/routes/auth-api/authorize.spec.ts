@@ -524,6 +524,15 @@ describe("authorize", () => {
       },
     );
 
+    it("answers 403 for an unknown connection next to one login connection", async () => {
+      const { authorize } = await setup(["mock-strategy"]);
+
+      const response = await authorize({ connection: "retired" });
+
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("Connection Not Found");
+    });
+
     it("redirects to the connection once a handler is registered", async () => {
       const { env, authorize } = await setup([
         "Username-Password-Authentication",
