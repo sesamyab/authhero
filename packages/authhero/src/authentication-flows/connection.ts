@@ -29,6 +29,7 @@ import { getEnrichedClient } from "../helpers/client";
 import { prefetchClientBundle } from "../helpers/prefetch-client-bundle";
 import { isCimdClientId } from "../helpers/cimd";
 import { getOrCreateUserByProvider } from "../helpers/users";
+import { isCustomNonLoginStrategy } from "../strategies/custom-strategy";
 import {
   buildFederatedSubject,
   matchesWithinConnection,
@@ -84,7 +85,12 @@ export async function connectionAuth(
 
   const connection = client.connections.find((p) => p.name === connectionName);
 
-  if (!connection) {
+  // A custom connection without a login handler only holds users created
+  // server-side, so for a login it doesn't exist.
+  if (
+    !connection ||
+    isCustomNonLoginStrategy(connection.strategy, ctx.env.STRATEGIES)
+  ) {
     ctx.set("client_id", client.client_id);
     await logMessage(ctx, client.tenant.id, {
       type: LogTypes.FAILED_LOGIN,

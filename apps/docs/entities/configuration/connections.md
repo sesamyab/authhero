@@ -173,7 +173,10 @@ or from Actions that call
 [`api.users.ensure`](../../features/hooks.md#anchoring-users-to-an-external-record-api-users-ensure).
 Both give the user id `{strategy}|{id}`, so they work on the same user. Nobody
 can log in with the connection unless your deployment registers a handler for
-the strategy through `env.STRATEGIES`.
+the strategy through `env.STRATEGIES`: login screens don't show it and
+`/authorize?connection=` answers `403`. To move its users into an application
+with [session transfer](../../features/session-transfer), enable the connection
+on that application.
 
 ## Connection Configuration
 

@@ -1341,6 +1341,39 @@ describe("session transfer tokens", () => {
       });
     });
 
+    it("accepts a user of a custom connection without a login handler", async () => {
+      const server = await setup();
+      const { data } = server.env;
+      await data.connections.create(TENANT, {
+        id: "conn-crm",
+        name: "Crm",
+        strategy: "crm",
+        options: {},
+      });
+      await data.users.create(TENANT, {
+        user_id: "crm|1001",
+        email: "member@example.com",
+        email_verified: true,
+        connection: "Crm",
+        provider: "crm",
+        is_social: false,
+      });
+      // Its only login connection redirects directly, unless the transfer
+      // logs the browser in first.
+      await data.clientConnections.updateByClient(TENANT, RECEIVER, [
+        "mock-strategy",
+        "conn-crm",
+      ]);
+      const { token } = await mint(server, {
+        refreshToken: { user_id: "crm|1001" },
+      });
+
+      expectLoggedIn(
+        await authorize(server, { session_transfer_token: token }),
+      );
+      expect(await warnings(server)).toEqual([]);
+    });
+
     it("keeps an existing session of the same user", async () => {
       const server = await setup();
       const { data } = server.env;
