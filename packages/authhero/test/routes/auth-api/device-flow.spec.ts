@@ -106,7 +106,7 @@ async function activate(
     form: { user_code: issued.user_code.toLowerCase().replace("-", " ") },
   });
   expect(submitted.status, await submitted.clone().text()).toBe(302);
-  expect(submitted.headers.get("location")).toContain("/u2/login");
+  expect(submitted.headers.get("location")).toContain("/u/login");
   return { state: stateFrom(submitted), cookie: cookieFrom(submitted) };
 }
 async function signIn(
@@ -128,7 +128,7 @@ async function signIn(
     { query: { state: browser.state }, header, form: { code } },
   );
   expect(otp.status, await otp.clone().text()).toBe(302);
-  if (otp.headers.get("location")!.startsWith("/u2/")) return otp;
+  if (otp.headers.get("location")!.startsWith("/u/")) return otp;
   const resumed = await s.oauthApp.request(
     otp.headers.get("location")!,
     { headers: header },
@@ -310,9 +310,7 @@ describe("OAuth device authorization (RFC 8628), u2", () => {
     const grant = await issue(s, { scope: "openid email offline_access" });
     const browser = await activate(s, grant);
     const resumed = await signIn(s, browser);
-    expect(resumed.headers.get("location")).toContain(
-      "/u2/device/confirmation",
-    );
+    expect(resumed.headers.get("location")).toContain("/u/device/confirmation");
     const confirmation = await u2Screen(
       s.u2App,
       s.env,
@@ -556,9 +554,7 @@ describe("OAuth device authorization (RFC 8628), u2", () => {
     const grant = await issue(s, { scope: "openid" });
     const browser = await activate(s, grant);
     const signedIn = await signIn(s, browser);
-    expect(signedIn.headers.get("location")).toContain(
-      "/u2/mfa/totp-challenge",
-    );
+    expect(signedIn.headers.get("location")).toContain("/u/mfa/totp-challenge");
     const early = await decide(s, browser, "approve");
     expect(early.headers.get("location")).toContain("/authorize/resume");
     const mfa = await u2Screen(s.u2App, s.env, "mfa/totp-challenge").$post({
@@ -574,7 +570,7 @@ describe("OAuth device authorization (RFC 8628), u2", () => {
           s.env,
         )
       : mfa;
-    expect(ready.headers.get("location")).toContain("/u2/device/confirmation");
+    expect(ready.headers.get("location")).toContain("/u/device/confirmation");
     expect((await decide(s, browser, "approve")).status).toBe(302);
     expect((await poll(s, grant.device_code)).status).toBe(200);
   });
@@ -614,7 +610,7 @@ describe("OAuth device authorization (RFC 8628), u2", () => {
     );
     expect(failed.status).toBe(302);
     expect(new URL(failed.headers.get("location")!).pathname).toMatch(
-      /^\/u2\/login(?:\/identifier)?$/,
+      /^\/u\/login(?:\/identifier)?$/,
     );
     const callback = await s.oauthApp.request(
       "/callback?state=code&code=foo@example.com",
@@ -628,9 +624,7 @@ describe("OAuth device authorization (RFC 8628), u2", () => {
       s.env,
     );
     expect(resumed.status, await resumed.clone().text()).toBe(302);
-    expect(resumed.headers.get("location")).toContain(
-      "/u2/device/confirmation",
-    );
+    expect(resumed.headers.get("location")).toContain("/u/device/confirmation");
     expect((await decide(s, browser, "approve")).status).toBe(302);
     expect((await poll(s, grant.device_code)).status).toBe(200);
   });

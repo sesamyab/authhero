@@ -19,6 +19,7 @@ import {
   TenantOrganizationNotFoundError,
   TenantRole,
 } from "./types";
+import { LOGIN_PATH_SEGMENT } from "../login-path";
 
 /** The text, trimmed, or undefined when it is empty or only whitespace. */
 const text = (value?: string | null) => value?.trim() || undefined;
@@ -299,7 +300,10 @@ export function createLocalTenantMembersBackend(
       }
 
       const inviteId = generateInviteId();
-      const invitationUrlObj = new URL("u2/accept-invitation", issuer);
+      const invitationUrlObj = new URL(
+        `${LOGIN_PATH_SEGMENT}/accept-invitation`,
+        issuer,
+      );
       invitationUrlObj.searchParams.set("invitation", inviteId);
       invitationUrlObj.searchParams.set("organization", org.id);
       const invitationUrl = invitationUrlObj.toString();

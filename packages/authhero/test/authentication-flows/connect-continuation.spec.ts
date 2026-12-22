@@ -9,12 +9,12 @@ import { codeRecipientState } from "../../src/helpers/code-recipient";
 /**
  * Regression coverage for #1006: a cold (no-session) user who enters the DCR
  * `/connect/start` flow, gets bounced to login, and authenticates must be
- * handed back to `/u2/connect/start` — NOT dead-ended on the missing
+ * handed back to `/u/connect/start` — NOT dead-ended on the missing
  * redirect_uri. The connect login session carries `state_data.connect` and no
  * redirect_uri/response_type.
  */
 describe("connect flow login continuation", () => {
-  it("passwordless completion returns to /u2/connect/start with an auth cookie", async () => {
+  it("passwordless completion returns to /u/connect/start with an auth cookie", async () => {
     const { u2App, env } = await getTestServer({ mockEmail: true });
 
     // State after /connect/start bounced a cold user to login and they
@@ -59,7 +59,7 @@ describe("connect flow login continuation", () => {
     const location = response.headers.get("location");
     if (!location) throw new Error("No location header");
     const url = new URL(location, "http://localhost");
-    expect(url.pathname).toBe("/u2/connect/start");
+    expect(url.pathname).toBe("/u/connect/start");
     expect(url.searchParams.get("state")).toBe(loginSession.id);
 
     // Auth cookie is set so the consent screen resolves the freshly
@@ -72,7 +72,7 @@ describe("connect flow login continuation", () => {
     expect(after?.session_id).toBeTruthy();
   });
 
-  it("social completion returns to /u2/connect/start (redirect_uri guard relaxed)", async () => {
+  it("social completion returns to /u/connect/start (redirect_uri guard relaxed)", async () => {
     const { oauthApp, env } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);
 
@@ -127,7 +127,7 @@ describe("connect flow login continuation", () => {
       resumeResponse.headers.get("location")!,
       "http://localhost",
     );
-    expect(finalUrl.pathname).toBe("/u2/connect/start");
+    expect(finalUrl.pathname).toBe("/u/connect/start");
     expect(finalUrl.searchParams.get("state")).toBe(loginSession.id);
   });
 });

@@ -16,9 +16,9 @@ const env = {
 
 /**
  * End to end through `initMultiTenant`: a child tenant without a theme of its
- * own renders `/u2` with the control plane's theme colours.
+ * own renders `/u` with the control plane's theme colours.
  */
-describe("/u2 for a child tenant without its own theme", () => {
+describe("/u for a child tenant without its own theme", () => {
   let data: ReturnType<typeof createAdapters>;
   let app: ReturnType<typeof initMultiTenant>["app"];
 
@@ -36,7 +36,7 @@ describe("/u2 for a child tenant without its own theme", () => {
     );
     expect(authorize.status).toBe(302);
     const location = new URL(authorize.headers.get("location")!, ISSUER);
-    expect(location.pathname).toMatch(/^\/u2\//);
+    expect(location.pathname).toMatch(/^\/u\//);
     const page = await app.request(
       `${location.pathname}${location.search}`,
       {},

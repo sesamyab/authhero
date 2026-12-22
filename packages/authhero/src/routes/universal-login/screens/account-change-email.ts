@@ -1,5 +1,5 @@
 /**
- * Change email screens: /u2/account/change-email and its verify and
+ * Change email screens: /u/account/change-email and its verify and
  * confirmation steps.
  *
  * 1. account-change-email: the user enters a new address and a one-time code
@@ -8,7 +8,7 @@
  *    changed (and marked verified) on the user and its linked identities, and
  *    a confirmation with a continue link is shown.
  *
- * Both work from a signed-in session (`/u2/account`, `screen_hint=change-email`)
+ * Both work from a signed-in session (`/u/account`, `screen_hint=change-email`)
  * and mid-login, when a form hook redirects to change-email: the login session
  * then carries the `change-email` continuation scope and the user comes from
  * it instead of a session cookie, as on /u.
@@ -18,7 +18,7 @@
  * to. Whether an address is taken is only revealed after the code for it has
  * been entered, i.e. to someone who controls that inbox.
  *
- * Corresponds to: /u2/account/change-email and /u2/account/change-email/verify
+ * Corresponds to: /u/account/change-email and /u/account/change-email/verify
  */
 
 import type {
@@ -49,6 +49,7 @@ import { logMessage } from "../../../helpers/logging";
 import { OTP_EXPIRATION_TIME } from "../../../constants";
 import generateOTP from "../../../utils/otp";
 import { isValidEmail, normalizeEmail } from "../../../utils/email";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 const CONTINUATION_SCOPE = "change-email";
 // The account hub links here, so its mid-login scope also authorizes this page.
@@ -152,7 +153,7 @@ function getContinueUrl(
   loginSession: LoginSession,
   continuationScope: string | undefined,
 ): string {
-  const { routePrefix = "/u2", state } = context;
+  const { routePrefix = LOGIN_BASE_PATH, state } = context;
   const accountUrl = `${routePrefix}/account?state=${encodeURIComponent(state)}`;
 
   if (continuationScope === CONTINUATION_SCOPE) {
@@ -177,7 +178,7 @@ function getContinueUrl(
 }
 
 function accountLink(context: ScreenContext, text: string) {
-  const { routePrefix = "/u2", state } = context;
+  const { routePrefix = LOGIN_BASE_PATH, state } = context;
   return {
     id: "back-to-account",
     text,
@@ -198,7 +199,7 @@ export async function accountChangeEmailScreen(
     errors,
     messages,
     prefill,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
   const { user, continuationScope } = await resolveChangeEmailUser(context);
   const { m } = createTranslation(
@@ -272,7 +273,7 @@ async function handleChangeEmailSubmit(
   context: ScreenContext,
   data: Record<string, unknown>,
 ): Promise<PostResult> {
-  const { ctx, tenant, routePrefix = "/u2", state } = context;
+  const { ctx, tenant, routePrefix = LOGIN_BASE_PATH, state } = context;
   const { user, loginSession } = await resolveChangeEmailUser(context);
   const { m } = createTranslation(
     "common",
@@ -372,7 +373,13 @@ function verifyTranslation(context: ScreenContext) {
 export async function accountChangeEmailVerifyScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
-  const { branding, state, errors, messages, routePrefix = "/u2" } = context;
+  const {
+    branding,
+    state,
+    errors,
+    messages,
+    routePrefix = LOGIN_BASE_PATH,
+  } = context;
   const { loginSession, continuationScope } =
     await resolveChangeEmailUser(context);
 
@@ -447,7 +454,7 @@ function changeEmailDoneScreen(
   email: string,
   continueUrl: string,
 ): ScreenResult {
-  const { branding, state, routePrefix = "/u2" } = context;
+  const { branding, state, routePrefix = LOGIN_BASE_PATH } = context;
   const m = verifyTranslation(context);
   return {
     branding,
@@ -469,7 +476,7 @@ async function handleChangeEmailVerifySubmit(
   context: ScreenContext,
   data: Record<string, unknown>,
 ): Promise<PostResult> {
-  const { ctx, tenant, routePrefix = "/u2", state } = context;
+  const { ctx, tenant, routePrefix = LOGIN_BASE_PATH, state } = context;
   const { user, loginSession } = await resolveChangeEmailUser(context);
   const m = verifyTranslation(context);
   const verifyUrl = `${routePrefix}/account/change-email/verify?state=${encodeURIComponent(state)}`;

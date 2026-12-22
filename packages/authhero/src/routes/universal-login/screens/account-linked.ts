@@ -1,7 +1,7 @@
 /**
  * Account Linked screen - manage linked identities
  *
- * Corresponds to: /u2/account/linked
+ * Corresponds to: /u/account/linked
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -14,6 +14,7 @@ import {
 } from "./rich-text-actions";
 import { createTranslation } from "../../../i18n";
 import { userIdParse } from "../../../utils/user-id";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 const PROVIDER_LABELS: Record<string, string> = {
   "google-oauth2": "Google",
@@ -32,7 +33,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 export async function accountLinkedScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
-  const { branding, state, routePrefix = "/u2" } = context;
+  const { branding, state, routePrefix = LOGIN_BASE_PATH } = context;
   let { messages } = context;
 
   const { user } = await resolveAccountUser(context);

@@ -837,7 +837,7 @@ describe("organization invitations", () => {
     expect(invite.organization_id).toBe(organization.id);
     // The API layer, not the caller, owns the invitation URL.
     const invitationUrl = new URL(invite.invitation_url);
-    expect(invitationUrl.pathname).toBe("/u2/accept-invitation");
+    expect(invitationUrl.pathname).toBe("/u/accept-invitation");
     expect(invitationUrl.searchParams.get("invitation")).toBe(invite.id);
     expect(invitationUrl.searchParams.get("organization")).toBe(
       organization.id,

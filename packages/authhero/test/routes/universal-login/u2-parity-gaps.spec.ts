@@ -105,7 +105,7 @@ async function postScreen(
   };
 }
 
-describe("/u2/error", () => {
+describe("/u/error", () => {
   it("renders the error page", async () => {
     const server = await getTestServer();
     const response = await server.u2App.request(
@@ -126,12 +126,12 @@ describe("/u2/error", () => {
     );
     expect(response.status).toBe(302);
     const location = new URL(response.headers.get("location")!);
-    expect(location.pathname).toBe("/u2/error");
+    expect(location.pathname).toBe("/u/error");
     expect(location.searchParams.get("error")).toBe("state_not_found");
   });
 });
 
-describe("/u2/invalid-session", () => {
+describe("/u/invalid-session", () => {
   it("offers a way back to the client with an invalid_session error", async () => {
     const server = await getTestServer();
     const state = await startLogin(server, USER_EMAIL);
@@ -227,7 +227,7 @@ describe("/u2/invalid-session", () => {
     );
     expect(response.status).toBe(302);
     const location = new URL(response.headers.get("location")!);
-    expect(location.pathname).toBe("/u2/invalid-session");
+    expect(location.pathname).toBe("/u/invalid-session");
     // The screen shows `error`, so it must be the plain user-safe message
     const error = location.searchParams.get("error");
     expect(error).toBeTruthy();
@@ -277,10 +277,10 @@ describe("u2 signup with a pre-signup code", () => {
     const server = await setup();
     const { env, email, state, getSentEmails } = server;
 
-    // Pre-signup emails sent before /u was removed link to /u2/signup
+    // Pre-signup emails sent before /u was removed link to /u/signup
     const code = await mintCode(server, state);
     const signupUrl = new URL(
-      `https://example.com/u2/signup?state=${encodeURIComponent(state)}&code=${code}`,
+      `https://example.com/u/signup?state=${encodeURIComponent(state)}&code=${code}`,
     );
 
     // The code is kept on the form action so the POST sees it
@@ -619,7 +619,7 @@ describe("u2 change email", () => {
         state: LoginSessionState.AWAITING_CONTINUATION,
         state_data: JSON.stringify({
           continuationScope: ["change-email"],
-          continuationReturnUrl: `/u2/continue?state=${loginSession.id}`,
+          continuationReturnUrl: `/u/continue?state=${loginSession.id}`,
         }),
       });
     }
@@ -660,7 +660,7 @@ describe("u2 change email", () => {
       { code },
       headers,
     );
-    const verifyUrl = `/u2/account/change-email/verify?state=${encodeURIComponent(server.state)}`;
+    const verifyUrl = `/u/account/change-email/verify?state=${encodeURIComponent(server.state)}`;
     if (post.json.redirect !== verifyUrl) return { post, screen: undefined };
     const response = await getScreen(
       server,
@@ -688,7 +688,7 @@ describe("u2 change email", () => {
       " New@Example.com ",
     );
     expect(result.json.redirect).toBe(
-      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email/verify?state=${encodeURIComponent(state)}`,
     );
     expect(sent.to).toBe("new@example.com");
     expect(code).toMatch(/^\d{6}$/);
@@ -718,7 +718,7 @@ describe("u2 change email", () => {
     const ok = await verifyCode(server, code);
     expect(ok.screen?.title).toBe("Email changed");
     expect(ok.screen?.links?.[0]?.href).toBe(
-      `/u2/account?state=${encodeURIComponent(state)}`,
+      `/u/account?state=${encodeURIComponent(state)}`,
     );
 
     const user = await env.data.users.get("tenantId", USER_ID);
@@ -738,7 +738,7 @@ describe("u2 change email", () => {
     const server = await setup();
     const { env, state } = server;
     const { code } = await requestCode(server, "nojs@example.com");
-    const verifyPage = `https://example.com/u2/account/change-email/verify?state=${encodeURIComponent(state)}`;
+    const verifyPage = `https://example.com/u/account/change-email/verify?state=${encodeURIComponent(state)}`;
 
     // Without JavaScript the rendered form posts urlencoded to the screen API
     const post = await server.u2App.request(
@@ -757,7 +757,7 @@ describe("u2 change email", () => {
     );
     expect(post.status).toBe(302);
     expect(post.headers.get("location")).toBe(
-      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email/verify?state=${encodeURIComponent(state)}`,
     );
 
     // The page the browser lands on shows the confirmation
@@ -786,7 +786,7 @@ describe("u2 change email", () => {
     });
 
     const { result, code } = await requestCode(server, "taken@example.com");
-    expect(result.json.redirect).toContain("/u2/account/change-email/verify");
+    expect(result.json.redirect).toContain("/u/account/change-email/verify");
 
     const verify = await postScreen(
       server,
@@ -836,7 +836,7 @@ describe("u2 change email", () => {
       server.env,
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain("/u2/login");
+    expect(response.headers.get("location")).toContain("/u/login");
   });
 
   it("works mid-login from a form hook and continues the login", async () => {
@@ -852,7 +852,7 @@ describe("u2 change email", () => {
 
     const { code } = await requestCode(server, "mid-login@example.com", {});
     const ok = await verifyCode(server, code, {});
-    expect(ok.screen?.links?.[0]?.href).toBe(`/u2/continue?state=${state}`);
+    expect(ok.screen?.links?.[0]?.href).toBe(`/u/continue?state=${state}`);
     expect((await env.data.users.get("tenantId", USER_ID))?.email).toBe(
       "mid-login@example.com",
     );
@@ -1050,7 +1050,7 @@ describe("u2 change email", () => {
 
   it("is where form hooks send change-email", () => {
     expect(getRedirectUrl("change-email", undefined, "abc")).toBe(
-      "/u2/account/change-email?state=abc",
+      "/u/account/change-email?state=abc",
     );
   });
 });

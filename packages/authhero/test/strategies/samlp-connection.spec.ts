@@ -399,7 +399,7 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     const replay = await postAcs(server, fields);
     expect(replay.status).toBe(302);
     expect(replay.headers.get("location")).toContain(
-      "/u2/error?error=state_not_found",
+      "/u/error?error=state_not_found",
     );
   });
 
@@ -485,7 +485,7 @@ describe("samlp connections (AuthHero as SAML SP)", () => {
     });
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toContain(
-      "/u2/error?error=invalid_request",
+      "/u/error?error=invalid_request",
     );
   });
 

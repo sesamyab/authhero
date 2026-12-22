@@ -234,7 +234,7 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
 
     // Should redirect to the form step
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_profile?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_profile?state=${state}`,
     );
 
     // Access the form step and verify it renders the DROPDOWN and DATE fields
@@ -477,7 +477,7 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     // Should be directed to the form step
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_info?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_info?state=${state}`,
     );
 
     // Submit the form with field values - these should be injected into the flow action via {{$form.*}}
@@ -826,7 +826,7 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     });
     expect(enterCodePostResponse.status).toBe(302);
     expect(enterCodePostResponse.headers.get("location")).toBe(
-      `/u2/forms/${form.id}/nodes/step_info?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_info?state=${state}`,
     );
 
     const formStepPost = await postFormNode(
@@ -1032,7 +1032,7 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     });
     expect(enterCodePostResponse.status).toBe(302);
     expect(enterCodePostResponse.headers.get("location")).toBe(
-      `/u2/forms/${form.id}/nodes/step_one?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_one?state=${state}`,
     );
 
     // Step one: no flow runs yet, resolution stops at the next STEP.
@@ -1049,7 +1049,7 @@ describe("forms - FLOW node with AUTH0 UPDATE_USER after STEP", () => {
     );
     expect(stepOnePost.redirect).toBeTruthy();
     expect(stepOnePost.redirect).toBe(
-      `/u2/forms/${form.id}/nodes/step_two?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_two?state=${state}`,
     );
 
     // Step two reaches the FLOW node, which must still see step one's answers.

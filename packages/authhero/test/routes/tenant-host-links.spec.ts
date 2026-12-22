@@ -79,7 +79,7 @@ describe("tenant host links", () => {
       const ticket = await createVerificationTicket(server);
 
       expect(ticket.host).toBe(TENANT_HOST);
-      expect(ticket.pathname).toBe("/u2/tickets/email-verification");
+      expect(ticket.pathname).toBe("/u/tickets/email-verification");
       expect(ticket.searchParams.get("tenant_id")).toBeNull();
 
       // The tenant subdomain resolves the tenant on its own.
@@ -116,7 +116,7 @@ describe("tenant host links", () => {
       });
 
       const response = await server.app.request(
-        `http://localhost:3000/u2/tickets/email-verification?ticket=old-ticket&tenant_id=${TENANT}`,
+        `http://localhost:3000/u/tickets/email-verification?ticket=old-ticket&tenant_id=${TENANT}`,
         {},
         server.env,
       );
@@ -142,7 +142,7 @@ describe("tenant host links", () => {
   });
 
   describe("organization invitations", () => {
-    it("carry tenant_id on the shared host, so GET /u2/accept-invitation can resolve the tenant", async () => {
+    it("carry tenant_id on the shared host, so GET /u/accept-invitation can resolve the tenant", async () => {
       const server = await setup();
       const created = await management(server, "POST", "/organizations", {
         name: "acme-org",
@@ -165,7 +165,7 @@ describe("tenant host links", () => {
       const invite: { invitation_url: string } = await response.json();
       const url = new URL(invite.invitation_url);
       expect(url.origin).toBe("http://localhost:3000");
-      expect(url.pathname).toBe("/u2/accept-invitation");
+      expect(url.pathname).toBe("/u/accept-invitation");
       expect(url.searchParams.get("tenant_id")).toBe(TENANT);
       expect(url.searchParams.get("organization")).toBe(organization.id);
     });

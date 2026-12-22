@@ -15,6 +15,7 @@ import {
 import { EnrichedClient } from "../../../helpers/client";
 import { Bindings, Variables } from "../../../types";
 import { getLastUsedConnectionCookie } from "../../../utils/cookies";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Branding information for screen rendering
@@ -68,7 +69,7 @@ export interface ScreenContext {
   }>;
   /** Additional screen-specific data */
   data?: Record<string, unknown>;
-  /** Route prefix for universal login routes ("/u2") */
+  /** Route prefix for universal login routes ("/u") */
   routePrefix?: string;
   /** Custom texts for the current language */
   customText?: CustomText;
@@ -188,10 +189,10 @@ export function urlCodeSuffix(screenId: string, code: string | undefined) {
 
 /**
  * Get the correct login path based on the tenant's identifier_first setting.
- * Returns "/u2/login" for password-first or "/u2/login/identifier" for identifier-first.
+ * Returns "/u/login" for password-first or "/u/login/identifier" for identifier-first.
  */
 export async function getLoginPath(context: ScreenContext): Promise<string> {
-  const { routePrefix = "/u2" } = context;
+  const { routePrefix = LOGIN_BASE_PATH } = context;
   return (await isIdentifierFirstLogin(context))
     ? `${routePrefix}/login/identifier`
     : `${routePrefix}/login`;

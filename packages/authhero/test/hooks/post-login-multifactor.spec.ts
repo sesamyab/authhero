@@ -232,7 +232,7 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
     const first = await t.login();
     expect(first.status).toBe(302);
     expect(first.headers.get("location")).toBe(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     const afterHooks = await t.stateData();
     expect(afterHooks.state).toBe(LoginSessionState.AWAITING_CONTINUATION);
@@ -241,15 +241,15 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
       allow_remember_browser: true,
     });
 
-    // /u2/continue resumes the login; the MFA check now requires MFA.
+    // /u/continue resumes the login; the MFA check now requires MFA.
     const resumed = await t.server.app.request(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       t.env,
     );
     expect(resumed.status).toBe(302);
     expect(resumed.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     expect((await t.stateData()).state).toBe(LoginSessionState.AWAITING_MFA);
 
@@ -294,7 +294,7 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
     });
     const response = await t.login();
     expect(response.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     // The policy challenge happens before hooks run.
     expect(t.runs).toEqual([]);
@@ -313,7 +313,7 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
     });
     const first = await t.login();
     expect(first.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
 
     // Completing the policy challenge runs the hooks; the action's request is
@@ -338,7 +338,7 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
 
     const first = await t.login();
     expect(first.headers.get("location")).toBe(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     expect((await t.stateData()).data.mfa_required_by_action).toEqual({
       provider: "google-authenticator",
@@ -346,12 +346,12 @@ describe("post-login api.multifactor.enable (issue #1670)", () => {
     });
 
     const resumed = await t.server.app.request(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       t.env,
     );
     expect(resumed.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     const done = await t.submitTotp();
     expect(done.headers.get("location")).toContain(
@@ -368,7 +368,7 @@ describe("action-required MFA cannot be bypassed (issue #1670 review)", () => {
     });
     const first = await t.login();
     expect(first.headers.get("location")).toBe(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
     );
 
     const resumed = await t.server.oauthApp.request(
@@ -382,12 +382,12 @@ describe("action-required MFA cannot be bypassed (issue #1670 review)", () => {
 
     // The legitimate path still works afterwards.
     const viaContinue = await t.server.app.request(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       t.env,
     );
     expect(viaContinue.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
   });
 
@@ -431,12 +431,12 @@ describe("action-required MFA cannot be bypassed (issue #1670 review)", () => {
 
     await t.login();
     const resumed = await t.server.app.request(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       t.env,
     );
     expect(resumed.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
 
     const done = await t.submitTotp();
@@ -550,15 +550,15 @@ describe("action-required MFA on a session that completed MFA (#1668)", () => {
 
     const response = await t.login();
     expect(response.headers.get("location")).toBe(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
     );
     const resumed = await t.server.app.request(
-      `/u2/continue?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/continue?state=${encodeURIComponent(t.loginSession.id)}`,
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       t.env,
     );
     expect(resumed.headers.get("location")).toBe(
-      `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+      `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
     );
 
     // Skipping the challenge through /authorize/resume is still refused.
@@ -620,7 +620,7 @@ describe("tenant MFA policy values", () => {
       });
       const response = await t.login();
       expect(response.headers.get("location")).toBe(
-        `/u2/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
+        `/u/mfa/totp-challenge?state=${encodeURIComponent(t.loginSession.id)}`,
       );
     },
   );

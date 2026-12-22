@@ -319,11 +319,11 @@ describe("authhero:bar", () => {
       `{% auth0:widget %}{% authhero:bar position="bottom" %}{% authhero:language-picker %}{% endauthhero:bar %}`,
       {
         ...baseOpts,
-        currentUrl: "/u2/login/identifier?state=abc&ui_locales=en",
+        currentUrl: "/u/login/identifier?state=abc&ui_locales=en",
       },
     );
     expect(html).toContain(
-      'href="/u2/login/identifier?state=abc&amp;ui_locales=sv"',
+      'href="/u/login/identifier?state=abc&amp;ui_locales=sv"',
     );
     expect(html).toContain('hreflang="sv"');
     expect(html).toMatch(

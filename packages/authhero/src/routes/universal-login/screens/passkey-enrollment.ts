@@ -7,7 +7,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
  *       triggers `navigator.credentials.create()` via an inline script.
  * POST: Verifies the attestation response and stores the credential.
  *
- * Corresponds to: /u2/passkey/enrollment
+ * Corresponds to: /u/passkey/enrollment
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

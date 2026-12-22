@@ -1,5 +1,5 @@
 /**
- * Signed-in landing page for the /u2/info test redirect target.
+ * Signed-in landing page for the /u/info test redirect target.
  *
  * Shows the outcome of a server-side authorization code exchange: buttons
  * that copy the issued tokens to the clipboard, and a grid with the claims

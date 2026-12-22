@@ -197,7 +197,7 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_example (not router_email)
     expect(enterCodeLocation1).toBe(
-      `/u2/forms/${form.id}/nodes/step_example?state=${state1}`,
+      `/u/forms/${form.id}/nodes/step_example?state=${state1}`,
     );
 
     // Verify the form content
@@ -372,7 +372,7 @@ describe("forms - router node with user context", () => {
 
     // Should go to step_regular (fallback), NOT step_vip
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_regular?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_regular?state=${state}`,
     );
 
     // Verify the form content shows regular message
@@ -538,7 +538,7 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_admin
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_admin?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_admin?state=${state}`,
     );
 
     // Verify the form content shows admin panel
@@ -705,7 +705,7 @@ describe("forms - router node with user context", () => {
 
     // Should be routed to step_test
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_test?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_test?state=${state}`,
     );
 
     // Verify the form content
@@ -860,7 +860,7 @@ describe("forms - router node with user context", () => {
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
 
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_profile?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_profile?state=${state}`,
     );
 
     const formNodeGet = await getFormNode(

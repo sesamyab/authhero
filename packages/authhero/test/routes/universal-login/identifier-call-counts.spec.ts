@@ -6,7 +6,7 @@ import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
 
 /**
  * Regression guard: count every adapter method invocation on a real
- * GET /u2/login/identifier render through the full middleware stack.
+ * GET /u/login/identifier render through the full middleware stack.
  *
  * The identifier page is the very first screen of the login flow, so it is
  * served on essentially every interactive login. The only data that is
@@ -19,7 +19,7 @@ import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
  * Floor on the warm path: 1 × loginSessions.get, zero of everything else.
  */
 describe("u2 identifier — adapter call counts", () => {
-  it("warm-cache GET /u2/login/identifier reads only the login session", async () => {
+  it("warm-cache GET /u/login/identifier reads only the login session", async () => {
     const counting = {
       value: undefined as ReturnType<typeof countingAdapter> | undefined,
     };
@@ -139,7 +139,7 @@ describe("u2 identifier — adapter call counts", () => {
     expect(timedEntities).toContain("cache-get:client-bundle");
   });
 
-  it("cold-cache GET /u2/login/identifier reads each config entity at most once", async () => {
+  it("cold-cache GET /u/login/identifier reads each config entity at most once", async () => {
     const counting = {
       value: undefined as ReturnType<typeof countingAdapter> | undefined,
     };

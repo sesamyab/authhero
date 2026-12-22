@@ -4,7 +4,7 @@
  * Shown after a magic link has been sent to the user's email.
  * Tells the user to check their email and click the link to log in.
  *
- * Corresponds to: /u2/login/magic-link-sent
+ * Corresponds to: /u/login/magic-link-sent
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

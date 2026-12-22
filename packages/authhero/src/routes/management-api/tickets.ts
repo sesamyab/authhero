@@ -7,7 +7,7 @@
  *   the targeted user set a new password.
  *
  * Tickets are persisted in the `codes` table with `code_type: "ticket"` and
- * the URL points at /u2/tickets/<type>?ticket=<code_id>, where a follower
+ * the URL points at /u/tickets/<type>?ticket=<code_id>, where a follower
  * route consumes the code, performs the action, then redirects to either the
  * caller-supplied `result_url` or the screen for password set.
  */
@@ -27,6 +27,7 @@ import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
+import { LOGIN_PATH_SEGMENT } from "../../login-path";
 const DEFAULT_TTL_SEC = 432000; // 5 days, matches Auth0 default
 
 const emailVerificationTicketBodySchema = z.object({
@@ -118,7 +119,7 @@ const postEmailVerification = defineRoute({
 
     const ticketUrl = await buildTicketUrl(
       ctx,
-      "u2/tickets/email-verification",
+      `${LOGIN_PATH_SEGMENT}/tickets/email-verification`,
       ticketId,
       tenantId,
     );
@@ -221,7 +222,7 @@ const postPasswordChange = defineRoute({
 
     const ticketUrl = await buildTicketUrl(
       ctx,
-      "u2/tickets/password-change",
+      `${LOGIN_PATH_SEGMENT}/tickets/password-change`,
       ticketId,
       tenantId,
     );

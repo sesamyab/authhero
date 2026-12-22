@@ -2,7 +2,7 @@ import { updateLoginSessionData } from "../../../state-machines/login-session-da
 /**
  * MFA Phone Challenge screen - for verifying SMS MFA code
  *
- * Corresponds to: /u2/mfa/phone-challenge
+ * Corresponds to: /u/mfa/phone-challenge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

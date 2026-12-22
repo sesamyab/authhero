@@ -16,7 +16,7 @@ import { createAuthTokens } from "./common";
  * lifetime from the resource server, then mint the tokens.
  *
  * Shared by the /oauth/token endpoint and the server-side code exchange on the
- * /u2/info test page so both mint identical tokens for the same grant.
+ * /u/info test page so both mint identical tokens for the same grant.
  */
 export async function issueTokensForGrant(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,

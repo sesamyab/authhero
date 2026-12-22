@@ -1,4 +1,5 @@
 import { generateTicketId, hashTicketId } from "./self-service-tickets";
+import { LOGIN_PATH_SEGMENT } from "../login-path";
 
 /**
  * Self-Service SSO access tickets (#1763). The ticket id is the bearer value
@@ -20,7 +21,7 @@ export async function hashSsoTicketId(ticketId: string): Promise<string> {
 }
 
 /** The setup assistant's path on the tenant's own domain. */
-export const SSO_TICKET_PATH = "u2/self-service";
+export const SSO_TICKET_PATH = `${LOGIN_PATH_SEGMENT}/self-service`;
 
 // `POST /self-service-profiles/{profileId}/sso-ticket/{id}/revoke` carries the
 // ticket id (a bearer value) in its path.

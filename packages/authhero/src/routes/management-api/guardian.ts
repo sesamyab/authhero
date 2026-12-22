@@ -18,6 +18,7 @@ import { logMessage } from "../../helpers/logging";
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
 import { buildTicketUrl } from "../../helpers/self-service-tickets";
+import { LOGIN_PATH_SEGMENT } from "../../login-path";
 // Auth0-compatible Guardian MFA factor types
 const factorNames = [
   "sms",
@@ -606,7 +607,7 @@ const postEnrollmentsTicket = defineRoute({
 
     const ticketUrl = await buildTicketUrl(
       ctx,
-      "u2/guardian/enroll",
+      `${LOGIN_PATH_SEGMENT}/guardian/enroll`,
       ticketId,
       tenantId,
     );

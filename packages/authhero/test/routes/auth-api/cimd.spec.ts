@@ -460,7 +460,7 @@ describe("SES-919 unauthenticated connect with a CIMD anchor", () => {
       );
       expect(resume.status, await resume.text()).toBe(302);
       expect(resume.headers.get("location")).toBe(
-        `/u2/connect/start?state=${state}`,
+        `/u/connect/start?state=${state}`,
       );
       expect(resume.headers.get("set-cookie")).toBeTruthy();
       const after = await env.data.loginSessions.get("tenantId", state);

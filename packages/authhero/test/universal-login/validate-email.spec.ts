@@ -61,7 +61,7 @@ describe("email verification after signup", () => {
 
     const link = verificationEmail.data.emailValidationUrl;
     const url = new URL(link);
-    expect(url.pathname).toBe("/u2/tickets/email-verification");
+    expect(url.pathname).toBe("/u/tickets/email-verification");
     expect(url.searchParams.get("ticket")).toBeTruthy();
     expect(url.searchParams.get("tenant_id")).toBe("tenantId");
 
@@ -127,7 +127,7 @@ describe("email verification after signup", () => {
     });
 
     const response = await app.request(
-      "http://localhost/u2/tickets/email-verification?ticket=verify-ticket&tenant_id=tenantId",
+      "http://localhost/u/tickets/email-verification?ticket=verify-ticket&tenant_id=tenantId",
       { method: "GET" },
       env,
     );
@@ -165,7 +165,7 @@ describe("email verification after signup", () => {
       }),
     });
     const response = await app.request(
-      "http://localhost/u2/tickets/email-verification?ticket=verify-ticket&tenant_id=tenantId",
+      "http://localhost/u/tickets/email-verification?ticket=verify-ticket&tenant_id=tenantId",
       { method: "GET" },
       env,
     );
@@ -192,7 +192,7 @@ describe("email verification after signup", () => {
     const { app, env } = await getTestServer({ mockEmail: true });
 
     const response = await app.request(
-      "http://localhost/u2/tickets/email-verification?ticket=nope&tenant_id=tenantId",
+      "http://localhost/u/tickets/email-verification?ticket=nope&tenant_id=tenantId",
       { method: "GET", headers: { "Accept-Language": "sv" } },
       env,
     );
@@ -207,7 +207,7 @@ describe("email verification after signup", () => {
     const { app, env } = await getTestServer({ mockEmail: true });
 
     const response = await app.request(
-      "http://localhost/u2/tickets/email-verification?ticket=nope&tenant_id=tenantId",
+      "http://localhost/u/tickets/email-verification?ticket=nope&tenant_id=tenantId",
       { method: "GET" },
       env,
     );

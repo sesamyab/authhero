@@ -605,7 +605,7 @@ describe("MFA security", () => {
       expect(response.status).toBe(302);
       const location = response.headers.get("location");
       expect(location).toBe(
-        `/u2/passkey/challenge?state=${encodeURIComponent(loginSession.id)}`,
+        `/u/passkey/challenge?state=${encodeURIComponent(loginSession.id)}`,
       );
     });
 

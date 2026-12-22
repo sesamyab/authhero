@@ -603,7 +603,7 @@ describe("MCP endpoint", () => {
         response.headers.get("location")!,
         "http://localhost:3000",
       );
-      expect(location.pathname).toBe("/u2/login");
+      expect(location.pathname).toBe("/u/login");
 
       const loginSession = await server.env.data.loginSessions.get(
         CONTROL_PLANE,

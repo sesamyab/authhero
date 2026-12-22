@@ -1,5 +1,5 @@
 /**
- * Developer app setup page (#1776), served at /u2/self-service/app.
+ * Developer app setup page (#1776), served at /u/self-service/app.
  *
  * An outside developer opens an invite link (an Initial Access Token minted
  * from an app-type preset) to register an app, or an edit link (a
@@ -43,6 +43,7 @@ import {
   type AppPreset,
 } from "../../../helpers/dcr/presets";
 import type { UriViolationReason } from "../../../helpers/dcr/uri-policy";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 export const SELF_SERVICE_APP_SCREEN = "self-service-app";
 
@@ -162,7 +163,7 @@ function t(context: ScreenContext) {
 }
 
 function formAction(context: ScreenContext): string {
-  return `/u2/self-service/app?state=${encodeURIComponent(context.state)}`;
+  return `${LOGIN_BASE_PATH}/self-service/app?state=${encodeURIComponent(context.state)}`;
 }
 
 /** The page shown for an unknown, expired, revoked or used link. */

@@ -6,20 +6,24 @@ import { getTestServer } from "./helpers/test-server";
 
 const env = { ISSUER: "https://auth.example.com/" } as any;
 
-describe("universal login without /u", () => {
-  it("getUniversalLoginUrl defaults to u2", () => {
-    expect(getUniversalLoginUrl(env)).toBe("https://auth.example.com/u2/");
-    expect(getUniversalLoginUrl(env, undefined, "u")).toBe(
-      "https://auth.example.com/u/",
+describe("universal login URLs and widget assets", () => {
+  it("getUniversalLoginUrl defaults to u", () => {
+    expect(getUniversalLoginUrl(env)).toBe("https://auth.example.com/u/");
+    expect(getUniversalLoginUrl(env, undefined, "u2")).toBe(
+      "https://auth.example.com/u2/",
     );
     expect(getUniversalLoginUrl(env, "login.example.com")).toBe(
-      "https://login.example.com/u2/",
+      "https://login.example.com/u/",
     );
   });
 
-  it("self callbacks cover the /u2 info screen", () => {
-    expect(getSelfCallbacks(env)).toEqual(["https://auth.example.com/u2/info"]);
+  it("self callbacks cover the info screen on /u and /u2", () => {
+    expect(getSelfCallbacks(env)).toEqual([
+      "https://auth.example.com/u/info",
+      "https://auth.example.com/u2/info",
+    ]);
     expect(getSelfCallbacks(env, "login.example.com")).toEqual([
+      "https://login.example.com/u/info",
       "https://login.example.com/u2/info",
     ]);
   });
@@ -152,7 +156,7 @@ describe("universal login without /u", () => {
     expect((await host.request("/widget/client.js", {}, env)).status).toBe(200);
   });
 
-  it("mounts /widget, the /u/widget alias and /u2/continue on the app", async () => {
+  it("mounts /widget, the /u/widget alias and /u/continue on the app", async () => {
     const { app, env } = await getTestServer({
       widgetHandler: (c) => c.text(`widget:${c.req.path}`),
     });
@@ -180,13 +184,13 @@ describe("universal login without /u", () => {
       expires_at: new Date(Date.now() + 60_000).toISOString(),
     } as any);
     const res = await app.request(
-      `/u2/continue?state=${loginSession.id}`,
+      `/u/continue?state=${loginSession.id}`,
       { headers: { "tenant-id": "tenantId" } },
       env,
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      `/u2/login/identifier?state=${encodeURIComponent(loginSession.id)}`,
+      `/u/login/identifier?state=${encodeURIComponent(loginSession.id)}`,
     );
   });
 
@@ -222,7 +226,7 @@ describe("universal login without /u", () => {
       }
     }
 
-    // A hook redirect to /u/... lands on the same continuation as /u2/...
+    // A hook redirect to /u/... lands on the same continuation as /u/...
     const res = await app.request(
       `/u/continue?state=${state}`,
       { headers },
@@ -230,7 +234,7 @@ describe("universal login without /u", () => {
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      `/u2/login/identifier?state=${state}`,
+      `/u/login/identifier?state=${state}`,
     );
   });
 });

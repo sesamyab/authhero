@@ -27,6 +27,7 @@ import {
   type ScreenDefinition,
   type ScreenResult,
 } from "./types";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 const translation = (c: ScreenContext) =>
   createTranslation(
@@ -68,7 +69,7 @@ async function codeScreen(c: ScreenContext): Promise<ScreenResult> {
       name: "device-code",
       title: m.title(),
       description: m.description(),
-      action: `/u2/device/code?state=${encodeURIComponent(c.state)}`,
+      action: `${LOGIN_BASE_PATH}/device/code?state=${encodeURIComponent(c.state)}`,
       method: "POST",
       messages: c.messages,
       components: [
@@ -145,7 +146,7 @@ async function submitCode(c: ScreenContext, data: Record<string, unknown>) {
     },
   );
   return {
-    redirect: `${await getLoginPath({ ...c, client, connections: client.connections, routePrefix: "/u2" })}?state=${encodeURIComponent(activated.id)}`,
+    redirect: `${await getLoginPath({ ...c, client, connections: client.connections, routePrefix: LOGIN_BASE_PATH })}?state=${encodeURIComponent(activated.id)}`,
     cookies: [deviceBrowserCookie(activated)],
   };
 }
@@ -205,7 +206,7 @@ async function confirmationScreen(c: ScreenContext): Promise<ScreenResult> {
       title: m.confirmTitle(),
       description: m.confirmDescription(),
       method: "POST",
-      action: `/u2/device/confirmation?state=${encodeURIComponent(c.state)}`,
+      action: `${LOGIN_BASE_PATH}/device/confirmation?state=${encodeURIComponent(c.state)}`,
       components: [
         {
           id: "summary",
@@ -283,7 +284,7 @@ async function submitConfirmation(
     });
   }
   return {
-    redirect: `/u2/device/complete?state=${encodeURIComponent(c.state)}`,
+    redirect: `${LOGIN_BASE_PATH}/device/complete?state=${encodeURIComponent(c.state)}`,
   };
 }
 async function completeScreen(c: ScreenContext): Promise<ScreenResult> {
@@ -299,7 +300,7 @@ async function completeScreen(c: ScreenContext): Promise<ScreenResult> {
     branding: c.branding,
     screen: {
       name: "device-complete",
-      action: `/u2/device/complete?state=${encodeURIComponent(c.state)}`,
+      action: `${LOGIN_BASE_PATH}/device/complete?state=${encodeURIComponent(c.state)}`,
       method: "GET",
       title: m.completeTitle(),
       description:

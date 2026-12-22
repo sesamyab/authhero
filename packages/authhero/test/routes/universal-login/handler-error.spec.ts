@@ -4,7 +4,7 @@ import { withHandlerError } from "../../../src/routes/universal-login/screens/ha
 
 function screen(overrides: Partial<UiScreen> = {}): UiScreen {
   return {
-    action: "/u2/signup",
+    action: "/u/signup",
     method: "POST",
     components: [
       {

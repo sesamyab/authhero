@@ -212,7 +212,7 @@ describe("screen-api CORS", () => {
 
     // Verify the action URL is relative (starts with /)
     // This ensures the browser will resolve it against the current origin
-    expect(body.screen.action).toMatch(/^\/u2\/screen\//);
+    expect(body.screen.action).toMatch(/^\/u\/screen\//);
     expect(body.screen.action).not.toMatch(/^https?:\/\//);
   });
 });

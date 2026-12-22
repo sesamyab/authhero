@@ -7,7 +7,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
  * This screen shows email/username input, password input, and social login buttons
  * all on a single page. Used when identifier_first is set to false.
  *
- * Corresponds to: /u2/login
+ * Corresponds to: /u/login
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

@@ -8,7 +8,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
  * represented by an organization on the control plane whose `name` matches
  * the child tenant id (see @authhero/multi-tenancy provisioning hooks).
  *
- * Corresponds to: /u2/connect/select-tenant
+ * Corresponds to: /u/connect/select-tenant
  */
 
 import type {
@@ -32,6 +32,7 @@ import {
   userCanRegisterGlobally,
 } from "./connect-authz";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 interface ConnectConsentData {
   integration_type?: string;
@@ -159,14 +160,11 @@ async function listUserTenantOptions(
   return resolved.filter((o): o is TenantOption => o !== null);
 }
 
-// The connect flow is registered under /u2.
-const CONNECT_ROUTE_PREFIX = "/u2";
-
 export async function connectTenantSelectScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
   const { ctx, tenant, branding, state, messages } = context;
-  const routePrefix = CONNECT_ROUTE_PREFIX;
+  const routePrefix = LOGIN_BASE_PATH;
 
   // The workspace pick only exists on the control plane. Elsewhere the
   // consent mints on the request tenant itself.
@@ -280,7 +278,7 @@ async function handleConnectTenantSelectSubmit(
   | { response: Response }
 > {
   const { ctx, tenant, state } = context;
-  const routePrefix = CONNECT_ROUTE_PREFIX;
+  const routePrefix = LOGIN_BASE_PATH;
 
   if (!isControlPlaneTenant(ctx.env.data, tenant.id)) {
     return {

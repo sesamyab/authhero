@@ -5,14 +5,14 @@
  * login experience.
  *
  * Routes:
- * - /u2/screen/:screenId - Screen API (GET/POST)
- * - /u2/login/identifier - Identifier screen
- * - /u2/login/email-otp-challenge - Email OTP code verification
- * - /u2/login/sms-otp-challenge - SMS OTP code verification
- * - /u2/enter-password - Password authentication
- * - /u2/signup - New user registration
- * - /u2/reset-password/request - Password reset request
- * - /u2/reset-password - Set new password
+ * - /u/screen/:screenId - Screen API (GET/POST)
+ * - /u/login/identifier - Identifier screen
+ * - /u/login/email-otp-challenge - Email OTP code verification
+ * - /u/login/sms-otp-challenge - SMS OTP code verification
+ * - /u/enter-password - Password authentication
+ * - /u/signup - New user registration
+ * - /u/reset-password/request - Password reset request
+ * - /u/reset-password - Set new password
  */
 
 import { OpenAPIHono } from "@hono/zod-openapi";

@@ -50,7 +50,7 @@ import { isConnectLoginSession } from "../../helpers/dcr/connect-state";
 import { accountLoginSessionScreen } from "../../helpers/account-state";
 import { isMcpResourceUrl } from "../mcp/resource";
 import { getAuthUrl, getIssuer, getSelfCallbacks } from "../../variables";
-import { getTryConnectionResultPath } from "../../helpers/try-connection-client";
+import { getTryConnectionResultPaths } from "../../helpers/try-connection-client";
 import { isTryConnectionClientId } from "../../constants";
 import { formPostResponse } from "../../utils/form-post";
 import { setTenantId } from "../../helpers/set-tenant-id";
@@ -696,8 +696,10 @@ const getRoot = defineRoute({
         // URL on the host this request came in on.
         if (isTryConnectionClientId(client.client_id)) {
           validCallbacks.push(
-            `${getIssuer(ctx.env, ctx.var.custom_domain)}${getTryConnectionResultPath()}`,
-            `${getAuthUrl(ctx.env, ctx.var.custom_domain)}${getTryConnectionResultPath()}`,
+            ...getTryConnectionResultPaths().flatMap((path) => [
+              `${getIssuer(ctx.env, ctx.var.custom_domain)}${path}`,
+              `${getAuthUrl(ctx.env, ctx.var.custom_domain)}${path}`,
+            ]),
           );
         }
       }

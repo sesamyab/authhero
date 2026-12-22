@@ -683,7 +683,7 @@ describe("pre-screen trigger", () => {
     );
     expect(response.status).toBe(302);
     const location = new URL(response.headers.get("location")!);
-    expect(location.pathname).toBe("/u2/account/change-email");
+    expect(location.pathname).toBe("/u/account/change-email");
 
     const screen = await u2App.request(
       `/account/change-email${location.search}`,

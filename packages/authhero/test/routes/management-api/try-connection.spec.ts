@@ -254,7 +254,7 @@ describe("POST /api/v2/connections/:id/try", () => {
     });
     expect(callbackResponse.status).toBe(302);
     const resultUrl = new URL(callbackResponse.headers.get("location")!);
-    expect(resultUrl.pathname).toBe("/u2/try-connection-result");
+    expect(resultUrl.pathname).toBe("/u/try-connection-result");
     const stateFromCallback = resultUrl.searchParams.get("state")!;
 
     // 4. The result lives on the loginSession.state_data — assert directly.

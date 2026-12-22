@@ -3,7 +3,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * MFA Phone Enrollment screen - for setting up SMS MFA
  *
- * Corresponds to: /u2/mfa/phone-enrollment
+ * Corresponds to: /u/mfa/phone-enrollment
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -19,6 +19,7 @@ import {
   isSupportedCountry,
 } from "libphonenumber-js";
 import type { CountryCode } from "libphonenumber-js";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 function getValidCountryCode(raw: string | undefined): CountryCode {
   if (raw && isSupportedCountry(raw)) {
@@ -273,7 +274,7 @@ export const mfaPhoneEnrollmentScreenDefinition: ScreenDefinition = {
         }
 
         // Redirect to phone challenge screen
-        const routePrefix = context.routePrefix || "/u2";
+        const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
         return {
           redirect: `${routePrefix}/mfa/phone-challenge?state=${encodeURIComponent(state)}`,
         };

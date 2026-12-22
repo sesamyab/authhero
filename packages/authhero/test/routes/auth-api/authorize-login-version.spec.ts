@@ -29,6 +29,6 @@ describe("removed universal_login_version setting", () => {
       response.headers.get("location")!,
       "https://example.com",
     );
-    expect(location.pathname.startsWith("/u2/")).toBe(true);
+    expect(location.pathname.startsWith("/u/")).toBe(true);
   });
 });

@@ -7,6 +7,7 @@ import {
 } from "../../authentication-flows/common";
 import { LoginSessionState } from "@authhero/adapter-interfaces";
 import { defineRoute } from "../../utils/define-route";
+import { LOGIN_BASE_PATH } from "../../login-path";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["login"],
@@ -51,7 +52,7 @@ const getRoot = defineRoute({
         `Continue endpoint called but session ${loginSession.id} is in unexpected state ${loginSession.state}`,
       );
       return ctx.redirect(
-        `/u2/login/identifier?state=${encodeURIComponent(state)}`,
+        `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
       );
     }
 
@@ -61,7 +62,7 @@ const getRoot = defineRoute({
     if (!loginSession.session_id) {
       console.error("No session_id in login session during continue");
       return ctx.redirect(
-        `/u2/login/identifier?state=${encodeURIComponent(state)}`,
+        `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
       );
     }
 
@@ -73,7 +74,7 @@ const getRoot = defineRoute({
     if (!session?.user_id) {
       console.error("No user_id in session during continue");
       return ctx.redirect(
-        `/u2/login/identifier?state=${encodeURIComponent(state)}`,
+        `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
       );
     }
 
@@ -85,7 +86,7 @@ const getRoot = defineRoute({
     if (!user) {
       console.error("User not found during continue");
       return ctx.redirect(
-        `/u2/login/identifier?state=${encodeURIComponent(state)}`,
+        `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
       );
     }
 

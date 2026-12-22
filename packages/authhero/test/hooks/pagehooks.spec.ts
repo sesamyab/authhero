@@ -119,7 +119,7 @@ describe("pagehooks", () => {
       const actualResponse = response as Response;
       expect(actualResponse.status).toBe(302);
       expect(actualResponse.headers.get("location")).toBe(
-        `/u2/impersonate?state=${encodeURIComponent(mockLoginSession.id)}`,
+        `/u/impersonate?state=${encodeURIComponent(mockLoginSession.id)}`,
       );
     });
 
@@ -161,7 +161,7 @@ describe("pagehooks", () => {
       const actualResponse = response as Response;
       expect(actualResponse.status).toBe(302);
       expect(actualResponse.headers.get("location")).toBe(
-        `/u2/impersonate?state=${encodeURIComponent(mockLoginSession.id)}`,
+        `/u/impersonate?state=${encodeURIComponent(mockLoginSession.id)}`,
       );
     });
 

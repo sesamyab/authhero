@@ -8,7 +8,7 @@ import { canCompletePasswordReset } from "../../../state-machines/password-reset
  * The user receives a 6-digit code via email and enters it
  * along with their new password on the same page.
  *
- * Corresponds to: /u2/reset-password/code
+ * Corresponds to: /u/reset-password/code
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -19,6 +19,7 @@ import { createTranslation } from "../../../i18n";
 import { requestPasswordReset } from "../../../authentication-flows/password";
 import { executePasswordReset } from "./reset-password";
 import { localizePasswordPolicyError } from "./signup";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the reset-password-code screen
@@ -33,7 +34,7 @@ export async function resetPasswordCodeScreen(
     messages,
     data,
     customText,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
 
   const locale = context.language || "en";
@@ -186,7 +187,7 @@ export const resetPasswordCodeScreenDefinition: ScreenDefinition = {
         )
       ) {
         throw new RedirectException(
-          `${context.routePrefix ?? "/u2"}/reset-password/request?state=${encodeURIComponent(context.state)}`,
+          `${context.routePrefix ?? LOGIN_BASE_PATH}/reset-password/request?state=${encodeURIComponent(context.state)}`,
         );
       }
       return resetPasswordCodeScreen(context);

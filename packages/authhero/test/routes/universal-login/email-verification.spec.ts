@@ -316,7 +316,7 @@ describe("u2 login email verification (link)", () => {
     const sent = getSentEmails();
     expect(sent).toHaveLength(1);
     const verificationUrl = new URL(sent[0].data.emailValidationUrl);
-    expect(verificationUrl.pathname).toBe("/u2/tickets/email-verification");
+    expect(verificationUrl.pathname).toBe("/u/tickets/email-verification");
 
     const ticketResponse = await u2App.request(
       `/tickets/email-verification${verificationUrl.search}`,
@@ -325,7 +325,7 @@ describe("u2 login email verification (link)", () => {
     );
     expect(ticketResponse.status).toBe(302);
     const returnUrl = new URL(ticketResponse.headers.get("location")!);
-    expect(returnUrl.pathname).toBe("/u2/login/identifier");
+    expect(returnUrl.pathname).toBe("/u/login/identifier");
     expect(returnUrl.searchParams.get("state")).toBe(state);
 
     expect(

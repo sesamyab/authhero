@@ -17,16 +17,16 @@ describe("resolveLoginEntryPath", () => {
 
   it("defaults to the identifier screen", async () => {
     expect(await resolveLoginEntryPath(data(), client("auth2"))).toBe(
-      "/u2/login/identifier",
+      "/u/login/identifier",
     );
   });
 
   it("uses the combined login screen when identifier_first is off and the client has a password connection", async () => {
     expect(await resolveLoginEntryPath(data(false), client("auth2"))).toBe(
-      "/u2/login",
+      "/u/login",
     );
     expect(await resolveLoginEntryPath(data(false), client("email"))).toBe(
-      "/u2/login/identifier",
+      "/u/login/identifier",
     );
   });
 
@@ -39,7 +39,7 @@ describe("resolveLoginEntryPath", () => {
       } as any,
     };
     expect(await resolveLoginEntryPath(failing, client("auth2"))).toBe(
-      "/u2/login/identifier",
+      "/u/login/identifier",
     );
   });
 });

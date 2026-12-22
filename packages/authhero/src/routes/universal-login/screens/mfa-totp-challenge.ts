@@ -2,7 +2,7 @@ import { updateLoginSessionData } from "../../../state-machines/login-session-da
 /**
  * MFA TOTP Challenge screen - for verifying authenticator app MFA code
  *
- * Corresponds to: /u2/mfa/totp-challenge
+ * Corresponds to: /u/mfa/totp-challenge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

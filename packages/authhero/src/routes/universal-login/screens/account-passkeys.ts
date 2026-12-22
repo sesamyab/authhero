@@ -3,7 +3,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * Account Passkeys screen - manage passkey credentials
  *
- * Corresponds to: /u2/account/passkeys
+ * Corresponds to: /u/account/passkeys
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -28,6 +28,7 @@ import {
   buildWebAuthnCeremony,
 } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 function getTranslation(context: ScreenContext) {
   return createTranslation(
@@ -54,7 +55,7 @@ async function accountPasskeysScreen(
     branding,
     state,
     messages,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
     client,
   } = context;
   const { m, locale } = getTranslation(context);

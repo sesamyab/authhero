@@ -1,6 +1,6 @@
 /**
  * The change-email confirmation mid-login (form hook continuation) must not
- * complete the login itself; /u2/continue does. Where the confirmation links
+ * complete the login itself; /u/continue does. Where the confirmation links
  * to (account hub, application, continue) is covered in u2-parity-gaps.
  */
 import { describe, it, expect } from "vitest";
@@ -16,7 +16,7 @@ async function setupContinuation() {
   const { env } = server;
   const { loginSession, session } = await createSessions(env.data);
 
-  const continuationReturnUrl = `/u2/continue?state=${encodeURIComponent(loginSession.id)}`;
+  const continuationReturnUrl = `/u/continue?state=${encodeURIComponent(loginSession.id)}`;
   await env.data.loginSessions.update("tenantId", loginSession.id, {
     state: LoginSessionState.AWAITING_CONTINUATION,
     state_data: JSON.stringify({
@@ -53,7 +53,7 @@ async function postScreen(
 }
 
 describe("change-email confirmation mid-login", () => {
-  it("leaves the continuation to /u2/continue, which completes the login", async () => {
+  it("leaves the continuation to /u/continue, which completes the login", async () => {
     const server = await setupContinuation();
     const { env, state, continuationReturnUrl } = server;
 

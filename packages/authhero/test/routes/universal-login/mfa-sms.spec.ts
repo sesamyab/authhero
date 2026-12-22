@@ -158,7 +158,7 @@ afterEach(() => {
 });
 
 describe("MFA SMS", () => {
-  describe("/u2/mfa/phone-enrollment", () => {
+  describe("/u/mfa/phone-enrollment", () => {
     it("renders the phone entry screen", async () => {
       const server = await getTestServer({ testTenantLanguage: "en" });
       await enableSmsMfa(server);
@@ -329,7 +329,7 @@ describe("MFA SMS", () => {
     });
   });
 
-  describe("/u2/mfa/phone-challenge", () => {
+  describe("/u/mfa/phone-challenge", () => {
     async function enrolled(server: TestServer) {
       await enableSmsMfa(server);
       const ls = await createMfaLoginSession(server);
@@ -672,7 +672,7 @@ describe("MFA SMS", () => {
     });
   });
 
-  describe("/u2/mfa/login-options", () => {
+  describe("/u/mfa/login-options", () => {
     it("offers both enroll options when OTP and SMS are enabled", async () => {
       const server = await getTestServer({ testTenantLanguage: "en" });
       await enableSmsMfa(server, { sms: true, otp: true });

@@ -414,7 +414,7 @@ describe("embedded login (iframe)", () => {
 
     it("leaves the next hosted screen inside the frame", () => {
       const { opened, prevented } = dispatchNavigate(
-        "/u2/enter-password?state=session-id",
+        "/u/enter-password?state=session-id",
       );
 
       expect(opened).toEqual([]);

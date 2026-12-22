@@ -197,7 +197,7 @@ describe("MFA completion on the session (#1668)", () => {
 
     expect(ssoResponse.status).toBe(302);
     expect(ssoResponse.headers.get("location")).toContain(
-      "/u2/mfa/totp-challenge",
+      "/u/mfa/totp-challenge",
     );
   });
 

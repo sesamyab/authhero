@@ -213,7 +213,7 @@ export type LogParams = {
   diagnostics?: Record<string, unknown>;
   /**
    * The login session (the `state`) this event belongs to. Merged into
-   * `details` so one login flow can be traced across /authorize, /u2/* and
+   * `details` so one login flow can be traced across /authorize, /u/* and
    * /samlp/* log entries. Defaults to `ctx.var.loginSession?.id` when the
    * request has resolved a login session.
    */

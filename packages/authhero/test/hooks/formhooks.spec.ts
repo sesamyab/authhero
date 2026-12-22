@@ -190,7 +190,7 @@ describe("formhooks", () => {
       const response = result as Response;
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toContain(
-        `/u2/forms/form1/nodes/step1`,
+        `/u/forms/form1/nodes/step1`,
       );
     });
 

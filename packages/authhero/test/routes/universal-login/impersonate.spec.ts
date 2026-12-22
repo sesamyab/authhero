@@ -188,7 +188,7 @@ describe("impersonation routes", () => {
       // page hooks only run on fresh interactive logins. The flow completes
       // silently and redirects back to the app with a code.
       const authorizeLocation = authorizeResponse.headers.get("location");
-      expect(authorizeLocation).not.toContain("/u2/impersonate");
+      expect(authorizeLocation).not.toContain("/u/impersonate");
 
       const redirectUri = new URL(authorizeLocation!);
       expect(redirectUri.hostname).toBe("example.com");
@@ -372,7 +372,7 @@ describe("impersonation routes", () => {
       });
       expect(resumeResponse.status).toBe(302);
       const resumeLocation = resumeResponse.headers.get("location");
-      expect(resumeLocation).toContain("/u2/impersonate");
+      expect(resumeLocation).toContain("/u/impersonate");
       expect(resumeLocation).toContain(`state=${loginSession.id}`);
     });
 
@@ -467,7 +467,7 @@ describe("impersonation routes", () => {
       expect(resumeLocation).toContain("code=");
       expect(resumeLocation).toContain("state=auth-state");
       // Should NOT redirect to impersonation page
-      expect(resumeLocation).not.toContain("/u2/impersonate");
+      expect(resumeLocation).not.toContain("/u/impersonate");
     });
 
     it("should work with linked social accounts and check permissions on primary user", async () => {
@@ -579,7 +579,7 @@ describe("impersonation routes", () => {
       });
       expect(resumeResponse.status).toBe(302);
       const resumeLocation = resumeResponse.headers.get("location");
-      expect(resumeLocation).toContain("/u2/impersonate");
+      expect(resumeLocation).toContain("/u/impersonate");
       expect(resumeLocation).toContain(`state=${loginSession.id}`);
     });
   });
@@ -778,7 +778,7 @@ describe("impersonation routes", () => {
       // After entering the password, the post-login page hook redirects
       // straight to the impersonation page.
       const passwordLocation = passwordResponse.headers.get("location");
-      expect(passwordLocation).toContain("/u2/impersonate");
+      expect(passwordLocation).toContain("/u/impersonate");
       const impersonateState = new URL(
         `https://example.com${passwordLocation}`,
       ).searchParams.get("state")!;

@@ -12,7 +12,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
  * Passkey authentication bypasses MFA since it already provides strong
  * multi-factor assurance (possession + biometric/PIN).
  *
- * Corresponds to: /u2/passkey/challenge
+ * Corresponds to: /u/passkey/challenge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

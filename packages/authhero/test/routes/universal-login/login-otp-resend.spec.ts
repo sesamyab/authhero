@@ -436,7 +436,7 @@ describe("login OTP send cap", () => {
 });
 
 describe("magic-link-sent screen", () => {
-  it("is served at /u2/login/magic-link-sent", async () => {
+  it("is served at /u/login/magic-link-sent", async () => {
     const server = await getTestServer({ mockEmail: true });
     const state = await createSession(server.env, "foo@example.com");
 
@@ -465,7 +465,7 @@ describe("magic-link-sent screen", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.screen.name).toBe("magic-link-sent");
-    expect(body.screen.action).toContain("/u2/screen/magic-link-sent");
+    expect(body.screen.action).toContain("/u/screen/magic-link-sent");
     expect(body.screen.description).toContain("fo***@example.com");
   });
 
@@ -490,7 +490,7 @@ describe("magic-link-sent screen", () => {
     expect(JSON.stringify(emails[0])).toContain("verification_code=");
   });
 
-  it("is navigated to under /u2/login after the identifier step", async () => {
+  it("is navigated to under /u/login after the identifier step", async () => {
     const server = await getTestServer({ mockEmail: true });
     const state = await createSession(server.env, undefined, {
       issueCode: false,
@@ -504,7 +504,7 @@ describe("magic-link-sent screen", () => {
     const body = await response.json();
     expect(body.screenId).toBe("magic-link-sent");
     expect(body.navigateUrl).toBe(
-      `/u2/login/magic-link-sent?state=${encodeURIComponent(state)}`,
+      `/u/login/magic-link-sent?state=${encodeURIComponent(state)}`,
     );
   });
 });

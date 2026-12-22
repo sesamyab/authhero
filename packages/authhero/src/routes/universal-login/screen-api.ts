@@ -9,8 +9,8 @@
  * Database forms: Any form stored in the database (typically prefixed with "form_" or custom IDs)
  *
  * Routes:
- * - GET /u2/screen/:screenId?state=... - Get screen configuration
- * - POST /u2/screen/:screenId?state=... - Submit form data and get next screen
+ * - GET /u/screen/:screenId?state=... - Get screen configuration
+ * - POST /u/screen/:screenId?state=... - Submit form data and get next screen
  */
 
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
@@ -50,6 +50,7 @@ import { resolveLanguage } from "../../utils/locale";
 import { withHandlerError } from "./screens/handler-error";
 import { getPromptScreenForScreen } from "./screen-prompt-map";
 import { readSessionNotice } from "../../helpers/session-notice";
+import { LOGIN_BASE_PATH } from "../../login-path";
 
 /**
  * Fetch custom text for a screen and language
@@ -323,8 +324,8 @@ async function buildScreenContext(
     language,
   );
 
-  // This API only serves /u2
-  const routePrefix = "/u2";
+  // This API only serves /u
+  const routePrefix = LOGIN_BASE_PATH;
 
   // Build screen-specific data from the login session
   const data: Record<string, unknown> = {};
@@ -476,7 +477,7 @@ async function getDatabaseScreen(
   }
 
   // Build action URL
-  const actionUrl = `/u2/screen/${formId}?state=${encodeURIComponent(state)}${targetNodeId ? `&nodeId=${encodeURIComponent(targetNodeId)}` : ""}`;
+  const actionUrl = `${LOGIN_BASE_PATH}/screen/${formId}?state=${encodeURIComponent(state)}${targetNodeId ? `&nodeId=${encodeURIComponent(targetNodeId)}` : ""}`;
 
   // Convert STEP node to UiScreen with field errors
   const components = [...stepNode.config.components]
@@ -630,7 +631,7 @@ screenApiRoutes.use("/:screenId", async (ctx, next) => {
 });
 
 // --------------------------------
-// GET /u2/screen/:screenId - Get screen configuration
+// GET /u/screen/:screenId - Get screen configuration
 // --------------------------------
 screenApiRoutes.openapi(
   createRoute({
@@ -690,7 +691,7 @@ screenApiRoutes.openapi(
       // Use relative URLs - browser will resolve against current origin
       const screen = {
         ...builtInResult.screen,
-        action: `/u2/screen/${screenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(screenId, ctx.req.query("code"))}`,
+        action: `${LOGIN_BASE_PATH}/screen/${screenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(screenId, ctx.req.query("code"))}`,
       };
       return ctx.json({
         screen,
@@ -721,7 +722,7 @@ screenApiRoutes.openapi(
 );
 
 // --------------------------------
-// POST /u2/screen/:screenId - Submit form and get next screen
+// POST /u/screen/:screenId - Submit form and get next screen
 // --------------------------------
 screenApiRoutes.openapi(
   createRoute({
@@ -812,7 +813,7 @@ screenApiRoutes.openapi(
       const nextScreenId = screenData.screen.name || screenId;
 
       // Build navigateUrl for client-side routing (updates browser URL without page reload)
-      // Login-family screens are routed under /u2/login/ (e.g., /u2/login/identifier)
+      // Login-family screens are routed under /u/login/ (e.g., /u/login/identifier)
       const loginScreenIds = [
         "identifier",
         "email-otp-challenge",
@@ -830,8 +831,8 @@ screenApiRoutes.openapi(
         "account-change-email-verify": "account/change-email/verify",
       };
       const navigatePrefix = loginScreenIds.includes(nextScreenId)
-        ? "/u2/login"
-        : "/u2";
+        ? `${LOGIN_BASE_PATH}/login`
+        : LOGIN_BASE_PATH;
       const screenPath = screenIdToPath[nextScreenId] || nextScreenId;
       const navigateUrl =
         nextScreenId !== screenId
@@ -851,7 +852,7 @@ screenApiRoutes.openapi(
           screen: {
             ...renderedScreen,
             // Widget will POST JSON here when JS is enabled
-            action: `/u2/screen/${nextScreenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(nextScreenId, ctx.req.query("code"))}`,
+            action: `${LOGIN_BASE_PATH}/screen/${nextScreenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(nextScreenId, ctx.req.query("code"))}`,
           },
           branding: screenData.branding,
           screenId: nextScreenId,
@@ -1038,8 +1039,8 @@ screenApiRoutes.openapi(
           // For account pages (change-email, account), use continuation state
           // This allows the user to access the page without full auth, but with scope validation
           if (target === "change-email" || target === "account") {
-            // Return URL is /u2/continue which will resume the login flow
-            const returnUrl = `/u2/continue?state=${encodeURIComponent(state)}`;
+            // Return URL is /u/continue which will resume the login flow
+            const returnUrl = `${LOGIN_BASE_PATH}/continue?state=${encodeURIComponent(state)}`;
             await startLoginSessionContinuation(
               ctx,
               client.tenant.id,

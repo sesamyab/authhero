@@ -180,7 +180,7 @@ describe("organization invitations management API endpoint", () => {
       expect(createResponse.status).toBe(401);
     });
 
-    it("should send an invitation email by default with an /u2/accept-invitation link", async () => {
+    it("should send an invitation email by default with an /u/accept-invitation link", async () => {
       const { managementApp, env, getSentEmails } = await getTestServer();
       const managementClient = testClient(managementApp, env);
       const token = await getAdminToken();
@@ -211,7 +211,7 @@ describe("organization invitations management API endpoint", () => {
       expect(response.status).toBe(201);
       const invite = await response.json();
 
-      expect(invite.invitation_url).toContain("/u2/accept-invitation");
+      expect(invite.invitation_url).toContain("/u/accept-invitation");
       expect(invite.invitation_url).toContain(`invitation=${invite.id}`);
       expect(invite.invitation_url).toContain(`organization=${org.id}`);
 

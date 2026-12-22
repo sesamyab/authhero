@@ -3,10 +3,11 @@ import {
   promptSettingSchema,
 } from "@authhero/adapter-interfaces";
 import type { DataAdapters } from "@authhero/adapter-interfaces";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 /**
- * The first login screen for a client: `/u2/login/identifier`, or the
- * combined `/u2/login` screen when the tenant turned `identifier_first` off
+ * The first login screen for a client: `/u/login/identifier`, or the
+ * combined `/u/login` screen when the tenant turned `identifier_first` off
  * and the client has a password connection. Falls back to the identifier
  * screen if the prompt settings can't be read.
  */
@@ -25,10 +26,10 @@ export async function resolveLoginEntryPath(
       isDatabaseConnectionStrategy(c.strategy),
     );
     if (settings.identifier_first === false && hasPasswordConnection) {
-      return "/u2/login";
+      return `${LOGIN_BASE_PATH}/login`;
     }
   } catch {
     // fall back to the identifier screen
   }
-  return "/u2/login/identifier";
+  return `${LOGIN_BASE_PATH}/login/identifier`;
 }

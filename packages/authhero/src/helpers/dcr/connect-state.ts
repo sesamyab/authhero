@@ -6,7 +6,7 @@
  *
  * Both the login-completion path (createFrontChannelAuthResponse) and the
  * social callback (connectionCallback) use this predicate to recognize a
- * connect session so they hand control back to `/u2/connect/start` instead of
+ * connect session so they hand control back to `/u/connect/start` instead of
  * attempting a normal front-channel OAuth response (which would dead-end on
  * the missing redirect_uri).
  */

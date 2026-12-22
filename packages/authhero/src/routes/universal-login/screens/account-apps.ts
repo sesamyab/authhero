@@ -1,7 +1,7 @@
 /**
  * Account Apps screen - applications the user has granted access to
  *
- * Corresponds to: /u2/account/apps
+ * Corresponds to: /u/account/apps
  *
  * Lists the user's consent grants (one per client) with the scopes granted and
  * when the application last used its access, and lets the user revoke a grant.
@@ -24,6 +24,7 @@ import {
 } from "./rich-text-actions";
 import { createTranslation } from "../../../i18n";
 import { listUserGrants, revokeGrant } from "../../../helpers/revoke-grant";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 const REVOKE_ACTION_PREFIX = "revoke_grant:";
 
@@ -76,7 +77,7 @@ export async function accountAppsScreen(
     tenant,
     branding,
     state,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
     messages,
   } = context;
 

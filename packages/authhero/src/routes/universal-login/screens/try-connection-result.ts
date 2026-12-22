@@ -2,7 +2,7 @@
  * Try-Connection Result screen — diagnostic page that renders the outcome
  * of a connection test (initiated via `POST /api/v2/connections/{id}/try`).
  *
- * Corresponds to: /u2/try-connection-result
+ * Corresponds to: /u/try-connection-result
  *
  * The result is read from `loginSession.state_data` — the connection
  * callback writes it there before redirecting here.

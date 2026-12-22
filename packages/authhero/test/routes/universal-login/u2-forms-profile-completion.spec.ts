@@ -219,7 +219,7 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
 
     // The router matches not_exists on birthdate -> redirect to the u2 form
     expect(enterCodePostResponse.headers.get("location")).toBe(
-      `/u2/forms/${form.id}/nodes/step_profile?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_profile?state=${state}`,
     );
 
     // The u2 form node renders the widget page with both required fields
@@ -439,7 +439,7 @@ describe("u2 forms - profile completion (router not_exists + required fields + U
     // secondary of the older account, and the form was dispatched because the
     // PRIMARY is missing birthdate/phone.
     expect(resumeResponse.headers.get("location")).toBe(
-      `/u2/forms/${form.id}/nodes/step_profile?state=${loginSession.id}`,
+      `/u/forms/${form.id}/nodes/step_profile?state=${loginSession.id}`,
     );
 
     const { users } = await env.data.users.list("tenantId", {

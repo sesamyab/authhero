@@ -46,6 +46,7 @@ import {
   renderFontHead,
   resolveCustomFontUrl,
 } from "@authhero/widget/page-chrome";
+import { onLoginBasePath } from "../../login-path";
 import type {
   ColorsDark,
   LanguageMenuLabels,
@@ -254,7 +255,9 @@ export function buildLanguageOptions(
   return availableLanguages.map((value) => ({
     value,
     label: getLocaleDisplayName(value),
-    href: opts.currentUrl ? withUiLocales(opts.currentUrl, value) : undefined,
+    href: opts.currentUrl
+      ? withUiLocales(onLoginBasePath(opts.currentUrl), value)
+      : undefined,
   }));
 }
 

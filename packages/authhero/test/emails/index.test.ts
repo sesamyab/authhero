@@ -308,7 +308,7 @@ describe("Email Functions", () => {
       // legacy /u/validate-email page required state+code params this email
       // never carried, so those links always failed.
       const url = new URL(email.data.emailValidationUrl);
-      expect(url.pathname).toBe("/u2/tickets/email-verification");
+      expect(url.pathname).toBe("/u/tickets/email-verification");
       expect(url.searchParams.get("tenant_id")).toBe("tenantId");
       const ticket = url.searchParams.get("ticket");
       expect(ticket).toBeTruthy();

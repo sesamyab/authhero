@@ -1,13 +1,14 @@
 /**
  * Account Profile screen - edit personal information
  *
- * Corresponds to: /u2/account/profile
+ * Corresponds to: /u/account/profile
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { resolveAccountUser } from "./account-helpers";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the account-profile screen
@@ -15,7 +16,13 @@ import { createTranslation } from "../../../i18n";
 export async function accountProfileScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
-  const { branding, state, errors, messages, routePrefix = "/u2" } = context;
+  const {
+    branding,
+    state,
+    errors,
+    messages,
+    routePrefix = LOGIN_BASE_PATH,
+  } = context;
 
   const { user } = await resolveAccountUser(context);
   const { m } = createTranslation(
@@ -157,7 +164,7 @@ async function handleAccountProfileSubmit(
   | { error: string; screen: ScreenResult }
   | { response: Response }
 > {
-  const { ctx, tenant, routePrefix = "/u2", state } = context;
+  const { ctx, tenant, routePrefix = LOGIN_BASE_PATH, state } = context;
 
   const { user } = await resolveAccountUser(context);
   const { m } = createTranslation(

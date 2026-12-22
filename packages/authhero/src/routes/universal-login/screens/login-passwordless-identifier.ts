@@ -4,7 +4,7 @@
  * Collects email or phone number for passwordless (code-based) login.
  * Shown when the user clicks "Sign in with a code" from the password-first login screen.
  *
- * Corresponds to: /u2/login/login-passwordless-identifier
+ * Corresponds to: /u/login/login-passwordless-identifier
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

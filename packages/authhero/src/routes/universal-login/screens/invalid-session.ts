@@ -3,13 +3,14 @@
  * complete (another browser or IP than the login started in, or the code had
  * already been used or expired).
  *
- * Corresponds to: /u2/invalid-session
+ * Corresponds to: /u/invalid-session
  */
 
 import type { UiScreen } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { createTranslation } from "../../../i18n";
 import { safeLinkHref } from "../sanitization-utils";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Where "Go back" sends the user: the client's redirect_uri with an
@@ -50,7 +51,7 @@ export async function invalidSessionScreen(
     state,
     messages,
     customText,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
 
   const { m } = createTranslation(

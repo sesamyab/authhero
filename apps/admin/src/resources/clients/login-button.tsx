@@ -26,6 +26,10 @@ export function getTokenBaseUrl(tenantId: string): string | null {
   return base ? base.replace(/\/+$/, "") : null;
 }
 
+// `/u2/info` is deprecated, but it is the only address accepted by every server
+// this admin may be connected to: AuthHero 10 releases before the login moved to
+// `/u` refuse `/u/info` as an unregistered `redirect_uri`. Change this when
+// those releases are no longer supported, and before `/u2` is removed.
 export function buildAuthorizeUrl(baseUrl: string, clientId: string): string {
   return `${baseUrl}/authorize?client_id=${clientId}&redirect_uri=${baseUrl}/u2/info&scope=profile%20email%20openid&state=1234&response_type=code&prompt=login`;
 }

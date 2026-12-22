@@ -8,6 +8,7 @@ import { resolveAnchorClient } from "../../helpers/anchor-client";
 import { isRegistrationDeniedAudience } from "../../helpers/dcr/audience-policy";
 
 import { defineRoute } from "../../utils/define-route";
+import { LOGIN_BASE_PATH } from "../../login-path";
 const UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS = 60 * 30; // 30 min
 
 const connectStartQuerySchema = z.object({
@@ -44,8 +45,7 @@ const getRoot = defineRoute({
     },
     responses: {
       302: {
-        description:
-          "Redirect to /u2/connect/start with a fresh login_session id",
+        description: `Redirect to ${LOGIN_BASE_PATH}/connect/start with a fresh login_session id`,
         headers: z.object({ Location: z.string() }),
       },
       400: {
@@ -189,7 +189,7 @@ const getRoot = defineRoute({
     );
 
     return ctx.redirect(
-      `/u2/connect/start?state=${encodeURIComponent(loginSession.id)}`,
+      `${LOGIN_BASE_PATH}/connect/start?state=${encodeURIComponent(loginSession.id)}`,
       302,
     );
   },
