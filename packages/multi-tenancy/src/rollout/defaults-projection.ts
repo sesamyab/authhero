@@ -18,6 +18,7 @@ import {
   fetchAll,
   isRetiredHookTrigger,
 } from "authhero";
+import { isInheritableHook } from "../inheritance/scope";
 
 /**
  * Which control plane entities to project into a tenant's own database. Every
@@ -171,11 +172,6 @@ export function emptyResult(tenantId: string): DefaultsProjectionResult {
 
 /** The theme id the universal login renders with. */
 const DEFAULT_THEME_ID = "default";
-
-export function isInheritableHook(hook: Hook): boolean {
-  const metadata = (hook as { metadata?: Record<string, unknown> }).metadata;
-  return Boolean(metadata && metadata.inheritable === true);
-}
 
 /** The hooks that are projected: inheritable, and on a trigger that exists. */
 function isProjectedHook(hook: Hook): boolean {

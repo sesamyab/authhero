@@ -1,6 +1,5 @@
 import type { Action, Hook } from "authhero";
 import {
-  isInheritableHook,
   mergeConnectionWithFallback,
   mergeResourceServerWithFallback,
 } from "../middleware/settings-inheritance";
@@ -9,6 +8,7 @@ import {
   resolveInheritedTheme,
   sharesBranding,
 } from "authhero";
+import { isInheritableHook } from "./scope";
 import { ConfigRows } from "./types";
 
 function secretsToMap(

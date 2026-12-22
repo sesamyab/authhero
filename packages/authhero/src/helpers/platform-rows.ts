@@ -68,6 +68,7 @@ export function withPlatformRowsHidden(
 
   // Per-wrapper (so per-request) memo of the ids to hide.
   let hiddenActions: Promise<Action[]> | undefined;
+  let inheritedActionNames: Promise<Set<string>> | undefined;
   let hiddenConnectionIds: Promise<Set<string>> | undefined;
 
   const platformActions = () =>
@@ -76,6 +77,40 @@ export function withPlatformRowsHidden(
       "actions",
       { cursorField: "id" },
     ).then((all) => all.filter(isHidden)));
+
+  /**
+   * The names that the actions of platform hooks inherited at read time leave
+   * in execution records. There is no copied row to recognise them by, so they
+   * come from the hooks the tenant runs. An action that is gone from the
+   * control plane is recorded under its id.
+   */
+  const inheritedPlatformActionNames = () =>
+    (inheritedActionNames ??= (async () => {
+      const names = new Set<string>();
+      const { executorHooks, resolveInheritedHook } =
+        data.multiTenancyConfig ?? {};
+      if (!executorHooks || !resolveInheritedHook) return names;
+      const hooks = await fetchAll<Hook>(
+        (params) => executorHooks.list(tenantId, params),
+        "hooks",
+        { cursorField: "hook_id" },
+      );
+      for (const hook of hooks) {
+        if (!("code_id" in hook)) continue;
+        const source = await resolveInheritedHook({
+          tenant_id: tenantId,
+          hook_id: hook.hook_id,
+          code_id: hook.code_id,
+          trigger_id: hook.trigger_id,
+        });
+        if (!source) continue;
+        const action = await data.actions.get(source.tenantId, hook.code_id);
+        if (hook.scope !== "platform" && action?.scope !== "platform") continue;
+        names.add(hook.code_id);
+        if (action) names.add(action.name);
+      }
+      return names;
+    })());
 
   const platformConnectionIds = () =>
     (hiddenConnectionIds ??= fetchAll<Connection>(
@@ -145,7 +180,10 @@ export function withPlatformRowsHidden(
     get: async (tid, id) => {
       const execution = await data.actionExecutions.get(tid, id);
       if (!execution) return execution;
-      const names = new Set((await platformActions()).map((a) => a.name));
+      const names = new Set([
+        ...(await platformActions()).map((a) => a.name),
+        ...(await inheritedPlatformActionNames()),
+      ]);
       return execution.results?.some((r) => names.has(r.action_name))
         ? null
         : execution;

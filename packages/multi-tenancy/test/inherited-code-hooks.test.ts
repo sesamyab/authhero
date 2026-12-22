@@ -180,6 +180,8 @@ describe("code hooks inherited at read time", () => {
       trigger_id?: "credentials-exchange" | "post-user-login";
       code?: string;
       metadata?: Record<string, unknown>;
+      /** `null` leaves it unset, so that `metadata.inheritable` decides. */
+      scope?: "local" | "shared" | "platform" | null;
     } = {},
   ) => {
     const action = await data.actions.create(CP, {
@@ -193,7 +195,7 @@ describe("code hooks inherited at read time", () => {
       enabled: true,
       synchronous: true,
       metadata: options.metadata ?? { inheritable: true },
-      scope: "platform",
+      ...(options.scope === null ? {} : { scope: options.scope ?? "platform" }),
       enforce: true,
       override: "none",
     });
@@ -340,7 +342,7 @@ describe("code hooks inherited at read time", () => {
   });
 
   it("does nothing when the hook is not inheritable", async () => {
-    await createControlPlaneHook({ metadata: {} });
+    await createControlPlaneHook({ metadata: {}, scope: null });
 
     const { claims } = await login(start());
 
@@ -353,6 +355,7 @@ describe("code hooks inherited at read time", () => {
     async (inheritable) => {
       const { action, hook } = await createControlPlaneHook({
         metadata: { inheritable },
+        scope: null,
         trigger_id: "post-user-login",
       });
       const app = start();

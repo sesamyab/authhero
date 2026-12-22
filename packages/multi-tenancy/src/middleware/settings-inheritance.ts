@@ -12,6 +12,7 @@ import {
   InheritanceShadowOptions,
   createShadowReporter,
 } from "../inheritance/report";
+import { isInheritableHook } from "../inheritance/scope";
 import { syncedRowId } from "../rollout/resolved-sync";
 import {
   resolveInheritedBranding,
@@ -735,22 +736,10 @@ export function wrapBrandingWithInheritance(
 }
 
 /**
- * Returns true when a hook is marked as inheritable by the control plane.
- * Inheritable hooks surface on every sub-tenant's `hooks.list` so a single
- * control-plane row drives behaviour fleet-wide. Reads `metadata.inheritable`
- * on any hook variant (web/form/template/code).
- */
-export function isInheritableHook(hook: unknown): boolean {
-  if (!hook || typeof hook !== "object") return false;
-  const metadata = (hook as { metadata?: unknown }).metadata;
-  if (!metadata || typeof metadata !== "object") return false;
-  return (metadata as Record<string, unknown>).inheritable === true;
-}
-
-/**
- * Wraps the hooks adapter so child tenants see hooks the control plane
- * marked as inheritable (`metadata.inheritable === true`) merged into their
- * own list/get results. Inherited hooks are read-only from a sub-tenant's
+ * Wraps the hooks adapter so child tenants see the hooks the control plane
+ * shares (`isInheritableHook`: `scope` shared or platform, or the older
+ * `metadata.inheritable` when no scope is set) merged into their own list/get
+ * results. Inherited hooks are read-only from a sub-tenant's
  * perspective: writes go through the base adapter's `tenant_id` clause and
  * therefore can't touch a row owned by the control plane.
  *
@@ -886,6 +875,53 @@ export function createExecutorHookInheritance(
   return {
     resolveInheritedHook: createInheritedHookResolver(baseAdapters, resolve),
     executorHooks: { list },
+  };
+}
+
+/**
+ * For a management API served from an adapter that merges inherited hooks into
+ * its own (a tenant worker with its own database): leaves out the inherited
+ * hooks with `scope: "platform"`, which run in the tenant but are not shown to
+ * it. The full list stays available to run hooks from.
+ *
+ * `ownHooks` is the adapter before the merge. A platform-scoped hook the tenant
+ * stores itself is not inherited, and stays visible.
+ */
+export function withInheritedPlatformHooksHidden(
+  data: DataAdapters,
+  ownHooks: DataAdapters["hooks"],
+): DataAdapters {
+  const isHidden = async (tenantId: string, hook: Hook) =>
+    hook.scope === "platform" && !(await ownHooks.get(tenantId, hook.hook_id));
+
+  return {
+    ...data,
+    hooks: {
+      ...data.hooks,
+      list: async (tenantId, params) => {
+        const result = await data.hooks.list(tenantId, params);
+        const hidden = await Promise.all(
+          result.hooks.map((hook) => isHidden(tenantId, hook)),
+        );
+        const hooks = result.hooks.filter((_, index) => !hidden[index]);
+        return {
+          ...result,
+          hooks,
+          length:
+            typeof result.length === "number"
+              ? result.length - (result.hooks.length - hooks.length)
+              : result.length,
+        };
+      },
+      get: async (tenantId, hookId) => {
+        const hook = await data.hooks.get(tenantId, hookId);
+        return hook && !(await isHidden(tenantId, hook)) ? hook : null;
+      },
+    },
+    multiTenancyConfig: {
+      ...data.multiTenancyConfig,
+      executorHooks: { list: data.hooks.list },
+    },
   };
 }
 

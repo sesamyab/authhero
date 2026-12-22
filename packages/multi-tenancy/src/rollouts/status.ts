@@ -1,6 +1,6 @@
 import { isSyncedRowId, sharesBranding } from "authhero";
 import { resolveTenantChain } from "../inheritance/chain";
-import { effectiveScope } from "../inheritance/merge";
+import { effectiveScope } from "../inheritance/scope";
 import { readConfigRows } from "../inheritance/read";
 import { keyOf, syncedRowId, type SyncEntity } from "../rollout/resolved-sync";
 import { createExpectedHash, resolveLegacyParent } from "./hashes";

@@ -1,5 +1,5 @@
 import type { Rollout } from "authhero";
-import { effectiveScope } from "../inheritance/merge";
+import { effectiveScope } from "../inheritance/scope";
 import type { ConfigEntity } from "../inheritance/types";
 import { DEFAULT_ROLLOUT_SETTINGS, readRolloutConfig } from "./config";
 import { rolloutsOf } from "./plan";

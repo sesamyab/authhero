@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveTenantChain } from "../src/inheritance/chain";
-import { effectiveScope, mergeConfig } from "../src/inheritance/merge";
+import { mergeConfig } from "../src/inheritance/merge";
+import { effectiveScope } from "../src/inheritance/scope";
 import { mergeConnectionWithFallback } from "../src/middleware/settings-inheritance";
 import { ConfigRows, emptyConfigRows } from "../src/inheritance/types";
 

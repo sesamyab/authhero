@@ -10,7 +10,6 @@ import type {
 } from "authhero";
 import {
   fallbackConnectionOptions,
-  isInheritableHook,
   mergeResourceServerScopes,
   withoutDirectoryAccess,
 } from "../middleware/settings-inheritance";
@@ -21,6 +20,7 @@ import {
   resolveInheritedTheme,
   sharesBranding,
 } from "authhero";
+import { effectiveScope } from "./scope";
 import {
   ConfigEntity,
   ConfigRows,
@@ -34,34 +34,6 @@ type Publishable = {
   is_system?: boolean;
   metadata?: unknown;
 };
-
-/**
- * Scope of a row. An explicit `scope` wins. Unset falls back to what
- * read-time inheritance does today for that entity, so rows nobody has
- * annotated behave as before.
- */
-export function effectiveScope(
-  entity: ConfigEntity,
-  row: Publishable,
-): ConfigScope {
-  if (row.scope) return row.scope;
-  switch (entity) {
-    case "connection":
-    case "emailProvider":
-    // Read-time inheritance falls back to the control plane's branding and
-    // theme field by field.
-    case "branding":
-    case "theme":
-      return "shared";
-    case "resourceServer":
-    case "action":
-      return row.is_system ? "shared" : "local";
-    case "hook":
-      return isInheritableHook(row) ? "shared" : "local";
-    default:
-      return "local";
-  }
-}
 
 /**
  * What a child may change on a row. Unset is "fields" because that is how the

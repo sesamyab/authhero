@@ -17,12 +17,12 @@ import {
   attempt,
   emptyOutcome,
   emptyResult,
-  isInheritableHook,
   readControlPlaneDefaults,
   readProjectedHookCode,
   resolveDefaultsEntities,
   writeControlPlaneDefaults,
 } from "./defaults-projection";
+import { isInheritableHook } from "../inheritance/scope";
 import {
   ApplyResolvedBlockOptions,
   ApplyResolvedBlockResult,
