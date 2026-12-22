@@ -145,11 +145,6 @@ export function DetailsTab() {
             placeholder="0 (default)"
             className="max-w-48"
           />
-          <BooleanInput
-            source="metadata.inheritable"
-            label="Inheritable"
-            helperText="On the control plane: every tenant runs this hook too."
-          />
           {record?.template_id === "account-linking" && (
             <BooleanInput
               source="metadata.copy_user_metadata"

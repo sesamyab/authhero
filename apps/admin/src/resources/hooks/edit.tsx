@@ -9,6 +9,7 @@ import { PublishingFields } from "@/components/inheritance/PublishingFields";
 import { DetailsTab } from "./tabs/details-tab";
 import { RawJsonTab } from "@/common/RawJsonTab";
 import { Edit } from "@/components/ResourcePage";
+import { withoutStaleInheritable } from "@/lib/hookScope";
 import { TryHookButton } from "./try-hook-button";
 
 export function HookEdit() {
@@ -20,6 +21,7 @@ export function HookEdit() {
   return (
     <Edit
       title="Edit trigger binding"
+      transform={withoutStaleInheritable}
       redirect={triggersPath}
       disableBreadcrumb
       actions={
