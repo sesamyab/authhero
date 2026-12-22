@@ -69,13 +69,20 @@ export function createBrandingAdapter(db: DrizzleDb) {
         dark_mode,
       };
 
-      await db
-        .insert(branding)
-        .values({ tenant_id, ...flatValues })
-        .onConflictDoUpdate({
-          target: branding.tenant_id,
-          set: flatValues,
-        });
+      const insert = db.insert(branding).values({ tenant_id, ...flatValues });
+
+      // An empty update (e.g. a PATCH of `{}` when only the theme changed) has
+      // nothing to set, and drizzle throws "No values to set" for that. Make
+      // sure the row exists and leave it as it is.
+      if (Object.values(flatValues).every((value) => value === undefined)) {
+        await insert.onConflictDoNothing({ target: branding.tenant_id });
+        return;
+      }
+
+      await insert.onConflictDoUpdate({
+        target: branding.tenant_id,
+        set: flatValues,
+      });
     },
   };
 }
