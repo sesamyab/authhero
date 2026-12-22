@@ -4,7 +4,6 @@ import {
   ArrayInput,
   CodeInput,
   Create,
-  SelectInput,
   SimpleFormIterator,
   TextInput,
 } from "@/components/admin";
@@ -13,9 +12,10 @@ import { FormSection, FormSections } from "@/components/FormSection";
 import { AddRowButton, RemoveRowButton } from "@/components/ArrayRowButtons";
 import { SecretInput } from "@/common/SecretInput";
 import { getDefaultCodeTemplate } from "../hooks/hookConstants";
-import { ACTION_TRIGGER_CHOICES } from "./formMapping";
 import { ActionAssistant } from "./action-assistant";
 import { verifyActionBeforeSave } from "./api";
+import { HandlerWarning } from "./handler-warning";
+import { TriggerInput } from "./trigger-input";
 import { useTenantId } from "@/TenantContext";
 
 interface ActionPayload {
@@ -71,13 +71,8 @@ export function ActionCreate() {
         <FormSections>
           <FormSection title="Settings">
             <TextInput source="name" required />
-            <SelectInput
-              source="trigger_id"
-              label="Trigger"
-              choices={ACTION_TRIGGER_CHOICES}
-              defaultValue="post-login"
-              helperText="Choose the event this action supports, then attach it on the Triggers page. Custom Token Exchange actions are selected in a token exchange profile."
-            />
+            <TriggerInput defaultValue="post-login" />
+            <HandlerWarning ignoreStarterCode />
             <TextInput source="runtime" defaultValue="webworker" />
           </FormSection>
 

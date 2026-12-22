@@ -138,6 +138,9 @@ importers:
       '@xyflow/react':
         specifier: ^12.10.2
         version: 12.10.2(@types/react@19.2.15)(immer@11.1.8)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      acorn:
+        specifier: ^8.16.0
+        version: 8.16.0
       auth0:
         specifier: ^5.10.0
         version: 5.10.0

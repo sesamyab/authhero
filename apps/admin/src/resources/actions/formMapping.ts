@@ -42,9 +42,36 @@ export const ACTION_TRIGGER_IDS = [
   "custom-token-exchange",
 ] as const;
 
+type ActionTriggerId = (typeof ACTION_TRIGGER_IDS)[number];
+
+/** When each trigger runs; see apps/docs/features/actions.md. */
+const ACTION_TRIGGER_DESCRIPTIONS: Record<ActionTriggerId, string> = {
+  "validate-registration-username":
+    "Runs when an email is entered for signup, before the user exists, and can refuse it.",
+  "post-login":
+    "Runs after the user authenticates, before tokens are issued, and on silent authentication.",
+  "credentials-exchange":
+    "Runs each time tokens are issued, for every grant including refresh, and can add claims.",
+  "pre-user-registration": "Runs just before a user is created.",
+  "post-user-registration": "Runs after a user has been created.",
+  "pre-user-update": "Runs before a user is updated.",
+  "post-user-update": "Runs after a user has been updated.",
+  "pre-user-deletion": "Runs before a user is deleted.",
+  "post-user-deletion": "Runs after a user has been deleted.",
+  "pre-screen":
+    "Runs before a universal-login screen is shown and when it is submitted.",
+  "custom-email-provider":
+    "Runs to send an email, instead of the tenant's email provider.",
+  "custom-phone-provider":
+    "Runs to send a text message, instead of the tenant's SMS provider.",
+  "custom-token-exchange":
+    "Runs in a token exchange to decide which user the external token belongs to; chosen in a token exchange profile, not as a hook.",
+};
+
 export const ACTION_TRIGGER_CHOICES = ACTION_TRIGGER_IDS.map((id) => ({
   id,
   name: getTriggerName(id),
+  description: ACTION_TRIGGER_DESCRIPTIONS[id],
 }));
 
 /**
