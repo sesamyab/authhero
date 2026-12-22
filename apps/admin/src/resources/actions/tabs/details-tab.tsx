@@ -6,7 +6,6 @@ import {
   ArrayInput,
   BooleanInput,
   CodeInput,
-  SelectInput,
   SimpleFormIterator,
   TextInput,
 } from "@/components/admin";
@@ -27,7 +26,8 @@ import {
   getSelectedDomainFromStorage,
 } from "@/utils/domainUtils";
 import { getConfigValue } from "@/utils/runtimeConfig";
-import { ACTION_TRIGGER_CHOICES } from "../formMapping";
+import { HandlerWarning } from "../handler-warning";
+import { TriggerInput } from "../trigger-input";
 import { ActionAssistant } from "../action-assistant";
 
 function getApiUrl(): string {
@@ -157,12 +157,8 @@ export function DetailsTab() {
       <FormSections>
         <FormSection title="Settings">
           <TextInput source="name" />
-          <SelectInput
-            source="trigger_id"
-            label="Trigger"
-            choices={ACTION_TRIGGER_CHOICES}
-            helperText="Choose the event this action supports, then attach it on the Triggers page. Custom Token Exchange actions are selected in a token exchange profile."
-          />
+          <TriggerInput />
+          <HandlerWarning />
           <TextInput source="runtime" />
           {isControlPlane && (
             <BooleanInput

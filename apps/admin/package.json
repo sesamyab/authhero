@@ -53,6 +53,7 @@
     "@tiptap/react": "^2.27.1",
     "@tiptap/starter-kit": "^2.27.1",
     "@xyflow/react": "^12.10.2",
+    "acorn": "^8.16.0",
     "auth0": "^5.10.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
