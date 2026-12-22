@@ -33,6 +33,20 @@ export function getExecutorData(
 }
 
 /**
+ * `data` with the hook list code hooks run from. A multi-tenant management
+ * adapter lists only the tenant's own hooks, so the ones it inherits come from
+ * `multiTenancyConfig.executorHooks`. Any other adapter is returned as it is.
+ *
+ * Only for running hooks. A management read must not answer from the result.
+ */
+export function withExecutorHooks(data: DataAdapters): DataAdapters {
+  const executorHooks = data.multiTenancyConfig?.executorHooks;
+  return executorHooks
+    ? { ...data, hooks: { ...data.hooks, ...executorHooks } }
+    : data;
+}
+
+/**
  * The raw adapter a route group composes its per-request stack on: the base
  * an earlier middleware installed on `ctx.var.baseData` (per-tenant database
  * isolation), or `fallback`, the startup adapter from the config.

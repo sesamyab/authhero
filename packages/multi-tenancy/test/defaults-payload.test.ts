@@ -517,4 +517,52 @@ describe("applyControlPlaneDefaultsPayload", () => {
       expect(row.pkcs7 ?? null).toBeNull();
     }
   });
+
+  it("carries the code of inheritable hooks, and stores no other code", async () => {
+    const actions = [];
+    for (const [name, metadata] of [
+      ["shared", { inheritable: true }],
+      ["private", {}],
+    ] as const) {
+      const action = await ctx.cpData.actions.create(CP, {
+        name,
+        code: "exports.onExecutePostLogin = async () => {};",
+        secrets: [{ name: "MARK", value: `${name}-secret` }],
+      });
+      await ctx.cpData.hooks.create(CP, {
+        trigger_id: "post-user-login",
+        code_id: action.id,
+        enabled: true,
+        metadata,
+      });
+      actions.push(action);
+    }
+
+    const payload = await buildControlPlaneDefaultsPayload(ctx.cpData, CP);
+    expect(payload.actions?.map((a) => a.name)).toEqual(["shared"]);
+
+    // An action no projected hook runs is dropped on apply as well.
+    const result = await applyControlPlaneDefaultsPayload(
+      { ...payload, actions },
+      ctx.tenantData,
+      CP,
+    );
+    expect(result.hookCode).toEqual({ upserted: 1, errors: [] });
+    const stored = await ctx.tenantData.actions.list(CP);
+    expect(stored.actions.map((a) => a.name)).toEqual(["shared"]);
+  });
+
+  it("applies a payload from a sender that does not know about hook code", async () => {
+    const { actions, hookCode, ...payload } =
+      await buildControlPlaneDefaultsPayload(ctx.cpData, CP);
+    expect([actions, hookCode]).toEqual([[], []]);
+
+    const result = await applyControlPlaneDefaultsPayload(
+      payload,
+      ctx.tenantData,
+      CP,
+    );
+    expect(result.hooks.upserted).toBe(1);
+    expect(result.hookCode).toEqual({ upserted: 0, errors: [] });
+  });
 });

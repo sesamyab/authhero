@@ -19,6 +19,7 @@ import {
   emptyResult,
   isInheritableHook,
   readControlPlaneDefaults,
+  readProjectedHookCode,
   resolveDefaultsEntities,
   writeControlPlaneDefaults,
 } from "./defaults-projection";
@@ -208,6 +209,12 @@ export async function buildControlPlaneDefaultsPayload(
     project,
   );
 
+  const code = await readProjectedHookCode(
+    controlPlaneAdapters,
+    controlPlaneTenantId,
+    data.hooks,
+  );
+
   const signingKeys = includeSigningKeys
     ? (await listControlPlaneKeys(controlPlaneAdapters.keys)).map(
         toPublicControlPlaneKey,
@@ -228,6 +235,7 @@ export async function buildControlPlaneDefaultsPayload(
     // this only keeps the payload minimal).
     resourceServers: data.resourceServers.filter((rs) => rs.is_system),
     hooks: data.hooks.filter(isInheritableHook),
+    ...code,
     emailProvider: data.emailProvider,
     branding: data.branding,
     theme: data.theme,
@@ -422,12 +430,15 @@ export async function applyControlPlaneDefaultsPayload(
   const includeTenants = options.entities?.tenants ?? true;
 
   // Re-validate the payload at the trust boundary. Connections / resource
-  // servers / hooks are parsed inside writeControlPlaneDefaults via their insert
-  // schemas; the singletons are parsed here.
+  // servers / hooks and their code are parsed inside writeControlPlaneDefaults
+  // via their insert schemas; the singletons are parsed here.
   const data: ProjectableDefaults = {
     connections: payload.connections,
     resourceServers: payload.resourceServers,
     hooks: payload.hooks,
+    // Absent in payloads from senders that don't project hook code.
+    actions: payload.actions,
+    hookCode: payload.hookCode,
     emailProvider: payload.emailProvider
       ? emailProviderSchema.parse(payload.emailProvider)
       : null,

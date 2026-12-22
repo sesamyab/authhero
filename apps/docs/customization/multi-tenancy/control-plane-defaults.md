@@ -164,7 +164,7 @@ flowchart LR
     subgraph T1DB["acme D1"]
         direction TB
         own["tenant_id = acme<br/>• clients<br/>• users<br/>• own connections"]
-        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• inheritable hooks<br/>• email provider / branding / prompts"]
+        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• inheritable hooks and their code<br/>• email provider / branding / prompts"]
     end
     own -. "runtime fallback<br/>merges by strategy / is_system / inheritable" .-> cp
 ```
@@ -180,6 +180,7 @@ What gets projected (the "defaults bundle"):
 | Connections      | all                             | runtime fallback, matched by `strategy`  |
 | Resource servers | `is_system === true`            | runtime fallback scope inheritance       |
 | Hooks            | `metadata.inheritable === true` | runtime fallback hook inheritance        |
+| Actions / code   | run by a projected hook         | code hook execution                      |
 | Email provider   | singleton                       | runtime fallback email-provider fallback |
 | Branding         | singleton                       | tenant resolving control-plane branding  |
 | Prompt settings  | singleton                       | tenant resolving control-plane prompts   |

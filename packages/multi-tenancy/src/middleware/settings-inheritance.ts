@@ -2,6 +2,7 @@ import {
   DataAdapters,
   Connection,
   Client,
+  Hook,
   ResourceServer,
   ResourceServerScope,
   connectionSchema,
@@ -509,6 +510,10 @@ export function createRuntimeFallbackAdapter(
       // that read it (client URLs, inherited actions, service tokens) must
       // respect a tenant's `synced` mode too.
       resolveControlPlane: modes.resolve,
+      resolveInheritedHook: createInheritedHookResolver(
+        baseAdapters,
+        resolveLegacy,
+      ),
     },
 
     connections: {
@@ -758,6 +763,7 @@ export function isInheritableHook(hook: unknown): boolean {
 function wrapHooksWithInheritance(
   baseAdapters: DataAdapters,
   resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+  include: (hook: Hook) => boolean = isInheritableHook,
 ): DataAdapters["hooks"] {
   return {
     ...baseAdapters.hooks,
@@ -775,9 +781,7 @@ function wrapHooksWithInheritance(
         params,
       );
 
-      const inherited = (controlPlaneResult.hooks || []).filter(
-        isInheritableHook,
-      );
+      const inherited = (controlPlaneResult.hooks || []).filter(include);
 
       if (inherited.length === 0) {
         return result;
@@ -824,10 +828,64 @@ function wrapHooksWithInheritance(
         cp.tenantId,
         hookId,
       );
-      return controlPlaneHook && isInheritableHook(controlPlaneHook)
+      return controlPlaneHook && include(controlPlaneHook)
         ? controlPlaneHook
         : null;
     },
+  };
+}
+
+/**
+ * Answers `multiTenancyConfig.resolveInheritedHook`: does this tenant get the
+ * hook from its control plane, so that the hook's code must be loaded there?
+ *
+ * Both sides are read from storage. The hook must not exist in the tenant (its
+ * own hook runs its own code, whatever `code_id` it carries) and must exist on
+ * the control plane as an inheritable hook with the same code and trigger.
+ */
+function createInheritedHookResolver(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): NonNullable<
+  NonNullable<DataAdapters["multiTenancyConfig"]>["resolveInheritedHook"]
+> {
+  return async ({ tenant_id, hook_id, code_id, trigger_id }) => {
+    const cp = await resolve(tenant_id);
+    if (!cp || cp.tenantId === tenant_id) return undefined;
+
+    if (await baseAdapters.hooks.get(tenant_id, hook_id)) return undefined;
+
+    const hook = await baseAdapters.hooks.get(cp.tenantId, hook_id);
+    return hook &&
+      isInheritableHook(hook) &&
+      "code_id" in hook &&
+      hook.code_id === code_id &&
+      hook.trigger_id === trigger_id
+      ? { tenantId: cp.tenantId }
+      : undefined;
+  };
+}
+
+/**
+ * What a management adapter needs on its `multiTenancyConfig` to run inherited
+ * code hooks for user writes made through the management API. Its own `hooks`
+ * keep returning only the tenant's rows, so nothing inherited is exposed.
+ */
+export function createExecutorHookInheritance(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): Pick<
+  NonNullable<DataAdapters["multiTenancyConfig"]>,
+  "resolveInheritedHook" | "executorHooks"
+> {
+  const { list } = wrapHooksWithInheritance(
+    baseAdapters,
+    resolve,
+    (hook) => isInheritableHook(hook) && "code_id" in hook,
+  );
+  return {
+    resolveInheritedHook: createInheritedHookResolver(baseAdapters, resolve),
+    executorHooks: { list },
   };
 }
 

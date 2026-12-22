@@ -150,7 +150,40 @@ function secretsToMap(
   }, {});
 }
 
+/**
+ * Loads the code a hook runs. The tenant's own hooks only ever see the tenant's
+ * own code. A hook the tenant inherits at read time points at an action (or
+ * hook code) of the control plane, so its code and secrets come from there.
+ *
+ * Which of the two applies is decided by `resolveInheritedHook` from the stored
+ * rows. A `code_id` that is missing in the tenant is never enough: a tenant can
+ * create a hook with the id of a control plane action.
+ */
 async function loadCodeForHook(
+  data: Pick<DataAdapters, "actions" | "hookCode" | "multiTenancyConfig">,
+  tenant_id: string,
+  hook: { code_id: string; hook_id?: string },
+  trigger_id: string,
+): Promise<ResolvedCode | null> {
+  const resolveInheritedHook = data.multiTenancyConfig?.resolveInheritedHook;
+  if (!hook.hook_id || !resolveInheritedHook) {
+    return loadTenantCode(data, tenant_id, hook.code_id);
+  }
+
+  // In parallel, so the tenant's own hooks don't wait for the extra lookup.
+  const [own, source] = await Promise.all([
+    loadTenantCode(data, tenant_id, hook.code_id),
+    resolveInheritedHook({
+      tenant_id,
+      hook_id: hook.hook_id,
+      code_id: hook.code_id,
+      trigger_id,
+    }),
+  ]);
+  return source ? loadTenantCode(data, source.tenantId, hook.code_id) : own;
+}
+
+async function loadTenantCode(
   data: Pick<DataAdapters, "actions" | "hookCode" | "multiTenancyConfig">,
   tenant_id: string,
   code_id: string,
@@ -324,7 +357,7 @@ export async function executeCodeHook(params: {
 }): Promise<HandleCodeHookOutcome> {
   const { codeExecutor, data, tenantId, hook, event, triggerId, api } = params;
 
-  const codeRecord = await loadCodeForHook(data, tenantId, hook.code_id);
+  const codeRecord = await loadCodeForHook(data, tenantId, hook, triggerId);
   const started_at = new Date().toISOString();
 
   if (!codeRecord) {
