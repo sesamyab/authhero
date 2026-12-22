@@ -1723,7 +1723,6 @@ async function updateSessionImpersonation(
     sessionId?: string;
     user: User;
     impersonatingUser?: User;
-    sessionReused: boolean;
   },
 ): Promise<void> {
   const { tenantId, clientId, sessionId, user } = params;
@@ -1736,8 +1735,10 @@ async function updateSessionImpersonation(
       clientId,
       user.user_id,
     );
-  } else if (params.sessionReused) {
-    // A session that was just created has no note to remove.
+  } else {
+    // Not only when this request reused the session: a login that paused for
+    // consent, MFA or a hook completes in a later one. Without a note this
+    // writes nothing.
     await endSessionImpersonation(ctx, tenantId, sessionId, clientId);
   }
 }
@@ -2714,7 +2715,6 @@ export async function createFrontChannelAuthResponse(
       sessionId: session_id,
       user: samlUser,
       impersonatingUser,
-      sessionReused: Boolean(params.existingSessionIdToLink),
     });
     const samlResponse = await samlCallback(
       ctx,
@@ -2769,7 +2769,6 @@ export async function createFrontChannelAuthResponse(
     sessionId: session_id,
     user,
     impersonatingUser,
-    sessionReused: Boolean(params.existingSessionIdToLink),
   });
   if (impersonatingUser) {
     logImpersonation(ctx, client.tenant.id, impersonatingUser, user);

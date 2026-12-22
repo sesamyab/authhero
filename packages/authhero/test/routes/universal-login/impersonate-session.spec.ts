@@ -49,6 +49,37 @@ async function createOtherClient(server: TestServer) {
   });
 }
 
+/** MFA for everybody, with a TOTP factor for the signed-in user. */
+async function requireTotp(server: TestServer) {
+  const tenant = await server.env.data.tenants.get("tenantId");
+  await server.env.data.tenants.update("tenantId", {
+    mfa: {
+      ...tenant?.mfa,
+      policy: "always",
+      factors: { ...tenant?.mfa?.factors, otp: true },
+    },
+  });
+  await server.env.data.authenticationMethods.create("tenantId", {
+    user_id: ACTOR_ID,
+    type: "totp",
+    totp_secret: "JBSWY3DPEHPK3PXP",
+    confirmed: true,
+  });
+}
+
+/** What the challenge screen leaves behind once the code was right. */
+async function passTotpChallenge(server: TestServer, state: string) {
+  const login = await server.env.data.loginSessions.get("tenantId", state);
+  await server.env.data.loginSessions.update("tenantId", state, {
+    state: LoginSessionState.AUTHENTICATED,
+    state_data: JSON.stringify({
+      ...JSON.parse(login?.state_data ?? "{}"),
+      mfa_verified: true,
+      mfa_method: "totp",
+    }),
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -145,33 +176,11 @@ describe("the browser session during an impersonation", () => {
 describe("an impersonation that needs MFA first", () => {
   async function pendingMfa() {
     const server = await setup();
-    const tenant = await server.env.data.tenants.get("tenantId");
-    await server.env.data.tenants.update("tenantId", {
-      mfa: {
-        ...tenant?.mfa,
-        policy: "always",
-        factors: { ...tenant?.mfa?.factors, otp: true },
-      },
-    });
-    await server.env.data.authenticationMethods.create("tenantId", {
-      user_id: ACTOR_ID,
-      type: "totp",
-      totp_secret: "JBSWY3DPEHPK3PXP",
-      confirmed: true,
-    });
+    await requireTotp(server);
     const { state, redirect } = await impersonateRelative(server);
     expect(redirect).toContain("/mfa/totp-challenge");
 
-    // What the challenge screen leaves behind once the code was right.
-    const login = await server.env.data.loginSessions.get("tenantId", state);
-    await server.env.data.loginSessions.update("tenantId", state, {
-      state: LoginSessionState.AUTHENTICATED,
-      state_data: JSON.stringify({
-        ...JSON.parse(login?.state_data ?? "{}"),
-        mfa_verified: true,
-        mfa_method: "totp",
-      }),
-    });
+    await passTotpChallenge(server, state);
     const resume = () =>
       server.oauthApp.request(
         `/authorize/resume?state=${state}`,
@@ -215,6 +224,75 @@ describe("an impersonation that needs MFA first", () => {
     const response = await resume();
 
     expect(response.status).toBe(403);
+  });
+});
+
+describe("the signed-in user's next login pauses for another step", () => {
+  const scope = "openid read:articles";
+
+  /** After the resumed login the client is the signed-in user's again. */
+  async function expectSignedInUserAgain(server: TestServer, state: string) {
+    const resumed = await server.oauthApp.request(
+      `/authorize/resume?state=${state}`,
+      { headers: { cookie: `tenantId-auth-token=${SESSION_ID}` } },
+      server.env,
+    );
+    expect(
+      await userIdOfCode(server, locationOf(resumed).searchParams.get("code")),
+    ).toBe(ACTOR_ID);
+    expect((await getSession(server))?.authentication?.impersonations).toEqual(
+      [],
+    );
+
+    const silent = await authorize(server, { prompt: "none", scope });
+    expect(
+      await userIdOfCode(server, locationOf(silent).searchParams.get("code")),
+    ).toBe(ACTOR_ID);
+  }
+
+  it("consent", async () => {
+    const server = await setup();
+    await server.env.data.clients.update("tenantId", "clientId", {
+      is_first_party: false,
+    });
+    await server.env.data.grants?.create("tenantId", {
+      user_id: SUBJECT_ID,
+      clientID: "clientId",
+      scope: ["read:articles"],
+    });
+    await impersonateAndExchange(server, { scope });
+
+    const login = locationOf(await authorize(server, { scope }));
+    expect(login.pathname).toContain("/consent");
+    const state = login.searchParams.get("state") ?? "";
+    const approved = await server.u2App.request(
+      `/consent?state=${state}`,
+      {
+        method: "POST",
+        headers: {
+          cookie: `tenantId-auth-token=${SESSION_ID}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "",
+      },
+      server.env,
+    );
+    expect(approved.headers.get("location")).toContain("/authorize/resume");
+
+    await expectSignedInUserAgain(server, state);
+  });
+
+  it("MFA", async () => {
+    const server = await setup();
+    await impersonateAndExchange(server, { scope });
+    await requireTotp(server);
+
+    const login = locationOf(await authorize(server, { scope }));
+    expect(login.pathname).toContain("/mfa/totp-challenge");
+    const state = login.searchParams.get("state") ?? "";
+    await passTotpChallenge(server, state);
+
+    await expectSignedInUserAgain(server, state);
   });
 });
 
