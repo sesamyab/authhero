@@ -643,7 +643,7 @@ export class AuthheroNode {
     if (start === -1) return;
     for (const node of nodes.slice(start + 1)) {
       const input = node.shadowRoot?.querySelector(
-        'input:not([type="hidden"]):not([type="checkbox"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
       ) as HTMLElement | null;
       if (input) {
         input.focus();

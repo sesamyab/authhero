@@ -92,6 +92,12 @@ export async function mfaPhoneChallengeScreen(
     1,
   );
   if (rememberBrowser) {
+    // Auto-submit would post the code before the user can tick "remember
+    // this browser" below it; a full code moves focus to the checkbox instead.
+    const code = components[0];
+    if (code?.type === "CODE") {
+      code.config = { ...code.config, auto_submit: false };
+    }
     components.push(rememberBrowser);
   }
 

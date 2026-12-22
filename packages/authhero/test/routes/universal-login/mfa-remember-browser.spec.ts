@@ -371,6 +371,38 @@ describe("remember browser for MFA (#1670)", () => {
     expect(rememberedTokens(response)).toHaveLength(1);
   });
 
+  it("doesn't auto-submit the code while the remember option is offered", async () => {
+    const codeField = async (server: TestServer, state: string) => {
+      const response = await server.u2App.request(
+        `/screen/mfa-totp-challenge?state=${encodeURIComponent(state)}`,
+        { headers: { "tenant-id": "tenantId" } },
+        server.env,
+      );
+      expect(response.status).toBe(200);
+      const { screen } = (await response.json()) as {
+        screen: { components: { id: string; type: string; config?: any }[] };
+      };
+      return screen.components.find((c) => c.id === "code");
+    };
+
+    // Typing the last digit would submit before the box below can be ticked.
+    const offered = await setup({ allowRememberBrowser: true });
+    const offeredCode = await codeField(
+      offered,
+      (await seedLoginAwaitingMfa(offered.env)).id,
+    );
+    expect(offeredCode?.type).toBe("CODE");
+    expect(offeredCode?.config?.auto_submit).toBe(false);
+
+    const plain = await setup();
+    const plainCode = await codeField(
+      plain,
+      (await seedLoginAwaitingMfa(plain.env)).id,
+    );
+    expect(plainCode?.type).toBe("CODE");
+    expect(plainCode?.config?.auto_submit).toBeUndefined();
+  });
+
   it("neither offers nor honours remembering when the tenant doesn't allow it", async () => {
     const server = await setup();
     const loginSession = await seedLoginAwaitingMfa(server.env);
