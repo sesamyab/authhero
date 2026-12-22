@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReferenceField, TextField } from "@/components/admin";
 import { LogIcon } from "../LogIcon";
 import { LogType } from "../LogType";
+import { getLogImpersonation } from "../impersonation";
 import type { LogTypes } from "@/lib/logs";
 import { DateTime } from "@/components/DateTime";
 
@@ -74,6 +75,18 @@ function ActionExecutionLink({ executionId }: { executionId: string }) {
   );
 }
 
+function UserLink({ user_id, email }: { user_id: string; email?: string }) {
+  const createPath = useCreatePath();
+  return (
+    <Link
+      to={createPath({ resource: "users", type: "edit", id: user_id })}
+      className="text-primary hover:underline"
+    >
+      {email ? `${email} (${user_id})` : user_id}
+    </Link>
+  );
+}
+
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-1 md:gap-4 py-2 border-b last:border-b-0">
@@ -92,6 +105,7 @@ export function DetailsTab() {
   const record = useRecordContext<LogRecord>();
   if (!record) return null;
 
+  const impersonation = getLogImpersonation(record.details);
   const scope = Array.isArray(record.scope)
     ? record.scope.join(" ")
     : record.scope;
@@ -157,6 +171,16 @@ export function DetailsTab() {
           <Row label="User name">
             <PlainOrDash value={record.user_name} />
           </Row>
+          {impersonation && (
+            <>
+              <Row label="Impersonated user">
+                <UserLink {...impersonation.user} />
+              </Row>
+              <Row label="Impersonated by">
+                <UserLink {...impersonation.impersonator} />
+              </Row>
+            </>
+          )}
         </CardContent>
       </Card>
 
