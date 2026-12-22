@@ -1,5 +1,13 @@
 # @authhero/widget
 
+## 0.45.11
+
+### Patch Changes
+
+- 721f5d6: Fix the CODE field: the visible boxes no longer swallow clicks and taps meant for its input. When the field does not auto-submit, a full code moves focus to the next field, checkboxes included.
+- Updated dependencies [c9d9837]
+  - @authhero/adapter-interfaces@4.48.0
+
 ## 0.45.10
 
 ### Patch Changes

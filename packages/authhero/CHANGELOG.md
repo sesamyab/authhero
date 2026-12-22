@@ -1,5 +1,23 @@
 # authhero
 
+## 10.6.0
+
+### Minor Changes
+
+- c9d9837: `api.users.ensure` now works in any custom connection whose strategy has no login handler, and gives the same user ids as Custom Token Exchange: `<strategy>|<id>`. The `allow_action_users` connection option is removed. Connections with `strategy: "external"` keep working with their existing user ids. Primaries in custom connections stay primary when an Action links accounts, also when Custom Token Exchange created them.
+
+### Patch Changes
+
+- dfe447f: The authorization-code exchange now answers `400 invalid_request` ("Organization '<id>' not found") when the login session names an organization that doesn't exist, like the refresh-token and token-exchange grants. Before, a user allowed into every organization (`access:all_organizations`, or `admin:organizations` with `inherit_global_permissions_in_organizations`) got a token with the unknown value in `org_id`.
+- c9d9837: `/authorize?connection=` answers 403 "Connection Not Found" for a custom connection whose strategy has no login handler, instead of failing with a server error. Such connections no longer stop the direct redirect to a client's only login connection.
+- 721f5d6: Use the segmented CODE field on every u2 code screen (email/SMS OTP, MFA challenges and enrollment, email verification, account security and the reset-password code), so a full code auto-submits like the classic login did. The reset-password code keeps a manual submit, since the new password follows it, and so do the MFA challenges while they offer "remember this browser", so the box can be ticked after typing the code. The branding preview's OTP and MFA samples use the same field.
+- Updated dependencies [721f5d6]
+- Updated dependencies [c9d9837]
+  - @authhero/widget@0.45.11
+  - @authhero/adapter-interfaces@4.48.0
+  - @authhero/proxy@0.11.35
+  - @authhero/saml@0.8.3
+
 ## 10.5.0
 
 ### Minor Changes

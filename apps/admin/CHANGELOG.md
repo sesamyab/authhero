@@ -1,5 +1,20 @@
 # @authhero/admin
 
+## 0.45.0
+
+### Minor Changes
+
+- 577e5df: Add color presets to the Theme tab. Picking one fills every light and dark color and the page background colors in the form; fonts, borders, layout and images stay, and nothing is saved until Save.
+
+### Patch Changes
+
+- 75e0d04: Explain what custom connections are for in the create form, and refuse `external` and values containing `|` as a custom strategy.
+- dd91b3b: The admin's test-login link uses `prompt=login` instead of `screen_hint=login`, so it still forces the login page but now shows the signup link, as real users see it.
+- Updated dependencies [721f5d6]
+- Updated dependencies [c9d9837]
+  - @authhero/widget@0.45.11
+  - @authhero/adapter-interfaces@4.48.0
+
 ## 0.44.3
 
 ### Patch Changes

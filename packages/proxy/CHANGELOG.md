@@ -1,5 +1,12 @@
 # @authhero/proxy
 
+## 0.11.35
+
+### Patch Changes
+
+- Updated dependencies [c9d9837]
+  - @authhero/adapter-interfaces@4.48.0
+
 ## 0.11.34
 
 ### Patch Changes
