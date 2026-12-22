@@ -23,7 +23,7 @@ import { getEnrichedClient, EnrichedClient } from "../../src/helpers/client";
 import { USERNAME_PASSWORD_PROVIDER } from "../../src/constants";
 
 const tenantId = "tenantId";
-const ANCHOR = "parat|214700";
+const ANCHOR = "crm|1001";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 
@@ -52,17 +52,17 @@ function createMockCtx(env: Bindings): Ctx {
   } as unknown as Ctx;
 }
 
-async function createExternalConnection(
+/** A custom connection; its strategy has no login handler unless noted. */
+async function createCustomConnection(
   env: Bindings,
-  name = "parat",
-  options: Record<string, unknown> = { allow_action_users: true },
-  strategy: string = Strategy.EXTERNAL,
+  name = "crm",
+  strategy: string = name,
 ) {
   await env.data.connections.create(tenantId, {
     id: `conn-${name}`,
     name,
     strategy,
-    options,
+    options: {},
   });
 }
 
@@ -101,7 +101,11 @@ async function setupEnsure(triggerId = "post-user-login") {
     data: env.data,
     tenantId,
     triggerId,
-    externalConnections: createExternalConnectionLookup(env.data, tenantId),
+    externalConnections: createExternalConnectionLookup(
+      env.data,
+      tenantId,
+      env.STRATEGIES,
+    ),
   });
   return { env, ctx, usersApi };
 }
@@ -116,49 +120,62 @@ describe("api.users.ensure guards", () => {
     {
       name: "missing connection",
       setup: async () => {},
-      params: { connection: "parat", id: "214700" },
+      params: { connection: "crm", id: "1001" },
+      reason: "connection_not_allowed",
+    },
+    ...[
+      Strategy.EMAIL,
+      Strategy.SMS,
+      "SMS",
+      "auth0",
+      "auth2",
+      Strategy.USERNAME_PASSWORD,
+      Strategy.ADFS,
+      Strategy.OIDC,
+      Strategy.VIPPS,
+      // Would give ids that a login on the `acme` connection also uses.
+      "oidc|acme",
+    ].map((strategy) => ({
+      name: `strategy ${strategy}`,
+      setup: (env: Bindings) => createCustomConnection(env, "crm", strategy),
+      params: { connection: "crm", id: "1001" },
+      reason: "connection_not_allowed",
+    })),
+    {
+      name: "strategy with a handler in env.STRATEGIES",
+      // Registered by the test server.
+      setup: (env) => createCustomConnection(env, "crm", "mock-strategy"),
+      params: { connection: "crm", id: "1001" },
       reason: "connection_not_allowed",
     },
     {
-      name: "wrong strategy",
-      setup: (env) =>
-        createExternalConnection(
-          env,
-          "parat",
-          { allow_action_users: true },
-          Strategy.OIDC,
-        ),
-      params: { connection: "parat", id: "214700" },
+      name: "connection name in another case",
+      setup: (env) => createCustomConnection(env, "Crm", "crm"),
+      params: { connection: "crm", id: "1001" },
       reason: "connection_not_allowed",
     },
     {
-      name: "flag off",
-      setup: (env) => createExternalConnection(env, "parat", {}),
-      params: { connection: "parat", id: "214700" },
-      reason: "connection_not_allowed",
-    },
-    {
-      name: "reserved connection name",
-      setup: (env) => createExternalConnection(env, "sms"),
-      params: { connection: "sms", id: "214700" },
+      name: "legacy external connection named like a login strategy",
+      setup: (env) => createCustomConnection(env, "sms", Strategy.EXTERNAL),
+      params: { connection: "sms", id: "1001" },
       reason: "connection_not_allowed",
     },
     {
       name: "id containing a pipe",
-      setup: (env) => createExternalConnection(env),
-      params: { connection: "parat", id: "21|4700" },
+      setup: (env) => createCustomConnection(env),
+      params: { connection: "crm", id: "21|4700" },
       reason: "invalid_id",
     },
     {
       name: "blank id",
-      setup: (env) => createExternalConnection(env),
-      params: { connection: "parat", id: "  " },
+      setup: (env) => createCustomConnection(env),
+      params: { connection: "crm", id: "  " },
       reason: "invalid_id",
     },
     {
       name: "non-object params",
-      setup: (env) => createExternalConnection(env),
-      params: "parat|214700",
+      setup: (env) => createCustomConnection(env),
+      params: "crm|1001",
       reason: "invalid_params",
     },
   ];
@@ -177,33 +194,194 @@ describe("api.users.ensure guards", () => {
     });
   }
 
+  it("says why a connection was refused", async () => {
+    const { env, ctx, usersApi } = await setupEnsure();
+    await createCustomConnection(env, "Crm", "crm");
+    await createCustomConnection(env, "partner", Strategy.OIDC);
+
+    await usersApi.api.users.ensure({ connection: "crm", id: "1" });
+    await usersApi.api.users.ensure({ connection: "partner", id: "1" });
+    await usersApi.api.users.ensure({ connection: "nope", id: "1" });
+
+    const details = (await hookLogs(env, ctx)).map((l) => l.details);
+    expect(details).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          detail: "not_found",
+          similar_connection: "Crm",
+        }),
+        expect.objectContaining({
+          connection: "partner",
+          detail: "login_strategy",
+        }),
+        expect.objectContaining({ connection: "nope", detail: "not_found" }),
+      ]),
+    );
+  });
+
+  it("refuses to write a user of another connection with the same strategy", async () => {
+    const { env, ctx, usersApi } = await setupEnsure();
+    await createCustomConnection(env, "members", "crm");
+    await createCustomConnection(env, "staff", "crm");
+
+    await usersApi.api.users.ensure({
+      connection: "members",
+      id: "1",
+      profile: { name: "Ada" },
+    });
+    await usersApi.api.users.ensure({
+      connection: "staff",
+      id: "1",
+      profile: { name: "Grace" },
+    });
+
+    expect(await env.data.users.get(tenantId, "crm|1")).toMatchObject({
+      connection: "members",
+      name: "Ada",
+    });
+    expect(reasonsOf(await hookLogs(env, ctx))).toEqual([
+      "user_in_other_connection",
+    ]);
+  });
+
+  it("refuses an email another user of the strategy has, on create and update", async () => {
+    const { env, ctx, usersApi } = await setupEnsure();
+    await createCustomConnection(env);
+    const taken = { email: "taken@example.com" };
+    const ensure = (id: string, profile?: typeof taken) =>
+      usersApi.api.users.ensure({ connection: "crm", id, profile });
+
+    await ensure("1", taken);
+    await ensure("2", taken);
+    await ensure("3");
+    await ensure("3", taken);
+
+    expect(await env.data.users.get(tenantId, "crm|2")).toBeNull();
+    expect((await env.data.users.get(tenantId, "crm|3"))?.email).not.toBe(
+      taken.email,
+    );
+    expect(usersApi.ensuredUserIds).toEqual(new Set(["crm|1", "crm|3"]));
+    expect(reasonsOf(await hookLogs(env, ctx))).toEqual([
+      "email_conflict",
+      "email_conflict",
+    ]);
+  });
+
   it(`caps an execution at ${MAX_ENSURED_USERS_PER_EXECUTION} calls`, async () => {
     const { env, ctx, usersApi } = await setupEnsure();
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
     for (let i = 0; i <= MAX_ENSURED_USERS_PER_EXECUTION; i++) {
-      await usersApi.api.users.ensure({ connection: "parat", id: `m${i}` });
+      await usersApi.api.users.ensure({ connection: "crm", id: `m${i}` });
     }
 
     expect(usersApi.ensuredUserIds.size).toBe(MAX_ENSURED_USERS_PER_EXECUTION);
     expect(
       await env.data.users.get(
         tenantId,
-        `parat|m${MAX_ENSURED_USERS_PER_EXECUTION}`,
+        `crm|m${MAX_ENSURED_USERS_PER_EXECUTION}`,
       ),
     ).toBeNull();
     expect(reasonsOf(await hookLogs(env, ctx))).toEqual(["too_many_users"]);
   });
 });
 
+describe("api.users.ensure user ids", () => {
+  it("uses the strategy as prefix and provider, and the name as connection", async () => {
+    const { env, usersApi } = await setupEnsure();
+    await createCustomConnection(env, "Crm members", "crm");
+
+    await usersApi.api.users.ensure({
+      connection: "Crm members",
+      id: "1001",
+    });
+
+    expect(await env.data.users.get(tenantId, ANCHOR)).toMatchObject({
+      user_id: ANCHOR,
+      provider: "crm",
+      connection: "Crm members",
+    });
+  });
+
+  it("keeps the ids of a legacy external connection when its strategy becomes its name", async () => {
+    const { env, ctx, usersApi } = await setupEnsure();
+    await createCustomConnection(env, "crm", Strategy.EXTERNAL);
+    await usersApi.api.users.ensure({
+      connection: "crm",
+      id: "1001",
+      profile: { given_name: "Ada" },
+    });
+    const before = await env.data.users.get(tenantId, ANCHOR);
+    expect(before).toMatchObject({ provider: "crm", connection: "crm" });
+    const ids = await allUserIds(env);
+
+    await env.data.connections.update(tenantId, "conn-crm", {
+      strategy: "crm",
+    });
+    const lookup = createExternalConnectionLookup(env.data, tenantId);
+    const after = createActionUsersApi({
+      ctx,
+      data: env.data,
+      tenantId,
+      triggerId: "post-user-login",
+      externalConnections: lookup,
+    });
+    await after.api.users.ensure({
+      connection: "crm",
+      id: "1001",
+      profile: { family_name: "Lovelace" },
+    });
+
+    expect(await allUserIds(env)).toEqual(ids);
+    const merged = await env.data.users.get(tenantId, ANCHOR);
+    expect(merged).toMatchObject({
+      given_name: "Ada",
+      family_name: "Lovelace",
+    });
+    expect(await lookup.isExternalUser(merged as User)).toBe(true);
+    expect(reasonsOf(await hookLogs(env, ctx))).toEqual([]);
+  });
+
+  it("stops writing, and stops treating users as anchors, once a login handler is registered", async () => {
+    const { env, ctx, usersApi } = await setupEnsure();
+    await createCustomConnection(env);
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
+    const anchor = (await env.data.users.get(tenantId, ANCHOR)) as User;
+
+    const lookup = createExternalConnectionLookup(env.data, tenantId, {
+      crm: {},
+    });
+    const later = createActionUsersApi({
+      ctx,
+      data: env.data,
+      tenantId,
+      triggerId: "post-user-login",
+      externalConnections: lookup,
+    });
+    await later.api.users.ensure({
+      connection: "crm",
+      id: "1001",
+      profile: { name: "Changed" },
+    });
+
+    expect((await env.data.users.get(tenantId, ANCHOR))?.name).toBe(
+      anchor.name,
+    );
+    expect(await lookup.isExternalUser(anchor)).toBe(false);
+    expect(reasonsOf(await hookLogs(env, ctx))).toEqual([
+      "connection_not_allowed",
+    ]);
+  });
+});
+
 describe("api.users.ensure upsert", () => {
   it("creates the anchor once, then merges non-blank profile fields and app_metadata", async () => {
     const { env, ctx, usersApi } = await setupEnsure();
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { email: "Ada@Example.com", given_name: "Ada", user_id: "x" },
       app_metadata: { roles: ["member"], region: "north" },
     });
@@ -211,8 +389,8 @@ describe("api.users.ensure upsert", () => {
     const created = await env.data.users.get(tenantId, ANCHOR);
     expect(created).toMatchObject({
       user_id: ANCHOR,
-      provider: "parat",
-      connection: "parat",
+      provider: "crm",
+      connection: "crm",
       is_social: false,
       email: "ada@example.com",
       email_verified: false,
@@ -221,8 +399,8 @@ describe("api.users.ensure upsert", () => {
     });
 
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { given_name: "", family_name: "Lovelace" },
       app_metadata: { roles: ["board"] },
     });
@@ -253,7 +431,7 @@ describe("api.users.ensure upsert", () => {
       },
     });
     const ctx = createMockCtx(env);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     // An older, unlinked, verified user with the address the anchor will get.
     await env.data.users.create(tenantId, {
       user_id: `${USERNAME_PASSWORD_PROVIDER}|older`,
@@ -274,10 +452,10 @@ describe("api.users.ensure upsert", () => {
       triggerId: "post-user-login",
       externalConnections: createExternalConnectionLookup(data, tenantId),
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { email: "shared@example.com", email_verified: true },
     });
 
@@ -293,9 +471,9 @@ describe("pre-user-registration: ensure + setLinkedTo", () => {
     const { env, managementApp } = await getTestServer({
       codeExecutor: new LocalCodeExecutor(),
     });
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const action = await env.data.actions.create(tenantId, {
-      name: "parat-anchor",
+      name: "crm-anchor",
       code,
     });
     await env.data.hooks.create(tenantId, {
@@ -321,11 +499,11 @@ describe("pre-user-registration: ensure + setLinkedTo", () => {
     const { env, register } = await setupRegistration(`
 exports.onExecutePreUserRegistration = async (event, api) => {
   api.users.ensure({
-    connection: "parat",
-    id: "214700",
+    connection: "crm",
+    id: "1001",
     profile: { given_name: "Ada" },
   });
-  api.user.setLinkedTo("parat|214700");
+  api.user.setLinkedTo("crm|1001");
 };
 `);
 
@@ -347,15 +525,15 @@ exports.onExecutePreUserRegistration = async (event, api) => {
     ]);
 
     const { users: anchors } = await env.data.users.list(tenantId, {
-      q: "provider:parat",
+      q: "provider:crm",
     });
-    expect(anchors.filter((u) => u.connection === "parat")).toHaveLength(1);
+    expect(anchors.filter((u) => u.connection === "crm")).toHaveLength(1);
   });
 
   it("registers the user unlinked when setLinkedTo names a user that does not exist", async () => {
     const { env, register } = await setupRegistration(`
 exports.onExecutePreUserRegistration = async (event, api) => {
-  api.user.setLinkedTo("parat|missing");
+  api.user.setLinkedTo("crm|missing");
 };
 `);
 
@@ -402,7 +580,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const externalConnections = createExternalConnectionLookup(data, tenantId);
     const usersApi = createActionUsersApi({
       ctx,
@@ -418,7 +596,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const current = await seedUser(env, { user_id: "email|old-user" });
     const externalConnections = createExternalConnectionLookup(data, tenantId);
     const usersApi = createActionUsersApi({
@@ -438,7 +616,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       externalConnections,
     });
 
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     await linking.api.user.setLinkedTo(ANCHOR);
 
     expect(linking.getLinkedPrimaryId()).toBe(ANCHOR);
@@ -452,7 +630,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const primary = await seedUser(env, { user_id: "email|primary" });
     await seedUser(env, {
       user_id: "sms|secondary",
@@ -480,7 +658,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       externalConnections,
     });
 
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     await linking.api.user.setLinkedTo(ANCHOR);
 
     expect(
@@ -495,7 +673,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const externalConnections = createExternalConnectionLookup(data, tenantId);
     const usersApi = createActionUsersApi({
       ctx,
@@ -504,7 +682,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       triggerId: "post-user-login",
       externalConnections,
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     const anchor = await env.data.users.get(tenantId, ANCHOR);
     expect(anchor).toBeTruthy();
 
@@ -527,7 +705,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const externalConnections = createExternalConnectionLookup(data, tenantId);
     const usersApi = createActionUsersApi({
       ctx,
@@ -536,11 +714,11 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       triggerId: "post-user-login",
       externalConnections,
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "111" });
-    await usersApi.api.users.ensure({ connection: "parat", id: "222" });
-    const firstAnchor = await env.data.users.get(tenantId, "parat|111");
+    await usersApi.api.users.ensure({ connection: "crm", id: "111" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "222" });
+    const firstAnchor = await env.data.users.get(tenantId, "crm|111");
 
-    // Post-login runs on the primary: the user's cluster root is parat|111.
+    // Post-login runs on the primary: the user's cluster root is crm|111.
     const linking = createPostLoginUserApi({
       ctx,
       data,
@@ -550,14 +728,14 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       ensuredUserIds: usersApi.ensuredUserIds,
       externalConnections,
     });
-    await linking.api.user.setLinkedTo("parat|222");
+    await linking.api.user.setLinkedTo("crm|222");
 
     expect(linking.getLinkedPrimaryId()).toBeNull();
     expect(
-      (await env.data.users.get(tenantId, "parat|111"))?.linked_to,
+      (await env.data.users.get(tenantId, "crm|111"))?.linked_to,
     ).toBeFalsy();
     expect(
-      (await env.data.users.get(tenantId, "parat|222"))?.linked_to,
+      (await env.data.users.get(tenantId, "crm|222"))?.linked_to,
     ).toBeFalsy();
     expect(reasonsOf(await hookLogs(env, ctx))).toEqual(["already_anchored"]);
   });
@@ -566,7 +744,7 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const current = await seedUser(env, { user_id: "email|member" });
     const externalConnections = createExternalConnectionLookup(data, tenantId);
     const usersApi = createActionUsersApi({
@@ -586,16 +764,44 @@ describe("post-user-login: setLinkedTo with anchors", () => {
       externalConnections,
     });
 
-    await usersApi.api.users.ensure({ connection: "parat", id: "111" });
-    await usersApi.api.users.ensure({ connection: "parat", id: "222" });
-    await linking.api.user.setLinkedTo("parat|111");
-    await linking.api.user.setLinkedTo("parat|222");
+    await usersApi.api.users.ensure({ connection: "crm", id: "111" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "222" });
+    await linking.api.user.setLinkedTo("crm|111");
+    await linking.api.user.setLinkedTo("crm|222");
 
-    expect(linking.getLinkedPrimaryId()).toBe("parat|111");
+    expect(linking.getLinkedPrimaryId()).toBe("crm|111");
     expect(
       (await env.data.users.get(tenantId, "email|member"))?.linked_to,
-    ).toBe("parat|111");
+    ).toBe("crm|111");
     expect(reasonsOf(await hookLogs(env, ctx))).toEqual(["already_anchored"]);
+  });
+
+  it("keeps a user that Custom Token Exchange created primary over an older account", async () => {
+    const { env, ctx, data, externalConnections } = await setupLinking();
+    const older = await seedUser(env, { user_id: "email|older" });
+    // Not ensured: a plain candidate, as `event.link_candidates` lists it.
+    const exchanged = await seedUser(env, {
+      user_id: ANCHOR,
+      provider: "crm",
+      connection: "crm",
+      created_at: "2026-01-01T00:00:00.000Z",
+    });
+    const linking = createPostLoginUserApi({
+      ctx,
+      data,
+      tenantId,
+      user: older,
+      candidates: [exchanged],
+      ensuredUserIds: new Set(),
+      externalConnections,
+    });
+
+    await linking.api.user.setLinkedTo(ANCHOR);
+
+    expect(linking.getLinkedPrimaryId()).toBe(ANCHOR);
+    expect((await env.data.users.get(tenantId, "email|older"))?.linked_to).toBe(
+      ANCHOR,
+    );
   });
 
   it("still rejects a user_id that was neither a candidate nor ensured", async () => {
@@ -603,8 +809,8 @@ describe("post-user-login: setLinkedTo with anchors", () => {
     const member = await seedUser(env, { user_id: "email|member" });
     await env.data.users.create(tenantId, {
       user_id: ANCHOR,
-      provider: "parat",
-      connection: "parat",
+      provider: "crm",
+      connection: "crm",
       email_verified: false,
     });
     const linking = createPostLoginUserApi({
@@ -634,7 +840,7 @@ describe("post-user-login action (integration)", () => {
       codeExecutor: new LocalCodeExecutor(),
     });
     const env = server.env;
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
     const current = await env.data.users.create(tenantId, {
       user_id: "email|int-member",
@@ -645,11 +851,11 @@ describe("post-user-login action (integration)", () => {
     });
 
     const action = await env.data.actions.create(tenantId, {
-      name: "parat-anchor-login",
+      name: "crm-anchor-login",
       code: `
 exports.onExecutePostLogin = async (event, api) => {
-  api.users.ensure({ connection: "parat", id: "214700", profile: { name: "Ada" } });
-  api.user.setLinkedTo("parat|214700");
+  api.users.ensure({ connection: "crm", id: "1001", profile: { name: "Ada" } });
+  api.user.setLinkedTo("crm|1001");
 };
 `,
     });
@@ -712,14 +918,14 @@ exports.onExecutePostLogin = async (event, api) => {
   });
 });
 
-describe("external connections are not login connections", () => {
+describe("legacy external connections are not login connections", () => {
   it("are filtered out of the enriched client", async () => {
     const { env } = await getTestServer();
-    await createExternalConnection(env);
+    await createCustomConnection(env, "crm", Strategy.EXTERNAL);
 
     const client = await getEnrichedClient(env, "clientId", tenantId);
 
-    expect(client.connections.map((c) => c.name)).not.toContain("parat");
+    expect(client.connections.map((c) => c.name)).not.toContain("crm");
     expect(client.connections.length).toBeGreaterThan(0);
   });
 });
@@ -727,46 +933,12 @@ describe("external connections are not login connections", () => {
 describe("review follow-ups (PR #1805)", () => {
   it("keeps the external key exactly as given", async () => {
     const { env, usersApi } = await setupEnsure();
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
-    await usersApi.api.users.ensure({ connection: "parat", id: " 42" });
+    await usersApi.api.users.ensure({ connection: "crm", id: " 42" });
 
-    expect(await env.data.users.get(tenantId, "parat| 42")).toBeTruthy();
-    expect(await env.data.users.get(tenantId, "parat|42")).toBeNull();
-  });
-
-  it("refuses connection names used by injected or tenant login strategies", async () => {
-    const { env } = await getTestServer();
-    const ctx = createMockCtx(env);
-    // A login connection backed by an injected strategy stores its users as
-    // `partner-idp|…`.
-    await env.data.connections.create(tenantId, {
-      id: "partner-login",
-      name: "partner-login",
-      strategy: "partner-idp",
-      options: {},
-    });
-    await createExternalConnection(env, "partner-idp");
-    await createExternalConnection(env, "injected-idp");
-    const usersApi = createActionUsersApi({
-      ctx,
-      data: env.data,
-      tenantId,
-      triggerId: "post-user-login",
-      externalConnections: createExternalConnectionLookup(env.data, tenantId, [
-        "injected-idp",
-      ]),
-    });
-
-    await usersApi.api.users.ensure({ connection: "partner-idp", id: "1" });
-    await usersApi.api.users.ensure({ connection: "injected-idp", id: "1" });
-
-    expect(await env.data.users.get(tenantId, "partner-idp|1")).toBeNull();
-    expect(await env.data.users.get(tenantId, "injected-idp|1")).toBeNull();
-    expect(reasonsOf(await hookLogs(env, ctx))).toEqual([
-      "connection_not_allowed",
-      "connection_not_allowed",
-    ]);
+    expect(await env.data.users.get(tenantId, "crm| 42")).toBeTruthy();
+    expect(await env.data.users.get(tenantId, "crm|42")).toBeNull();
   });
 
   it("finds the external connection beyond the first page of connections", async () => {
@@ -779,25 +951,25 @@ describe("review follow-ups (PR #1805)", () => {
         options: {},
       });
     }
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
 
     expect(await env.data.users.get(tenantId, ANCHOR)).toBeTruthy();
   });
 
   it("does not carry email_verified over to a different address", async () => {
     const { env, usersApi } = await setupEnsure();
-    await createExternalConnection(env);
+    await createCustomConnection(env);
 
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { email: "old@example.com", email_verified: true },
     });
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { email: "old@example.com", given_name: "Ada" },
     });
     expect((await env.data.users.get(tenantId, ANCHOR))?.email_verified).toBe(
@@ -805,8 +977,8 @@ describe("review follow-ups (PR #1805)", () => {
     );
 
     await usersApi.api.users.ensure({
-      connection: "parat",
-      id: "214700",
+      connection: "crm",
+      id: "1001",
       profile: { email: "new@example.com" },
     });
     const anchor = await env.data.users.get(tenantId, ANCHOR);
@@ -818,7 +990,7 @@ describe("review follow-ups (PR #1805)", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const older = await env.data.users.create(tenantId, {
       user_id: `${USERNAME_PASSWORD_PROVIDER}|older`,
       email: "member@example.com",
@@ -856,7 +1028,7 @@ describe("review follow-ups (PR #1805)", () => {
     });
 
     await linking.api.user.setLinkedTo(older.user_id);
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     await linking.api.user.setLinkedTo(ANCHOR);
 
     expect(linking.getLinkedPrimaryId()).toBe(ANCHOR);
@@ -883,7 +1055,7 @@ describe("review follow-ups (PR #1805)", () => {
       name: "missing-target",
       code: `
 exports.onExecutePreUserRegistration = async (event, api) => {
-  api.user.setLinkedTo("parat|missing");
+  api.user.setLinkedTo("crm|missing");
 };
 `,
     });
@@ -920,11 +1092,11 @@ exports.onExecutePreUserRegistration = async (event, api) => {
       codeExecutor: new LocalCodeExecutor(),
     });
     const env = server.env;
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const anchor = await env.data.users.create(tenantId, {
       user_id: ANCHOR,
-      provider: "parat",
-      connection: "parat",
+      provider: "crm",
+      connection: "crm",
       email_verified: false,
       name: "Old name",
     });
@@ -932,8 +1104,8 @@ exports.onExecutePreUserRegistration = async (event, api) => {
       name: "refresh-anchor",
       code: `
 exports.onExecutePostLogin = async (event, api) => {
-  api.users.ensure({ connection: "parat", id: "214700", profile: { name: "New name" } });
-  api.user.setLinkedTo("parat|214700");
+  api.users.ensure({ connection: "crm", id: "1001", profile: { name: "New name" } });
+  api.user.setLinkedTo("crm|1001");
 };
 `,
     });
@@ -994,7 +1166,7 @@ exports.onExecutePostLogin = async (event, api) => {
 
   it("treats /authorize?connection=<external> like an unknown connection", async () => {
     const { oauthApp, env } = await getTestServer();
-    await createExternalConnection(env);
+    await createCustomConnection(env, "crm", Strategy.EXTERNAL);
     const oauthClient = testClient(oauthApp, env);
 
     const response = await oauthClient.authorize.$get(
@@ -1005,7 +1177,7 @@ exports.onExecutePostLogin = async (event, api) => {
           state: "state",
           scope: "openid",
           response_type: "code",
-          connection: "parat",
+          connection: "crm",
         },
       },
       { headers: { origin: "https://example.com" } },
@@ -1021,7 +1193,7 @@ describe("review follow-ups, round 2 (PR #1805)", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const root = await env.data.users.create(tenantId, {
       user_id: `${USERNAME_PASSWORD_PROVIDER}|root`,
       email: "root@example.com",
@@ -1049,7 +1221,7 @@ describe("review follow-ups, round 2 (PR #1805)", () => {
       triggerId: "post-user-login",
       externalConnections,
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "214700" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "1001" });
     // An admin had put the anchor under another account.
     await env.data.users.update(tenantId, ANCHOR, { linked_to: root.user_id });
 
@@ -1076,7 +1248,7 @@ describe("review follow-ups, round 3 (PR #1805)", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const data = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     // Older than any anchor, so a plain age comparison would make it primary.
     const current = await env.data.users.create(tenantId, {
       user_id: "email|old-member",
@@ -1095,11 +1267,11 @@ describe("review follow-ups, round 3 (PR #1805)", () => {
       triggerId: "post-user-login",
       externalConnections,
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "root" });
-    await usersApi.api.users.ensure({ connection: "parat", id: "alias" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "root" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "alias" });
     // An admin had merged the alias record under the root record.
-    await env.data.users.update(tenantId, "parat|alias", {
-      linked_to: "parat|root",
+    await env.data.users.update(tenantId, "crm|alias", {
+      linked_to: "crm|root",
     });
 
     const linking = createPostLoginUserApi({
@@ -1111,17 +1283,17 @@ describe("review follow-ups, round 3 (PR #1805)", () => {
       ensuredUserIds: usersApi.ensuredUserIds,
       externalConnections,
     });
-    await linking.api.user.setLinkedTo("parat|alias");
+    await linking.api.user.setLinkedTo("crm|alias");
 
-    expect(linking.getLinkedPrimaryId()).toBe("parat|root");
+    expect(linking.getLinkedPrimaryId()).toBe("crm|root");
     expect(
       (await env.data.users.get(tenantId, current.user_id))?.linked_to,
-    ).toBe("parat|root");
-    expect((await env.data.users.get(tenantId, "parat|alias"))?.linked_to).toBe(
-      "parat|root",
+    ).toBe("crm|root");
+    expect((await env.data.users.get(tenantId, "crm|alias"))?.linked_to).toBe(
+      "crm|root",
     );
     expect(
-      (await env.data.users.get(tenantId, "parat|root"))?.linked_to,
+      (await env.data.users.get(tenantId, "crm|root"))?.linked_to,
     ).toBeFalsy();
   });
 });
@@ -1131,7 +1303,7 @@ describe("review follow-ups, round 4 (PR #1805)", () => {
     const { env } = await getTestServer();
     const ctx = createMockCtx(env);
     const decorated = addDataHooks(ctx, env.data);
-    await createExternalConnection(env);
+    await createCustomConnection(env);
     const current = await env.data.users.create(tenantId, {
       user_id: "email|old-member",
       email: "old-member@example.com",
@@ -1152,10 +1324,10 @@ describe("review follow-ups, round 4 (PR #1805)", () => {
       triggerId: "post-user-login",
       externalConnections,
     });
-    await usersApi.api.users.ensure({ connection: "parat", id: "root" });
-    await usersApi.api.users.ensure({ connection: "parat", id: "alias" });
-    await env.data.users.update(tenantId, "parat|alias", {
-      linked_to: "parat|root",
+    await usersApi.api.users.ensure({ connection: "crm", id: "root" });
+    await usersApi.api.users.ensure({ connection: "crm", id: "alias" });
+    await env.data.users.update(tenantId, "crm|alias", {
+      linked_to: "crm|root",
     });
 
     // Every read after the link write fails.
@@ -1185,12 +1357,12 @@ describe("review follow-ups, round 4 (PR #1805)", () => {
       externalConnections,
     });
 
-    await expect(linking.api.user.setLinkedTo("parat|alias")).rejects.toThrow(
+    await expect(linking.api.user.setLinkedTo("crm|alias")).rejects.toThrow(
       "read failed",
     );
-    expect(linking.getLinkedPrimaryId()).toBe("parat|root");
+    expect(linking.getLinkedPrimaryId()).toBe("crm|root");
     expect(
       (await env.data.users.get(tenantId, current.user_id))?.linked_to,
-    ).toBe("parat|root");
+    ).toBe("crm|root");
   });
 });

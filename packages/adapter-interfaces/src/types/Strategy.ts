@@ -17,9 +17,10 @@ export const Strategy = {
   ADFS: "adfs",
   OKTA: "okta",
   /**
-   * AuthHero extension: a non-login connection that only namespaces users
-   * created by actions (`api.users.ensure`), e.g. anchors for an external
-   * system of record. Never offered on login screens or `/authorize`.
+   * Legacy AuthHero extension: a non-login connection that only namespaces
+   * users created by actions (`api.users.ensure`), with ids `{name}|{id}`.
+   * Never offered on login screens or `/authorize`. Use a custom strategy
+   * instead; setting the strategy to the connection's name keeps the ids.
    */
   EXTERNAL: "external",
 } as const;

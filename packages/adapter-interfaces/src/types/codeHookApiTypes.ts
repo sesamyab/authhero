@@ -47,9 +47,12 @@ export interface ActionEnsureUserProfile {
 }
 
 export interface ActionEnsureUserParams {
-  /** Name of an `external` connection with `allow_action_users` enabled. */
+  /** Exact name of a custom connection whose strategy has no login handler. */
   connection: string;
-  /** The key in the external system. The user_id becomes `<connection>|<id>`. */
+  /**
+   * The key in the external system. The user_id becomes `<strategy>|<id>`, or
+   * `<connection>|<id>` for a connection with the legacy strategy `external`.
+   */
   id: string;
   /** Blank fields are ignored; present fields overwrite on an existing user. */
   profile?: ActionEnsureUserProfile;
@@ -59,9 +62,10 @@ export interface ActionEnsureUserParams {
 
 export interface ActionUsersAPI {
   /**
-   * Creates the user `<connection>|<id>` if missing, otherwise merges the
+   * Creates the user `<strategy>|<id>` if missing, otherwise merges the
    * profile and app_metadata into it. Returns nothing: link to it with
-   * `api.user.setLinkedTo("<connection>|<id>")`.
+   * `api.user.setLinkedTo("<strategy>|<id>")`. A connection with the legacy
+   * strategy `external` uses its name instead: `<connection>|<id>`.
    */
   ensure(params: ActionEnsureUserParams): void;
 }

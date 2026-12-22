@@ -40,7 +40,8 @@ export type PostLoginUserApi = {
  *    Users created by `api.users.ensure` in the same execution are also
  *    allowed (issue #1802); they skip the verified-email gate because the
  *    action resolved the person against its own system of record.
- *  - **Direction.** A primary in an `external` connection (an anchor) always
+ *  - **Direction.** A primary in a custom connection without a login handler
+ *    (an anchor), whether an action or Custom Token Exchange created it, always
  *    stays primary. Otherwise the older account wins (`compareUsersByAge`):
  *    if the logging-in user pre-dates the target, the target is demoted
  *    instead. Either way the write goes through the update decorator's
@@ -63,7 +64,7 @@ export function createPostLoginUserApi(params: {
    * execution. Read at replay time, so it must be the live set.
    */
   ensuredUserIds?: ReadonlySet<string>;
-  /** Tells anchors (users in an `external` connection) apart. */
+  /** Tells anchors (users in a custom, non-login connection) apart. */
   externalConnections?: ExternalConnectionLookup;
 }): {
   api: PostLoginUserApi;

@@ -60,6 +60,7 @@ import {
   verifyRequestObject,
   RequestObjectVerificationError,
 } from "../../helpers/request-object";
+import { isCustomNonLoginStrategy } from "../../strategies/custom-strategy";
 import {
   ssrfSafeFetch,
   SsrfBlockedError,
@@ -1055,18 +1056,32 @@ const getRoot = defineRoute({
     // the "auth0"/"auth2"/"Username-Password-Authentication" spellings.
     // A session transfer that just logged the user in completes with that
     // session instead: sending them to the provider would discard it.
+    // Custom connections without a login handler don't count: nobody can log
+    // in with them. They stay on the client because session transfer accepts
+    // their users. On such a client the shortcut only replaces the login page:
+    // a live session, a login ticket, or a request for any other connection
+    // is handled below.
+    const loginConnections = client.connections.filter(
+      (c) => !isCustomNonLoginStrategy(c.strategy, ctx.env.STRATEGIES),
+    );
+    const handledBelow =
+      loginConnections.length < client.connections.length &&
+      (!!validSession ||
+        !!login_ticket ||
+        (!!connection && connection !== loginConnections[0]?.name));
     if (
       !transferLoggedIn &&
-      client.connections.length === 1 &&
-      client.connections[0] &&
-      !UI_STRATEGIES.includes(client.connections[0].strategy || "") &&
-      !isDatabaseConnectionStrategy(client.connections[0].strategy)
+      !handledBelow &&
+      loginConnections.length === 1 &&
+      loginConnections[0] &&
+      !UI_STRATEGIES.includes(loginConnections[0].strategy || "") &&
+      !isDatabaseConnectionStrategy(loginConnections[0].strategy)
     ) {
       return finish(
         await connectionAuth(
           ctx,
           client,
-          client.connections[0].name,
+          loginConnections[0].name,
           authParams,
           existingSession,
           sessionCookie,

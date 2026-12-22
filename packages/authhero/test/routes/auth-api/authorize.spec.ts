@@ -470,6 +470,109 @@ describe("authorize", () => {
     expect(redirectUri.pathname).toEqual("/u2/login");
   });
 
+  describe("custom connections without a login handler", () => {
+    /** The tenant's connections become `keep` plus the custom one. */
+    async function setup(keep: string[], strategy = "crm") {
+      const { oauthApp, env } = await getTestServer();
+      const { connections } = await env.data.connections.list("tenantId");
+      for (const { id, name } of connections) {
+        if (id && !keep.includes(name)) {
+          await env.data.connections.remove("tenantId", id);
+        }
+      }
+      await env.data.connections.create("tenantId", {
+        id: "conn-crm",
+        name: "Crm",
+        strategy,
+        options: {},
+      });
+      const authorize = (query: { connection?: string } = {}) =>
+        testClient(oauthApp, env).authorize.$get(
+          {
+            query: {
+              client_id: "clientId",
+              redirect_uri: "https://example.com/callback",
+              state: "state",
+              scope: "openid",
+              response_type: AuthorizationResponseType.CODE,
+              ...query,
+            },
+          },
+          { headers: { origin: "https://example.com" } },
+        );
+      return { env, authorize };
+    }
+
+    it.each([
+      ["no login connection", []],
+      ["one login connection", ["mock-strategy"]],
+      [
+        "several login connections",
+        ["mock-strategy", "Username-Password-Authentication"],
+      ],
+    ])(
+      "answers 403 when the connection is requested, next to %s",
+      async (_label, keep) => {
+        const { env, authorize } = await setup(keep);
+        const { connections } = await env.data.connections.list("tenantId");
+        expect(connections).toHaveLength(keep.length + 1);
+
+        const response = await authorize({ connection: "Crm" });
+
+        expect(response.status).toBe(403);
+        expect(await response.text()).toContain("Connection Not Found");
+      },
+    );
+
+    it("answers 403 for an unknown connection next to one login connection", async () => {
+      const { authorize } = await setup(["mock-strategy"]);
+
+      const response = await authorize({ connection: "retired" });
+
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("Connection Not Found");
+    });
+
+    it("redirects to the connection once a handler is registered", async () => {
+      const { env, authorize } = await setup([
+        "Username-Password-Authentication",
+      ]);
+      const handler = env.STRATEGIES?.["mock-strategy"];
+      if (!handler) throw new Error("mock-strategy is not registered");
+      env.STRATEGIES = { ...env.STRATEGIES, crm: handler };
+
+      const response = await authorize({ connection: "Crm" });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(
+        "https://example.com/authorize",
+      );
+    });
+
+    it("shows universal login when it is the client's only connection", async () => {
+      const { authorize } = await setup([]);
+
+      const response = await authorize();
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toContain("/u2/login");
+    });
+
+    it.each(["crm", "external"])(
+      "still redirects straight to the only login connection next to a %s one",
+      async (strategy) => {
+        const { authorize } = await setup(["mock-strategy"], strategy);
+
+        const response = await authorize();
+
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+          "https://example.com/authorize",
+        );
+      },
+    );
+  });
+
   it("should not store fragments in redirect_uri according to RFC 6749 section 3.1.2", async () => {
     const { oauthApp, env } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);

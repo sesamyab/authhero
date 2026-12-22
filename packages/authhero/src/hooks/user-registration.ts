@@ -196,7 +196,7 @@ export function createUserHooks(
         externalConnections: createExternalConnectionLookup(
           data,
           tenant_id,
-          Object.keys(ctx.env.STRATEGIES ?? {}),
+          ctx.env.STRATEGIES,
         ),
       });
       const persist = () =>
