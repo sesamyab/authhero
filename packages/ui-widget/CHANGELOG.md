@@ -1,5 +1,13 @@
 # @authhero/widget
 
+## 0.45.12
+
+### Patch Changes
+
+- 39d9d80: The widget recognizes links to screens under `/u` as well as `/u2`, so it keeps switching screens in place now that AuthHero serves the login under `/u`.
+
+  **Upgrade note:** update the widget together with `authhero`. If a proxy, firewall or analytics report picks out the login by its path, allow `/u/*`.
+
 ## 0.45.11
 
 ### Patch Changes
