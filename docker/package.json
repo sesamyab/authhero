@@ -1,6 +1,6 @@
 {
   "name": "@authhero/docker",
-  "version": "1.4.176",
+  "version": "1.4.177",
   "private": true,
   "type": "module",
   "scripts": {
