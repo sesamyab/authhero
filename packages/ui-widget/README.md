@@ -79,16 +79,16 @@ const result = await renderToString(
   {
     // Return only the widget HTML, not a full document
     fullDocument: false,
-    
+
     // Use Declarative Shadow DOM for SSR (recommended)
     serializeShadowRoot: "declarative-shadow-dom",
-    
+
     // Optional: Remove unused styles for smaller payload
     removeUnusedStyles: true,
-    
+
     // Optional: Format HTML for debugging
     prettyHtml: false,
-  }
+  },
 );
 
 // result.html contains the rendered HTML string
@@ -137,7 +137,7 @@ app.get("/login", async (c) => {
     {
       fullDocument: false,
       serializeShadowRoot: "declarative-shadow-dom",
-    }
+    },
   );
 
   // Return complete HTML page
@@ -324,7 +324,7 @@ Social buttons are configured using the `social-button-group` component:
 The widget emits events for your application to handle:
 
 ```html
-<authhero-widget api-url="/u2/screen/identifier" state="your-state-token">
+<authhero-widget api-url="/u/screen/identifier" state="your-state-token">
 </authhero-widget>
 ```
 
@@ -334,7 +334,7 @@ The widget handles everything internally - ideal for hosted login pages:
 
 ```html
 <authhero-widget
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="your-state-token"
   auth-params='{"client_id":"abc123","redirect_uri":"https://app.example.com/callback"}'
@@ -351,7 +351,7 @@ Use `base-url` when embedding the widget on a different domain:
 ```html
 <authhero-widget
   base-url="https://auth.example.com"
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="your-state-token"
   auth-params='{"client_id":"abc123"}'
@@ -487,13 +487,13 @@ The widget includes a demo server at `demo-server/server.ts` that provides:
 
 When you run `pnpm dev`, the demo is available at:
 
-- Path-based: http://localhost:3456/u2/login/identifier
-- Query-based: http://localhost:3456/u2/login?screen=identifier
+- Path-based: http://localhost:3456/u/login/identifier
+- Query-based: http://localhost:3456/u/login?screen=identifier
 
 The demo server provides:
 
-- `GET /u2/screen/:screenId` - Returns screen configuration
-- `POST /u2/screen/:screenId` - Processes form submissions and returns next screen
+- `GET /u/screen/:screenId` - Returns screen configuration
+- `POST /u/screen/:screenId` - Processes form submissions and returns next screen
 - Settings panel to customize theme, branding, and widget options
 
 ## License

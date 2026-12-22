@@ -35,7 +35,7 @@ export namespace Components {
     }
     interface AuthheroWidget {
         /**
-          * API endpoint to fetch the initial screen from. If provided, the widget will fetch the screen on load. Can include {screenId} placeholder which will be replaced with the current screen. Example: "/u2/screen/{screenId}" or "https://auth.example.com/u2/screen/{screenId}"
+          * API endpoint to fetch the initial screen from. If provided, the widget will fetch the screen on load. Can include {screenId} placeholder which will be replaced with the current screen. Example: "/u/screen/{screenId}" or "https://auth.example.com/u/screen/{screenId}"
          */
         "apiUrl"?: string;
         /**
@@ -192,7 +192,7 @@ declare namespace LocalJSX {
     }
     interface AuthheroWidget {
         /**
-          * API endpoint to fetch the initial screen from. If provided, the widget will fetch the screen on load. Can include {screenId} placeholder which will be replaced with the current screen. Example: "/u2/screen/{screenId}" or "https://auth.example.com/u2/screen/{screenId}"
+          * API endpoint to fetch the initial screen from. If provided, the widget will fetch the screen on load. Can include {screenId} placeholder which will be replaced with the current screen. Example: "/u/screen/{screenId}" or "https://auth.example.com/u/screen/{screenId}"
          */
         "apiUrl"?: string;
         /**
