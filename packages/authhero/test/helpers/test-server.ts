@@ -31,6 +31,7 @@ import { Bindings } from "../../src/types";
 import { MockEmailService } from "./mock-email-service";
 import { MockSmsService } from "./mock-sms-service";
 import { mockStrategy } from "./mock-strategy";
+import { withColumnLimits } from "./column-limits";
 
 type getEnvParams = {
   // The database adapter behind the server. Defaults to kysely.
@@ -297,7 +298,7 @@ export async function getTestServer(
     : dataWithServices;
 
   const apps = init({
-    dataAdapter: adapterForInit,
+    dataAdapter: withColumnLimits(adapterForInit),
     hooks: args.hooks,
     entityHooks: args.entityHooks,
     ...(args.widgetHandler ? { widgetHandler: args.widgetHandler } : {}),
