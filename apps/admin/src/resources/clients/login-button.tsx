@@ -27,7 +27,7 @@ export function getTokenBaseUrl(tenantId: string): string | null {
 }
 
 export function buildAuthorizeUrl(baseUrl: string, clientId: string): string {
-  return `${baseUrl}/authorize?client_id=${clientId}&redirect_uri=${baseUrl}/u2/info&scope=profile%20email%20openid&state=1234&response_type=code&screen_hint=login`;
+  return `${baseUrl}/authorize?client_id=${clientId}&redirect_uri=${baseUrl}/u2/info&scope=profile%20email%20openid&state=1234&response_type=code`;
 }
 
 // Resolve the login base URL lazily, on click. Listing custom domains returns
