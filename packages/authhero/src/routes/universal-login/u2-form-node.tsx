@@ -5,8 +5,8 @@
  * universal login experience.
  *
  * Routes:
- * - GET /u2/forms/:formId/nodes/:nodeId - Render form node with widget SSR
- * - POST /u2/forms/:formId/nodes/:nodeId - Process form submission
+ * - GET /u/forms/:formId/nodes/:nodeId - Render form node with widget SSR
+ * - POST /u/forms/:formId/nodes/:nodeId - Process form submission
  */
 
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
@@ -41,6 +41,7 @@ import { resolvePrimaryUser } from "../../helpers/users";
 
 import { defineRoute } from "../../utils/define-route";
 import { resolveLocaleFromContext } from "../../utils/locale";
+import { LOGIN_BASE_PATH } from "../../login-path";
 /**
  * Convert form node components to UiScreen format for the widget
  */
@@ -114,7 +115,7 @@ function buildFormNodeScreen(
 
   const screen: UiScreen = {
     name: `form-${nodeAlias}`,
-    action: `/u2/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
+    action: `${LOGIN_BASE_PATH}/forms/${formId}/nodes/${nodeId}?state=${encodeURIComponent(state)}`,
     method: "POST",
     title: formName,
     components: screenComponents,
@@ -484,8 +485,8 @@ const postFormIdNodesNodeId = defineRoute({
 
             // For account pages (change-email, account), use continuation state
             if (target === "change-email" || target === "account") {
-              // Return URL is /u2/continue which will resume the login flow
-              const returnUrl = `/u2/continue?state=${encodeURIComponent(state)}`;
+              // Return URL is /u/continue which will resume the login flow
+              const returnUrl = `${LOGIN_BASE_PATH}/continue?state=${encodeURIComponent(state)}`;
               await startLoginSessionContinuation(
                 ctx,
                 client.tenant.id,
@@ -519,12 +520,12 @@ const postFormIdNodesNodeId = defineRoute({
               return ctx.json({
                 screen: nextScreen,
                 branding,
-                navigateUrl: `/u2/forms/${formId}/nodes/${resolveResult.nodeId}?state=${encodeURIComponent(state)}`,
+                navigateUrl: `${LOGIN_BASE_PATH}/forms/${formId}/nodes/${resolveResult.nodeId}?state=${encodeURIComponent(state)}`,
               });
             }
             // Fallback: redirect to the next node
             return ctx.json({
-              redirect: `/u2/forms/${formId}/nodes/${resolveResult.nodeId}?state=${encodeURIComponent(state)}`,
+              redirect: `${LOGIN_BASE_PATH}/forms/${formId}/nodes/${resolveResult.nodeId}?state=${encodeURIComponent(state)}`,
             });
           }
 

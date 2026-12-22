@@ -1,7 +1,7 @@
 /**
  * Forgot Password screen - initiate password reset
  *
- * Corresponds to: /u2/reset-password/request
+ * Corresponds to: /u/reset-password/request
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -11,6 +11,7 @@ import { createTranslation } from "../../../i18n";
 import { requestPasswordReset } from "../../../authentication-flows/password";
 import { resetPasswordCodeScreen } from "./reset-password-code";
 import { resolveClientDatabaseConnection } from "../../../helpers/database-connection-scope";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the forgot-password screen
@@ -25,7 +26,7 @@ export async function forgotPasswordScreen(
     errors,
     messages,
     customText,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
 
   // Initialize i18n with locale and custom text overrides
@@ -199,7 +200,7 @@ export const forgotPasswordScreenDefinition: ScreenDefinition = {
 
       // Check the connection's verification_method. In the u2 flow we default
       // to "code" when unset, so the user stays on-page instead of relying on
-      // an emailed link (the link points at the legacy /u routes).
+      // an emailed link.
       const passwordConnection = resolveClientDatabaseConnection(
         context.client,
         context.ctx.var.loginSession?.authParams.connection,
@@ -214,7 +215,7 @@ export const forgotPasswordScreenDefinition: ScreenDefinition = {
         email,
         state,
         verificationMethod,
-        context.routePrefix ?? "/u2",
+        context.routePrefix ?? LOGIN_BASE_PATH,
       );
 
       if (verificationMethod === "code") {

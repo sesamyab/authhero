@@ -174,7 +174,7 @@ Use this when every custom domain serves **only** AuthHero.
 ### Topology B — Separate edge proxy worker (multiple surfaces per domain)
 
 When a customer domain needs to front more than just AuthHero — e.g.
-`acme.com/u2/*` is AuthHero, `acme.com/account/*` is an account app, and
+`acme.com/u/*` is AuthHero, `acme.com/account/*` is an account app, and
 `acme.com/checkout/*` is checkout — put the [`@authhero/proxy`](/customization/proxy/)
 package in a **separate Worker** in front. The customer registers the domain
 once; the proxy fans path prefixes out to the right upstreams, all sharing one

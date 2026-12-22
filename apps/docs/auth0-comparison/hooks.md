@@ -907,7 +907,7 @@ onExecutePostLogin: async (event, api) => {
   );
 
   if (canImpersonate && event.client.client_id === "admin-dashboard") {
-    api.redirect.sendUserTo("/u2/impersonate", {
+    api.redirect.sendUserTo("/u/impersonate", {
       query: {
         source: "post-login-hook",
         user_id: event.user.user_id,

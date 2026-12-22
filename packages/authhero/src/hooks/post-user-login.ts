@@ -68,6 +68,7 @@ import {
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
 import { getPrivateBrowsingCookie } from "../utils/cookies";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 // Type guard for webhook hooks
 function isWebHook(hook: any): hook is { url: string; enabled: boolean } {
@@ -413,7 +414,7 @@ async function actionMfaAlreadySatisfied(
 
 /**
  * Record an action's MFA request on the login session and, when the login is
- * otherwise ready to complete, send the browser through `/u2/continue` so the
+ * otherwise ready to complete, send the browser through `/u/continue` so the
  * MFA check in `createFrontChannelAuthResponse` (which runs before post-login
  * hooks) picks the request up and challenges the user.
  *
@@ -471,7 +472,7 @@ async function requireMfaFromAction(
   ) {
     return undefined;
   }
-  const continueUrl = `/u2/continue?state=${encodeURIComponent(loginSession.id)}`;
+  const continueUrl = `${LOGIN_BASE_PATH}/continue?state=${encodeURIComponent(loginSession.id)}`;
   await startLoginSessionContinuation(ctx, tenantId, current, [], continueUrl);
   return new Response(null, {
     status: 302,

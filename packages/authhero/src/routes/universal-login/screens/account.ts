@@ -7,7 +7,7 @@
  * entry (the only sub-screen that accepts that scope) and a button that
  * continues the login, matching what /u/account offered mid-login.
  *
- * Corresponds to: /u2/account
+ * Corresponds to: /u/account
  */
 
 import type {
@@ -25,6 +25,7 @@ import { listUserGrants } from "../../../helpers/revoke-grant";
 import { PASSKEY_TYPES } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
 import { userIdParse } from "../../../utils/user-id";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 const CONTINUATION_SCOPE = "account";
 
@@ -64,7 +65,7 @@ function continuationAccountScreen(
   context: ScreenContext,
   user: User,
 ): ScreenResult {
-  const { branding, state, routePrefix = "/u2", messages } = context;
+  const { branding, state, routePrefix = LOGIN_BASE_PATH, messages } = context;
   const m = accountTranslation(context);
   const stateParam = encodeURIComponent(state);
   const changeEmailHref = `${routePrefix}/account/change-email?state=${stateParam}`;
@@ -123,7 +124,7 @@ function continuationAccountScreen(
 async function handleAccountSubmit(
   context: ScreenContext,
 ): Promise<{ redirect: string }> {
-  const { state, routePrefix = "/u2" } = context;
+  const { state, routePrefix = LOGIN_BASE_PATH } = context;
   const accountUrl = `${routePrefix}/account?state=${encodeURIComponent(state)}`;
   const { loginSession, continuationScope } =
     await resolveAccountUserOrContinuation(context, [CONTINUATION_SCOPE]);
@@ -145,7 +146,7 @@ export async function accountScreen(
     client,
     branding,
     state,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
     messages,
   } = context;
 

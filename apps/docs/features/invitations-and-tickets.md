@@ -1,6 +1,6 @@
 ---
 title: Invitations & Tickets
-description: Auth0-compatible organization invitations and email-verification / password-change tickets. Send styled invite emails, accept them via /u2/accept-invitation, and issue one-time URLs for verifying email or resetting passwords.
+description: Auth0-compatible organization invitations and email-verification / password-change tickets. Send styled invite emails, accept them via /u/accept-invitation, and issue one-time URLs for verifying email or resetting passwords.
 ---
 
 # Invitations & Tickets
@@ -38,7 +38,7 @@ The response includes the persisted invite, including the `invitation_url` that 
 {
   "id": "inv_xyz",
   "organization_id": "org_abc",
-  "invitation_url": "https://your-tenant.example.com/u2/accept-invitation?invitation=inv_xyz&organization=org_abc",
+  "invitation_url": "https://your-tenant.example.com/u/accept-invitation?invitation=inv_xyz&organization=org_abc",
   "expires_at": "2026-05-29T13:50:00.000Z",
   "roles": ["rol_editor"]
 }
@@ -61,13 +61,13 @@ If the email send fails (provider error, quota, etc.), the create call **still s
 
 ### The acceptance flow
 
-When the invitee clicks the link in the email, they land on `GET /u2/accept-invitation?invitation=…&organization=…`:
+When the invitee clicks the link in the email, they land on `GET /u/accept-invitation?invitation=…&organization=…`:
 
 1. AuthHero looks up the invite (404 if missing, expired, or organization mismatch).
 2. It resolves the invite's `client_id` and picks the first configured callback URL as the post-login redirect target. The client **must** have at least one callback configured.
 3. A fresh login session is created with the invitation metadata (invite id, org id, roles, inviter name) stamped into `state_data`.
-4. The browser is redirected to `/u2/accept-invitation?state=<sessionId>` which renders the password-set form.
-5. On submit (`POST /u2/accept-invitation`):
+4. The browser is redirected to `/u/accept-invitation?state=<sessionId>` which renders the password-set form.
+5. On submit (`POST /u/accept-invitation`):
    - The password is validated against the connection's password policy.
    - The user is created with `email_verified: true` (the invite link itself proves email ownership) or, if a user with that email already exists, that user is marked verified.
    - The user is added to the organization (idempotent), and the invite's roles are assigned at the org scope.
@@ -131,7 +131,7 @@ Response:
 
 ```json
 {
-  "ticket": "https://login.acme.com/u2/tickets/email-verification?ticket=xxx"
+  "ticket": "https://login.acme.com/u/tickets/email-verification?ticket=xxx"
 }
 ```
 
@@ -181,7 +181,7 @@ Both ticket types persist as rows in the `codes` table with `code_type: "ticket"
 | Capability                              | Auth0                                              | AuthHero                                                                                       |
 | --------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Organization invitations                | `POST /api/v2/organizations/:id/invitations`       | Same path, same body. ✅                                                                       |
-| Invitation URL                          | App URL with `invitation`, `organization` queries  | `https://<issuer>/u2/accept-invitation?invitation=…&organization=…` (handles signup natively). |
+| Invitation URL                          | App URL with `invitation`, `organization` queries  | `https://<issuer>/u/accept-invitation?invitation=…&organization=…` (handles signup natively). |
 | Email verification ticket               | `POST /api/v2/tickets/email-verification`          | Same path, same body. ✅                                                                       |
 | Password change ticket                  | `POST /api/v2/tickets/password-change`             | Same path, same body. ✅                                                                       |
 | Email template customization            | `PUT /api/v2/email-templates/:name` (Liquid)       | Same endpoint, same Liquid syntax. ✅                                                          |

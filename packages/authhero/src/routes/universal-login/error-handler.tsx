@@ -1,5 +1,5 @@
 /**
- * Error handler for the universal login routes (/u2/).
+ * Error handler for the universal login routes (/u/).
  *
  * Renders a branded HTML error page instead of returning plain text or JSON.
  */
@@ -85,7 +85,7 @@ export function createUniversalLoginErrorHandler() {
           ? err.status
           : 500;
 
-    // For JSON API requests (e.g. /u2/screen/*), return JSON errors
+    // For JSON API requests (e.g. /u/screen/*), return JSON errors
     const accept = c.req.header("Accept") || "";
     const isScreenApi = c.req.path.includes("/screen/");
     if (isScreenApi && accept.includes("application/json")) {

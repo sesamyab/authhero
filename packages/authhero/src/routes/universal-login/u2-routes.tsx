@@ -6,15 +6,15 @@ import { createLoginSessionWithData } from "../../state-machines/login-session-d
  * that hydrates on the client for interactivity and client-side navigation.
  *
  * Routes:
- * - GET /u2/login/identifier - Identifier screen (first screen of login flow)
- * - GET /u2/login/email-otp-challenge - Email OTP code verification
- * - GET /u2/login/sms-otp-challenge - SMS OTP code verification
- * - GET /u2/login/magic-link-sent - Check your email for the magic link
- * - GET /u2/enter-password - Password authentication
- * - GET /u2/signup - New user registration
- * - GET /u2/reset-password/request - Password reset request
- * - GET /u2/reset-password - Set new password
- * - GET /u2/impersonate - User impersonation
+ * - GET /u/login/identifier - Identifier screen (first screen of login flow)
+ * - GET /u/login/email-otp-challenge - Email OTP code verification
+ * - GET /u/login/sms-otp-challenge - SMS OTP code verification
+ * - GET /u/login/magic-link-sent - Check your email for the magic link
+ * - GET /u/enter-password - Password authentication
+ * - GET /u/signup - New user registration
+ * - GET /u/reset-password/request - Password reset request
+ * - GET /u/reset-password - Set new password
+ * - GET /u/impersonate - User impersonation
  *
  * Each route:
  * 1. Fetches screen data server-side
@@ -78,6 +78,7 @@ import {
   isTicketActive,
   ticketKind,
 } from "./screens/self-service-app";
+import { LOGIN_BASE_PATH } from "../../login-path";
 
 // The setup page keeps its session for two hours, so a developer filling in
 // the form at leisure doesn't lose it. The link itself stays valid longer.
@@ -227,7 +228,7 @@ function createScreenRouteHandler(screenId: string) {
 
     // Build screen context for SSR
     // Use client.connections which is already ordered per the client's configuration
-    const routePrefix = "/u2";
+    const routePrefix = LOGIN_BASE_PATH;
 
     // Build screen-specific data
     const screenData: Record<string, unknown> = {
@@ -324,10 +325,10 @@ function createScreenRouteHandler(screenId: string) {
     }
 
     // Override action URL to use the screen-api endpoint
-    // Point the form at the screen-api endpoint, /u2/screen/:screenId
+    // Point the form at the screen-api endpoint, /u/screen/:screenId
     const screen = {
       ...result.screen,
-      action: `/u2/screen/${screenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(screenId, ctx.req.query("code"))}`,
+      action: `${LOGIN_BASE_PATH}/screen/${screenId}?state=${encodeURIComponent(state)}${urlCodeSuffix(screenId, ctx.req.query("code"))}`,
     };
 
     const authParams = {
@@ -472,7 +473,7 @@ function createScreenPostHandler(screenId: string) {
 
     // Build screen context
     // Use client.connections which is already ordered per the client's configuration
-    const routePrefix = "/u2";
+    const routePrefix = LOGIN_BASE_PATH;
     const screenContext: ScreenContext = {
       ctx,
       tenant: client.tenant,
@@ -887,13 +888,21 @@ const getGuardianEnroll = defineRoute({
 
     if (factorCount > 1) {
       // Multiple factors enabled - let user choose
-      return ctx.redirect(`/u2/mfa/login-options?state=${state}`);
+      return ctx.redirect(
+        `${LOGIN_BASE_PATH}/mfa/login-options?state=${state}`,
+      );
     } else if (hasOtp) {
-      return ctx.redirect(`/u2/mfa/totp-enrollment?state=${state}`);
+      return ctx.redirect(
+        `${LOGIN_BASE_PATH}/mfa/totp-enrollment?state=${state}`,
+      );
     } else if (hasSms) {
-      return ctx.redirect(`/u2/mfa/phone-enrollment?state=${state}`);
+      return ctx.redirect(
+        `${LOGIN_BASE_PATH}/mfa/phone-enrollment?state=${state}`,
+      );
     } else if (hasWebauthn) {
-      return ctx.redirect(`/u2/passkey/enrollment?state=${state}`);
+      return ctx.redirect(
+        `${LOGIN_BASE_PATH}/passkey/enrollment?state=${state}`,
+      );
     }
 
     throw new HTTPException(400, {
@@ -1128,7 +1137,7 @@ const getAcceptInvitation = defineRoute({
     );
 
     return ctx.redirect(
-      `/u2/accept-invitation?state=${encodeURIComponent(loginSession.id)}`,
+      `${LOGIN_BASE_PATH}/accept-invitation?state=${encodeURIComponent(loginSession.id)}`,
     );
   },
 });
@@ -1582,7 +1591,7 @@ const getPasswordChangeTicket = defineRoute({
     });
 
     return ctx.redirect(
-      `/u2/reset-password?state=${encodeURIComponent(loginSession.id)}`,
+      `${LOGIN_BASE_PATH}/reset-password?state=${encodeURIComponent(loginSession.id)}`,
     );
   },
 });
@@ -1699,7 +1708,7 @@ const getSelfServiceApp = defineRoute({
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `/u2/self-service/app?state=${encodeURIComponent(loginSession.id)}`,
+        Location: `${LOGIN_BASE_PATH}/self-service/app?state=${encodeURIComponent(loginSession.id)}`,
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
       },

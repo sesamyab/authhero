@@ -1,7 +1,7 @@
 /**
  * Enter Password screen - for password authentication
  *
- * Corresponds to: /u2/enter-password
+ * Corresponds to: /u/enter-password
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

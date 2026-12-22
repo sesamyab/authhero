@@ -248,7 +248,7 @@ Access at: `http://localhost:8787`
 
 ### Test Widget Loading
 
-Visit: `http://localhost:8787/u2/login/identifier?state=test`
+Visit: `http://localhost:8787/u/login/identifier?state=test`
 
 If the widget doesn't load, check:
 1. `copy-assets.js` ran successfully

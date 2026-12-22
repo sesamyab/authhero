@@ -5,7 +5,7 @@ import { MANAGEMENT_API_AUDIENCE } from "../../../src/middlewares/authentication
 import type { Bindings } from "../../../src/types";
 
 /**
- * End-to-end coverage for /u2/connect/start (and the new /u2/connect/select-tenant
+ * End-to-end coverage for /u/connect/start (and the new /u/connect/select-tenant
  * step that runs only on a multi-tenancy control plane). The corresponding GET
  * /connect/start endpoint is exercised in connect-start.spec.ts.
  */
@@ -140,7 +140,7 @@ async function provisionControlPlane(env: Bindings) {
   return org;
 }
 
-describe("/u2/connect/start — audience + scope plumbing", () => {
+describe("/u/connect/start — audience + scope plumbing", () => {
   async function startConnectFlowWithAudience(
     oauthApp: any,
     env: Bindings,
@@ -237,7 +237,7 @@ describe("/u2/connect/start — audience + scope plumbing", () => {
   });
 });
 
-describe("/u2/connect/start — direct-to-child mode (no multi-tenancy)", () => {
+describe("/u/connect/start — direct-to-child mode (no multi-tenancy)", () => {
   it("renders the consent screen directly when the request resolves to a leaf tenant", async () => {
     const { oauthApp, u2App, env } = await getTestServer();
     await enableConnectFlow(env);
@@ -407,7 +407,7 @@ describe("/u2/connect/start — direct-to-child mode (no multi-tenancy)", () => 
   });
 });
 
-describe("/u2/connect/start — control-plane mode (multi-tenancy)", () => {
+describe("/u/connect/start — control-plane mode (multi-tenancy)", () => {
   it("redirects to the workspace picker when no target tenant has been chosen", async () => {
     const { oauthApp, u2App, env } = await getTestServer();
     await enableConnectFlow(env);
@@ -428,7 +428,7 @@ describe("/u2/connect/start — control-plane mode (multi-tenancy)", () => {
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      `/u2/connect/select-tenant?state=${encodeURIComponent(stateId)}`,
+      `/u/connect/select-tenant?state=${encodeURIComponent(stateId)}`,
     );
   });
 
@@ -454,7 +454,7 @@ describe("/u2/connect/start — control-plane mode (multi-tenancy)", () => {
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      `/u2/connect/start?state=${encodeURIComponent(stateId)}`,
+      `/u/connect/start?state=${encodeURIComponent(stateId)}`,
     );
 
     const updated = await env.data.loginSessions.get("tenantId", stateId);
@@ -705,7 +705,7 @@ describe("/u2/connect/start — control-plane mode (multi-tenancy)", () => {
   });
 });
 
-describe("/u2/connect/start — picker permission gating", () => {
+describe("/u/connect/start — picker permission gating", () => {
   it("hides a tenant the user is a member of but lacks create:clients on", async () => {
     const { oauthApp, u2App, env } = await getTestServer();
     await enableConnectFlow(env);
@@ -907,7 +907,7 @@ describe("/u2/connect/start — picker permission gating", () => {
   });
 });
 
-describe("/u2/connect/start — access:all_organizations (#1437)", () => {
+describe("/u/connect/start — access:all_organizations (#1437)", () => {
   async function addStrangerTenant(env: Bindings) {
     // A child tenant whose control-plane org the user is NOT a member of.
     await env.data.tenants.create({
@@ -1067,9 +1067,9 @@ describe("SES-919 widget request contract", () => {
       );
       expect(match).toBeTruthy();
       const screen = JSON.parse(match![1]);
-      expect(screen.action).toContain("/u2/screen/");
+      expect(screen.action).toContain("/u/screen/");
       return u2App.request(
-        screen.action.replace(/^\/u2/, ""),
+        screen.action.replace(/^\/u/, ""),
         {
           method: "POST",
           headers: {
@@ -1088,7 +1088,7 @@ describe("SES-919 widget request contract", () => {
     expect(picker.status).toBe(200);
     expect(picker.headers.get("content-type")).toContain("application/json");
     expect(await picker.json()).toEqual({
-      redirect: `/u2/connect/start?state=${stateId}`,
+      redirect: `/u/connect/start?state=${stateId}`,
     });
     const consent = await submitPage(`/connect/start?state=${stateId}`, {
       connect: "true",
@@ -1102,7 +1102,7 @@ describe("SES-919 widget request contract", () => {
   });
 });
 
-describe("/u2/connect/start — a workspace pick only exists on the control plane", () => {
+describe("/u/connect/start — a workspace pick only exists on the control plane", () => {
   /**
    * A leaf tenant (`child_tenant`) whose own admins gave a user in that
    * tenant a global role with `admin:organizations` on the Management API.

@@ -17,7 +17,7 @@ describe("initJSXRoute", () => {
   beforeEach(async () => {
     testServer = await getTestServer();
 
-    mockReq = { method: "GET", path: "/u2/login/identifier" };
+    mockReq = { method: "GET", path: "/u/login/identifier" };
 
     // Create a mock context
     ctx = {

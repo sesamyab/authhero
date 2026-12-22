@@ -5,18 +5,18 @@ description: Guide to the self-service account management page where users can e
 
 # Account Management
 
-AuthHero provides a self-service account management page where authenticated users can manage their own account. The page is served at `/u2/account` and uses the same widget-based UI as the login screens.
+AuthHero provides a self-service account management page where authenticated users can manage their own account. The page is served at `/u/account` and uses the same widget-based UI as the login screens.
 
 ## Features
 
 | Feature           | Route                  | Description                                   |
 | ----------------- | ---------------------- | --------------------------------------------- |
-| Account hub       | `/u2/account`          | Overview of profile, MFA, and linked accounts |
-| Edit profile      | `/u2/account/profile`  | Update name, phone, picture                   |
-| Security settings | `/u2/account/security` | View and remove MFA enrollments               |
-| Linked accounts   | `/u2/account/linked`   | View and unlink linked identities             |
-| Authorized apps   | `/u2/account/apps`     | View and revoke applications granted access   |
-| Delete account    | `/u2/account/delete`   | Permanently delete the account                |
+| Account hub       | `/u/account`          | Overview of profile, MFA, and linked accounts |
+| Edit profile      | `/u/account/profile`  | Update name, phone, picture                   |
+| Security settings | `/u/account/security` | View and remove MFA enrollments               |
+| Linked accounts   | `/u/account/linked`   | View and unlink linked identities             |
+| Authorized apps   | `/u/account/apps`     | View and revoke applications granted access   |
+| Delete account    | `/u/account/delete`   | Permanently delete the account                |
 
 ## Opening the Account Page
 
@@ -26,7 +26,7 @@ The account page requires an authenticated session. To redirect a user to their 
 GET /account?client_id=YOUR_CLIENT_ID
 ```
 
-If the user has a valid session cookie, they are redirected to `/u2/account`. If not, they are sent through the login flow first and redirected to the account page after authentication.
+If the user has a valid session cookie, they are redirected to `/u/account`. If not, they are sent through the login flow first and redirected to the account page after authentication.
 
 ### Query Parameters
 
@@ -49,7 +49,7 @@ If the user has a valid session cookie, they are redirected to `/u2/account`. If
 
 ## Edit Profile
 
-The profile screen at `/u2/account/profile` lets users update:
+The profile screen at `/u/account/profile` lets users update:
 
 - **First name** and **Last name**
 - **Nickname**
@@ -60,7 +60,7 @@ Changes are saved via the user adapter's `update` method. The `name` field is au
 
 ## Linked Accounts
 
-The linked accounts screen at `/u2/account/linked` shows all identities linked to the user's primary account. Each linked identity displays the provider name (e.g., Google, GitHub) and the associated email.
+The linked accounts screen at `/u/account/linked` shows all identities linked to the user's primary account. Each linked identity displays the provider name (e.g., Google, GitHub) and the associated email.
 
 Users can unlink any non-primary identity. Unlinking removes the association but does not delete the linked account itself.
 
@@ -68,7 +68,7 @@ For more details on how account linking works, see the [Account Linking](/auth0-
 
 ## Authorized Apps
 
-The authorized apps screen at `/u2/account/apps` lists the applications the user has given access to through the [consent screen](/features/authentication-flows#third-party-client-consent). Each entry shows:
+The authorized apps screen at `/u/account/apps` lists the applications the user has given access to through the [consent screen](/features/authentication-flows#third-party-client-consent). Each entry shows:
 
 - The application name
 - The scopes the user granted
@@ -80,7 +80,7 @@ The hub links to the page when the tenant's adapter stores grants. First-party c
 
 ## Two-Factor Authentication Management
 
-The security screen at `/u2/account/security` lists all confirmed MFA enrollments for the user. Each enrollment shows:
+The security screen at `/u/account/security` lists all confirmed MFA enrollments for the user. Each enrollment shows:
 
 - The method type (Authenticator App, Phone SMS, Email, etc.)
 - The phone number (for phone-based methods)
@@ -92,7 +92,7 @@ For setting up MFA on a tenant, see the [MFA Setup Guide](/features/mfa).
 
 ## Delete Account
 
-The delete screen at `/u2/account/delete` allows users to permanently delete their account. This action:
+The delete screen at `/u/account/delete` allows users to permanently delete their account. This action:
 
 1. Requires the user to type "DELETE" as confirmation
 2. Revokes the current session

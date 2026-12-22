@@ -11,7 +11,7 @@ import { u2Screen } from "../../helpers/u2-screen";
 /**
  * Regression test for universal-login outbox wiring.
  *
- * `/u2/login/email-otp-challenge` creates a user when the OTP is verified for
+ * `/u/login/email-otp-challenge` creates a user when the OTP is verified for
  * an email that doesn't yet exist. That handler calls `enqueuePostHookEvent`
  * which pushes a `hook.post-user-registration` event to the outbox. If the
  * universal-login `outboxMiddleware` is only wired with `LogsDestination`
@@ -49,7 +49,7 @@ describe("universal-login post-user-registration webhook delivery", () => {
     }
   });
 
-  it("delivers post-user-registration webhook for users created on /u2/login/email-otp-challenge", async () => {
+  it("delivers post-user-registration webhook for users created on /u/login/email-otp-challenge", async () => {
     const webhookCalls: Array<{ trigger_id: string; user: unknown }> = [];
 
     const { url, close } = await createWebhookServer((req, res) => {

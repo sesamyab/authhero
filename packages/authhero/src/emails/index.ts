@@ -35,6 +35,7 @@ import {
   deliverNotification,
   htmlToText,
 } from "../hooks/custom-notification-provider";
+import { LOGIN_PATH_SEGMENT } from "../login-path";
 
 /**
  * Email provider name Auth0 tooling sets to hand all email to the action bound
@@ -948,7 +949,7 @@ export async function sendValidateEmailAddress(
     lng: language || "en",
   };
 
-  // Single-use ticket consumed by GET /u2/tickets/email-verification — the
+  // Single-use ticket consumed by GET /u/tickets/email-verification — the
   // same mechanism as the management API's POST /api/v2/tickets/
   // email-verification. The removed /u/validate-email page required a live
   // login session (state) plus a code that this flow never minted, so links
@@ -976,7 +977,7 @@ export async function sendValidateEmailAddress(
   const emailValidationUrl = await buildTenantUrl(
     ctx,
     tenant.id,
-    "u2/tickets/email-verification",
+    `${LOGIN_PATH_SEGMENT}/tickets/email-verification`,
     { ticket: ticketId },
     { fallback: "issuer" },
   );

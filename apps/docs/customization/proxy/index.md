@@ -22,7 +22,7 @@ This page covers the concepts and quick start. The reference material lives on d
 
 Two scenarios drive the design:
 
-1. **Customer-owned custom domains with multiple surfaces.** If you give customers a custom domain (e.g. `customer.com`) and want different surfaces to live under that hostname — `customer.com/u2/*` for authhero, `customer.com/account/*` for an account app on Vercel, `customer.com/checkout/*` for a checkout app — without this package they have to set up the custom domain in **three different systems**. With `@authhero/proxy`, the customer registers the domain **once** through AuthHero, and a small Worker fans out path prefixes to the right upstreams.
+1. **Customer-owned custom domains with multiple surfaces.** If you give customers a custom domain (e.g. `customer.com`) and want different surfaces to live under that hostname — `customer.com/u/*` for authhero, `customer.com/account/*` for an account app on Vercel, `customer.com/checkout/*` for a checkout app — without this package they have to set up the custom domain in **three different systems**. With `@authhero/proxy`, the customer registers the domain **once** through AuthHero, and a small Worker fans out path prefixes to the right upstreams.
 
 2. **Workers for Platforms dispatching.** The same proxy is the dispatcher in the WFP topology: resolve the host to a tenant, then `dispatch_namespace.get('tenant-<id>-auth').fetch(request)` into the per-tenant Worker in a dispatch namespace.
 

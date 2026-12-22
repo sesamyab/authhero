@@ -42,8 +42,8 @@ sequenceDiagram
     Runner->>Suite: GET /api/info/{id} (poll until WAITING)
     Runner->>Suite: GET /api/runner/browser/{id} (browser URLs)
     Runner->>Browser: page.goto(authorize URL)
-    Browser->>AuthHero: GET /authorize → 302 → /u2/login
-    Browser->>AuthHero: POST /u2/screen/login (username/password)
+    Browser->>AuthHero: GET /authorize → 302 → /u/login
+    Browser->>AuthHero: POST /u/screen/login (username/password)
     AuthHero-->>Browser: 302 → suite callback?code=...
     Browser->>Suite: GET /test/a/{alias}/callback?code=...
     Suite->>AuthHero: POST /token (server-to-server)

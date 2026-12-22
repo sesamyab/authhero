@@ -559,7 +559,7 @@ initMultiTenant({
 - **The request wins.** A value in the `POST /tenants` body replaces the default. Nested objects such as `flags` merge key by key, and arrays are replaced whole.
 - **A function works too.** `tenantDefaults: (params, ctx) => ({ ... })` is called per creation, so a plan can decide the values.
 - **Not for identity or sync fields.** `id`, `friendly_name`, `audience`, `parent_tenant_id` and the `config_sync` fields are not accepted.
-- **Login version.** Every tenant, new or existing, logs in through `/u2`; there is no login-version flag to set. See [Login version](../login-version.md).
+- **Login version.** Every tenant, new or existing, logs in through `/u`; there is no login-version flag to set. See [Login version](../login-version.md).
 - **Unset means unchanged.** Without `tenantDefaults` nothing is applied.
 - **Tenants with their own database too.** A `wfp` tenant reads its row from its own database, not the control plane's. When it is provisioned, the seed that creates that row copies the tenant's settings from the control plane's copy of its row (where `tenantDefaults` were applied), so the defaults reach it as well. Only the tenant row's settings travel: identity, deployment and sync fields stay on the control plane, as do `default_client_id` and the other references to rows elsewhere, and the Twilio `auth_token` under `mfa` is never copied. The row is created only if missing, so a later sync never overwrites settings the tenant has changed.
 
@@ -616,12 +616,12 @@ The connect screen branches on `data.multiTenancyConfig.controlPlaneTenantId`, w
 
 ```
 Browser → GET /connect/start?…           ← request resolves to control plane
-AuthHero → 302 /u2/connect/start?state=<sid>
-        → no session: 302 /u2/login/identifier?state=<sid>
-        → after login: 302 /u2/connect/select-tenant?state=<sid>
+AuthHero → 302 /u/connect/start?state=<sid>
+        → no session: 302 /u/login/identifier?state=<sid>
+        → after login: 302 /u/connect/select-tenant?state=<sid>
 User    → picks workspace (one button per accessible org)
         → state_data.connect.target_tenant_id is persisted
-        → 302 /u2/connect/start?state=<sid>
+        → 302 /u/connect/start?state=<sid>
         → consent screen renders, showing the chosen workspace
 User    → confirms
 AuthHero → mint IAT on the *child* tenant

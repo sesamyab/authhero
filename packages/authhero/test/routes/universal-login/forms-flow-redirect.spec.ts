@@ -201,7 +201,7 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
 
     // Should redirect to the form step
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_consent?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_consent?state=${state}`,
     );
 
     // Now access the form step
@@ -230,7 +230,7 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     const postLocation = formStepPost.redirect;
 
     // Should redirect to the change-email page (from the FLOW redirect action)
-    expect(postLocation).toBe(`/u2/account/change-email?state=${state}`);
+    expect(postLocation).toBe(`/u/account/change-email?state=${state}`);
 
     // Verify that the login session is properly set to awaiting_continuation state
     // This ensures the user can access the change-email page and return to the auth flow
@@ -243,11 +243,11 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     const stateData = JSON.parse(loginSession!.state_data!);
     expect(stateData.continuationScope).toEqual(["change-email"]);
     expect(stateData.continuationReturnUrl).toBe(
-      `/u2/continue?state=${encodeURIComponent(state)}`,
+      `/u/continue?state=${encodeURIComponent(state)}`,
     );
   });
 
-  it("should complete the login flow after /u2/continue is called", async () => {
+  it("should complete the login flow after /u/continue is called", async () => {
     const { u2App, oauthApp, managementApp, getSentEmails, env } =
       await getTestServer({
         mockEmail: true,
@@ -394,7 +394,7 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     );
     expect(loginSessionBefore?.state).toBe("awaiting_continuation");
 
-    // Now call the /u2/continue endpoint to complete the flow
+    // Now call the /u/continue endpoint to complete the flow
     const continueResponse = await u2App.request(
       `/continue?state=${encodeURIComponent(state)}`,
       { method: "GET" },
@@ -548,7 +548,7 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     // Should be directed to the form step
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step_info?state=${state}`,
+      `/u/forms/${form.id}/nodes/step_info?state=${state}`,
     );
 
     // Submit the form
@@ -564,7 +564,7 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     const postLocation = formStepPost.redirect;
 
     // Should redirect to the account page (from the FLOW redirect action)
-    expect(postLocation).toBe(`/u2/account?state=${state}`);
+    expect(postLocation).toBe(`/u/account?state=${state}`);
 
     // Verify that the login session is properly set to awaiting_continuation state
     // This ensures the user can access the account page and return to the auth flow
@@ -577,13 +577,13 @@ describe("forms - FLOW node with REDIRECT after STEP", () => {
     const stateData = JSON.parse(loginSession!.state_data!);
     expect(stateData.continuationScope).toEqual(["account"]);
     expect(stateData.continuationReturnUrl).toBe(
-      `/u2/continue?state=${encodeURIComponent(state)}`,
+      `/u/continue?state=${encodeURIComponent(state)}`,
     );
 
     // Follow the redirect without an auth cookie: the scoped continuation
     // must let the u2 account hub render for the login-session user.
     const accountPage = await u2App.request(
-      postLocation!.replace(/^\/u2/, ""),
+      postLocation!.replace(/^\/u/, ""),
       { method: "GET", headers: { "tenant-id": "tenantId" } },
       env,
     );

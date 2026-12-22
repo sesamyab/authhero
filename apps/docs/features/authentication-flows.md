@@ -177,14 +177,14 @@ Third-party clients (`is_first_party: false`) must hold an explicit per-user con
 
 ### Interactive flow
 
-When a third-party client requests a missing scope, AuthHero redirects the still-authenticated session to `/u2/consent` before issuing tokens. The screen lists the scopes that need approval and shows two outcomes:
+When a third-party client requests a missing scope, AuthHero redirects the still-authenticated session to `/u/consent` before issuing tokens. The screen lists the scopes that need approval and shows two outcomes:
 
 - **Allow** — the requested scopes are upserted into a `grants` row keyed by `(tenant_id, user_id, client_id, audience)`, the login session transitions out of `AWAITING_CONSENT`, and `/authorize/resume` completes the original flow.
 - **Deny** — the login session fails with `consent_denied` and the user is redirected back to `redirect_uri` with `error=access_denied&error_description=User+denied+consent`.
 
 Once a grant exists, future requests from the same client that ask for the same (or a subset of) those scopes skip the screen.
 
-Users can withdraw consent from the [authorized apps page](/features/account-linking#authorized-apps) at `/u2/account/apps`, and admins through `DELETE /api/v2/grants`. Either way the grant is removed and the refresh tokens the user holds for that client are revoked, so the client has to ask for consent again.
+Users can withdraw consent from the [authorized apps page](/features/account-linking#authorized-apps) at `/u/account/apps`, and admins through `DELETE /api/v2/grants`. Either way the grant is removed and the refresh tokens the user holds for that client are revoked, so the client has to ask for consent again.
 
 ### Silent flow (`prompt=none`)
 

@@ -1,13 +1,24 @@
 import { Bindings } from "../types";
 import { getTryConnectionClientId } from "../constants";
 import { getIssuer } from "../variables";
+import { LOGIN_BASE_PATHS, LOGIN_PATH_SEGMENT } from "../login-path";
 
 export function getTryConnectionResultPath(): string {
-  return "u2/try-connection-result";
+  return `${LOGIN_PATH_SEGMENT}/try-connection-result`;
 }
 
-// The result page is served by the /u2 routes mounted at the issuer root —
-// NOT under /u/. Build the URL directly from the issuer to match.
+/**
+ * Every path the result page is accepted on as a `redirect_uri`, including the
+ * deprecated base path that clients and links created earlier still use.
+ */
+export function getTryConnectionResultPaths(): string[] {
+  return LOGIN_BASE_PATHS.map(
+    (basePath) => `${basePath.slice(1)}/try-connection-result`,
+  );
+}
+
+// The result page is served by the login routes mounted at the issuer root,
+// so the URL is built directly from the issuer to match.
 export function getTryConnectionResultUrl(
   env: Bindings,
   customDomain?: string,

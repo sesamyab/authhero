@@ -23,13 +23,13 @@ What you give up is pixel-level control inside the application, and this chapter
 
 ## How the page is built
 
-AuthHero's current login pages live under `/u2/`. They are driven by an idea worth understanding, **server-driven UI**.
+AuthHero's current login pages live under `/u/`. They are driven by an idea worth understanding, **server-driven UI**.
 
 The page contains one web component, the AuthHero widget. The widget holds no login logic of its own. It asks the server "what should I show?", and the server answers with a description of a screen: a title, some fields, some buttons, perhaps an error message. The widget draws it. When the user submits, the server decides what comes next and describes that screen.
 
 All the decisions stay on the server. Whether to ask for a password or send a code, whether MFA is due, whether this user must accept new terms first: none of that logic is in the browser. So a flow can change without shipping new front-end code, and it cannot be tampered with from the browser's developer tools.
 
-There used to be an older set of pages under `/u/`, rendered entirely on the server. They were removed in authhero 10.0, so every tenant now logs in through `/u2`.
+There used to be an older set of pages under `/u`, rendered entirely on the server. They were removed in authhero 10.0, and the widget login now serves every tenant from `/u`. The `/u2` address it was introduced under still works, but is deprecated.
 
 ## The screens
 
@@ -67,7 +67,7 @@ The login screens ship in eight languages: English, Swedish, Norwegian, Danish, 
 
 ## Staying on your own page
 
-Some products want login in a modal, without the user leaving the page. AuthHero's **embedded login** loads the same `/u2` screens in an `<iframe>`. The frame reports its height so the modal can resize, and posts the result back to your page when the user is done.
+Some products want login in a modal, without the user leaving the page. AuthHero's **embedded login** loads the same `/u` screens in an `<iframe>`. The frame reports its height so the modal can resize, and posts the result back to your page when the user is done.
 
 This keeps the main benefit of hosting. The form runs on the auth domain _inside_ the frame, so scripts on your page still cannot read the password. The pages may only be framed by origins you have listed on the application, and every other site is refused.
 

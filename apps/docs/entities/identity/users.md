@@ -180,7 +180,7 @@ Deleting a grant revokes it: the refresh tokens the user holds for the grant's c
 
 Deleting by `user_id` does this for every client the user has granted access to. Refresh tokens for clients without a grant, such as first-party clients, are left alone.
 
-Users can revoke their own grants from the [authorized apps page](/features/account-linking#authorized-apps) at `/u2/account/apps`, which has the same effect.
+Users can revoke their own grants from the [authorized apps page](/features/account-linking#authorized-apps) at `/u/account/apps`, which has the same effect.
 
 ## API Reference
 

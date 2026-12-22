@@ -3,6 +3,7 @@ import { Bindings, Variables } from "../types";
 import { LoginSession, User } from "@authhero/adapter-interfaces";
 import { HTTPException } from "hono/http-exception";
 import { startLoginSessionHook } from "../authentication-flows/common";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 // Type guard for page hooks
 export function isPageHook(
@@ -51,7 +52,7 @@ export async function handlePageHook(
   await startLoginSessionHook(ctx, tenant_id, loginSession, `page:${page_id}`);
 
   // If user has permission or no permission is required, redirect to the page
-  const url = `/u2/${page_id}?state=${encodeURIComponent(loginSession.id)}`;
+  const url = `${LOGIN_BASE_PATH}/${page_id}?state=${encodeURIComponent(loginSession.id)}`;
 
   return new Response(null, {
     status: 302,

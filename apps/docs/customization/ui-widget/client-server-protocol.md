@@ -22,7 +22,7 @@ The protocol enables:
 ┌─────────────────────────────────────────────────────────────────┐
 │                         Browser                                  │
 ├─────────────────────────────────────────────────────────────────┤
-│  URL: /u2/login/identifier?state=...                            │
+│  URL: /u/login/identifier?state=...                            │
 │                                                                  │
 │  ┌─────────────────────────────────────────────────────────────┐│
 │  │                   authhero-widget                            ││
@@ -35,13 +35,13 @@ The protocol enables:
 │  └─────────────────────────────────────────────────────────────┘│
 └─────────────────────────────────────────────────────────────────┘
                               │
-                              │ POST /u2/screen/:screenId?state=...
+                              │ POST /u/screen/:screenId?state=...
                               │ { data: { username: "..." } }
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                         Server                                   │
 ├─────────────────────────────────────────────────────────────────┤
-│  Screen API (/u2/screen/:screenId)                              │
+│  Screen API (/u/screen/:screenId)                              │
 │  ┌─────────────────────────────────────────────────────────────┐│
 │  │ 1. Validate form data                                        ││
 │  │ 2. Execute authentication logic                              ││
@@ -56,7 +56,7 @@ The protocol enables:
 When `auto-submit="true"` is set, the widget automatically handles form submissions by POSTing JSON to the screen's action URL:
 
 ```http
-POST /u2/screen/identifier?state=01KH900EPSESH87KXD0NW5HJ12
+POST /u/screen/identifier?state=01KH900EPSESH87KXD0NW5HJ12
 Content-Type: application/json
 Accept: application/json
 
@@ -71,7 +71,7 @@ Accept: application/json
 
 | Field          | Description                                      |
 | -------------- | ------------------------------------------------ |
-| URL Path       | `/u2/screen/:screenId` - The screen API endpoint |
+| URL Path       | `/u/screen/:screenId` - The screen API endpoint |
 | Query: `state` | Login session identifier (required)              |
 | Body: `data`   | Form field values keyed by component ID          |
 
@@ -89,7 +89,7 @@ When the flow continues to another screen (HTTP 200):
 {
   "screen": {
     "name": "enter-password",
-    "action": "/u2/screen/enter-password?state=01KH900EPSESH87KXD0NW5HJ12",
+    "action": "/u/screen/enter-password?state=01KH900EPSESH87KXD0NW5HJ12",
     "method": "POST",
     "title": "Enter Password",
     "components": [
@@ -109,7 +109,7 @@ When the flow continues to another screen (HTTP 200):
       {
         "id": "forgot-password",
         "text": "Forgot password?",
-        "href": "/u2/forgot-password?state=01KH900EPSESH87KXD0NW5HJ12"
+        "href": "/u/forgot-password?state=01KH900EPSESH87KXD0NW5HJ12"
       }
     ]
   },
@@ -118,7 +118,7 @@ When the flow continues to another screen (HTTP 200):
     "colors": { "primary": "#635dff" }
   },
   "screenId": "enter-password",
-  "navigateUrl": "/u2/enter-password?state=01KH900EPSESH87KXD0NW5HJ12"
+  "navigateUrl": "/u/enter-password?state=01KH900EPSESH87KXD0NW5HJ12"
 }
 ```
 
@@ -155,7 +155,7 @@ When form validation fails (HTTP 400):
 {
   "screen": {
     "name": "identifier",
-    "action": "/u2/screen/identifier?state=01KH900EPSESH87KXD0NW5HJ12",
+    "action": "/u/screen/identifier?state=01KH900EPSESH87KXD0NW5HJ12",
     "components": [
       {
         "id": "username",
@@ -177,12 +177,12 @@ The protocol uses two different URL patterns:
 
 | URL Type            | Pattern                               | Purpose                        |
 | ------------------- | ------------------------------------- | ------------------------------ |
-| **User-facing URL** | `/u2/enter-password?state=...`        | Shown in browser address bar   |
-| **API URL**         | `/u2/screen/enter-password?state=...` | Used for JSON form submissions |
+| **User-facing URL** | `/u/enter-password?state=...`        | Shown in browser address bar   |
+| **API URL**         | `/u/screen/enter-password?state=...` | Used for JSON form submissions |
 
 ### Why Two URL Patterns?
 
-1. **Clean URLs** - Users see `/u2/enter-password` not `/u2/screen/enter-password`
+1. **Clean URLs** - Users see `/u/enter-password` not `/u/screen/enter-password`
 2. **Content negotiation** - User-facing URLs serve HTML pages; API URLs serve JSON
 3. **Progressive enhancement** - HTML URLs work without JavaScript
 
@@ -226,7 +226,7 @@ The `history.pushState()` call enables:
      │                                    │
      │  User enters email, clicks Continue│
      │                                    │
-     │  POST /u2/screen/identifier        │
+     │  POST /u/screen/identifier        │
      │  { data: { username: "user@..." }} │
      │───────────────────────────────────>│
      │                                    │
@@ -237,15 +237,15 @@ The `history.pushState()` call enables:
      │    200 OK                          │
      │    { screen: {...},                │
      │      screenId: "enter-password",   │
-     │      navigateUrl: "/u2/enter-..." }│
+     │      navigateUrl: "/u/enter-..." }│
      │<───────────────────────────────────│
      │                                    │
      │  Update UI with password screen    │
-     │  history.pushState("/u2/enter-...")│
+     │  history.pushState("/u/enter-...")│
      │                                    │
      │  User enters password, clicks Continue
      │                                    │
-     │  POST /u2/screen/enter-password    │
+     │  POST /u/screen/enter-password    │
      │  { data: { password: "..." }}      │
      │───────────────────────────────────>│
      │                                    │
@@ -265,15 +265,15 @@ The `history.pushState()` call enables:
 ### Step-by-Step Breakdown
 
 1. **Initial Page Load**
-   - User visits `/u2/login/identifier?state=abc123`
+   - User visits `/u/login/identifier?state=abc123`
    - Server renders HTML with SSR'd widget
-   - Widget hydrates, `screen.action` = `/u2/screen/identifier?state=abc123`
+   - Widget hydrates, `screen.action` = `/u/screen/identifier?state=abc123`
 
 2. **Email Submission**
    - User enters email, clicks Continue
    - Widget POSTs `{ data: { username: "user@example.com" } }` to action URL
    - Server validates, returns enter-password screen
-   - Widget updates UI, calls `history.pushState("/u2/enter-password?state=abc123")`
+   - Widget updates UI, calls `history.pushState("/u/enter-password?state=abc123")`
 
 3. **Password Submission**
    - User enters password, clicks Continue
@@ -290,19 +290,19 @@ The server generates `navigateUrl` by extracting the screen ID from the next scr
 ```typescript
 // Extract screen ID from action URL
 const nextScreenId =
-  screenData.screen.action?.match(/\/u2\/(?:screen\/)?([^/?]+)/)?.[1] ||
+  screenData.screen.action?.match(/\/u\/(?:screen\/)?([^/?]+)/)?.[1] ||
   screenId;
 
 // Build user-facing URL (only if screen changed)
 const navigateUrl =
   nextScreenId !== screenId
-    ? `/u2/${nextScreenId}?state=${encodeURIComponent(state)}`
+    ? `/u/${nextScreenId}?state=${encodeURIComponent(state)}`
     : undefined;
 
 return {
   screen: {
     ...screenData.screen,
-    action: `/u2/screen/${nextScreenId}?state=...`,
+    action: `/u/screen/${nextScreenId}?state=...`,
   },
   screenId: nextScreenId,
   navigateUrl,

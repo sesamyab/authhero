@@ -2,7 +2,7 @@ import { RedirectException } from "../../../errors/redirect-exception";
 /**
  * Reset Password screen - set new password after reset
  *
- * Corresponds to: /u2/reset-password
+ * Corresponds to: /u/reset-password
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -39,6 +39,7 @@ import { localizePasswordPolicyError } from "./signup";
 import type { Context } from "hono";
 import type { Bindings, Variables } from "../../../types";
 import type { EnrichedClient } from "../../../helpers/client";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Shared helper to execute a password reset: validate code, validate policy,
@@ -337,7 +338,7 @@ export const resetPasswordScreenDefinition: ScreenDefinition = {
         )
       ) {
         throw new RedirectException(
-          `${context.routePrefix ?? "/u2"}/reset-password/request?state=${encodeURIComponent(context.state)}`,
+          `${context.routePrefix ?? LOGIN_BASE_PATH}/reset-password/request?state=${encodeURIComponent(context.state)}`,
         );
       }
       return resetPasswordScreen(context);

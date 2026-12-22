@@ -57,7 +57,7 @@ describe("screen-api form-urlencoded POST", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          Referer: `http://localhost:3000/u2/passkey/enrollment?state=${encodeURIComponent(loginSession.id)}`,
+          Referer: `http://localhost:3000/u/passkey/enrollment?state=${encodeURIComponent(loginSession.id)}`,
         },
         body: formBody.toString(),
       },
@@ -90,7 +90,7 @@ describe("screen-api form-urlencoded POST", () => {
       "action-field": "register",
     });
 
-    const referer = `http://localhost:3000/u2/passkey/enrollment?state=${encodeURIComponent(loginSession.id)}`;
+    const referer = `http://localhost:3000/u/passkey/enrollment?state=${encodeURIComponent(loginSession.id)}`;
     const postResponse = await u2App.request(
       `/screen/passkey-enrollment?state=${encodeURIComponent(loginSession.id)}`,
       {
@@ -107,7 +107,7 @@ describe("screen-api form-urlencoded POST", () => {
     // Error case should redirect back to the Referer page
     expect(postResponse.status).toBe(302);
     const location = postResponse.headers.get("location");
-    expect(location).toContain("/u2/passkey/enrollment");
+    expect(location).toContain("/u/passkey/enrollment");
     expect(location).toContain("state=");
   });
 
@@ -144,7 +144,7 @@ describe("screen-api form-urlencoded POST", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          Referer: `http://localhost:3000/u2/login/identifier?state=${encodeURIComponent(state)}`,
+          Referer: `http://localhost:3000/u/login/identifier?state=${encodeURIComponent(state)}`,
         },
         body: formBody.toString(),
       },
@@ -155,7 +155,7 @@ describe("screen-api form-urlencoded POST", () => {
     // which the middleware redirects back to the Referer.
     expect(postResponse.status).toBe(302);
     const redirectLocation = postResponse.headers.get("location");
-    expect(redirectLocation).toContain("/u2/login/identifier");
+    expect(redirectLocation).toContain("/u/login/identifier");
     expect(redirectLocation).toContain(`state=${encodeURIComponent(state)}`);
   });
 

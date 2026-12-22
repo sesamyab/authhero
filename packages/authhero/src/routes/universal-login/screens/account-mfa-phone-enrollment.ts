@@ -3,7 +3,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * Account MFA Phone Enrollment screen - enroll SMS MFA from account settings
  *
- * Corresponds to: /u2/account/security/phone-enrollment
+ * Corresponds to: /u/account/security/phone-enrollment
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -22,6 +22,7 @@ import { logMessage } from "../../../helpers/logging";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { CountryCode } from "libphonenumber-js";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 function getTranslation(context: ScreenContext) {
   return createTranslation(
@@ -36,7 +37,13 @@ function getTranslation(context: ScreenContext) {
  * Render the phone number input screen (step 1)
  */
 function phoneInputScreen(context: ScreenContext): ScreenResult {
-  const { branding, state, errors, messages, routePrefix = "/u2" } = context;
+  const {
+    branding,
+    state,
+    errors,
+    messages,
+    routePrefix = LOGIN_BASE_PATH,
+  } = context;
   const { m } = getTranslation(context);
   const stateParam = encodeURIComponent(state);
 
@@ -105,7 +112,13 @@ function codeInputScreen(
   context: ScreenContext,
   maskedPhone: string | undefined,
 ): ScreenResult {
-  const { branding, state, errors, messages, routePrefix = "/u2" } = context;
+  const {
+    branding,
+    state,
+    errors,
+    messages,
+    routePrefix = LOGIN_BASE_PATH,
+  } = context;
   const { m } = getTranslation(context);
 
   // Translate with a placeholder token so the masked number can be wrapped
@@ -250,7 +263,7 @@ export const accountMfaPhoneEnrollmentScreenDefinition: ScreenDefinition = {
           state,
         );
         if (!loginSession) {
-          const routePrefix = context.routePrefix || "/u2";
+          const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
           return {
             redirect: `${routePrefix}/account/security?state=${encodeURIComponent(state)}`,
           };
@@ -385,7 +398,7 @@ export const accountMfaPhoneEnrollmentScreenDefinition: ScreenDefinition = {
         }
 
         if (!loginSession) {
-          const routePrefix = context.routePrefix || "/u2";
+          const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
           return {
             redirect: `${routePrefix}/account/security?state=${encodeURIComponent(state)}`,
           };
@@ -489,7 +502,7 @@ export const accountMfaPhoneEnrollmentScreenDefinition: ScreenDefinition = {
         );
 
         // Redirect back to security settings
-        const routePrefix = context.routePrefix || "/u2";
+        const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
         return {
           redirect: `${routePrefix}/account/security?state=${encodeURIComponent(state)}`,
         };

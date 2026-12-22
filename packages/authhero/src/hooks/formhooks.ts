@@ -13,6 +13,7 @@ import {
   startLoginSessionHook,
   startLoginSessionContinuation,
 } from "../authentication-flows/common";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 // Re-export so existing consumers don't break
 export { FORM_FIELD_TYPES };
@@ -494,9 +495,9 @@ export function getRedirectUrl(
 ): string {
   switch (target) {
     case "change-email":
-      return `/u2/account/change-email?state=${encodeURIComponent(state)}`;
+      return `${LOGIN_BASE_PATH}/account/change-email?state=${encodeURIComponent(state)}`;
     case "account":
-      return `/u2/account?state=${encodeURIComponent(state)}`;
+      return `${LOGIN_BASE_PATH}/account?state=${encodeURIComponent(state)}`;
     case "custom":
       if (!customUrl) {
         throw new HTTPException(400, {
@@ -757,7 +758,7 @@ export async function handleFormHook(
       // This allows the user to access the page without full auth, but with scope validation
       if (target === "change-email" || target === "account") {
         // Return URL uses the same route prefix to resume the login flow
-        const returnUrl = `/u2/continue?state=${encodeURIComponent(loginSession.id)}`;
+        const returnUrl = `${LOGIN_BASE_PATH}/continue?state=${encodeURIComponent(loginSession.id)}`;
         await startLoginSessionContinuation(
           ctx,
           tenant_id,
@@ -789,7 +790,7 @@ export async function handleFormHook(
   await startLoginSessionHook(ctx, tenant_id, loginSession, `form:${form_id}`);
 
   // If loginSession is provided, pass state as a query param if available
-  let url = `/u2/forms/${form.id}/nodes/${firstNodeId}?state=${encodeURIComponent(
+  let url = `${LOGIN_BASE_PATH}/forms/${form.id}/nodes/${firstNodeId}?state=${encodeURIComponent(
     loginSession.id,
   )}`;
 

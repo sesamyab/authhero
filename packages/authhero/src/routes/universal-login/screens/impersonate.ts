@@ -2,7 +2,7 @@
  * Impersonate screen - allows users with impersonation permission to
  * continue as themselves or switch to another user
  *
- * Corresponds to: /u2/impersonate
+ * Corresponds to: /u/impersonate
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -15,6 +15,7 @@ import {
 } from "../../../authentication-flows/common";
 import { logMessage } from "../../../helpers/logging";
 import { LogTypes } from "@authhero/adapter-interfaces";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the impersonate screen
@@ -29,7 +30,7 @@ export async function impersonateScreen(
     branding,
     state,
     errors,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
 
   // Get login session

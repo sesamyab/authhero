@@ -157,7 +157,7 @@ describe("page hooks", () => {
     });
 
     const location = await loginWithEmailOtp(testServer, "foo@example.com");
-    expect(location).toMatch(/^\/u2\/impersonate\?state=/);
+    expect(location).toMatch(/^\/u\/impersonate\?state=/);
   });
 
   it("completes the login normally when the user lacks the permission", async () => {

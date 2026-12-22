@@ -205,7 +205,7 @@ describe("SAML login with a post-login page hook", () => {
     );
     expect(passwordResponse.status).toBe(302);
     expect(passwordResponse.headers.get("location")).toContain(
-      "/u2/impersonate",
+      "/u/impersonate",
     );
 
     const switchResponse = await u2Screen(u2App, env, "impersonate").$post({

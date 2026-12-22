@@ -180,7 +180,7 @@ describe("forms - legal consent post-login flow", () => {
     expect(enterCodePostResponse.status).toBe(302);
     const enterCodeLocation = enterCodePostResponse.headers.get("location");
     expect(enterCodeLocation).toBe(
-      `/u2/forms/${form.id}/nodes/step1?state=${state}`,
+      `/u/forms/${form.id}/nodes/step1?state=${state}`,
     );
 
     // Go to the form node (should be redirected there after login)

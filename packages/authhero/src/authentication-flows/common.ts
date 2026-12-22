@@ -110,6 +110,7 @@ import {
   workspaceSessionAuthentication,
   WorkspaceSignIn,
 } from "../helpers/workspace-enforcement";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 /**
  * Minimal client properties actually used by createAuthTokens.
@@ -1416,7 +1417,7 @@ export async function startLoginSessionHook(
 
 /**
  * Mark a login session as returning from a hook
- * This should be called when the user returns via /u2/continue after a form/page redirect
+ * This should be called when the user returns via /u/continue after a form/page redirect
  *
  * Uses optimistic concurrency: re-fetches current state to prevent stale overwrites
  */
@@ -1918,7 +1919,7 @@ export async function createFrontChannelAuthResponse(
 
     // If state is AWAITING_MFA, user needs to complete MFA
     if (mfaState === LoginSessionState.AWAITING_MFA) {
-      let targetPath = "/u2/mfa/login-options";
+      let targetPath = `${LOGIN_BASE_PATH}/mfa/login-options`;
       if (stateData.authenticationMethodId) {
         const enrollments = await ctx.env.data.authenticationMethods.list(
           client.tenant.id,
@@ -1928,20 +1929,20 @@ export async function createFrontChannelAuthResponse(
           (e) => e.id === stateData.authenticationMethodId,
         );
         if (enrollment?.confirmed && enrollment.type === "phone") {
-          targetPath = "/u2/mfa/phone-challenge";
+          targetPath = `${LOGIN_BASE_PATH}/mfa/phone-challenge`;
         } else if (enrollment?.confirmed && enrollment.type === "totp") {
-          targetPath = "/u2/mfa/totp-challenge";
+          targetPath = `${LOGIN_BASE_PATH}/mfa/totp-challenge`;
         } else if (
           enrollment?.confirmed &&
           (enrollment.type === "passkey" ||
             enrollment.type === "webauthn-roaming" ||
             enrollment.type === "webauthn-platform")
         ) {
-          targetPath = "/u2/passkey/challenge";
+          targetPath = `${LOGIN_BASE_PATH}/passkey/challenge`;
         } else if (enrollment?.type === "totp") {
-          targetPath = "/u2/mfa/totp-enrollment";
+          targetPath = `${LOGIN_BASE_PATH}/mfa/totp-enrollment`;
         } else if (enrollment?.type === "phone") {
-          targetPath = "/u2/mfa/phone-enrollment";
+          targetPath = `${LOGIN_BASE_PATH}/mfa/phone-enrollment`;
         }
       }
       return new Response(null, {
@@ -2066,7 +2067,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/mfa/login-options?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/mfa/login-options?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2076,7 +2077,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/mfa/totp-enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/mfa/totp-enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2086,7 +2087,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/passkey/enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/passkey/enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2095,7 +2096,7 @@ export async function createFrontChannelAuthResponse(
           return new Response(null, {
             status: 302,
             headers: {
-              location: `/u2/mfa/phone-enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
+              location: `${LOGIN_BASE_PATH}/mfa/phone-enrollment?state=${encodeURIComponent(params.loginSession.id)}`,
             },
           });
         } else {
@@ -2113,7 +2114,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/mfa/login-options?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/mfa/login-options?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2135,7 +2136,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/mfa/totp-challenge?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/mfa/totp-challenge?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2148,7 +2149,7 @@ export async function createFrontChannelAuthResponse(
             return new Response(null, {
               status: 302,
               headers: {
-                location: `/u2/passkey/challenge?state=${encodeURIComponent(params.loginSession.id)}`,
+                location: `${LOGIN_BASE_PATH}/passkey/challenge?state=${encodeURIComponent(params.loginSession.id)}`,
               },
             });
           }
@@ -2174,7 +2175,7 @@ export async function createFrontChannelAuthResponse(
           return new Response(null, {
             status: 302,
             headers: {
-              location: `/u2/mfa/phone-challenge?state=${encodeURIComponent(params.loginSession.id)}`,
+              location: `${LOGIN_BASE_PATH}/mfa/phone-challenge?state=${encodeURIComponent(params.loginSession.id)}`,
             },
           });
         }
@@ -2182,7 +2183,7 @@ export async function createFrontChannelAuthResponse(
     }
 
     // Fail closed: a post-login action required MFA and it has not been
-    // completed. The legitimate resume (/u2/continue) reaches the MFA check
+    // completed. The legitimate resume (/u/continue) reaches the MFA check
     // above in AUTHENTICATED and is redirected to the challenge; any other
     // resume path (e.g. /authorize/resume while AWAITING_CONTINUATION) must
     // not issue a code or tokens. A browser session in which this same user
@@ -2257,7 +2258,7 @@ export async function createFrontChannelAuthResponse(
         },
       );
       const headers = new Headers({
-        location: `/u2/device/confirmation?state=${encodeURIComponent(currentLoginSession.id)}`,
+        location: `${LOGIN_BASE_PATH}/device/confirmation?state=${encodeURIComponent(currentLoginSession.id)}`,
       });
       serializeAuthCookie(
         client.tenant.id,
@@ -2275,7 +2276,7 @@ export async function createFrontChannelAuthResponse(
       ).forEach((cookie) => connectHeaders.append("set-cookie", cookie));
       connectHeaders.set(
         "location",
-        `/u2/connect/start?state=${encodeURIComponent(params.loginSession.id)}`,
+        `${LOGIN_BASE_PATH}/connect/start?state=${encodeURIComponent(params.loginSession.id)}`,
       );
       return new Response(null, { status: 302, headers: connectHeaders });
     }
@@ -2346,7 +2347,7 @@ export async function createFrontChannelAuthResponse(
       return new Response(null, {
         status: 302,
         headers: {
-          location: `/u2/consent?state=${encodeURIComponent(params.loginSession.id)}`,
+          location: `${LOGIN_BASE_PATH}/consent?state=${encodeURIComponent(params.loginSession.id)}`,
         },
       });
     }
@@ -2376,7 +2377,7 @@ export async function createFrontChannelAuthResponse(
         return new Response(null, {
           status: 302,
           headers: {
-            location: `/u2/consent?state=${encodeURIComponent(params.loginSession.id)}`,
+            location: `${LOGIN_BASE_PATH}/consent?state=${encodeURIComponent(params.loginSession.id)}`,
           },
         });
       }
@@ -2424,13 +2425,13 @@ export async function createFrontChannelAuthResponse(
           client.tenant.id,
           currentLoginSession,
           ["passkey-enrollment"],
-          `/u2/continue?state=${encodeURIComponent(params.loginSession.id)}`,
+          `${LOGIN_BASE_PATH}/continue?state=${encodeURIComponent(params.loginSession.id)}`,
         );
 
         return new Response(null, {
           status: 302,
           headers: {
-            location: `/u2/passkey/enrollment-nudge?state=${encodeURIComponent(params.loginSession.id)}`,
+            location: `${LOGIN_BASE_PATH}/passkey/enrollment-nudge?state=${encodeURIComponent(params.loginSession.id)}`,
           },
         });
       }

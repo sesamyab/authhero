@@ -13,7 +13,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
  * (window.PublicKeyCredential is undefined), the screen auto-submits
  * with action_no_webauthn so the login flow is never blocked.
  *
- * Corresponds to: /u2/passkey/enrollment-nudge
+ * Corresponds to: /u/passkey/enrollment-nudge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -24,6 +24,7 @@ import {
   completeLoginSessionContinuation,
   hasValidContinuationScope,
 } from "../../../authentication-flows/common";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 async function passkeyEnrollmentNudgeScreen(
   context: ScreenContext,
@@ -100,7 +101,7 @@ async function passkeyEnrollmentNudgeScreen(
 
   const screen: UiScreen = {
     name: "passkey-enrollment-nudge",
-    action: `/u2/passkey/enrollment-nudge?state=${encodeURIComponent(state)}`,
+    action: `${LOGIN_BASE_PATH}/passkey/enrollment-nudge?state=${encodeURIComponent(state)}`,
     method: "POST",
     title: m.title(),
     description: m.description(),
@@ -204,7 +205,7 @@ export const passkeyEnrollmentNudgeScreenDefinition: ScreenDefinition = {
       if ("action_enroll" in data) {
         // Redirect to the actual passkey enrollment screen
         return {
-          redirect: `/u2/passkey/enrollment?state=${encodeURIComponent(state)}`,
+          redirect: `${LOGIN_BASE_PATH}/passkey/enrollment?state=${encodeURIComponent(state)}`,
         };
       }
 

@@ -1,4 +1,5 @@
 import { readLoginSessionData } from "../state-machines/login-session";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 /** The screens `GET /account` can open, from its `screen_hint`. */
 export type AccountScreenHint =
@@ -9,7 +10,9 @@ export type AccountScreenHint =
 
 /** The universal-login path that opens an account screen. */
 export function accountScreenPath(screen: AccountScreenHint): string {
-  return screen === "change-email" ? "/u2/account/change-email" : "/u2/account";
+  return screen === "change-email"
+    ? `${LOGIN_BASE_PATH}/account/change-email`
+    : `${LOGIN_BASE_PATH}/account`;
 }
 
 /**

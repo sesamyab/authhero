@@ -32,8 +32,8 @@ Implements OAuth2/OIDC endpoints:
 - `/.well-known/jwks.json` - JSON Web Key Set
 
 ### Universal Auth (`/u`)
-Server-side rendered UI for login:
-- `/u/login` - Login page
+Widget-based UI for login (`/u2` serves the same pages and is deprecated):
+- `/u/login/identifier` - Login page
 - `/u/signup` - Registration page
 - `/u/reset-password` - Password reset
 - Customizable branding and themes
@@ -49,7 +49,7 @@ Handles SAML authentication:
 ```javascript
 import { init } from 'authhero';
 
-const { app, managementApp, oauthApp, universalApp, samlApp, createX509Certificate } = init({
+const { app, managementApp, oauthApp, u2App, samlApp, createX509Certificate } = init({
   dataAdapter: yourDataAdapter,
   issuer: 'https://auth.example.com',
   hooks: {
@@ -68,7 +68,7 @@ export default app;
 // Or route individually
 app
   .route("/", oauthApp)
-  .route("/u", universalApp)
+  .route("/u", u2App)
   .route("/api/v2", managementApp)
   .route("/samlp", samlApp);
 ```

@@ -8,8 +8,8 @@
  * - "link": email-verification-link-sent — the emailed link verifies the
  *   address and returns the user to the login screen.
  *
- * Corresponds to: /u2/login/email-verification and
- * /u2/login/email-verification-sent
+ * Corresponds to: /u/login/email-verification and
+ * /u/login/email-verification-sent
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

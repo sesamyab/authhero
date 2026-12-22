@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { encodeBase64Url, encodeHex } from "@authhero/adapter-interfaces";
 import type { Bindings, Variables } from "../types";
 import { buildTenantUrl } from "./tenant-base-url";
+import { LOGIN_PATH_SEGMENT } from "../login-path";
 
 /**
  * Shared helpers for self-service tickets: the bearer links that let an
@@ -25,7 +26,7 @@ export async function hashTicketId(ticketId: string): Promise<string> {
 }
 
 /** Developer app setup page (invite and edit links), on the tenant's domain. */
-export const APP_TICKET_PATH = "u2/self-service/app";
+export const APP_TICKET_PATH = `${LOGIN_PATH_SEGMENT}/self-service/app`;
 
 /** Default and maximum lifetime of app invite and edit links. */
 export const APP_TICKET_DEFAULT_TTL_SEC = 7 * 24 * 60 * 60;

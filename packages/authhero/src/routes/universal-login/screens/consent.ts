@@ -2,7 +2,7 @@
  * OAuth Consent screen — shown for third-party clients when they request
  * non-basic scopes the user has not previously consented to.
  *
- * Corresponds to: /u2/consent
+ * Corresponds to: /u/consent
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -24,8 +24,7 @@ import {
 } from "../../../state-machines/login-session";
 import { computeMissingConsentScopes } from "../../../helpers/consent";
 import { createTranslation } from "../../../i18n";
-
-const ROUTE_PREFIX = "/u2";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 function shouldUseFragment(
   response_type: AuthorizationResponseType | undefined,
@@ -68,7 +67,7 @@ export async function consentScreen(
   const loginSession = await ctx.env.data.loginSessions.get(tenant.id, state);
   if (!loginSession) {
     throw new RedirectException(
-      `${ROUTE_PREFIX}/login/identifier?state=${encodeURIComponent(state)}`,
+      `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
     );
   }
 
@@ -221,10 +220,10 @@ export async function consentScreen(
     },
   ];
 
-  const denyUrl = `${ROUTE_PREFIX}/consent?state=${stateParam}&deny=1`;
+  const denyUrl = `${LOGIN_BASE_PATH}/consent?state=${stateParam}&deny=1`;
   const screen: UiScreen = {
     name: "consent",
-    action: `${ROUTE_PREFIX}/consent?state=${stateParam}`,
+    action: `${LOGIN_BASE_PATH}/consent?state=${stateParam}`,
     method: "POST",
     title: m.title({ clientName: clientLabel }),
     description: m.description({ clientName: clientLabel }),

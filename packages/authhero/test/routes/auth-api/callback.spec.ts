@@ -10,7 +10,7 @@ import {
 } from "@authhero/adapter-interfaces";
 
 describe("callback", () => {
-  it("should redirect to /u2/error if the state isn't found", async () => {
+  it("should redirect to /u/error if the state isn't found", async () => {
     const { oauthApp, env } = await getTestServer();
     const oauthClient = testClient(oauthApp, env);
 
@@ -27,7 +27,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/error");
+    expect(redirectUri.pathname).toEqual("/u/error");
     expect(redirectUri.searchParams.get("error")).toEqual("state_not_found");
   });
 
@@ -81,7 +81,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     expect(redirectUri.searchParams.get("error")).toEqual("access_denied");
     expect(redirectUri.searchParams.get("error_description")).toBeTruthy();
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
@@ -137,7 +137,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     expect(redirectUri.searchParams.get("error")).toEqual("access_denied");
     expect(redirectUri.searchParams.get("error_description")).toBeTruthy();
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
@@ -178,7 +178,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     expect(redirectUri.searchParams.get("error")).toEqual("error");
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
   });
@@ -297,7 +297,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     expect(redirectUri.searchParams.get("error")).toEqual("connection_error");
     expect(redirectUri.searchParams.get("state")).toEqual(loginSession.id);
 
@@ -366,7 +366,7 @@ describe("callback", () => {
       throw new Error("No location header");
     }
     const redirectUri = new URL(location);
-    expect(redirectUri.pathname).toEqual("/u2/error");
+    expect(redirectUri.pathname).toEqual("/u/error");
     expect(redirectUri.searchParams.get("error")).toEqual("state_not_found");
     expect(created).toEqual([]);
   });
@@ -409,7 +409,7 @@ describe("callback", () => {
     // The fixture tenant has identifier_first: false (the default) and a
     // password connection (legacy "auth2" strategy, now recognized by the
     // tolerant matcher), so errors land on the combined login screen.
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     expect(redirectUri.searchParams.get("error")).toEqual("access_denied");
     expect(redirectUri.searchParams.get("error_description")).toEqual(
       "Signup disabled",
@@ -1316,7 +1316,7 @@ describe("callback", () => {
     const location = response.headers.get("location");
     expect(location).toBeTruthy();
     const redirectUri = new URL(location!);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     // Should include a meaningful error_description, not just "access_denied"
     const errorDescription = redirectUri.searchParams.get("error_description");
     expect(errorDescription).toBeTruthy();
@@ -1372,7 +1372,7 @@ describe("callback", () => {
     const location = response.headers.get("location");
     expect(location).toBeTruthy();
     const redirectUri = new URL(location!);
-    expect(redirectUri.pathname).toEqual("/u2/login");
+    expect(redirectUri.pathname).toEqual("/u/login");
     // Should include the failure reason in the error description
     const errorDescription = redirectUri.searchParams.get("error_description");
     expect(errorDescription).toContain("User account locked");

@@ -30,7 +30,7 @@ describe("account flow login continuation", () => {
       response.headers.get("location")!,
       "http://localhost",
     );
-    expect(loginUrl.pathname).toMatch(/^\/u2\/login/);
+    expect(loginUrl.pathname).toMatch(/^\/u\/login/);
     const state = loginUrl.searchParams.get("state")!;
 
     // The user submitted their email on the login screen and got a code.
@@ -57,7 +57,7 @@ describe("account flow login continuation", () => {
 
     expect(response.status).toBe(302);
     const url = new URL(response.headers.get("location")!, "http://localhost");
-    expect(url.pathname).toBe("/u2/account/change-email");
+    expect(url.pathname).toBe("/u/account/change-email");
     expect(url.searchParams.get("state")).toBe(state);
     // The account screens read the user from the session cookie.
     expect(response.headers.get("set-cookie")).toBeTruthy();
@@ -79,7 +79,7 @@ describe("account flow login continuation", () => {
 
     expect(response.status).toBe(302);
     const url = new URL(response.headers.get("location")!, "http://localhost");
-    expect(url.pathname).toBe("/u2/account");
+    expect(url.pathname).toBe("/u/account");
     expect(url.searchParams.get("state")).toBe(state);
   });
 });
@@ -137,7 +137,7 @@ describe("account flow social login continuation", () => {
       resumeResponse.headers.get("location")!,
       "http://localhost",
     );
-    expect(finalUrl.pathname).toBe("/u2/account/change-email");
+    expect(finalUrl.pathname).toBe("/u/account/change-email");
     expect(finalUrl.searchParams.get("state")).toBe(state);
   });
 });

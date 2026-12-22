@@ -3,7 +3,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * MFA TOTP Enrollment screen - for setting up authenticator app MFA
  *
- * Corresponds to: /u2/mfa/totp-enrollment
+ * Corresponds to: /u/mfa/totp-enrollment
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -24,6 +24,7 @@ import {
   resetMfaFailures,
 } from "../../../authentication-flows/mfa-attempts";
 import QRCode from "qrcode";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the mfa-totp-enrollment screen
@@ -470,7 +471,7 @@ export const mfaTotpEnrollmentScreenDefinition: ScreenDefinition = {
       }
 
       // Redirect to the TOTP challenge screen to complete MFA
-      const routePrefix = context.routePrefix || "/u2";
+      const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
       return {
         redirect: `${routePrefix}/mfa/totp-challenge?state=${encodeURIComponent(state)}`,
       };

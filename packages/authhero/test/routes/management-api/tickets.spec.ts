@@ -5,7 +5,7 @@ import { getTestServer } from "../../helpers/test-server";
 
 describe("management API: /api/v2/tickets", () => {
   describe("POST /tickets/email-verification", () => {
-    it("issues a ticket URL pointing at /u2/tickets/email-verification", async () => {
+    it("issues a ticket URL pointing at /u/tickets/email-verification", async () => {
       const { managementApp, env } = await getTestServer();
       const client = testClient(managementApp, env);
       const token = await getAdminToken();
@@ -20,7 +20,7 @@ describe("management API: /api/v2/tickets", () => {
 
       expect(res.status).toBe(201);
       const body = (await res.json()) as { ticket: string };
-      expect(body.ticket).toContain("/u2/tickets/email-verification");
+      expect(body.ticket).toContain("/u/tickets/email-verification");
       expect(body.ticket).toContain("ticket=");
 
       // Persisted as a one-time code with type "ticket".
@@ -53,7 +53,7 @@ describe("management API: /api/v2/tickets", () => {
   });
 
   describe("POST /tickets/password-change", () => {
-    it("issues a ticket URL pointing at /u2/tickets/password-change", async () => {
+    it("issues a ticket URL pointing at /u/tickets/password-change", async () => {
       const { managementApp, env } = await getTestServer();
       const client = testClient(managementApp, env);
       const token = await getAdminToken();
@@ -68,7 +68,7 @@ describe("management API: /api/v2/tickets", () => {
 
       expect(res.status).toBe(201);
       const body = (await res.json()) as { ticket: string };
-      expect(body.ticket).toContain("/u2/tickets/password-change");
+      expect(body.ticket).toContain("/u/tickets/password-change");
     });
 
     it("accepts email + connection_id as an alternative to user_id", async () => {

@@ -515,7 +515,7 @@ describe("management-api self-service-profiles", () => {
 
       const url = new URL(str(body.ticket));
       expect(url.origin).toBe(new URL(env.ISSUER).origin);
-      expect(url.pathname).toBe("/u2/self-service");
+      expect(url.pathname).toBe("/u/self-service");
       const ticketId = url.searchParams.get("ticket");
       expect(ticketId).toMatch(/^[A-Za-z0-9_-]{43}$/);
       // No custom domain: the shared issuer host needs the tenant in the URL.
@@ -586,7 +586,7 @@ describe("management-api self-service-profiles", () => {
       expect(response.status).toBe(201);
       const url = new URL(str((await json(response)).ticket));
       expect(url.host).toBe("login.acme.com");
-      expect(url.pathname).toBe("/u2/self-service");
+      expect(url.pathname).toBe("/u/self-service");
       expect(url.searchParams.get("tenant_id")).toBeNull();
       const ticketId = url.searchParams.get("ticket") ?? "";
       expect(

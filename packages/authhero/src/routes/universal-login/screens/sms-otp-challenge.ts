@@ -1,7 +1,7 @@
 /**
  * SMS OTP Challenge screen - for SMS OTP verification
  *
- * Corresponds to: /u2/login/sms-otp-challenge
+ * Corresponds to: /u/login/sms-otp-challenge
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

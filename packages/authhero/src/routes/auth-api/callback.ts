@@ -17,6 +17,7 @@ import { resolveLoginSessionTenant } from "../../helpers/login-session-tenant";
 import { getIssuer } from "../../variables";
 import { googleAppsSetupCallback } from "./google-apps-setup";
 import { SamlResponseError } from "@authhero/saml/core";
+import { LOGIN_BASE_PATH } from "../../login-path";
 
 function redirectToErrorPage(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
@@ -24,7 +25,7 @@ function redirectToErrorPage(
   errorDescription?: string,
 ) {
   const errorUrl = new URL(
-    "/u2/error",
+    `${LOGIN_BASE_PATH}/error`,
     getIssuer(ctx.env, ctx.var.custom_domain),
   );
   setSearchParams(errorUrl, {
@@ -102,7 +103,7 @@ async function returnError(
 
   const loginPath = client
     ? await resolveLoginEntryPath(ctx.env.data, client)
-    : "/u2/login/identifier";
+    : `${LOGIN_BASE_PATH}/login/identifier`;
 
   const loginUrl = new URL(
     loginPath,

@@ -4,7 +4,7 @@ import { getAdminToken } from "../../helpers/token";
 import type { Bindings } from "../../../src/types";
 
 /**
- * The developer app setup page (#1776) at /u2/self-service/app: invite links
+ * The developer app setup page (#1776) at /u/self-service/app: invite links
  * register an app, edit links update one, and every request re-checks the
  * link.
  */
@@ -271,9 +271,9 @@ describe("developer app setup page: widget JSON contract", () => {
     );
     expect(match).toBeTruthy();
     const screen = JSON.parse(match![1]!);
-    expect(screen.action).toContain("/u2/screen/self-service-app");
+    expect(screen.action).toContain("/u/screen/self-service-app");
     return u2App.request(
-      screen.action.replace(/^\/u2/, ""),
+      screen.action.replace(/^\/u/, ""),
       {
         method: "POST",
         headers: {

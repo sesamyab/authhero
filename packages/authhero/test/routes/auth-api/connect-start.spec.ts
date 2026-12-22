@@ -369,7 +369,7 @@ describe("GET /connect/start", () => {
     expect(data.connect.scope).toBe("paywalls:read products:read");
   });
 
-  it("on valid input: 302s to /u2/connect/start with a fresh login_session id and stores connect data in state_data", async () => {
+  it("on valid input: 302s to /u/connect/start with a fresh login_session id and stores connect data in state_data", async () => {
     const { oauthApp, env } = await getTestServer();
     await enableConnectFlow(env);
     const response = await oauthApp.request(
@@ -379,7 +379,7 @@ describe("GET /connect/start", () => {
     );
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
-    expect(location).toMatch(/^\/u2\/connect\/start\?state=/);
+    expect(location).toMatch(/^\/u\/connect\/start\?state=/);
     const stateId = new URL(location!, "http://localhost").searchParams.get(
       "state",
     );

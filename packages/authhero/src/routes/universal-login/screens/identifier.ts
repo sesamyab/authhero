@@ -4,7 +4,7 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * Identifier screen - the first screen in the login flow
  *
- * Corresponds to: /u2/login/identifier
+ * Corresponds to: /u/login/identifier
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";

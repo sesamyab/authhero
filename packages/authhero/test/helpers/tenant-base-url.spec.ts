@@ -120,7 +120,7 @@ describe("getTenantBaseUrl", () => {
       tenantInHost: false,
     });
     expect(await app.base(TENANT, "universal-login")).toEqual({
-      url: "http://localhost:3000/u2/",
+      url: "http://localhost:3000/u/",
       tenantInHost: false,
     });
     expect(await app.link(TENANT)).toBe(
@@ -143,7 +143,7 @@ describe("getTenantBaseUrl", () => {
       tenantInHost: true,
     });
     expect(await app.base(TENANT, "universal-login")).toEqual({
-      url: "https://login.acme.example/u2/",
+      url: "https://login.acme.example/u/",
       tenantInHost: true,
     });
     expect(await app.link(TENANT)).toBe(

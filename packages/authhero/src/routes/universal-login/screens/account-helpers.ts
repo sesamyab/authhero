@@ -150,7 +150,7 @@ export async function resolveAccountUserOrContinuation(
 
 /**
  * Where "continue" sends a user who reached an account page mid-login: the
- * return URL stored when the continuation started (`/u2/continue?state=…`).
+ * return URL stored when the continuation started (`/u/continue?state=…`).
  */
 export function getContinuationReturnUrl(
   loginSession: LoginSession,

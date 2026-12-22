@@ -26,7 +26,7 @@ describe("Impersonation Flow - Logic Validation", () => {
 
       // Step 2: If user has permission, redirect to impersonation page
       if (hasImpersonationPermission) {
-        api.redirect.sendUserTo("/u2/impersonate", {
+        api.redirect.sendUserTo("/u/impersonate", {
           query: {
             source: "post-login-hook",
             user_id: event.user?.user_id || "",
@@ -116,20 +116,17 @@ describe("Impersonation Flow - Logic Validation", () => {
 
     // Step 4: Verify the hook behavior
     expect(redirectCalled).toBe(true);
-    expect(redirectUrl).toBe("/u2/impersonate");
+    expect(redirectUrl).toBe("/u/impersonate");
     expect(queryParams.source).toBe("post-login-hook");
     expect(queryParams.user_id).toBe("auth0|admin123");
 
     // Step 5: Verify the redirect API was called correctly
-    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith(
-      "/u2/impersonate",
-      {
-        query: {
-          source: "post-login-hook",
-          user_id: "auth0|admin123",
-        },
+    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u/impersonate", {
+      query: {
+        source: "post-login-hook",
+        user_id: "auth0|admin123",
       },
-    );
+    });
   });
 
   it("should handle impersonation workflow states and token management", async () => {
@@ -163,7 +160,7 @@ describe("Impersonation Flow - Logic Validation", () => {
         hookStates.push("impersonation-token-created");
 
         // Redirect with the token
-        api.redirect.sendUserTo("/u2/impersonate", {
+        api.redirect.sendUserTo("/u/impersonate", {
           query: {
             token: impersonationToken,
             return_to: "/dashboard",
@@ -268,7 +265,7 @@ describe("Impersonation Flow - Logic Validation", () => {
 
         if (needsImpersonation) {
           journey.push("impersonation-requested");
-          api.redirect.sendUserTo("/u2/impersonate");
+          api.redirect.sendUserTo("/u/impersonate");
         } else {
           journey.push("normal-admin-flow");
         }
@@ -307,7 +304,7 @@ describe("Impersonation Flow - Logic Validation", () => {
       journey.push("impersonation-session-created");
 
       // Redirect to continue auth flow
-      api.redirect.sendUserTo("/u2/continue", {
+      api.redirect.sendUserTo("/u/continue", {
         query: {
           session: sessionToken,
           user: impersonationState.targetUserId,
@@ -378,8 +375,8 @@ describe("Impersonation Flow - Logic Validation", () => {
     expect(impersonationState.sessionToken).toContain("mock_token_");
 
     // Verify API calls
-    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u2/impersonate");
-    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u2/continue", {
+    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u/impersonate");
+    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u/continue", {
       query: {
         session: expect.stringContaining("mock_token_"),
         user: "auth0|target456",
@@ -423,7 +420,7 @@ describe("Impersonation Flow - Logic Validation", () => {
 
       // All checks passed, allow impersonation
       securityChecks.push("all-security-checks-passed");
-      api.redirect.sendUserTo("/u2/impersonate");
+      api.redirect.sendUserTo("/u/impersonate");
     };
 
     const mockApi: OnExecutePostLoginAPI = {
@@ -484,6 +481,6 @@ describe("Impersonation Flow - Logic Validation", () => {
     expect(securityChecks).toContain("client-authorized");
     expect(securityChecks).toContain("rate-limit-passed");
     expect(securityChecks).toContain("all-security-checks-passed");
-    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u2/impersonate");
+    expect(mockApi.redirect.sendUserTo).toHaveBeenCalledWith("/u/impersonate");
   });
 });

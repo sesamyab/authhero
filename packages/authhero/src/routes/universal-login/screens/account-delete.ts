@@ -1,7 +1,7 @@
 /**
  * Account Delete screen - confirm and delete account
  *
- * Corresponds to: /u2/account/delete
+ * Corresponds to: /u/account/delete
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -14,6 +14,7 @@ import {
   revokeAccountSessions,
   revokeUserSessions,
 } from "../../../helpers/revoke-user-sessions";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 // The literal word users must type; intentionally not localized.
 const CONFIRMATION_WORD = "DELETE";
@@ -24,7 +25,13 @@ const CONFIRMATION_WORD = "DELETE";
 export async function accountDeleteScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
-  const { branding, state, errors, messages, routePrefix = "/u2" } = context;
+  const {
+    branding,
+    state,
+    errors,
+    messages,
+    routePrefix = LOGIN_BASE_PATH,
+  } = context;
 
   await resolveAccountUser(context);
   const { m } = createTranslation(

@@ -63,7 +63,7 @@ async function setup(options: { continuation?: boolean } = {}) {
       state: LoginSessionState.AWAITING_CONTINUATION,
       state_data: JSON.stringify({
         continuationScope: ["account"],
-        continuationReturnUrl: `/u2/continue?state=${loginSession.id}`,
+        continuationReturnUrl: `/u/continue?state=${loginSession.id}`,
       }),
     });
   }
@@ -120,7 +120,7 @@ async function postScreen(
 describe("u2 account hub mid-login", () => {
   it("is where form hooks send account", () => {
     expect(getRedirectUrl("account", undefined, "abc")).toBe(
-      "/u2/account?state=abc",
+      "/u/account?state=abc",
     );
   });
 
@@ -146,7 +146,7 @@ describe("u2 account hub mid-login", () => {
     expect(components[0]!.config?.content).toContain(USER_EMAIL);
     const nav = components[1]!.config?.content ?? "";
     expect(nav).toContain(
-      `/u2/account/change-email?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email?state=${encodeURIComponent(state)}`,
     );
     // Sub-screens that need a signed-in session are not offered
     expect(nav).not.toContain("/account/profile");
@@ -160,10 +160,10 @@ describe("u2 account hub mid-login", () => {
   it("continues the login when the continue button is pressed", async () => {
     const server = await setup({ continuation: true });
     const result = await postScreen(server, "account", server.state, {});
-    expect(result.json.redirect).toBe(`/u2/continue?state=${server.state}`);
+    expect(result.json.redirect).toBe(`/u/continue?state=${server.state}`);
 
     const resumed = await server.u2App.request(
-      result.json.redirect!.replace(/^\/u2/, ""),
+      result.json.redirect!.replace(/^\/u/, ""),
       { headers: { "tenant-id": "tenantId" } },
       server.env,
     );
@@ -180,14 +180,14 @@ describe("u2 account hub mid-login", () => {
     const step1 = await getScreen(server, "account-change-email", state);
     expect(step1.status).toBe(200);
     expect(step1.json.screen?.links?.[0]?.href).toBe(
-      `/u2/account?state=${encodeURIComponent(state)}`,
+      `/u/account?state=${encodeURIComponent(state)}`,
     );
 
     const request = await postScreen(server, "account-change-email", state, {
       email: "hub@example.com",
     });
     expect(request.json.redirect).toBe(
-      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email/verify?state=${encodeURIComponent(state)}`,
     );
     const code = server.getSentEmails().at(-1)?.data.code as string;
 
@@ -198,12 +198,12 @@ describe("u2 account hub mid-login", () => {
     // confirmation; its continue link goes back to the hub, which then
     // offers to continue the login.
     expect(ok.json.redirect).toBe(
-      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email/verify?state=${encodeURIComponent(state)}`,
     );
     const done = await getScreen(server, "account-change-email-verify", state);
     expect(done.status).toBe(200);
     expect(done.json.screen?.links?.[0]?.href).toBe(
-      `/u2/account?state=${encodeURIComponent(state)}`,
+      `/u/account?state=${encodeURIComponent(state)}`,
     );
     expect((await env.data.users.get("tenantId", USER_ID))?.email).toBe(
       "hub@example.com",
@@ -218,7 +218,7 @@ describe("u2 account hub mid-login", () => {
       server.env,
     );
     expect(profile.status).toBe(302);
-    expect(profile.headers.get("location")).toContain("/u2/login");
+    expect(profile.headers.get("location")).toContain("/u/login");
   });
 
   it("does not accept an expired continuation", async () => {
@@ -233,12 +233,12 @@ describe("u2 account hub mid-login", () => {
         server.env,
       );
       expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toContain("/u2/login");
+      expect(response.headers.get("location")).toContain("/u/login");
     }
     const post = await postScreen(server, "account", server.state, {});
     // Continue doesn't resume the login either: the user is sent to log in.
     expect(post.status).toBe(302);
-    expect(post.location).toContain("/u2/login");
+    expect(post.location).toContain("/u/login");
   });
 
   it("does not accept a continuation scoped to change-email only", async () => {
@@ -246,7 +246,7 @@ describe("u2 account hub mid-login", () => {
     await server.env.data.loginSessions.update("tenantId", server.state, {
       state_data: JSON.stringify({
         continuationScope: ["change-email"],
-        continuationReturnUrl: `/u2/continue?state=${server.state}`,
+        continuationReturnUrl: `/u/continue?state=${server.state}`,
       }),
     });
     const response = await server.u2App.request(
@@ -255,7 +255,7 @@ describe("u2 account hub mid-login", () => {
       server.env,
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain("/u2/login");
+    expect(response.headers.get("location")).toContain("/u/login");
   });
 });
 
@@ -284,7 +284,7 @@ describe("u2 account hub signed in", () => {
       server.env,
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toContain("/u2/login");
+    expect(response.headers.get("location")).toContain("/u/login");
   });
 
   it("posting the hub without a continuation just shows it again", async () => {
@@ -297,7 +297,7 @@ describe("u2 account hub signed in", () => {
       { cookie: SESSION_COOKIE },
     );
     expect(result.json.redirect).toBe(
-      `/u2/account?state=${encodeURIComponent(server.state)}`,
+      `/u/account?state=${encodeURIComponent(server.state)}`,
     );
   });
 });
@@ -393,7 +393,7 @@ describe("u2 account screens for a linked identity", () => {
       { cookie: SESSION_COOKIE },
     );
     expect(request.json.redirect).toBe(
-      `/u2/account/change-email/verify?state=${encodeURIComponent(state)}`,
+      `/u/account/change-email/verify?state=${encodeURIComponent(state)}`,
     );
     const { codes } = await env.data.codes.list("tenantId");
     const changeCode = codes.find((c) => c.login_id === state);

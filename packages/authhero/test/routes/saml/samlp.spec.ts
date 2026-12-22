@@ -95,7 +95,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
 
     // 302 to the universal login.
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toMatch(/^\/u2\/login\?state=/);
+    expect(response.headers.get("location")).toMatch(/^\/u\/login\?state=/);
   });
 
   it("redirects to the /u2 login for a tenant without a login version flag", async () => {
@@ -116,7 +116,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toMatch(
-      /^\/u2\/login\/identifier\?state=/,
+      /^\/u\/login\/identifier\?state=/,
     );
   });
 
@@ -137,7 +137,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
     });
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toMatch(/^\/u2\/login\?state=/);
+    expect(response.headers.get("location")).toMatch(/^\/u\/login\?state=/);
   });
 
   it("logs the AuthnRequest entry with the login session id", async () => {
@@ -195,7 +195,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
       "http://localhost",
     ).searchParams.get("state")!;
 
-    // Any log written while a /u2/* route has resolved the session carries it.
+    // Any log written while a /u/* route has resolved the session carries it.
     const { logMessage } = await import("../../../src/helpers/logging");
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     await logMessage(
@@ -205,7 +205,7 @@ describe("/samlp/{client_id} — SP-initiated SAML AuthnRequest", () => {
         set: () => {},
         req: {
           method: "POST",
-          path: "/u2/login",
+          path: "/u/login",
           queries: () => ({}),
           raw: { headers: new Headers() },
         },

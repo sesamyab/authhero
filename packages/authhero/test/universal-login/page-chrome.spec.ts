@@ -18,7 +18,7 @@ const langs = (n: number) =>
   ["en", "sv", "nb", "da", "fi", "cs", "it", "pl"].slice(0, n).map((v) => ({
     value: v,
     label: v.toUpperCase(),
-    href: `/u2/login?state=s&ui_locales=${v}`,
+    href: `/u/login?state=s&ui_locales=${v}`,
   }));
 
 describe("barToneFor", () => {
@@ -40,14 +40,14 @@ describe("barToneFor", () => {
 
 describe("withUiLocales", () => {
   it("keeps every query param and sets ui_locales", () => {
-    expect(withUiLocales("/u2/login?state=abc&foo=1", "sv")).toBe(
-      "/u2/login?state=abc&foo=1&ui_locales=sv",
+    expect(withUiLocales("/u/login?state=abc&foo=1", "sv")).toBe(
+      "/u/login?state=abc&foo=1&ui_locales=sv",
     );
   });
 
   it("replaces an existing ui_locales", () => {
-    expect(withUiLocales("/u2/login?ui_locales=en&state=abc", "sv")).toBe(
-      "/u2/login?ui_locales=sv&state=abc",
+    expect(withUiLocales("/u/login?ui_locales=en&state=abc", "sv")).toBe(
+      "/u/login?ui_locales=sv&state=abc",
     );
   });
 });
@@ -67,7 +67,7 @@ describe("renderLanguageMenu", () => {
     });
     expect(html).toContain('popovertarget="ah-lang-footer"');
     expect(html).toContain('id="ah-lang-footer" popover');
-    expect(html).toContain('href="/u2/login?state=s&amp;ui_locales=en"');
+    expect(html).toContain('href="/u/login?state=s&amp;ui_locales=en"');
     expect(html).toMatch(/hreflang="sv"[^>]*aria-current="true"/);
   });
 

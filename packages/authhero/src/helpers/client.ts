@@ -10,7 +10,7 @@ import {
   tenantSchema,
 } from "@authhero/adapter-interfaces";
 import { Bindings } from "../types";
-import { getUniversalLoginUrl } from "../variables";
+import { getSelfCallbacks, getUniversalLoginUrl } from "../variables";
 import { isCimdClientId, resolveCimdClient } from "./cimd";
 import { SsrfFetchOptions } from "../utils/ssrf-fetch";
 import {
@@ -100,7 +100,7 @@ function enrichClient(
     ...client,
     web_origins: [...(client.web_origins || []), `${universalLoginUrl}login`],
     allowed_logout_urls: [...(client.allowed_logout_urls || []), env.ISSUER],
-    callbacks: [...(client.callbacks || []), `${universalLoginUrl}info`],
+    callbacks: [...(client.callbacks || []), ...getSelfCallbacks(env)],
     tenant,
     // `external` connections only namespace users created by actions
     // (issue #1802). They are never a way to log in, so login screens and

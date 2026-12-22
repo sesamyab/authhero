@@ -2,10 +2,10 @@
  * Demo Hono Server for AuthHero Widget
  *
  * This server demonstrates the widget in a realistic setup:
- * - Serves the widget page at /u2/login/identifier
- * - Provides screen API at /u2/screen/:screenId (GET and POST)
+ * - Serves the widget page at /u/login/identifier
+ * - Provides screen API at /u/screen/:screenId (GET and POST)
  * - Handles the full login flow with mock data
- * - Serves a multi-step Form at /u2/forms/:formId/nodes/:nodeId
+ * - Serves a multi-step Form at /u/forms/:formId/nodes/:nodeId
  *
  * Run with: npx tsx demo-server/server.ts
  */
@@ -223,7 +223,7 @@ function createIdentifierScreen(
   const socialCount = socialButtons.length;
 
   return {
-    action: `${baseUrl}/u2/screen/identifier?state=${state}`,
+    action: `${baseUrl}/u/screen/identifier?state=${state}`,
     method: "POST",
     title: "Welcome",
     description: "Log in to acme-test to continue to All Applications.",
@@ -264,7 +264,7 @@ function createIdentifierScreen(
             id: "signup",
             text: "Don't have an account?",
             linkText: "Sign up",
-            href: `${baseUrl}/u2/signup?state=${state}`,
+            href: `${baseUrl}/u/signup?state=${state}`,
           },
         ]
       : [],
@@ -277,7 +277,7 @@ function createEnterPasswordScreen(
   email?: string,
 ): UiScreen {
   return {
-    action: `${baseUrl}/u2/screen/enter-password?state=${state}`,
+    action: `${baseUrl}/u/screen/enter-password?state=${state}`,
     method: "POST",
     title: "Enter your password",
     description: email
@@ -313,13 +313,13 @@ function createEnterPasswordScreen(
         id: "forgot-password",
         text: "Forgot your password?",
         linkText: "Reset it",
-        href: `${baseUrl}/u2/forgot-password?state=${state}`,
+        href: `${baseUrl}/u/forgot-password?state=${state}`,
       },
       {
         id: "back",
         text: "Not your account?",
         linkText: "Go back",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -335,7 +335,7 @@ function createEnterCodeScreen(
     : "your email";
 
   return {
-    action: `${baseUrl}/u2/screen/email-otp-challenge?state=${state}`,
+    action: `${baseUrl}/u/screen/email-otp-challenge?state=${state}`,
     method: "POST",
     title: "Check your email",
     description: "Enter the verification code",
@@ -389,7 +389,7 @@ function createEnterCodeScreen(
         id: "back",
         text: "Not your email?",
         linkText: "Go back",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -403,7 +403,7 @@ function createSignupScreen(
   const socialButtons = buildSocialButtons(settings);
 
   return {
-    action: `${baseUrl}/u2/screen/signup?state=${state}`,
+    action: `${baseUrl}/u/screen/signup?state=${state}`,
     method: "POST",
     title: "Create your account",
     partials: {
@@ -472,7 +472,7 @@ function createSignupScreen(
         id: "login",
         text: "Already have an account?",
         linkText: "Sign in",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -480,7 +480,7 @@ function createSignupScreen(
 
 function createForgotPasswordScreen(state: string, baseUrl: string): UiScreen {
   return {
-    action: `${baseUrl}/u2/screen/forgot-password?state=${state}`,
+    action: `${baseUrl}/u/screen/forgot-password?state=${state}`,
     method: "POST",
     title: "Reset your password",
     description: "Enter your email to receive a reset link",
@@ -513,7 +513,7 @@ function createForgotPasswordScreen(state: string, baseUrl: string): UiScreen {
         id: "back",
         text: "Remember your password?",
         linkText: "Sign in",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -524,7 +524,7 @@ function createLoginPasswordlessSmsScreen(
   baseUrl: string,
 ): UiScreen {
   return {
-    action: `${baseUrl}/u2/screen/login-passwordless-sms?state=${state}`,
+    action: `${baseUrl}/u/screen/login-passwordless-sms?state=${state}`,
     method: "POST",
     title: "Sign in with a code",
     description:
@@ -559,7 +559,7 @@ function createLoginPasswordlessSmsScreen(
         id: "back",
         text: "Sign in with password?",
         linkText: "Go back",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -570,7 +570,7 @@ function createLoginPasswordlessIdentifierScreen(
   baseUrl: string,
 ): UiScreen {
   return {
-    action: `${baseUrl}/u2/screen/login-passwordless-identifier?state=${state}`,
+    action: `${baseUrl}/u/screen/login-passwordless-identifier?state=${state}`,
     method: "POST",
     title: "Sign in with a code",
     description:
@@ -606,7 +606,7 @@ function createLoginPasswordlessIdentifierScreen(
         id: "back",
         text: "Sign in with password?",
         linkText: "Go back",
-        href: `${baseUrl}/u2/login/identifier?state=${state}`,
+        href: `${baseUrl}/u/login/identifier?state=${state}`,
       },
     ],
   };
@@ -620,7 +620,7 @@ function createSmsOtpChallengeScreen(
   const maskedPhone = phone ? phone.replace(/.(?=.{4})/g, "•") : "your phone";
 
   return {
-    action: `${baseUrl}/u2/screen/sms-otp-challenge?state=${state}`,
+    action: `${baseUrl}/u/screen/sms-otp-challenge?state=${state}`,
     method: "POST",
     title: "Check your phone",
     description: "Enter the verification code",
@@ -674,7 +674,7 @@ function createSmsOtpChallengeScreen(
         id: "back",
         text: "Not your phone?",
         linkText: "Go back",
-        href: `${baseUrl}/u2/login/login-passwordless-identifier?state=${state}`,
+        href: `${baseUrl}/u/login/login-passwordless-identifier?state=${state}`,
       },
     ],
   };
@@ -749,7 +749,7 @@ function screenWithError(
 
 /**
  * A stand-in for a Form row in the database. Production serves these from
- * `/u2/forms/:formId/nodes/:nodeId` (packages/authhero's u2-form-node.tsx):
+ * `/u/forms/:formId/nodes/:nodeId` (packages/authhero's u2-form-node.tsx):
  * each STEP node holds Auth0 Forms components and points at the next node,
  * and the widget renders one node at a time. The demo keeps the same shape so
  * the screens here match what a real form produces.
@@ -1024,7 +1024,7 @@ function buildFormNodeScreen(
 
   return {
     name: `form-${node.alias}`,
-    action: `${baseUrl}/u2/forms/${demoForm.id}/nodes/${node.id}?state=${state}`,
+    action: `${baseUrl}/u/forms/${demoForm.id}/nodes/${node.id}?state=${state}`,
     method: "POST",
     // Production titles every node with the form's name — the node alias is
     // an authoring label, not something the end user sees.
@@ -1099,7 +1099,7 @@ function handleFormNodePost(
   return {
     screen: buildFormNodeScreen(nextNode, state, baseUrl, values),
     screenId: `${FORM_SCREEN_PREFIX}${nextNode.id}`,
-    navigateUrl: `${baseUrl}/u2/forms/${demoForm.id}/nodes/${nextNode.id}?state=${state}`,
+    navigateUrl: `${baseUrl}/u/forms/${demoForm.id}/nodes/${nextNode.id}?state=${state}`,
   };
 }
 
@@ -1232,7 +1232,7 @@ function handleIdentifierPost(
     return {
       screen: createEnterPasswordScreen(state, baseUrl, username),
       screenId: "enter-password",
-      navigateUrl: `${baseUrl}/u2/enter-password?state=${state}`,
+      navigateUrl: `${baseUrl}/u/enter-password?state=${state}`,
     };
   }
 
@@ -1243,7 +1243,7 @@ function handleIdentifierPost(
   return {
     screen: createEnterCodeScreen(state, baseUrl, username),
     screenId: "email-otp-challenge",
-    navigateUrl: `${baseUrl}/u2/login/email-otp-challenge?state=${state}`,
+    navigateUrl: `${baseUrl}/u/login/email-otp-challenge?state=${state}`,
   };
 }
 
@@ -1403,13 +1403,13 @@ function handleLoginPasswordlessIdentifierPost(
     session.codeId = Math.floor(100000 + Math.random() * 900000).toString();
     console.log(`📧 Mock OTP code for ${username}: ${session.codeId}`);
     return {
-      redirect: `${baseUrl}/u2/login/email-otp-challenge?state=${state}`,
+      redirect: `${baseUrl}/u/login/email-otp-challenge?state=${state}`,
     };
   } else if (isPhone) {
     session.codeId = Math.floor(100000 + Math.random() * 900000).toString();
     console.log(`📱 Mock SMS code for ${username}: ${session.codeId}`);
     return {
-      redirect: `${baseUrl}/u2/login/sms-otp-challenge?state=${state}`,
+      redirect: `${baseUrl}/u/login/sms-otp-challenge?state=${state}`,
     };
   }
 
@@ -1449,7 +1449,7 @@ function handleLoginPasswordlessSmsPost(
     session.codeId = Math.floor(100000 + Math.random() * 900000).toString();
     console.log(`📱 Mock SMS code for ${username}: ${session.codeId}`);
     return {
-      redirect: `${baseUrl}/u2/login/sms-otp-challenge?state=${state}`,
+      redirect: `${baseUrl}/u/login/sms-otp-challenge?state=${state}`,
     };
   }
 
@@ -1584,7 +1584,7 @@ function renderMobilePreviewPage(options: {
     const chromeBottom = document.getElementById('chrome-bottom');
     const root = document.documentElement;
 
-    fetch('/u2/screen/' + ${jsonForScript(screenId)} + '?state=' + ${jsonForScript(state)})
+    fetch('/u/screen/' + ${jsonForScript(screenId)} + '?state=' + ${jsonForScript(state)})
       .then((r) => r.json())
       .then((data) => { widget.screen = data.screen || data; })
       .catch(() => {});
@@ -1592,7 +1592,7 @@ function renderMobilePreviewPage(options: {
     // Live settings from the parent demo page.
     //
     // The chrome and page CSS are rendered SERVER-side by the shared
-    // page-chrome module and fetched from /u2/preview/chrome, so this page
+    // page-chrome module and fetched from /u/preview/chrome, so this page
     // holds no copy of either. That round-trip is the whole point: whatever
     // the real login page would emit for these settings is exactly what
     // renders here.
@@ -1605,7 +1605,7 @@ function renderMobilePreviewPage(options: {
 
       let rendered;
       try {
-        const res = await fetch('/u2/preview/chrome', {
+        const res = await fetch('/u/preview/chrome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(msg.settings || {}),
@@ -2212,7 +2212,7 @@ async function renderWidgetPage(options: {
         <div class="setting-row">
           <label for="url-mode">URL Mode</label>
           <select id="url-mode">
-            <option value="path">Path-based (/u2/login/email-otp-challenge)</option>
+            <option value="path">Path-based (/u/login/email-otp-challenge)</option>
             <option value="query">Query-based (?screen=email-otp-challenge)</option>
             <option value="ssr">Server-Side Rendered (Full Page)</option>
           </select>
@@ -3000,19 +3000,19 @@ async function renderWidgetPage(options: {
     function extractScreenFromPath(pathname) {
       // Map of path patterns to screen names
       const pathToScreen = {
-        '/u2/login/login-passwordless-sms': 'login-passwordless-sms',
-        '/u2/login/login-passwordless-identifier': 'login-passwordless-identifier',
-        '/u2/login/identifier-social': 'identifier-social',
-        '/u2/login/identifier': 'identifier',
-        '/u2/enter-password': 'enter-password',
-        '/u2/login/email-otp-challenge': 'email-otp-challenge',
-        '/u2/login/sms-otp-challenge': 'sms-otp-challenge',
-        '/u2/signup': 'signup',
-        '/u2/forgot-password': 'forgot-password',
-        '/u2/success': 'success',
+        '/u/login/login-passwordless-sms': 'login-passwordless-sms',
+        '/u/login/login-passwordless-identifier': 'login-passwordless-identifier',
+        '/u/login/identifier-social': 'identifier-social',
+        '/u/login/identifier': 'identifier',
+        '/u/enter-password': 'enter-password',
+        '/u/login/email-otp-challenge': 'email-otp-challenge',
+        '/u/login/sms-otp-challenge': 'sms-otp-challenge',
+        '/u/signup': 'signup',
+        '/u/forgot-password': 'forgot-password',
+        '/u/success': 'success',
       };
 
-      // Form nodes: /u2/forms/<formId>/nodes/<nodeId>
+      // Form nodes: /u/forms/<formId>/nodes/<nodeId>
       const formMatch = pathname.match(/^\\/u2\\/forms\\/[^/]+\\/nodes\\/([^/]+)$/);
       if (formMatch) {
         return 'form-' + formMatch[1];
@@ -3030,7 +3030,7 @@ async function renderWidgetPage(options: {
       if (screenId.startsWith('form-')) {
         // Form nodes keep their production URL shape in every mode — there is
         // no query-based equivalent route.
-        let url = '/u2/forms/' + formId + '/nodes/' + screenId.slice(5) + '?state=' + currentState;
+        let url = '/u/forms/' + formId + '/nodes/' + screenId.slice(5) + '?state=' + currentState;
         if (renderMode === 'ssr') {
           url += '&renderMode=ssr';
         }
@@ -3038,16 +3038,16 @@ async function renderWidgetPage(options: {
       }
       if (urlMode === 'path' || urlMode === 'ssr') {
         const pathMap = {
-          'identifier': '/u2/login/identifier',
-          'identifier-social': '/u2/login/identifier-social',
-          'enter-password': '/u2/enter-password',
-          'email-otp-challenge': '/u2/login/email-otp-challenge',
-          'login-passwordless-sms': '/u2/login/login-passwordless-sms',
-          'login-passwordless-identifier': '/u2/login/login-passwordless-identifier',
-          'sms-otp-challenge': '/u2/login/sms-otp-challenge',
-          'signup': '/u2/signup',
-          'forgot-password': '/u2/forgot-password',
-          'success': '/u2/success',
+          'identifier': '/u/login/identifier',
+          'identifier-social': '/u/login/identifier-social',
+          'enter-password': '/u/enter-password',
+          'email-otp-challenge': '/u/login/email-otp-challenge',
+          'login-passwordless-sms': '/u/login/login-passwordless-sms',
+          'login-passwordless-identifier': '/u/login/login-passwordless-identifier',
+          'sms-otp-challenge': '/u/login/sms-otp-challenge',
+          'signup': '/u/signup',
+          'forgot-password': '/u/forgot-password',
+          'success': '/u/success',
         };
         let url = (pathMap[screenId] || pathMap['identifier']) + '?state=' + currentState;
         if (renderMode === 'ssr') {
@@ -3055,7 +3055,7 @@ async function renderWidgetPage(options: {
         }
         return url;
       } else {
-        return '/u2/login?screen=' + screenId + '&state=' + currentState;
+        return '/u/login?screen=' + screenId + '&state=' + currentState;
       }
     }
 
@@ -3156,7 +3156,7 @@ async function renderWidgetPage(options: {
           providers: socialProviders,
         });
         
-        const response = await fetch(baseUrl + '/u2/screen/' + screenId + '?' + params, {
+        const response = await fetch(baseUrl + '/u/screen/' + screenId + '?' + params, {
           credentials: 'include',
           headers: { 'Accept': 'application/json' },
         });
@@ -3531,7 +3531,7 @@ async function renderWidgetPage(options: {
     // the demo navigates between screens.
     function loadMobilePreview() {
       mobileFrame.hidden = false;
-      mobileFrame.src = '/u2/preview/' + encodeURIComponent(currentScreen) +
+      mobileFrame.src = '/u/preview/' + encodeURIComponent(currentScreen) +
         '?state=' + encodeURIComponent(currentState);
     }
 
@@ -3543,7 +3543,7 @@ async function renderWidgetPage(options: {
         type: 'ah-demo-branding',
         branding: JSON.parse(JSON.stringify(branding)),
         theme: JSON.parse(JSON.stringify(theme)),
-        // The preview posts these straight back to /u2/preview/chrome, which
+        // The preview posts these straight back to /u/preview/chrome, which
         // renders them through the shared page-chrome module.
         settings: {
           clientName: 'Acme',
@@ -3864,9 +3864,9 @@ app.get("/widget/*", async (c) => {
 app.get("/health", (c) => c.json({ status: "ok" }));
 
 // ----------------------------------------
-// Screen API: GET /u2/screen/:screenId
+// Screen API: GET /u/screen/:screenId
 // ----------------------------------------
-app.get("/u2/screen/:screenId", (c) => {
+app.get("/u/screen/:screenId", (c) => {
   const screenId = c.req.param("screenId");
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
@@ -3890,9 +3890,9 @@ app.get("/u2/screen/:screenId", (c) => {
 });
 
 // ----------------------------------------
-// Screen API: POST /u2/screen/:screenId
+// Screen API: POST /u/screen/:screenId
 // ----------------------------------------
-app.post("/u2/screen/:screenId", async (c) => {
+app.post("/u/screen/:screenId", async (c) => {
   const screenId = c.req.param("screenId");
   const state = c.req.query("state") || "demo";
   const baseUrl = new URL(c.req.url).origin;
@@ -3964,7 +3964,7 @@ app.post("/u2/screen/:screenId", async (c) => {
  * settings here on every change rather than reimplementing any chrome
  * client-side — that indirection is what keeps the demo honest.
  */
-app.post("/u2/preview/chrome", async (c) => {
+app.post("/u/preview/chrome", async (c) => {
   const s = await c.req.json().catch(() => ({}));
 
   const darkMode: DarkModePreference =
@@ -4043,7 +4043,7 @@ app.post("/u2/preview/chrome", async (c) => {
   });
 });
 
-app.get("/u2/preview/:screenId", (c) => {
+app.get("/u/preview/:screenId", (c) => {
   const screenId = c.req.param("screenId");
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
@@ -4053,7 +4053,7 @@ app.get("/u2/preview/:screenId", (c) => {
 // ----------------------------------------
 // Widget Pages (path-based routing)
 // ----------------------------------------
-app.get("/u2/login/identifier", async (c) => {
+app.get("/u/login/identifier", async (c) => {
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
   const renderMode = parseRenderMode(c.req.query("renderMode"));
@@ -4070,7 +4070,7 @@ app.get("/u2/login/identifier", async (c) => {
 });
 
 // Identifier with 3 social providers (Google, Facebook, Apple)
-app.get("/u2/login/identifier-social", async (c) => {
+app.get("/u/login/identifier-social", async (c) => {
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
   const renderMode = parseRenderMode(c.req.query("renderMode"));
@@ -4087,7 +4087,7 @@ app.get("/u2/login/identifier-social", async (c) => {
   );
 });
 
-app.get("/u2/enter-password", async (c) => {
+app.get("/u/enter-password", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4104,7 +4104,7 @@ app.get("/u2/enter-password", async (c) => {
   );
 });
 
-app.get("/u2/login/email-otp-challenge", async (c) => {
+app.get("/u/login/email-otp-challenge", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4119,7 +4119,7 @@ app.get("/u2/login/email-otp-challenge", async (c) => {
   );
 });
 
-app.get("/u2/login/login-passwordless-sms", async (c) => {
+app.get("/u/login/login-passwordless-sms", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4134,7 +4134,7 @@ app.get("/u2/login/login-passwordless-sms", async (c) => {
   );
 });
 
-app.get("/u2/login/login-passwordless-identifier", async (c) => {
+app.get("/u/login/login-passwordless-identifier", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4149,7 +4149,7 @@ app.get("/u2/login/login-passwordless-identifier", async (c) => {
   );
 });
 
-app.get("/u2/login/sms-otp-challenge", async (c) => {
+app.get("/u/login/sms-otp-challenge", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4164,7 +4164,7 @@ app.get("/u2/login/sms-otp-challenge", async (c) => {
   );
 });
 
-app.get("/u2/signup", async (c) => {
+app.get("/u/signup", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4184,7 +4184,7 @@ app.get("/u2/signup", async (c) => {
   );
 });
 
-app.get("/u2/forgot-password", async (c) => {
+app.get("/u/forgot-password", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4199,7 +4199,7 @@ app.get("/u2/forgot-password", async (c) => {
   );
 });
 
-app.get("/u2/success", async (c) => {
+app.get("/u/success", async (c) => {
   const state = c.req.query("state") || "demo";
   const renderMode = parseRenderMode(c.req.query("renderMode"));
   const baseUrl = new URL(c.req.url).origin;
@@ -4216,9 +4216,9 @@ app.get("/u2/success", async (c) => {
 
 // ----------------------------------------
 // Form nodes — mirrors production's
-// /u2/forms/:formId/nodes/:nodeId
+// /u/forms/:formId/nodes/:nodeId
 // ----------------------------------------
-app.get("/u2/forms/:formId/nodes/:nodeId", async (c) => {
+app.get("/u/forms/:formId/nodes/:nodeId", async (c) => {
   const { formId, nodeId } = c.req.param();
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
@@ -4244,7 +4244,7 @@ app.get("/u2/forms/:formId/nodes/:nodeId", async (c) => {
   );
 });
 
-app.post("/u2/forms/:formId/nodes/:nodeId", async (c) => {
+app.post("/u/forms/:formId/nodes/:nodeId", async (c) => {
   const { formId, nodeId } = c.req.param();
   const state = c.req.query("state") || "demo";
   const baseUrl = new URL(c.req.url).origin;
@@ -4272,7 +4272,7 @@ app.post("/u2/forms/:formId/nodes/:nodeId", async (c) => {
 // ----------------------------------------
 // Widget Page (query-based routing)
 // ----------------------------------------
-app.get("/u2/login", async (c) => {
+app.get("/u/login", async (c) => {
   const screen = c.req.query("screen") || "identifier";
   const state =
     c.req.query("state") || "demo_" + Math.random().toString(36).substr(2, 9);
@@ -4315,7 +4315,7 @@ app.get("/callback", (c) => {
 code: ${code}
 state: ${state}
       </pre>
-      <p><a href="/u2/login/identifier">Start Over</a></p>
+      <p><a href="/u/login/identifier">Start Over</a></p>
     </body>
     </html>
   `);
@@ -4324,7 +4324,7 @@ state: ${state}
 // ----------------------------------------
 // Root redirect
 // ----------------------------------------
-app.get("/", (c) => c.redirect("/u2/login/identifier"));
+app.get("/", (c) => c.redirect("/u/login/identifier"));
 
 // ----------------------------------------
 // Start Server
@@ -4333,16 +4333,16 @@ const port = 3456;
 console.log(`
 🚀 AuthHero Widget Demo Server
    
-   Path-based:  http://localhost:${port}/u2/login/identifier
-   With social: http://localhost:${port}/u2/login/identifier-social
-   Query-based: http://localhost:${port}/u2/login?screen=identifier
-   Form:        http://localhost:${port}/u2/forms/${demoForm.id}/nodes/${demoForm.nodes[0].id}
+   Path-based:  http://localhost:${port}/u/login/identifier
+   With social: http://localhost:${port}/u/login/identifier-social
+   Query-based: http://localhost:${port}/u/login?screen=identifier
+   Form:        http://localhost:${port}/u/forms/${demoForm.id}/nodes/${demoForm.nodes[0].id}
 
    API Endpoints:
-   - GET  /u2/screen/:screenId?state=xxx
-   - POST /u2/screen/:screenId?state=xxx
-   - GET  /u2/forms/:formId/nodes/:nodeId?state=xxx
-   - POST /u2/forms/:formId/nodes/:nodeId?state=xxx
+   - GET  /u/screen/:screenId?state=xxx
+   - POST /u/screen/:screenId?state=xxx
+   - GET  /u/forms/:formId/nodes/:nodeId?state=xxx
+   - POST /u/forms/:formId/nodes/:nodeId?state=xxx
 `);
 
 serve({ fetch: app.fetch, port });

@@ -1,5 +1,5 @@
 /**
- * Embedded login: the hosted /u2 pages rendered inside an <iframe> on the
+ * Embedded login: the hosted /u pages rendered inside an <iframe> on the
  * application's own site (typically in a modal) instead of a full redirect.
  *
  * A login session is "embedded" when it was started with
@@ -109,7 +109,7 @@ export function frameAncestorsHeaders(
  *    form's home-realm discovery redirects straight to the IdP on its own
  *    origin. So the popup opens for our /authorize and for anything that
  *    leaves our origin. Every other same-origin URL — /authorize/resume
- *    after a password or MFA step, the next /u2 screen — is an internal
+ *    after a password or MFA step, the next /u screen — is an internal
  *    hop that belongs inside the frame and is left alone.
  *
  *    The popup completes on the web_message response page, which posts the

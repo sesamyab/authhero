@@ -26,7 +26,7 @@ AuthHero is designed around a simple idea: **authentication should be easy to ru
 │                   AuthHero Package                       │
 │  ┌─────────────┬──────────────────┬───────────────────┐ │
 │  │ Auth API    │ Management API   │ Universal Login    │ │
-│  │ OAuth2/OIDC │ /api/v2/*        │ /u2/* (widget)     │ │
+│  │ OAuth2/OIDC │ /api/v2/*        │ /u/* (widget)     │ │
 │  └─────────────┴──────────────────┴───────────────────┘ │
 └─────────────────────────────────────────────────────────┘
                            │

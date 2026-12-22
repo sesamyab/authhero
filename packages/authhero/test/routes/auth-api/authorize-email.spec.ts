@@ -35,7 +35,7 @@ describe("authorize with connection=email", () => {
       response.headers.get("location")!,
       "https://example.com",
     );
-    expect(location.pathname).toBe("/u2/login/login-passwordless-identifier");
+    expect(location.pathname).toBe("/u/login/login-passwordless-identifier");
     const state = location.searchParams.get("state")!;
     expect(await getSentEmails()).toHaveLength(0);
 
@@ -86,7 +86,7 @@ describe("authorize with connection=email", () => {
         "https://example.com",
       );
       const screenPath = identifierFirst ? "login/identifier" : "login";
-      expect(location.pathname).toBe(`/u2/${screenPath}`);
+      expect(location.pathname).toBe(`/u/${screenPath}`);
       const state = location.searchParams.get("state")!;
       const screen = u2Screen(u2App, env, screenPath);
       const page = await screen.$get({ query: { state } });

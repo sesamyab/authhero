@@ -60,6 +60,7 @@ import {
   roleIdsBodySchema,
   toGroupResponse,
 } from "./groups";
+import { LOGIN_PATH_SEGMENT } from "../../login-path";
 
 // Exact, case-sensitive name lookup across every page (names are unique per
 // tenant). The `name:` filter narrows the scan; the comparison is redone here
@@ -1448,11 +1449,11 @@ const postByIdInvitations = defineRoute({
     // Generate invitation ID and URL
     const inviteId = generateInviteId();
     // On the tenant's own host. On the shared host `tenant_id` is the only
-    // thing GET /u2/accept-invitation can resolve the tenant from.
+    // thing GET /u/accept-invitation can resolve the tenant from.
     const invitationUrl = await buildTenantUrl(
       ctx,
       tenant_id,
-      "u2/accept-invitation",
+      `${LOGIN_PATH_SEGMENT}/accept-invitation`,
       { invitation: inviteId, organization: organization.id },
       { fallback: "issuer" },
     );

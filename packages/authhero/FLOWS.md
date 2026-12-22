@@ -14,10 +14,10 @@ The widget communicates with the backend via a JSON API, receiving screen defini
 
 ## Hosted Pages
 
-`/authorize` redirects to the hosted login under `/u2`, for example:
+`/authorize` redirects to the hosted login under `/u`, for example:
 
 ```
-https://auth.example.com/u2/login/identifier?state=abc123
+https://auth.example.com/u/login/identifier?state=abc123
 ```
 
 The page:
@@ -28,14 +28,14 @@ The page:
 - Handles social login redirects and link navigation
 - Redirects to the callback URL upon completion
 
-Database forms (form hooks and page hooks) render at `/u2/forms/:formId/nodes/:nodeId?state=<state>`. The classic server-rendered `/u` pages were removed in authhero 10.0; `/u` now serves the same widget login as `/u2`.
+Database forms (form hooks and page hooks) render at `/u/forms/:formId/nodes/:nodeId?state=<state>`. The classic server-rendered pages under `/u` were removed in authhero 10.0; `/u` now serves the widget login. `/u2` serves the same pages and is deprecated.
 
 ## Screen API
 
 The same screens are available as JSON for SPAs and custom integrations:
 
 ```
-/u2/screen/:screenId?state=<state>&nodeId=<optional_node_id>
+/u/screen/:screenId?state=<state>&nodeId=<optional_node_id>
 ```
 
 `screenId` is a built-in screen (`identifier`, `enter-password`, `email-otp-challenge`, `signup`, `forgot-password`, `reset-password`, ...) or the ID of a form stored in the database.
@@ -45,7 +45,7 @@ The same screens are available as JSON for SPAs and custom integrations:
 ### GET - Fetch Current Screen
 
 ```
-GET /u2/screen/:screenId?state=<login_session_state>&nodeId=<optional_node_id>
+GET /u/screen/:screenId?state=<login_session_state>&nodeId=<optional_node_id>
 ```
 
 **Query Parameters:**
@@ -60,7 +60,7 @@ GET /u2/screen/:screenId?state=<login_session_state>&nodeId=<optional_node_id>
 ```json
 {
   "screen": {
-    "action": "/u2/screen/identifier?state=...",
+    "action": "/u/screen/identifier?state=...",
     "method": "POST",
     "title": "Welcome",
     "description": "Sign in to continue",
@@ -81,7 +81,7 @@ The `action` URL is the screen API endpoint to POST the screen's form data to.
 ### POST - Submit Form Data
 
 ```
-POST /u2/screen/:screenId?state=<login_session_state>&nodeId=<optional_node_id>
+POST /u/screen/:screenId?state=<login_session_state>&nodeId=<optional_node_id>
 Content-Type: application/json
 
 {
@@ -95,10 +95,10 @@ Content-Type: application/json
 
 ```json
 {
-  "screen": { "action": "/u2/screen/enter-password?state=...", ... },
+  "screen": { "action": "/u/screen/enter-password?state=...", ... },
   "branding": { ... },
   "screenId": "enter-password",
-  "navigateUrl": "/u2/enter-password?state=..."
+  "navigateUrl": "/u/enter-password?state=..."
 }
 ```
 
@@ -315,7 +315,7 @@ The entry point for authentication. Shows:
       "id": "signup",
       "text": "Don't have an account?",
       "linkText": "Sign up",
-      "href": "/u2/signup"
+      "href": "/u/signup"
     }
   ]
 }
@@ -353,13 +353,13 @@ Shown after identifier for users with password connection.
     {
       "id": "forgot",
       "text": "Forgot password?",
-      "href": "/u2/reset-password/request"
+      "href": "/u/reset-password/request"
     },
     {
       "id": "back",
       "text": "Not you?",
       "linkText": "Use another account",
-      "href": "/u2/login/identifier"
+      "href": "/u/login/identifier"
     }
   ]
 }
@@ -438,7 +438,7 @@ Shown for new user registration.
       "id": "login",
       "text": "Already have an account?",
       "linkText": "Log in",
-      "href": "/u2/login/identifier"
+      "href": "/u/login/identifier"
     }
   ]
 }
@@ -466,7 +466,7 @@ Shown when user requests password reset.
       "id": "back",
       "text": "Back to",
       "linkText": "Log in",
-      "href": "/u2/login/identifier"
+      "href": "/u/login/identifier"
     }
   ]
 }
@@ -481,7 +481,7 @@ The backend uses the following logic to determine which screen to show:
 ### After Identifier Submission
 
 ```
-POST /u2/screen/identifier (with email)
+POST /u/screen/identifier (with email)
                 │
                 ▼
         ┌───────────────┐
@@ -518,7 +518,7 @@ POST /u2/screen/identifier (with email)
 ### After Password/Code Submission
 
 ```
-POST /u2/screen/enter-password (with password/code)
+POST /u/screen/enter-password (with password/code)
                 │
                 ▼
         ┌───────────────┐
@@ -584,7 +584,7 @@ The `@authhero/widget` component consumes these screens:
 
 ```html
 <authhero-widget
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="abc123"
 ></authhero-widget>
@@ -647,7 +647,7 @@ widget.addEventListener("complete", (e) => {
 | ----------------- | ---------------------------------------------------------- |
 | `login-id`        | Identifier screen                                          |
 | `login-password`  | Password screen                                            |
-| `login`           | Combined login (`/u2/login`, when identifier-first is off) |
+| `login`           | Combined login (`/u/login`, when identifier-first is off) |
 | `signup`          | Signup screen                                              |
 | `signup-id`       | Signup identifier                                          |
 | `signup-password` | Signup password                                            |
@@ -795,7 +795,7 @@ Use the screen API to get the first screen:
 
 ```typescript
 const response = await fetch(
-  `https://auth.example.com/u2/screen/identifier?state=${loginTicket}`,
+  `https://auth.example.com/u/screen/identifier?state=${loginTicket}`,
 );
 const { screen, branding } = await response.json();
 // Each screen's action is the endpoint to submit it to
@@ -875,7 +875,7 @@ async function initLogin() {
 
   // Fetch initial screen
   const response = await fetch(
-    `${AUTH_DOMAIN}/u2/screen/identifier?state=${loginTicket}`,
+    `${AUTH_DOMAIN}/u/screen/identifier?state=${loginTicket}`,
   );
   const { screen, branding } = await response.json();
   let screenAction = screen.action;
@@ -955,7 +955,7 @@ import "@authhero/widget";
 
 const widget = document.querySelector("authhero-widget");
 let loginTicket: string;
-// The current screen's action, e.g. /u2/screen/identifier?state=...
+// The current screen's action, e.g. /u/screen/identifier?state=...
 let screenAction: string;
 
 // Handle form submissions
@@ -1046,11 +1046,11 @@ let loginTicket: string;
 // Extract login ticket from URL
 const params = new URLSearchParams(window.location.search);
 loginTicket = params.get("state");
-let screenAction = `/u2/screen/identifier?state=${loginTicket}`;
+let screenAction = `/u/screen/identifier?state=${loginTicket}`;
 
 // Fetch and display screen
 async function initWidget() {
-  const response = await fetch(`/u2/screen/identifier?state=${loginTicket}`);
+  const response = await fetch(`/u/screen/identifier?state=${loginTicket}`);
   const { screen, branding } = await response.json();
   screenAction = screen.action;
 
@@ -1124,7 +1124,7 @@ const tokenStorage = {
 };
 
 let loginTicket: string;
-// The current screen's action, e.g. /u2/screen/identifier?state=...
+// The current screen's action, e.g. /u/screen/identifier?state=...
 let screenAction: string;
 
 // Handle completion - exchange code for tokens

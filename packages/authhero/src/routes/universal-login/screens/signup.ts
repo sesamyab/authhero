@@ -1,7 +1,7 @@
 /**
  * Signup screen - for new user registration
  *
- * Corresponds to: /u2/signup
+ * Corresponds to: /u/signup
  */
 
 import type {

@@ -1,7 +1,7 @@
 /**
  * Account Security screen - manage MFA enrollments
  *
- * Corresponds to: /u2/account/security
+ * Corresponds to: /u/account/security
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -14,6 +14,7 @@ import {
 } from "./rich-text-actions";
 import { PASSKEY_TYPES } from "./passkey-utils";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 /**
  * Create the account-security screen
@@ -27,7 +28,7 @@ export async function accountSecurityScreen(
     branding,
     state,
     messages,
-    routePrefix = "/u2",
+    routePrefix = LOGIN_BASE_PATH,
   } = context;
 
   const { user } = await resolveAccountUser(context);

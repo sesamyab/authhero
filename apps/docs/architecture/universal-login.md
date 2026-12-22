@@ -7,7 +7,7 @@ description: AuthHero's universal login system — the u2 widget-based UI.
 
 Universal Login is the authentication UI that users interact with when logging in. AuthHero redirects users here from the `/authorize` endpoint.
 
-## /u2/ — Widget-Based Login
+## /u/ — Widget-Based Login
 
 The current login experience uses the `@authhero/widget`, a StencilJS web component that renders server-driven UI:
 
@@ -19,10 +19,10 @@ The current login experience uses the `@authhero/widget`, a StencilJS web compon
 
 The widget fetches screen configurations from the Auth API and renders the appropriate UI (identifier, password, code entry, signup, password reset, MFA, etc.).
 
-Forms and flows configured via the Management API (progressive profiling, custom consent, multi-step forms) render through the same widget at `/u2/forms/:formId/nodes/:nodeId`, and the screens are also available as JSON from `/u2/screen/:screenId`.
+Forms and flows configured via the Management API (progressive profiling, custom consent, multi-step forms) render through the same widget at `/u/forms/:formId/nodes/:nodeId`, and the screens are also available as JSON from `/u/screen/:screenId`.
 
 ::: info
-The older server-rendered login at `/u/` was removed in authhero 10.0. `/u2/` is the only universal login; `/u/` serves the same screens so old links and hooks keep working.
+The universal login is served under `/u`. The older server-rendered pages that used to be there were removed in authhero 10.0. `/u2` serves the same screens so that old links, tickets and flows in progress keep working, but it is [deprecated](/customization/login-version).
 :::
 
 ## "Last Used" Connection Badge
@@ -46,7 +46,7 @@ Style it from outside the widget via the `button-social-badge` CSS part, or reco
 
 ## Embedding in a modal
 
-The `/u2/` pages can also run inside an `<iframe>` on the application's own site: start the flow with `response_mode=web_message`, and the pages render in a compact layout, report their height, and post the authorization response to the page. Framing is allowed only from the application's Allowed Web Origins; every other universal-login response denies framing. See [Embedded Login (iframe)](/customization/embedded-login).
+The `/u/` pages can also run inside an `<iframe>` on the application's own site: start the flow with `response_mode=web_message`, and the pages render in a compact layout, report their height, and post the authorization response to the page. Framing is allowed only from the application's Allowed Web Origins; every other universal-login response denies framing. See [Embedded Login (iframe)](/customization/embedded-login).
 
 ## Customization
 
@@ -54,7 +54,7 @@ For details on customizing the login experience, see [UI Widget](/customization/
 
 ### Page chrome
 
-The `/u2/` page is a column: an optional header bar, the centred `.ah-page` column holding the card, and a footer bar. The default footer carries the terms and privacy links, the "powered by" mark, the theme switch (auto, light, dark) and the language picker, at every width; on a phone it stacks centred. The bars are in normal flow, so they never cover the card, and `page_layout` aligns the card inside the column without any breakpoint moving it.
+The `/u/` page is a column: an optional header bar, the centred `.ah-page` column holding the card, and a footer bar. The default footer carries the terms and privacy links, the "powered by" mark, the theme switch (auto, light, dark) and the language picker, at every width; on a phone it stacks centred. The bars are in normal flow, so they never cover the card, and `page_layout` aligns the card inside the column without any breakpoint moving it.
 
 The language picker's options are plain links built on the server (the current URL with `ui_locales` set), so switching language works without JavaScript and keeps the login state.
 

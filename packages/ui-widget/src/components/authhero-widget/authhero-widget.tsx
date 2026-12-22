@@ -222,7 +222,7 @@ export class AuthheroWidget {
    * API endpoint to fetch the initial screen from.
    * If provided, the widget will fetch the screen on load.
    * Can include {screenId} placeholder which will be replaced with the current screen.
-   * Example: "/u2/screen/{screenId}" or "https://auth.example.com/u2/screen/{screenId}"
+   * Example: "/u/screen/{screenId}" or "https://auth.example.com/u/screen/{screenId}"
    */
   @Prop() apiUrl?: string;
 
@@ -1866,8 +1866,9 @@ export class AuthheroWidget {
   }
 
   /**
-   * Extract screen ID from a u2 link href.
-   * Handles patterns like /u2/login/{screenId}?state=... and /u2/{screenId}?state=...
+   * Extract screen ID from a universal login link href.
+   * Handles patterns like /u/login/{screenId}?state=... and /u/{screenId}?state=...,
+   * and the same under /u2, which older AuthHero servers generate.
    * Returns the screen ID or null if the href doesn't match a known pattern.
    */
   private extractScreenIdFromHref(href: string): string | null {
@@ -1875,14 +1876,18 @@ export class AuthheroWidget {
       const url = new URL(href, window.location.origin);
       const path = url.pathname;
 
-      // Match /u2/login/{screenId} (e.g., /u2/login/identifier)
-      const loginMatch = path.match(/\/u2\/login\/([^/]+)$/);
+      // Match /u/login/{screenId} (e.g., /u/login/identifier)
+      const loginMatch = path.match(/\/u2?\/login\/([^/]+)$/);
       if (loginMatch) return loginMatch[1];
 
-      // Match /u2/{screenId} (e.g., /u2/signup, /u2/enter-password)
-      const u2Match = path.match(/\/u2\/([^/]+)$/);
-      if (u2Match && u2Match[1] !== "login" && u2Match[1] !== "screen") {
-        return u2Match[1];
+      // Match /u/{screenId} (e.g., /u/signup, /u/enter-password)
+      const screenMatch = path.match(/\/u2?\/([^/]+)$/);
+      if (
+        screenMatch &&
+        screenMatch[1] !== "login" &&
+        screenMatch[1] !== "screen"
+      ) {
+        return screenMatch[1];
       }
 
       return null;

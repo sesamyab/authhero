@@ -667,7 +667,7 @@ gtag('config', 'G-DNZWG3PF2L');`,
               link: "/customization/embedded-login",
             },
             {
-              text: "Removal of /u (upgrade notes)",
+              text: "Login path /u (upgrade notes)",
               link: "/customization/login-version",
             },
             {

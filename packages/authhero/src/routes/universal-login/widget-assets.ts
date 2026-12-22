@@ -5,7 +5,7 @@ import { AuthHeroConfig, Bindings, Variables } from "../../types";
 import { clientJs } from "../../client/client-bundle";
 
 /**
- * Location of the widget bundle and the shared client script the /u2 pages
+ * Location of the widget bundle and the shared client script the /u pages
  * load.
  */
 export const WIDGET_ASSET_PATH = "/widget";

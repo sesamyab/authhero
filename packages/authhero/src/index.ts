@@ -10,6 +10,7 @@ import { createMcpApp } from "./routes/mcp";
 import createOauthApi from "./routes/auth-api";
 import { createWidgetAssetRoutes } from "./routes/universal-login/widget-assets";
 import createU2App from "./routes/universal-login/u2-index";
+import { LEGACY_LOGIN_BASE_PATH, LOGIN_BASE_PATH } from "./login-path";
 import createSamlpApi from "./routes/saml";
 import { createScimApi } from "./routes/scim";
 import createSetupApp from "./routes/setup";
@@ -407,11 +408,12 @@ export function init(config: AuthHeroConfig) {
   app.route("/", createWidgetAssetRoutes(config));
 
   const u2App = createU2App(config);
-  app.route("/u2", u2App);
-  // /u serves the same widget login as /u2, so hooks and links that still
-  // point at /u keep working. Registered after the widget routes, so
-  // /u/widget/* keeps going to the widget bundle.
-  app.route("/u", u2App);
+  // The universal login. Registered after the widget routes, so /u/widget/*
+  // keeps going to the widget bundle.
+  app.route(LOGIN_BASE_PATH, u2App);
+  // Deprecated: /u2 serves the same pages, without redirecting, so that flows,
+  // links and tickets that already point there still complete.
+  app.route(LEGACY_LOGIN_BASE_PATH, u2App);
 
   const samlApp = createSamlpApi(config);
   app.route("/samlp", samlApp);

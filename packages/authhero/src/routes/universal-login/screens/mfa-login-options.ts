@@ -3,13 +3,14 @@ import { LoginSessionEventType } from "../../../state-machines/login-session";
 /**
  * MFA Login Options screen - factor selection when multiple MFA methods are available
  *
- * Corresponds to: /u2/mfa/login-options
+ * Corresponds to: /u/mfa/login-options
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
 import type { ScreenContext, ScreenResult, ScreenDefinition } from "./types";
 import { createTranslation } from "../../../i18n";
 import { HTTPException } from "hono/http-exception";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 interface MfaOption {
   id: string;
@@ -197,7 +198,7 @@ export const mfaLoginOptionsScreenDefinition: ScreenDefinition = {
     },
     post: async (context, data) => {
       const { ctx, client, state } = context;
-      const routePrefix = context.routePrefix || "/u2";
+      const routePrefix = context.routePrefix || LOGIN_BASE_PATH;
 
       const loginSession = await ctx.env.data.loginSessions.get(
         client.tenant.id,

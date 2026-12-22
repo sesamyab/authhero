@@ -132,7 +132,7 @@ describe("developer invites: minting", () => {
       require_pkce: true,
     });
     const url = new URL(body.ticket!);
-    expect(url.pathname).toBe("/u2/self-service/app");
+    expect(url.pathname).toBe("/u/self-service/app");
     expect(url.searchParams.get("ticket")).toBe(body.token);
     // Default lifetime of an invite: 7 days.
     const ttl = Date.parse(body.expires_at) - before;

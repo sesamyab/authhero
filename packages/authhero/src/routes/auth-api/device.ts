@@ -27,6 +27,7 @@ import {
   DEVICE_POLL_INTERVAL,
 } from "../../helpers/device-flow";
 import type { Bindings, Variables } from "../../types";
+import { LOGIN_BASE_PATH } from "../../login-path";
 
 const requestSchema = z.object({
   client_id: z.string().optional(),
@@ -277,7 +278,7 @@ const getActivate = defineRoute({
     ctx.header("Set-Cookie", deviceBrowserCookie(session));
     ctx.header("Cache-Control", "no-store");
     return ctx.redirect(
-      `/u2/device/code?state=${encodeURIComponent(session.id)}`,
+      `${LOGIN_BASE_PATH}/device/code?state=${encodeURIComponent(session.id)}`,
       302,
     );
   },

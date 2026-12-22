@@ -18,6 +18,7 @@ import type { SessionCookieDiagnostics } from "../utils/cookies";
 import { createLoginSessionWithData } from "../state-machines/login-session-data";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
 import { codeRecipientState } from "../helpers/code-recipient";
+import { LOGIN_BASE_PATH } from "../login-path";
 
 interface UniversalAuthParams {
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>;
@@ -189,7 +190,7 @@ export async function universalAuth({
     });
 
     return ctx.redirect(
-      `/u2/login/email-otp-challenge?state=${loginSession.id}`,
+      `${LOGIN_BASE_PATH}/login/email-otp-challenge?state=${loginSession.id}`,
     );
   }
 
@@ -225,7 +226,7 @@ export async function universalAuth({
     client.connections.some((c) => c.strategy === Strategy.EMAIL)
   ) {
     return ctx.redirect(
-      `/u2/login/login-passwordless-identifier?state=${loginSession.id}`,
+      `${LOGIN_BASE_PATH}/login/login-passwordless-identifier?state=${loginSession.id}`,
     );
   }
 
@@ -243,8 +244,10 @@ export async function universalAuth({
   // If identifier_first is explicitly false and password auth is available,
   // use the combined login screen
   if (settings.identifier_first === false && hasPasswordConnection) {
-    return ctx.redirect(`/u2/login?state=${loginSession.id}`);
+    return ctx.redirect(`${LOGIN_BASE_PATH}/login?state=${loginSession.id}`);
   }
 
-  return ctx.redirect(`/u2/login/identifier?state=${loginSession.id}`);
+  return ctx.redirect(
+    `${LOGIN_BASE_PATH}/login/identifier?state=${loginSession.id}`,
+  );
 }

@@ -2,7 +2,7 @@
  * Connect Consent screen — AuthHero-specific consent flow that mints
  * an Initial Access Token (RFC 7591 §3) bound to the consenting user.
  *
- * Corresponds to: /u2/connect/start
+ * Corresponds to: /u/connect/start
  */
 
 import type { UiScreen, FormNodeComponent } from "@authhero/adapter-interfaces";
@@ -22,6 +22,7 @@ import {
   userCanRegisterOnTenant,
 } from "./connect-authz";
 import { createTranslation } from "../../../i18n";
+import { LOGIN_BASE_PATH } from "../../../login-path";
 
 interface ConnectConsentData {
   integration_type?: string;
@@ -92,14 +93,11 @@ function buildReturn(
   return url.toString();
 }
 
-// The connect flow is registered under /u2.
-const CONNECT_ROUTE_PREFIX = "/u2";
-
 export async function connectConsentScreen(
   context: ScreenContext,
 ): Promise<ScreenResult> {
   const { ctx, tenant, branding, state, messages } = context;
-  const routePrefix = CONNECT_ROUTE_PREFIX;
+  const routePrefix = LOGIN_BASE_PATH;
   const { m } = createTranslation(
     "consent",
     "connect-consent",
