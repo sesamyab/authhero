@@ -168,7 +168,7 @@ import { renderToString } from "@authhero/widget/hydrate";
 
 const app = new Hono();
 
-app.get("/u2/login/:screenId", async (c) => {
+app.get("/u/login/:screenId", async (c) => {
   const screenId = c.req.param("screenId");
   const state = c.req.query("state");
 

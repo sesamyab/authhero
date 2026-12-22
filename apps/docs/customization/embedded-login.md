@@ -1,12 +1,12 @@
 ---
 title: Embedded Login (iframe)
-description: Show the hosted login in a modal on your own site by framing the /u2 pages, without giving up the security of the redirect flow.
+description: Show the hosted login in a modal on your own site by framing the /u pages, without giving up the security of the redirect flow.
 ---
 
 # Embedded Login (iframe)
 
 By default an application sends the user to the hosted login pages with a full
-redirect. Embedded login keeps the user on your page: the same `/u2` screens
+redirect. Embedded login keeps the user on your page: the same `/u` screens
 render inside an `<iframe>` that you place in a modal, resize to the current
 screen, and close when the authorization response arrives.
 

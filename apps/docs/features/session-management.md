@@ -213,7 +213,7 @@ return createFrontChannelAuthResponse(ctx, {
 ### Universal Login Flow
 
 1. User visits `/authorize`
-2. Redirected to universal login (`/u2/login/identifier`, or `/u2/login` when `identifier_first` is off)
+2. Redirected to universal login (`/u/login/identifier`, or `/u/login` when `identifier_first` is off)
 3. User authenticates
 4. Session created and linked to login session
 5. User redirected back to application

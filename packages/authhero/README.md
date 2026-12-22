@@ -18,7 +18,7 @@ Authhero consists of several npm packages that provide different authentication-
 
 - **Management API (`management-api`)**: Exposes endpoints for managing authentication data, compatible with Auth0's `/api/v2`.
 - **Auth API (`auth-api`)**: Implements OAuth2/OIDC endpoints for user authentication.
-- **Universal Login (`u2App`, mounted at `/u2`)**: The login pages, rendered with the `@authhero/widget` web component.
+- **Universal Login (`u2App`, mounted at `/u`)**: The login pages, rendered with the `@authhero/widget` web component.
 - **SAML App (`saml-app`)**: Handles SAML authentication endpoints.
 
 ## Creating a New Auth Server
@@ -38,7 +38,7 @@ const { managementApp, oauthApp, u2App, samlApp } = init(config);
 rootApp
   // Mount the widget assets first and mount the universal login app before oauthApp, so they skip oauthApp's per-request tenant middleware.
   .route("/", createWidgetAssetRoutes(config))
-  .route("/u2", u2App)
+  .route("/u", u2App)
   .route("/", oauthApp)
   .route("/api/v2", managementApp)
   .route("/", samlApp);

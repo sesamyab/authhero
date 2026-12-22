@@ -44,13 +44,13 @@ curl -X PUT /api/v2/guardian/policies \
 When a user without an authentication method logs in:
 
 1. User enters credentials (password, social login, etc.)
-2. User is redirected to the **TOTP Enrollment** screen (`/u2/mfa/totp-enrollment`)
+2. User is redirected to the **TOTP Enrollment** screen (`/u/mfa/totp-enrollment`)
 3. A QR code and manual secret key are displayed
 4. User scans the QR code with their authenticator app
 5. User enters the 6-digit code from their app to verify
 6. On success, the authentication method is confirmed and login completes
 
-On subsequent logins, the user is shown the **TOTP Challenge** screen (`/u2/mfa/totp-challenge`) and enters the current code from their authenticator app.
+On subsequent logins, the user is shown the **TOTP Challenge** screen (`/u/mfa/totp-challenge`) and enters the current code from their authenticator app.
 
 ## Quick Start: SMS
 
@@ -104,10 +104,10 @@ curl -X PUT /api/v2/guardian/policies \
 When a user without an authentication method logs in:
 
 1. User enters credentials (password, social login, etc.)
-2. User is redirected to the **MFA Phone Enrollment** screen (`/u2/mfa/phone-enrollment`)
+2. User is redirected to the **MFA Phone Enrollment** screen (`/u/mfa/phone-enrollment`)
 3. User enters their phone number
 4. A 6-digit verification code is sent via SMS
-5. User enters the code on the **MFA Phone Challenge** screen (`/u2/mfa/phone-challenge`)
+5. User enters the code on the **MFA Phone Challenge** screen (`/u/mfa/phone-challenge`)
 6. On success, the authentication method is confirmed and login completes
 
 On subsequent logins, the user skips enrollment and goes directly to SMS verification.
@@ -195,7 +195,7 @@ Response:
 ```json
 {
   "ticket_id": "abc123...",
-  "ticket_url": "https://your-domain.com/u2/guardian/enroll?ticket=abc123..."
+  "ticket_url": "https://your-domain.com/u/guardian/enroll?ticket=abc123..."
 }
 ```
 
@@ -254,7 +254,7 @@ In the Admin UI this is **Security** > **MFA** with **MFA policy** set to "Never
 
 Users can then set up a factor in two ways:
 
-- On the account security screen at `/u2/account/security`, where a logged-in user can add and remove their own factors.
+- On the account security screen at `/u/account/security`, where a logged-in user can add and remove their own factors.
 - With an [enrollment ticket](#enrollment-tickets) that you create for them.
 
 ::: warning Enrolling does not turn the challenge on

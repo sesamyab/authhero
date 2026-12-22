@@ -26,7 +26,7 @@ Browser → GET /connect/start?domain=publisher.com
                             &state=<csrf>
                             &integration_type=wordpress  ← optional label
                             &scope=...                   ← optional
-AuthHero → 302 /u2/connect/start?state=<login_session_id>
+AuthHero → 302 /u/connect/start?state=<login_session_id>
             (universal-login + Stencil widget renders the consent screen)
 User     → confirms
 AuthHero → mint IAT bound to {sub: user, domain, integration_type?, scope?}
@@ -50,11 +50,11 @@ When `/connect/start` is hit on a [multi-tenancy](/customization/multi-tenancy/)
 
 ```
 Browser → GET /connect/start?...      ← request resolves to control plane
-AuthHero → 302 /u2/connect/start?state=<sid>
-        → user not signed in: 302 /u2/login/identifier?state=<sid>
-        → after login:        302 /u2/connect/select-tenant?state=<sid>
+AuthHero → 302 /u/connect/start?state=<sid>
+        → user not signed in: 302 /u/login/identifier?state=<sid>
+        → after login:        302 /u/connect/select-tenant?state=<sid>
         → user picks workspace: state_data.connect.target_tenant_id is set
-        → 302 /u2/connect/start?state=<sid>
+        → 302 /u/connect/start?state=<sid>
         → renders consent (showing the chosen workspace)
 User     → confirms
 AuthHero → mint IAT on the *child* tenant

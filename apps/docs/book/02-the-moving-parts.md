@@ -65,7 +65,7 @@ AuthHero is one HTTP application with three distinct surfaces. Knowing which one
 | `GET /.well-known/openid-configuration` | A machine-readable description of all of the above |
 | `GET /.well-known/jwks.json` | The public keys for checking token signatures |
 
-**Universal Login** is what people see. When `/authorize` decides that someone needs to prove who they are, it sends the browser to a set of pages under `/u2/`: enter your email, enter your password, enter the code from your phone. These pages belong to AuthHero, not to your application, which is why your application never touches a password. Chapter 8 is about them.
+**Universal Login** is what people see. When `/authorize` decides that someone needs to prove who they are, it sends the browser to a set of pages under `/u/`: enter your email, enter your password, enter the code from your phone. These pages belong to AuthHero, not to your application, which is why your application never touches a password. Chapter 8 is about them.
 
 **The Management API** is what administrators and scripts talk to. It lives under `/api/v2/` and is a plain REST API over everything in this chapter: `/api/v2/users`, `/api/v2/clients`, `/api/v2/connections`, `/api/v2/roles`, and so on. It follows Auth0's Management API, so existing tooling works.
 

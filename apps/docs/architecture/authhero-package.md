@@ -46,9 +46,9 @@ See [API Reference](/api/overview) for the full endpoint documentation.
 
 ## Universal Login
 
-The user-facing authentication UI, served under `/u2/`.
+The user-facing authentication UI, served under `/u/`.
 
-### /u2/ — Widget-Based Login
+### /u/ — Widget-Based Login
 
 The primary login experience, using the `@authhero/widget` web component:
 
@@ -58,10 +58,10 @@ The primary login experience, using the `@authhero/widget` web component:
 - Customizable via CSS custom properties
 - Compatible with Auth0's Forms API
 
-Forms and flows configured via the Management API render through the same widget at `/u2/forms/:formId/nodes/:nodeId`.
+Forms and flows configured via the Management API render through the same widget at `/u/forms/:formId/nodes/:nodeId`.
 
 ::: info
-The older server-rendered login at `/u/` was removed in authhero 10.0. `/u/` now serves the same widget login as `/u2/`.
+The universal login is served under `/u`. The older server-rendered login that used to be there was removed in authhero 10.0. `/u2` still serves the same screens but is [deprecated](/customization/login-version).
 :::
 
 ## How It All Fits Together
@@ -71,9 +71,9 @@ User's Browser
      │
      ├─ /authorize ──────────────> Auth API
      │                                │
-     │                                ├─ Redirect to /u2/ (Universal Login)
+     │                                ├─ Redirect to /u/ (Universal Login)
      │                                │
-     ├─ /u2/ ────────────────────> Universal Login (widget loads)
+     ├─ /u/ ────────────────────> Universal Login (widget loads)
      │   └─ widget fetches screen config from Auth API
      │   └─ user authenticates
      │   └─ redirect back with authorization code

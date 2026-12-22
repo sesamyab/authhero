@@ -334,5 +334,5 @@ In the admin app, **Branding → Universal Login** has the [template library](#t
 ## See Also
 
 - [UI Widget — Customization](/customization/ui-widget/customization) — theming the widget itself via CSS custom properties and parts
-- [Universal Login](/architecture/universal-login) — the `/u2/` widget-based login architecture
+- [Universal Login](/architecture/universal-login) — the `/u/` widget-based login architecture
 - [Email Templates](/features/email-templates) — the other Liquid-rendered surface

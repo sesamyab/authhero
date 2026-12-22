@@ -78,7 +78,7 @@ Bokmål (`nb`), Swedish (`sv`), Polish (`pl`), Czech (`cs`), Finnish (`fi`), and
 Danish (`da`). Regional tags such as `nb-NO` use the corresponding language's
 translations.
 
-For Universal Login (`/u2`), explicit `ui_locales` preferences take priority
+For Universal Login (`/u`), explicit `ui_locales` preferences take priority
 over the browser's `Accept-Language` header. If the tenant sets `enabled_locales`,
 requests outside those languages are skipped, and the first enabled locale is
 the fallback. Without that setting, the fallback is English.

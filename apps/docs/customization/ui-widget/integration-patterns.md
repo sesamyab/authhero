@@ -8,7 +8,7 @@ description: Different ways to integrate the AuthHero UI Widget in your applicat
 The widget supports multiple integration patterns depending on your use case.
 
 ::: tip Login in a modal without exposing the form to your page
-Every pattern below mounts the widget in your own DOM, where any script on the page can read the form. To show the hosted login in a modal while the form stays on the auth origin, frame the `/u2` pages instead: see [Embedded Login (iframe)](/customization/embedded-login).
+Every pattern below mounts the widget in your own DOM, where any script on the page can read the form. To show the hosted login in a modal while the form stays on the auth origin, frame the `/u` pages instead: see [Embedded Login (iframe)](/customization/embedded-login).
 :::
 
 ## 1. Event-Based Integration (Recommended)
@@ -30,7 +30,7 @@ import "@authhero/widget";
 const widget = document.querySelector("authhero-widget");
 const loginTicket = new URLSearchParams(location.search).get("state");
 // Screen API endpoint of the current screen; each response names the next one
-let screenAction = `/u2/screen/identifier?state=${loginTicket}`;
+let screenAction = `/u/screen/identifier?state=${loginTicket}`;
 
 widget.addEventListener("formSubmit", async (e) => {
   const { data } = e.detail;
@@ -85,7 +85,7 @@ The widget automatically handles form submissions and screen transitions. With `
 
 ```html
 <authhero-widget
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="your-state-token"
   auth-params='{"client_id":"test-client","redirect_uri":"https://app.example.com/callback"}'
@@ -164,9 +164,9 @@ If you want to embed the widget directly instead of using `loginWithRedirect()`:
 const loginTicket = await initiateLogin(); // Your custom function
 
 // Fetch initial screen
-const response = await fetch(`/u2/screen/identifier?state=${loginTicket}`);
+const response = await fetch(`/u/screen/identifier?state=${loginTicket}`);
 const { screen, branding } = await response.json();
-let screenAction = screen.action; // e.g. /u2/screen/identifier?state=...
+let screenAction = screen.action; // e.g. /u/screen/identifier?state=...
 
 const widget = document.querySelector("authhero-widget");
 widget.screen = JSON.stringify(screen);
@@ -227,7 +227,7 @@ const tokenStorage = {
 const widget = document.querySelector("authhero-widget");
 const loginTicket = new URLSearchParams(location.search).get("state");
 // Screen API endpoint of the current screen; each response names the next one
-let screenAction = `/u2/screen/identifier?state=${loginTicket}`;
+let screenAction = `/u/screen/identifier?state=${loginTicket}`;
 
 widget.addEventListener("formSubmit", async (e) => {
   const response = await fetch(screenAction, {

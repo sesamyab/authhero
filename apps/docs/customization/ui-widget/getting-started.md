@@ -29,7 +29,7 @@ For server-rendered hosted login pages:
   </head>
   <body>
     <authhero-widget
-      api-url="/u2/screen/{screenId}"
+      api-url="/u/screen/{screenId}"
       screen-id="identifier"
       auto-submit="true"
     >
@@ -71,9 +71,9 @@ const params = new URLSearchParams(window.location.search);
 const loginTicket = params.get("state");
 
 // Fetch initial screen
-const response = await fetch(`/u2/screen/identifier?state=${loginTicket}`);
+const response = await fetch(`/u/screen/identifier?state=${loginTicket}`);
 const { screen, branding } = await response.json();
-let screenAction = screen.action; // e.g. /u2/screen/identifier?state=...
+let screenAction = screen.action; // e.g. /u/screen/identifier?state=...
 
 widget.screen = JSON.stringify(screen);
 widget.branding = JSON.stringify(branding);
@@ -108,7 +108,7 @@ The widget supports three primary modes of operation:
 The widget emits events and your application handles all HTTP requests and navigation:
 
 ```html
-<authhero-widget api-url="/u2/screen/identifier" state="your-state-token">
+<authhero-widget api-url="/u/screen/identifier" state="your-state-token">
 </authhero-widget>
 
 <script>
@@ -139,7 +139,7 @@ The widget handles everything internally - ideal for hosted login pages:
 
 ```html
 <authhero-widget
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="your-state-token"
   auth-params='{"client_id":"abc123","redirect_uri":"https://app.example.com/callback"}'
@@ -167,7 +167,7 @@ Use `base-url` when embedding the widget on a different domain:
 ```html
 <authhero-widget
   base-url="https://auth.example.com"
-  api-url="/u2/screen/{screenId}"
+  api-url="/u/screen/{screenId}"
   screen-id="identifier"
   state="your-state-token"
   auth-params='{"client_id":"abc123"}'

@@ -396,7 +396,7 @@ curl https://auth.example.com/u/widget/authhero-widget.esm.js
 # Should return JavaScript code, not 404
 
 # Check browser console
-# Visit: https://auth.example.com/u2/login/identifier?state=test
+# Visit: https://auth.example.com/u/login/identifier?state=test
 # Console should show no errors
 ```
 

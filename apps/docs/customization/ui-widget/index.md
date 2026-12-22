@@ -33,7 +33,7 @@ The widget tracks two key pieces of state:
 1. **`state`** (required) - The login session identifier, always passed as a query string parameter
 2. **`screenId`** (required) - The screen to render (e.g., `identifier`, `enter-password`, `signup`) or the ID of a form stored in the database
 
-Both are sent to the screen API: `/u2/screen/:screenId?state=abc123`. Set `api-url="/u2/screen/{screenId}"` and the widget replaces `{screenId}` with the current screen, so the same element works on hosted pages and in SPAs that drive the screen themselves.
+Both are sent to the screen API: `/u/screen/:screenId?state=abc123`. Set `api-url="/u/screen/{screenId}"` and the widget replaces `{screenId}` with the current screen, so the same element works on hosted pages and in SPAs that drive the screen themselves.
 
 ## Documentation
 
@@ -62,7 +62,7 @@ See the [Client-Server Protocol](./client-server-protocol) documentation for ful
 **Request:**
 
 ```http
-POST /u2/screen/identifier?state=abc123
+POST /u/screen/identifier?state=abc123
 Content-Type: application/json
 
 { "data": { "username": "user@example.com" } }
@@ -72,13 +72,13 @@ Content-Type: application/json
 
 ```json
 {
-  "screen": { "name": "enter-password", "action": "/u2/screen/enter-password?state=abc123", ... },
+  "screen": { "name": "enter-password", "action": "/u/screen/enter-password?state=abc123", ... },
   "screenId": "enter-password",
-  "navigateUrl": "/u2/enter-password?state=abc123"
+  "navigateUrl": "/u/enter-password?state=abc123"
 }
 ```
 
-The widget renders the new screen and updates the browser URL to `/u2/enter-password?state=abc123` without a page reload.
+The widget renders the new screen and updates the browser URL to `/u/enter-password?state=abc123` without a page reload.
 
 ## Quick Start
 
@@ -100,7 +100,7 @@ pnpm add @authhero/widget
   </head>
   <body>
     <authhero-widget
-      api-url="/u2/screen/{screenId}"
+      api-url="/u/screen/{screenId}"
       screen-id="identifier"
       state="abc123"
       auto-submit="true"
