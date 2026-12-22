@@ -87,6 +87,6 @@ print(
   hooks.filter((hook) => before(hook) && after(hook) && hook.code_id),
 );
 print(
-  "CHECK: the hook is shared but its action is not, so tenants on synced config do not run it",
+  "START, synced tenants: the hook is shared but its action is not, so the action was never copied. The next sync brings it",
   unsharedAction,
 );

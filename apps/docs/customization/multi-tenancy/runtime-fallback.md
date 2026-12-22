@@ -94,9 +94,10 @@ The `scope` of a control plane hook decides which tenants run it. It means the s
 
 `metadata.inheritable` is the older setting. It is only read when `scope` is not set. If the two disagree, `scope` decides.
 
+**The hook brings its code.** A hook runs the control plane's action whatever the scope of the action itself is. An action you have not shared stays hidden from the tenant: it is not in the tenant's list of actions, can't be read, changed or deleted there, and its results are left out of the tenant's execution records. If the tenant has an action with the same name, that action is not touched and the hook still runs the control plane's. Share the action as well if tenants should see it and use it in their own triggers.
+
 What still differs between the two modes:
 
-- **The action has to be shared too.** On read, a shared hook runs whichever action it points at. A sync copies an action only when the action itself is `shared` or `platform`, so on a synced tenant the hook has no code to run.
 - **`override` and `enforce`** apply to synced copies. A tenant that inherits on read can never edit, disable or delete an inherited hook.
 - **Order.** On read, a tenant's own hooks come before the inherited ones. On a synced tenant all of them are sorted by priority together.
 - **Parents.** On read, hooks come from one control plane. A sync resolves the whole parent chain.
@@ -108,8 +109,9 @@ Earlier versions read only `metadata.inheritable` for tenants that inherit on re
 
 - hooks with `scope` `shared` or `platform` whose `inheritable` is not `true` **start** running for tenants that inherit on read
 - hooks with `scope: "local"` and `inheritable: true` **stop** running for them
+- shared hooks whose action is not shared **start** running for synced tenants, with the next sync. Before, the hook was copied without its action and did nothing, or denied logins when it was set to `fail_closed`
 
-This script lists both groups on a control plane. It only reads, and works against the version you run today. The token needs `read:hooks` and `read:actions`.
+This script lists all three groups on a control plane. It only reads, and works against the version you run today. The token needs `read:hooks` and `read:actions`.
 
 ```bash
 AUTHHERO_URL=https://auth.example.com \
@@ -118,13 +120,13 @@ CONTROL_PLANE_TENANT_ID=control_plane \
 node list-hook-scope-changes.mjs
 ```
 
-It also lists the code hooks that were shared already but did not run, because their code was not found, and the shared hooks whose action is not shared. To keep a hook as it is today for tenants that inherit on read, set its `scope` before you upgrade. That also changes who gets it at the next sync, because synced tenants follow `scope` already.
+It also lists the code hooks that were shared already but did not run for tenants that inherit on read, because their code was not found. To keep a hook as it is today for tenants that inherit on read, set its `scope` before you upgrade. That also changes who gets it at the next sync, because synced tenants follow `scope` already.
 
 ::: details list-hook-scope-changes.mjs
 <<< ./list-hook-scope-changes.mjs
 :::
 
-A tenant with its own database gets the change when both the control plane and the tenant worker are upgraded and the defaults are synced again.
+A tenant with its own database gets the change when both the control plane and the tenant worker are upgraded and the defaults are synced again. Upgrade the tenant workers first. If a synced tenant received a sync from the new control plane while its worker was still on the old version, sync it once more with `force`.
 
 ### Shared Social Authentication
 

@@ -445,12 +445,16 @@ const result = await applyResolvedConfigBlock(block, tenantAdapters, tenantId, {
   rest like connection secrets (see [encryption at rest](/security/encryption-at-rest)).
 - **Platform rows** (`scope: "platform"`) are included, because they have to run,
   and listed in `block.hidden` so the management API can redact them.
+- **Actions of shared hooks** come along with the hook, also when the action is
+  not shared itself. `block.hookActionIds` names them. They are stored as
+  platform rows, under an id made from the original's id.
 - **Singletons** have no id to mark a copy by. A row the tenant already has is
   replaced only when the parent's row has `override: none` or `enforce`;
   otherwise it stays.
 - **Collisions:** a tenant row with the same key (connection strategy and name,
   resource server identifier, action name) wins. No copy is added next to it and
-  the change list shows `skip entity:key (the tenant has its own)`.
+  the change list shows `skip entity:key (the tenant has its own)`. An action
+  that a shared hook runs is still copied, hidden, next to the tenant's own.
 - **Clients:** a connection's `enabled_clients` is not copied. A new synced
   connection is added to the tenant's clients that list their connections
   explicitly, once, when it is created.
@@ -466,7 +470,8 @@ A row published with `scope: "platform"` is copied into the child so it can run,
 - It still runs: login, pre-registration and other hooks load it directly, and hooks that run inside a management request read an unfiltered view.
 - Control-plane credentials (operators) still see it, and the tenant that publishes it still sees its own copy.
 - A copy is recognised by its id (the `sy` marker), so the filter needs no extra column.
-- Hooks that a tenant inherits on read follow the same rule: a `platform` hook runs, but the tenant's management API does not list it or return its execution records.
+- Hooks that a tenant inherits on read follow the same rule: a `platform` hook runs, but the tenant's management API does not list it.
+- An execution record holds every action of a trigger. The results of hidden actions are left out of it, and a record with nothing else in it is not found.
 - Hiding is applied after the query, so page totals and cursors in list responses can include hidden rows.
 
 **Limit:** the code and the (encrypted) secrets are still stored in the tenant's database and are available to the tenant's worker. Hiding them protects against the tenant's management API only, not against someone with access to the worker environment or the database. Action code is not encrypted at rest. If a piece of logic must never reach a tenant, run it on the control plane instead.
