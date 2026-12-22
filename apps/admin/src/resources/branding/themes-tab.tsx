@@ -11,6 +11,14 @@ import { useSearchParams } from "react-router-dom";
 import { useRecordContext } from "ra-core";
 import { ChevronDown, ChevronRight, Moon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useConfirm } from "@/components/useConfirm";
 import { BooleanInput } from "@/components/admin";
 import { SelectInput } from "./select-input";
 import { ColorInput, type ColorInputProps } from "./color-input";
@@ -30,6 +38,12 @@ import {
   isValidColor,
   type ThemeColors,
 } from "./theme-colors";
+import {
+  THEME_PRESETS,
+  findThemePreset,
+  presetFieldValues,
+  type ThemePreset,
+} from "./themePresets";
 import { ViewSwitch } from "@/components/ViewSwitch";
 import { Notice } from "@/components/Notice";
 
@@ -469,6 +483,8 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
   return (
     <SchemeFocusContext.Provider value={(s) => onSchemeChange?.(s)}>
       <div className="flex max-w-3xl flex-col gap-6">
+        <ThemePresetPicker />
+
         <ContrastWarnings scheme="light" />
         <ContrastWarnings scheme="dark" />
 
@@ -735,6 +751,83 @@ function ThemesFormFields({ onSchemeChange }: SchemeControl) {
         </Collapsible>
       </div>
     </SchemeFocusContext.Provider>
+  );
+}
+
+function PresetSwatches({ preset }: { preset: ThemePreset }) {
+  const swatch = (color: string | undefined, bg: string) => (
+    <span
+      aria-hidden
+      className="inline-flex size-4 items-center justify-center rounded-full border"
+      style={{ backgroundColor: bg }}
+    >
+      <span
+        className="size-2 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+    </span>
+  );
+  return swatch(
+    preset.colors_dark.primary_button,
+    preset.background_color_dark,
+  );
+}
+
+/**
+ * Fills the theme's light and dark colours and page background colours from
+ * a preset. Only the form changes; nothing is saved until the user saves.
+ */
+function ThemePresetPicker() {
+  const disabled = useContext(ThemeReadOnlyContext);
+  const { setValue } = useFormContext();
+  const { confirm, confirmDialog } = useConfirm();
+  const theme = useWatch({ name: "themes" }) as
+    | Parameters<typeof findThemePreset>[0]
+    | undefined;
+  const current = findThemePreset(theme);
+
+  const handlePick = async (id: string) => {
+    const preset = THEME_PRESETS.find((p) => p.id === id);
+    if (!preset || preset.id === current?.id) return;
+    if (!current) {
+      const ok = await confirm({
+        title: `Use the ${preset.name} colors?`,
+        content:
+          "Every light and dark color and the page background colors are replaced. Fonts, borders, layout and images stay. Nothing is saved until you click Save.",
+        confirmLabel: "Replace colors",
+      });
+      if (!ok) return;
+    }
+    for (const [path, value] of presetFieldValues(preset)) {
+      setValue(path, value, { shouldDirty: true });
+    }
+  };
+
+  return (
+    <Group
+      id="presets"
+      title="Color preset"
+      description="Sets every light and dark color and the page background colors in one go. Fonts, borders, layout and images stay. Adjust the colors below, then save."
+    >
+      <Select
+        value={current?.id ?? ""}
+        onValueChange={handlePick}
+        disabled={disabled}
+      >
+        <SelectTrigger className="w-56" aria-label="Color preset">
+          <SelectValue placeholder="Start from a color preset…" />
+        </SelectTrigger>
+        <SelectContent>
+          {THEME_PRESETS.map((preset) => (
+            <SelectItem key={preset.id} value={preset.id}>
+              <PresetSwatches preset={preset} />
+              {preset.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {confirmDialog}
+    </Group>
   );
 }
 
