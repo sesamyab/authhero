@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { useTenantId } from "@/TenantContext";
 import type { AuthHeroDataProvider } from "../../auth0DataProvider";
 import { getClientShape } from "./shape";
-import { resolveTenantApiBase } from "@/dataProvider";
+import { resolveApiBase, resolveTenantApiBase } from "@/dataProvider";
 import { getSelectedDomainFromStorage } from "@/utils/domainUtils";
 import { getConfigValue } from "@/utils/runtimeConfig";
+import { findTenantHostUrl } from "./tenant-host";
 
 interface CustomDomainRecord {
   id: string;
@@ -15,14 +16,19 @@ interface CustomDomainRecord {
   status?: string;
 }
 
-// The auth server the admin is connected to also serves /authorize, so the
-// tenant's API base (with its subdomain when the domain config uses them) is
-// the login base when the tenant has no ready custom domain.
+// Same precedence as the admin's root: the configured domain, else the one
+// picked in the domain selector.
+export function getAdminDomain(): string | undefined {
+  return (
+    getConfigValue("domain") || getSelectedDomainFromStorage() || undefined
+  );
+}
+
+// The tenant's API base, with its subdomain when the domain config uses them.
+// The auth server behind it also serves /authorize, so it is the last resort
+// for a login. Connection callback and SCIM URLs are built on it too.
 export function getTokenBaseUrl(tenantId: string): string | null {
-  // Same precedence as the admin's root: the configured domain, else the one
-  // picked in the domain selector.
-  const domain = getConfigValue("domain") || getSelectedDomainFromStorage();
-  const base = resolveTenantApiBase(tenantId, domain || undefined);
+  const base = resolveTenantApiBase(tenantId, getAdminDomain());
   return base ? base.replace(/\/+$/, "") : null;
 }
 
@@ -61,6 +67,29 @@ export async function resolveCustomBaseUrl(
     : null;
 }
 
+/**
+ * Where a tenant's login is tried: its ready custom domain, else its own host
+ * under the issuer when that answers, else the tenant's API base. Shared by
+ * the application's button and the dashboard so they always agree.
+ */
+export async function resolveLoginBaseUrl(
+  dataProvider: AuthHeroDataProvider,
+  tenantId: string | undefined,
+): Promise<string | null> {
+  try {
+    const customBaseUrl = await resolveCustomBaseUrl(dataProvider);
+    if (customBaseUrl) return customBaseUrl;
+  } catch {
+    // No access to custom domains, or the lookup failed.
+  }
+  if (!tenantId) return null;
+  const tenantHostUrl = await findTenantHostUrl(
+    tenantId,
+    resolveApiBase(getAdminDomain()),
+  );
+  return tenantHostUrl ?? getTokenBaseUrl(tenantId);
+}
+
 export function ClientLoginButton() {
   const record = useRecordContext<{
     id: string;
@@ -75,15 +104,7 @@ export function ClientLoginButton() {
   const clientId = record.id;
 
   const openLogin = async (win: Window | null) => {
-    const fallback = tenantId ? getTokenBaseUrl(tenantId) : null;
-    let baseUrl = fallback;
-    try {
-      const customBaseUrl = await resolveCustomBaseUrl(dataProvider);
-      if (customBaseUrl) baseUrl = customBaseUrl;
-    } catch {
-      // Fall back to the token base URL if the domain lookup fails.
-    }
-
+    const baseUrl = await resolveLoginBaseUrl(dataProvider, tenantId);
     if (!baseUrl) {
       win?.close();
       return;
@@ -108,7 +129,7 @@ export function ClientLoginButton() {
       }}
     >
       <LogIn className="mr-2 h-4 w-4" />
-      Login
+      Try login
     </Button>
   );
 }
