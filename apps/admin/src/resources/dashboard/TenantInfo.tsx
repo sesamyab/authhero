@@ -1,19 +1,18 @@
 import { Link } from "react-router-dom";
-import { useGetOne } from "ra-core";
+import { useDataProvider } from "ra-core";
+import { useQuery } from "@tanstack/react-query";
 import { LogIn, Palette, Settings } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { IdValue } from "@/components/IdField";
 import { useTenantId } from "@/TenantContext";
+import type { AuthHeroDataProvider } from "@/auth0DataProvider";
 import {
   buildAuthorizeUrl,
-  getTokenBaseUrl,
+  getAdminDomain,
+  resolveLoginBaseUrl,
 } from "@/resources/clients/login-button";
-import {
-  DASHBOARD_QUERY_OPTIONS,
-  useCustomDomains,
-  useTenantSettings,
-} from "./queries";
+import { DASHBOARD_QUERY_OPTIONS, useTenantSettings } from "./queries";
 
 function Row({
   label,
@@ -36,26 +35,15 @@ function Row({
  */
 export function TenantInfo() {
   const tenantId = useTenantId();
-  const fallbackBase = tenantId ? getTokenBaseUrl(tenantId) : null;
+  const dataProvider = useDataProvider<AuthHeroDataProvider>();
   const settings = useTenantSettings();
-  const domains = useCustomDomains();
-  // The primary domain, as Try login on an application picks it; asked again
-  // on its own because the list may hold a status that has since changed.
-  const candidate =
-    domains.data?.find((d) => d.primary) ?? domains.data?.[0] ?? undefined;
-  const { data: fresh } = useGetOne<{
-    id: string;
-    domain?: string;
-    status?: string;
-  }>(
-    "custom-domains",
-    { id: candidate?.id ?? "" },
-    { ...DASHBOARD_QUERY_OPTIONS, enabled: !!candidate },
-  );
-  const loginBase =
-    fresh?.status === "ready" && fresh.domain
-      ? `https://${fresh.domain}`
-      : fallbackBase;
+  // The same lookup as Try login on an application. Nothing is shown until it
+  // answers, so a link never points at a host that is about to change.
+  const { data: loginBase } = useQuery({
+    queryKey: ["login-base-url", getAdminDomain() ?? "", tenantId ?? ""],
+    queryFn: () => resolveLoginBaseUrl(dataProvider, tenantId),
+    ...DASHBOARD_QUERY_OPTIONS,
+  });
   const defaultClientId = settings.data?.default_client_id || undefined;
 
   const loginHost = loginBase ? new URL(loginBase).host : null;
