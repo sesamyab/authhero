@@ -16,6 +16,7 @@ import {
   HandleCodeHookOutcome,
   isCodeHook,
   persistActionExecution,
+  thrownOutcome,
 } from "./codehooks";
 
 /**
@@ -219,26 +220,6 @@ export async function findNotificationHook(
     });
 }
 
-function failedOutcome(
-  actionName: string,
-  error: unknown,
-): HandleCodeHookOutcome {
-  const now = new Date().toISOString();
-  return {
-    result: {
-      action_name: actionName,
-      error: {
-        id: "execution_threw",
-        msg: error instanceof Error ? error.message : String(error),
-      },
-      started_at: now,
-      ended_at: now,
-    },
-    logs: [],
-    denied: false,
-  };
-}
-
 /**
  * Run the bound action once and read what it decided. Everything the action
  * reports back (error messages, console output, reasons) is redacted before it
@@ -292,7 +273,7 @@ export async function runNotificationAction(
       api,
     });
   } catch (error) {
-    outcome = failedOutcome(hook.code_id, error);
+    outcome = thrownOutcome(hook.code_id, error);
   }
   closed = true;
 

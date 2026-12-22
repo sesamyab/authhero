@@ -53,6 +53,26 @@ type Idd = { id?: string | null; scope?: string | null };
 const isHidden = (row: Idd | null | undefined): boolean =>
   !!row && row.scope === "platform" && isSyncedRowId(row.id);
 
+/** Whether the owner of an action shares it with the tenants below it. */
+const isSharedAction = (action: Action): boolean =>
+  action.scope ? action.scope === "shared" : !!action.is_system;
+
+/**
+ * Whether a tenant may not see that this action ran for one of its hooks.
+ * `inherited` hooks come from the control plane at read time, so their rows are
+ * the control plane's own; any other row is stored in the tenant.
+ */
+export function runsHidden(
+  hook: { hook_id?: string; scope?: string | null },
+  action: Action | null,
+  inherited: boolean,
+): boolean {
+  if (inherited) {
+    return hook.scope === "platform" || (!!action && !isSharedAction(action));
+  }
+  return isHidden(action) || isHidden({ id: hook.hook_id, scope: hook.scope });
+}
+
 const isHiddenHook = (hook: Hook | null | undefined): boolean =>
   !!hook &&
   (hook as { scope?: string | null }).scope === "platform" &&
@@ -107,10 +127,7 @@ export function withPlatformRowsHidden(
         });
         if (!source) continue;
         const action = await data.actions.get(source.tenantId, hook.code_id);
-        const shared =
-          !action ||
-          (action.scope ? action.scope === "shared" : !!action.is_system);
-        if (hook.scope !== "platform" && shared) continue;
+        if (!runsHidden(hook, action, true)) continue;
         hidden.push({ id: hook.code_id, name: action?.name });
       }
       return hidden;
@@ -184,26 +201,31 @@ export function withPlatformRowsHidden(
     get: async (tid, id) => {
       const execution = await data.actionExecutions.get(tid, id);
       if (!execution) return execution;
-      const hidden = [
-        ...(await platformActions()),
-        ...(await inheritedHiddenActions()),
-      ];
+      // Decided when the action ran, so it holds after the hook is removed. Only
+      // records without that mark are matched against today's hidden actions.
+      const unmarked = [...execution.results, ...(execution.logs ?? [])].some(
+        (r) => r.hidden === undefined,
+      );
+      const hidden = unmarked
+        ? [...(await platformActions()), ...(await inheritedHiddenActions())]
+        : [];
       const ids = new Set(hidden.map((a) => a.id));
       const names = new Set(hidden.map((a) => a.name));
       // One record holds every action of the trigger, the tenant's own too. A
-      // failed lookup is recorded under the id, and older records have no id.
-      const results = execution.results.filter((r) =>
-        r.action_id
-          ? !ids.has(r.action_id)
-          : !names.has(r.action_name) && !ids.has(r.action_name),
-      );
-      if (results.length === execution.results.length) return execution;
+      // failure is recorded under the id of the action.
+      const isVisible = (r: { action_name: string; hidden?: boolean }) =>
+        r.hidden === undefined
+          ? !names.has(r.action_name) && !ids.has(r.action_name)
+          : !r.hidden;
+      const results = execution.results.filter(isVisible);
+      const logs = execution.logs?.filter(isVisible);
+      if (
+        results.length === execution.results.length &&
+        logs?.length === execution.logs?.length
+      ) {
+        return execution;
+      }
       if (results.length === 0) return null;
-      // Logs only carry the name, so a name both sides use is left out.
-      const visible = new Set(results.map((r) => r.action_name));
-      const logs = execution.logs?.filter(
-        (l) => visible.has(l.action_name) && !names.has(l.action_name),
-      );
       return {
         ...execution,
         // "partial" means an action failed: say so only for the ones shown.

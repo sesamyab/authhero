@@ -161,6 +161,7 @@ describe("registration username validation Actions", () => {
     expect(executions[0].logs).toContainEqual({
       action_name: "Deny",
       lines: [{ level: "log", message: "denied" }],
+      hidden: false,
     });
     expect(executions[0].results[1].error).toMatchObject({
       id: "access_denied",

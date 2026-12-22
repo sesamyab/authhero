@@ -122,6 +122,48 @@ describe("Analytics Engine ActionExecutions Adapter", () => {
       expect(typeof dp.doubles?.[0]).toBe("number");
     });
 
+    it("cuts results that don't fit so they still parse, with their hidden marks", async () => {
+      const mockBinding = createMockBinding();
+      const adapter = createAnalyticsEngineActionExecutionsAdapter({
+        analyticsEngineBinding: mockBinding,
+        accountId: "test-account",
+        apiToken: "test-token",
+      });
+      const result = (hidden: boolean, msg: string) => ({
+        action_name: "same-name",
+        hidden,
+        error: { id: "execution_failed", msg },
+        started_at: "2024-01-15T10:00:00.000Z",
+        ended_at: "2024-01-15T10:00:00.100Z",
+      });
+      const create = async (results: ReturnType<typeof result>[]) => {
+        await adapter.create("tenant-1", {
+          id: "exec-long",
+          trigger_id: "post-login",
+          status: "partial",
+          results,
+        });
+        const blob = mockBinding.dataPoints.at(-1)?.blobs?.[3] ?? "";
+        expect(new TextEncoder().encode(blob).length).toBeLessThanOrEqual(1024);
+        return JSON.parse(blob);
+      };
+
+      expect(
+        await create([result(true, "é".repeat(600)), result(false, "short")]),
+      ).toMatchObject([
+        { hidden: true },
+        { hidden: false, error: { msg: "short" } },
+      ]);
+      const many = await create(
+        Array.from({ length: 12 }, (_, i) => result(i % 2 === 0, "failed")),
+      );
+      expect(many.length).toBeGreaterThan(2);
+      expect(many.slice(0, 2)).toMatchObject([
+        { hidden: true },
+        { hidden: false },
+      ]);
+    });
+
     it("omits logs from blob5 when none provided", async () => {
       const mockBinding = createMockBinding();
       const adapter = createAnalyticsEngineActionExecutionsAdapter({

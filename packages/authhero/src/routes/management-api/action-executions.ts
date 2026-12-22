@@ -19,13 +19,13 @@ const auth0ActionExecutionResponseSchema = z.object({
   id: z.string(),
   trigger_id: z.string(),
   status: actionExecutionStatusSchema,
-  results: z.array(actionExecutionResultSchema.omit({ action_id: true })),
+  results: z.array(actionExecutionResultSchema.omit({ hidden: true })),
   created_at: z.string(),
   updated_at: z.string(),
 });
 
 const executionLogsResponseSchema = z.object({
-  logs: actionExecutionLogsSchema,
+  logs: z.array(actionExecutionLogsSchema.element.omit({ hidden: true })),
 });
 const getById = defineRoute({
   route: createRoute({
@@ -63,7 +63,7 @@ const getById = defineRoute({
       trigger_id: execution.trigger_id,
       status: execution.status,
       results: execution.results.map(
-        ({ action_id: _actionId, ...result }) => result,
+        ({ hidden: _hidden, ...result }) => result,
       ),
       created_at: execution.created_at,
       updated_at: execution.updated_at,
@@ -102,7 +102,9 @@ const getByIdLogs = defineRoute({
     if (!execution) {
       throw notFound.actionExecution();
     }
-    return ctx.json({ logs: execution.logs ?? [] });
+    return ctx.json({
+      logs: (execution.logs ?? []).map(({ hidden: _hidden, ...log }) => log),
+    });
   },
 });
 

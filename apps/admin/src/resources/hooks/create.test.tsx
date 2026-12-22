@@ -5,7 +5,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import {
   CoreAdminContext,
@@ -138,10 +137,7 @@ describe("trigger binding navigation and creation", () => {
         </CoreAdminContext>
       </TestMemoryRouter>,
     );
-    const label = await screen.findByText("Who runs it");
-    const field = within(
-      label.closest<HTMLElement>("[role=group]") ?? document.body,
-    ).getByRole("combobox");
+    const field = await screen.findByRole("combobox", { name: /Who runs it/ });
     expect(field.textContent).toContain("Only here");
     expect(screen.queryByText("Inheritable")).toBeNull();
 

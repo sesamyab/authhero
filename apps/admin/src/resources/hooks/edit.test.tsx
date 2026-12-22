@@ -5,7 +5,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import {
   CoreAdminContext,
@@ -82,12 +81,7 @@ function openHook(fields: Record<string, unknown>) {
   return update;
 }
 
-/** The select below the label; the label is not linked to it. */
-async function scopeField() {
-  const label = await screen.findByText("Who runs it");
-  const field = label.closest<HTMLElement>("[role=group]");
-  return within(field ?? document.body).getByRole("combobox");
-}
+const scopeField = () => screen.findByRole("combobox", { name: /Who runs it/ });
 
 async function save(update: ReturnType<typeof openHook>) {
   fireEvent.click(await screen.findByRole("button", { name: /save/i }));

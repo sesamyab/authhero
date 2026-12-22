@@ -445,7 +445,7 @@ export async function applyResolvedConfigBlock(
     entity: keyof ApplyResolvedBlockResult["entities"],
     label: string,
     fn: () => Promise<"added" | "changed" | "unchanged">,
-  ) => {
+  ): Promise<boolean> => {
     const outcome = result.entities[entity];
     try {
       const kind = await fn();
@@ -454,12 +454,14 @@ export async function applyResolvedConfigBlock(
         result.changes.push(`${entity}:${label}`);
         result.rows.push({ entity, key: label, action: kind });
       }
+      return true;
     } catch (error) {
       const message = `${entity} ${label}: ${
         error instanceof Error ? error.message : String(error)
       }`;
       if (!continueOnError) throw new Error(message, { cause: error });
       outcome.errors.push(message);
+      return false;
     }
   };
 
@@ -555,6 +557,9 @@ export async function applyResolvedConfigBlock(
     return true;
   };
 
+  // Source ids of code that could not be written in this apply.
+  const failedCode = new Set<string>();
+
   // Order matters: code before the hooks that reference it.
   for (const row of block.connections) {
     const key = keyOf("connection", row);
@@ -605,7 +610,7 @@ export async function applyResolvedConfigBlock(
   for (const row of block.hookCode) {
     const key = keyOf("hookCode", row);
     const rowId = codeIds.get(row.id)!;
-    await attempt("hookCode", key, async () => {
+    const written = await attempt("hookCode", key, async () => {
       const desired = hookCodeInsertSchema.parse(row);
       const found = await target.hookCode.get(tenantId, rowId);
       return upsert({
@@ -619,16 +624,15 @@ export async function applyResolvedConfigBlock(
         view: (r) => r,
       });
     });
+    if (!written) failedCode.add(row.id);
   }
 
   for (const row of block.actions) {
     const key = keyOf("action", row);
     const rowId = codeIds.get(row.id)!;
     const forHook = copiedForHook(row.id, key);
-    await attempt("action", key, async () => {
-      if (!hookActionIds.has(row.id) && collides("action", key) && !forHook) {
-        return "unchanged";
-      }
+    const written = await attempt("action", key, async () => {
+      if (!forHook && collides("action", key)) return "unchanged";
       const desired = actionInsertSchema.parse(
         forHook ? { ...row, scope: "platform" } : row,
       );
@@ -644,6 +648,7 @@ export async function applyResolvedConfigBlock(
         view: (r) => r,
       });
     });
+    if (!written) failedCode.add(row.id);
   }
 
   for (const row of block.hooks) {
@@ -656,15 +661,22 @@ export async function applyResolvedConfigBlock(
     const key = keyOf("hook", row);
     const rowId = await id("hook", key);
     await attempt("hook", key, async () => {
-      const sourceCode = (row as { code_id?: string }).code_id;
+      const sourceCode = "code_id" in row ? row.code_id : undefined;
+      const found = await target.hooks.get(tenantId, rowId);
+      let codeId = sourceCode && (codeIds.get(sourceCode) ?? sourceCode);
+      if (sourceCode && failedCode.has(sourceCode)) {
+        // The new code may not be there. Keep running what the hook ran until
+        // now; the next sync tries again.
+        if (!found || !("code_id" in found)) {
+          throw new Error("not written because its code could not be written");
+        }
+        codeId = found.code_id;
+      }
       const desired = hookInsertSchema.parse({
         ...row,
         hook_id: rowId,
-        ...(sourceCode
-          ? { code_id: codeIds.get(sourceCode) ?? sourceCode }
-          : {}),
+        ...(codeId ? { code_id: codeId } : {}),
       });
-      const found = await target.hooks.get(tenantId, rowId);
       return upsert({
         existing: found ? hookInsertSchema.parse(found) : null,
         desired,

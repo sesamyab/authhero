@@ -613,7 +613,7 @@ describe.each(MODES)("the action of a shared hook is hidden: $name", (mode) => {
     expect(shown).toMatchObject({
       results: [{ action_name: "action-claim", error: null }],
     });
-    expect(JSON.stringify(shown)).not.toContain("action_id");
+    expect(JSON.stringify(shown)).not.toContain("hidden");
     expect(isRecord(shown) && shown.results).toHaveLength(1);
 
     // The hook itself is shared: a synced tenant sees it and may edit it.
@@ -665,6 +665,63 @@ describe.each(MODES)("platform hooks are hidden: $name", (mode) => {
     );
   });
 });
+
+describe.each(MODES)(
+  "a hidden action's records after its hook is gone: $name",
+  (mode) => {
+    it.each([
+      ["works", "console.log('internal');"],
+      ["denies", "api.access.deny('denied', 'internal');"],
+    ])("stay hidden when the action %s", async (_name, statement) => {
+      const s = await setup(mode.ownDatabase);
+      const hook = await s.createHook(
+        { name: "claim", scope: "shared" },
+        {
+          actionNotShared: true,
+          code: `exports.onExecuteCredentialsExchange = async (event, api) => { ${statement} };`,
+        },
+      );
+      await enter(s, mode.synced);
+      // The tenant's own action has the same name and runs first.
+      const own = await s.child.actions.create(CHILD, {
+        name: "action-claim",
+        code: claimCode("own", "ran"),
+      });
+      await s.child.hooks.create(CHILD, {
+        trigger_id: "credentials-exchange",
+        code_id: own.id,
+        enabled: true,
+        synchronous: true,
+        priority: 10,
+      });
+      const executions = recordExecutions(s);
+      await s.requestToken();
+      expect(executions).toHaveLength(1);
+      const stored = await s.child.actionExecutions.get(CHILD, executions[0]!);
+      expect(stored?.results.map((r) => !!r.hidden).sort()).toEqual([
+        false,
+        true,
+      ]);
+
+      await s.cp.hooks.remove(CP, hook.hook_id);
+      // Defaults already in the tenant's own database are not removed there.
+      if (mode.ownDatabase) await s.child.hooks.remove(CP, hook.hook_id);
+      if (mode.synced) await s.syncConfig({ prune: true });
+      expect((await s.login()).ran).toEqual(["own"]);
+
+      const authorization = `Bearer ${await childAdminToken(s.child)}`;
+      const get = (path: string) =>
+        s.request(`/api/v2/actions/executions/${executions[0]}${path}`, {
+          headers: { authorization },
+        });
+      const shown: unknown = await (await get("")).json();
+      expect(isRecord(shown) && shown.results).toEqual([
+        expect.objectContaining({ action_name: "action-claim", error: null }),
+      ]);
+      expect(await (await get("/logs")).text()).not.toContain("internal");
+    });
+  },
+);
 
 /** A management token of the child tenant itself, not of the control plane. */
 async function childAdminToken(data: DataAdapters) {

@@ -471,7 +471,7 @@ A row published with `scope: "platform"` is copied into the child so it can run,
 - Control-plane credentials (operators) still see it, and the tenant that publishes it still sees its own copy.
 - A copy is recognised by its id (the `sy` marker), so the filter needs no extra column.
 - Hooks that a tenant inherits on read follow the same rule: a `platform` hook runs, but the tenant's management API does not list it.
-- An execution record holds every action of a trigger. The results of hidden actions are left out of it, and a record with nothing else in it is not found.
+- An execution record holds every action of a trigger. The results of hidden actions are left out of it, and a record with nothing else in it is not found. This is decided when the action runs and stored with the result, so it stays hidden after the hook is removed or its action is shared. Control plane credentials see every result.
 - Hiding is applied after the query, so page totals and cursors in list responses can include hidden rows.
 
 **Limit:** the code and the (encrypted) secrets are still stored in the tenant's database and are available to the tenant's worker. Hiding them protects against the tenant's management API only, not against someone with access to the worker environment or the database. Action code is not encrypted at rest. If a piece of logic must never reach a tenant, run it on the control plane instead.

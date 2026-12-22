@@ -7,6 +7,7 @@ import {
   HandleCodeHookOutcome,
   isCodeHook,
   persistActionExecution,
+  thrownOutcome,
 } from "../../hooks/codehooks";
 import type { ActionExecutionLogCapture } from "../../types/AuthHeroConfig";
 
@@ -142,17 +143,7 @@ export class CodeHookDestination implements EventDestination {
             }),
           );
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          outcomes.push({
-            result: {
-              action_name: hook.code_id,
-              error: { id: "execution_threw", msg: message },
-              started_at: new Date().toISOString(),
-              ended_at: new Date().toISOString(),
-            },
-            logs: [],
-            denied: false,
-          });
+          outcomes.push(thrownOutcome(hook.code_id, err));
         }
       }
 

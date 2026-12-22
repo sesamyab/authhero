@@ -259,6 +259,7 @@ describe("actionExecutionLogs through a post-login request", () => {
       {
         action_name: expect.any(String),
         lines: [{ level: "log", message: "hello from action" }],
+        hidden: false,
       },
     ]);
   });

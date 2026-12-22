@@ -339,6 +339,79 @@ describe("resolved config sync", () => {
     });
   });
 
+  describe("a hook whose action needs a new hidden copy", () => {
+    async function publishHook() {
+      const action = await raw.actions.create(CP, {
+        name: "enrich",
+        code: CODE,
+        scope: "shared",
+      });
+      await raw.hooks.create(CP, {
+        trigger_id: "post-user-login",
+        code_id: action.id,
+        enabled: true,
+        scope: "shared",
+      });
+      const block = await buildResolvedConfigBlock(raw, CHILD, {
+        legacyControlPlane: CP,
+      });
+      return { block, action };
+    }
+    const failingActions = () => ({
+      ...raw,
+      actions: {
+        ...raw.actions,
+        create: async () => {
+          throw new Error("no space");
+        },
+      },
+    });
+    const boundCode = async () => {
+      const [hook] = (await raw.hooks.list(CHILD)).hooks;
+      return hook && "code_id" in hook ? hook.code_id : undefined;
+    };
+
+    it("keeps its working code when the copy can't be written", async () => {
+      const { block } = await publishHook();
+      await applyResolvedConfigBlock(block, raw, CHILD);
+      const before = await boundCode();
+      expect(before).toBeTruthy();
+      await raw.actions.create(CHILD, { name: "enrich", code: "// own" });
+
+      const failed = await applyResolvedConfigBlock(
+        block,
+        failingActions(),
+        CHILD,
+        { force: true, prune: true },
+      );
+      expect(failed.entities.action.errors).toHaveLength(1);
+      expect(await boundCode()).toBe(before);
+      expect(await raw.actions.get(CHILD, before!)).toBeTruthy();
+
+      const retried = await applyResolvedConfigBlock(block, raw, CHILD, {
+        force: true,
+      });
+      const after = await boundCode();
+      expect(after).not.toBe(before);
+      expect((await raw.actions.get(CHILD, after!))?.code).toBe(CODE);
+      // The hook's copy is written, so the action is not also a skipped one.
+      expect(retried.rows.filter((r) => r.entity === "action")).toEqual([
+        { entity: "action", key: "enrich", action: "added" },
+      ]);
+    });
+
+    it("is not created without its code", async () => {
+      const { block } = await publishHook();
+      const result = await applyResolvedConfigBlock(
+        block,
+        failingActions(),
+        CHILD,
+      );
+      expect(result.entities.hook.errors).toHaveLength(1);
+      expect((await raw.hooks.list(CHILD)).hooks).toHaveLength(0);
+    });
+  });
+
   it("refuses to write when the key ring cannot decrypt a key id, naming only the id", async () => {
     await seedControlPlane();
     const block = await buildResolvedConfigBlock(raw, CHILD, {

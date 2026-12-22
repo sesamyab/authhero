@@ -22,5 +22,6 @@ One setting decides whether a control plane hook runs for tenants: its `scope`. 
 
 List the hooks in all these groups before you upgrade with the read-only script in the docs, under "Who Runs a Control Plane Hook" on the runtime fallback page.
 
-- Platform hooks inherited at read time are hidden from the tenant's management API, as synced ones are, and so are the results of actions the tenant can't see. Execution records keep the tenant's own results, where before a record with a platform action in it was not found at all.
+- Platform hooks inherited at read time are hidden from the tenant's management API, as synced ones are, and so are the results of actions the tenant can't see. Execution records keep the tenant's own results, where before a record with a platform action in it was not found at all. Whether a result is hidden is stored when the action runs, so it stays hidden after the hook is removed.
+- If a sync can't write the code of a hook, the hook keeps the code it had, and a new hook is not created until its code is there.
 - The admin has one control for this, "Who runs it", when creating and editing a hook. The separate "Inheritable" checkbox is gone.
