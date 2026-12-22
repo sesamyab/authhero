@@ -1,4 +1,8 @@
-import { createLoginSessionWithData } from "../../state-machines/login-session-data";
+import {
+  createLoginSessionWithData,
+  updateLoginSessionData,
+} from "../../state-machines/login-session-data";
+import { LoginSessionEventType } from "../../state-machines/login-session";
 /**
  * U2 Routes - Universal login with SSR + hydration + client-side navigation
  *
@@ -63,7 +67,11 @@ import { nanoid } from "nanoid";
 import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { cimdTenantHint, isCimdClientId } from "../../helpers/cimd";
-import { UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS } from "../../constants";
+import {
+  PASSWORD_RESET_EXPIRATION_TIME,
+  UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS,
+} from "../../constants";
+import { resolvePasswordResetTarget } from "../../helpers/password-reset-target";
 
 import { defineRoute } from "../../utils/define-route";
 import { withHandlerError } from "./screens/handler-error";
@@ -1556,6 +1564,19 @@ const getPasswordChangeTicket = defineRoute({
       });
     }
 
+    // Checked before the ticket is consumed, so a refused link isn't used up.
+    const target = await resolvePasswordResetTarget(ctx.env, enriched, user);
+    if (!target) {
+      await logMessage(ctx, tenantId, {
+        type: LogTypes.FAILED_CHANGE_PASSWORD,
+        description: `Password change is not available for the ticket's user (client_id=${clientId})`,
+        userId: user.user_id,
+      });
+      throw new HTTPException(400, {
+        message: "Password change is not available for this user",
+      });
+    }
+
     // Consume the ticket atomically before any mutations so a failed consume
     // (already-used, race) doesn't leave the user partially updated.
     const consumed = await ctx.env.data.codes.consume(tenantId, ticket);
@@ -1585,13 +1606,40 @@ const getPasswordChangeTicket = defineRoute({
         redirect_uri: redirectUri,
         response_type: AuthorizationResponseType.CODE,
         scope: "openid profile email",
-        username: user.email,
+        username: target.username,
+        ...(target.connection && { connection: target.connection }),
       },
+    });
+
+    // From here the link is an emailed reset link: a requested reset on the
+    // login session plus a code tied to that request. The session has no user,
+    // since opening the link authenticates nobody; the code names the user the
+    // ticket was issued for.
+    const requestId = nanoid();
+    await updateLoginSessionData(
+      ctx.env.data.loginSessions,
+      tenantId,
+      loginSession.id,
+      {
+        type: LoginSessionEventType.PASSWORD_RESET_REQUESTED,
+        requestId,
+        username: target.username,
+        method: "link",
+      },
+    );
+    const resetCode = await ctx.env.data.codes.create(tenantId, {
+      code_id: nanoid(),
+      nonce: requestId,
+      code_type: "password_reset",
+      login_id: loginSession.id,
       user_id: user.user_id,
+      expires_at: new Date(
+        Date.now() + PASSWORD_RESET_EXPIRATION_TIME,
+      ).toISOString(),
     });
 
     return ctx.redirect(
-      `${LOGIN_BASE_PATH}/reset-password?state=${encodeURIComponent(loginSession.id)}`,
+      `${LOGIN_BASE_PATH}/reset-password?state=${encodeURIComponent(loginSession.id)}&code=${encodeURIComponent(resetCode.code_id)}`,
     );
   },
 });
