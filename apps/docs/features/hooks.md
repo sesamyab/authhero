@@ -551,6 +551,10 @@ POST /api/v2/connections
   [Custom Token Exchange](./custom-token-exchange.md#user-ids) gives in the
   connection, so both work on the same user. `provider` is the strategy and
   `connection` is the name.
+- When you create such a user with `POST /api/v2/users`, pass the connection's
+  name as `connection`, not its id. The value is stored as passed, and
+  `api.users.ensure` and Custom Token Exchange refuse a user whose `connection`
+  is not the name.
 - Built-in strategies (`email`, `sms`, `auth0`, `google-oauth2`, `oidc`…),
   strategies with a login handler in `env.STRATEGIES`, and names containing `|`
   are refused.

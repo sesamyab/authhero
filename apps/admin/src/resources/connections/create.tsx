@@ -34,6 +34,12 @@ function validateCustomStrategy(value: string) {
   const strategy = value.trim();
   if (!strategy) return "ra.validation.required";
   if (strategy === CUSTOM_STRATEGY) return "This strategy value is reserved.";
+  if (strategy.toLowerCase() === Strategy.EXTERNAL) {
+    return '"external" is a legacy strategy. Enter a name of your own, such as crm.';
+  }
+  if (strategy.includes("|")) {
+    return 'A strategy cannot contain "|". It separates the strategy from the id in user IDs.';
+  }
   const builtIn = strategyChoices.find(({ id }) => id === strategy);
   if (builtIn) return `Select ${builtIn.name} from the strategy list.`;
 }
@@ -46,7 +52,7 @@ function StrategyFields() {
         source="customStrategy"
         label="Custom strategy"
         validate={[required(), validateCustomStrategy, maxLength(64)]}
-        helperText="Custom strategies can be used with Custom Token Exchange. Interactive login requires a registered connector."
+        helperText="For users that come from Custom Token Exchange or from actions (api.users.ensure). User IDs become <strategy>|<id>. Actions refer to the connection by its exact name. Interactive login requires a registered connector."
       />
     );
   }
