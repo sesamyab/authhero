@@ -264,7 +264,7 @@ const getActivate = defineRoute({
       ctx.env.data.loginSessions,
       tenantId,
       {
-        csrf_token: nanoid(32),
+        csrf_token: nanoid(),
         expires_at: new Date(
           Date.now() + DEVICE_CODE_LIFETIME * 1000,
         ).toISOString(),

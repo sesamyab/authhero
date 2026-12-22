@@ -127,7 +127,7 @@ async function submitCode(c: ScreenContext, data: Record<string, unknown>) {
     c.ctx.env.data.loginSessions,
     c.tenant.id,
     {
-      csrf_token: nanoid(32),
+      csrf_token: nanoid(),
       expires_at: code.expires_at,
       authParams: {
         client_id: code.client_id,
