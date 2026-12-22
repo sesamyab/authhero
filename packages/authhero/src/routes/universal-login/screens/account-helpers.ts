@@ -14,6 +14,7 @@ import {
   checkWorkspacePolicy,
   isSessionAllowedByWorkspacePolicy,
 } from "../../../helpers/workspace-enforcement";
+import { isReassignedSession } from "../../../helpers/impersonation";
 
 /**
  * Load the user a session or login session points at, following `linked_to`.
@@ -53,6 +54,7 @@ export async function resolveAccountUser(
   if (
     !session ||
     session.revoked_at ||
+    isReassignedSession(session) ||
     !(await isSessionAllowedByWorkspacePolicy(ctx, tenant.id, session))
   ) {
     throw new RedirectException(

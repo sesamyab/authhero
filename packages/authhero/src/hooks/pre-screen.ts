@@ -33,6 +33,7 @@ import {
 } from "./codehooks";
 import { listEnabledCodeHooks } from "./lifecycle-codehooks";
 import { RedirectException } from "../errors/redirect-exception";
+import { isReassignedSession } from "../helpers/impersonation";
 
 type Ctx = Context<{ Bindings: Bindings; Variables: Variables }>;
 type CodeHook = Extract<Hook, { code_id: string }>;
@@ -569,7 +570,7 @@ export async function findAccountScreenUser(
   const authCookie = getAuthCookie(tenantId, ctx.req.header("cookie"));
   if (authCookie) {
     const session = await ctx.env.data.sessions.get(tenantId, authCookie);
-    if (session && !session.revoked_at) {
+    if (session && !session.revoked_at && !isReassignedSession(session)) {
       const user = await ctx.env.data.users.get(tenantId, session.user_id);
       if (user) return user;
     }

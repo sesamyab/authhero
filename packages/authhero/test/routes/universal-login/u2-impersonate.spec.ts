@@ -172,14 +172,16 @@ describe("u2 impersonate screen", () => {
     expect(code?.user_id).toBe(TARGET_ID);
 
     const session = await env.data.sessions.get("tenantId", sessionId);
-    expect(session?.user_id).toBe(TARGET_ID);
+    expect(session?.user_id).toBe(IMPERSONATOR_ID);
 
     const loginSession = await env.data.loginSessions.get("tenantId", state);
     expect(loginSession?.state).not.toBe(LoginSessionState.AWAITING_HOOK);
 
     const { logs } = await env.data.logs.list("tenantId");
-    const log = logs.find((l) => l.type === LogTypes.SUCCESS_IMPERSONATION);
-    expect(log?.user_id).toBe(TARGET_ID);
+    const log = logs.find(
+      (l) =>
+        l.type === LogTypes.SUCCESS_IMPERSONATION && l.user_id === TARGET_ID,
+    );
     expect(log).toBeDefined();
     const [event] = await env.data.outbox!.getByIds([log!.log_id]);
     expect(event.actor.id).toBe(IMPERSONATOR_ID);
@@ -214,7 +216,7 @@ describe("u2 impersonate screen", () => {
     expect(body).toContain('action="https://example.com/callback"');
 
     const session = await env.data.sessions.get("tenantId", sessionId);
-    expect(session?.user_id).toBe(TARGET_ID);
+    expect(session?.user_id).toBe(IMPERSONATOR_ID);
   });
 
   it("preserves the SSO identity when authorization rejects the scopes", async () => {

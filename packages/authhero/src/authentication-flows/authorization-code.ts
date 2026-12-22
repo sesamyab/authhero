@@ -10,12 +10,17 @@ import {
   TokenResponse,
   LogTypes,
   LoginSession,
+  User,
 } from "@authhero/adapter-interfaces";
 import { GrantFlowUserResult } from "src/types/GrantFlowResult";
 import { logMessage, LogParams } from "../helpers/logging";
 import { getEnrichedClient, EnrichedClient } from "../helpers/client";
 import { ssrfFetchOptionsFromEnv } from "../utils/ssrf-fetch";
 import { resolvePrimaryUser } from "../helpers/users";
+import {
+  impersonationContext,
+  loginSessionImpersonation,
+} from "../helpers/impersonation";
 import { resolveTransferredRefreshTokenPolicy } from "../helpers/session-transfer";
 import {
   resolveRequestedOrganization,
@@ -71,7 +76,13 @@ async function buildFailedExchangeLogParams(
   if (loginSession) {
     enrichment.scope = loginSession.authParams.scope;
     enrichment.audience = loginSession.authParams.audience;
-    if (loginSession.auth_connection) {
+    const impersonation = loginSessionImpersonation(loginSession);
+    if (impersonation) {
+      // The login session's connection is how the impersonator signed in, and
+      // nobody signed in as this user.
+      enrichment.impersonation = impersonation;
+      enrichment.connection = undefined;
+    } else if (loginSession.auth_connection) {
       enrichment.connection = loginSession.auth_connection;
     }
     if (!enrichment.username && loginSession.authParams.username) {
@@ -355,6 +366,39 @@ export async function authorizationCodeGrantUser(
     throw new JSONHTTPException(403, { message: "User not found" });
   }
 
+  // The login session records who acts as this user. Its own user is the one
+  // who signed in, so without the record the tokens would claim the target did.
+  const recorded = loginSessionImpersonation(loginSession);
+  let impersonatingUser: User | undefined;
+  if (recorded) {
+    impersonatingUser =
+      (await ctx.env.data.users.get(
+        client.tenant.id,
+        recorded.impersonator.user_id,
+      )) ?? undefined;
+    if (!impersonatingUser || impersonatingUser.blocked) {
+      logMessage(ctx, client.tenant.id, {
+        ...(await buildFailedExchangeLogParams(
+          ctx,
+          client.tenant.id,
+          params,
+          code,
+          loginSession,
+        )),
+        type: LogTypes.FAILED_EXCHANGE_AUTHORIZATION_CODE_FOR_ACCESS_TOKEN,
+        description: "The impersonating user is blocked or no longer exists",
+      });
+      throw new JSONHTTPException(
+        client.auth0_conformant === false ? 400 : 403,
+        {
+          error: "invalid_grant",
+          error_description: "Invalid authorization code",
+        },
+      );
+    }
+    ctx.set("impersonation", impersonationContext(impersonatingUser, user));
+  }
+
   // Resolve the login session's organization (an id or a name) before the
   // code is spent. One that no longer exists — deleted or renamed since the
   // login, or written directly through an adapter — is refused like the
@@ -405,6 +449,7 @@ export async function authorizationCodeGrantUser(
   if (
     loginSession.session_id &&
     refreshTokenPolicy.allowed &&
+    !impersonatingUser &&
     loginSession.authParams.scope?.split(" ").includes("offline_access")
   ) {
     // If the offline_access scope is requested, we need to create a refresh token
@@ -438,6 +483,7 @@ export async function authorizationCodeGrantUser(
 
   return {
     user,
+    impersonatingUser,
     client,
     loginSession,
     session_id: loginSession.session_id,

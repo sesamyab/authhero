@@ -11,11 +11,14 @@ import {
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { Variables, Bindings, RequestContext } from "../types";
+import { ImpersonationContext } from "../types/Variables";
+import { readLoginSessionData } from "../state-machines/login-session";
 import { waitUntil } from "./wait-until";
 import { instanceToJson } from "../utils/instance-to-json";
 import { getConnectionInfo } from "./connection";
 import { USER_TARGET_TYPES } from "./audit-target-types";
 import { redactSessionTransferQuery } from "../utils/session-transfer-token";
+import { impersonatorOf } from "../utils/jwt";
 
 /**
  * Fields fully replaced with [REDACTED] in entity state and request bodies.
@@ -152,6 +155,13 @@ export type LogParams = {
    * `admin_action`.
    */
   actorUserId?: string;
+  /**
+   * Who acts as whom, when the event is part of an impersonation. Stored as
+   * `details.impersonation`, and the impersonator becomes the audit event's
+   * actor; `user_id` stays the user the event is about. Defaults to the
+   * request's own impersonation, see {@link resolveImpersonation}.
+   */
+  impersonation?: ImpersonationContext;
   body?: unknown;
   strategy?: string;
   strategy_type?: string;
@@ -234,6 +244,36 @@ export type LogParams = {
   targetId?: string;
 };
 
+/**
+ * The impersonation an event is part of: the caller's, the request's (a flow
+ * that issues or refuses tokens sets it), the one the current login records,
+ * or that of an access token with an `act` claim naming a user. An `act` that
+ * names a client is an ordinary delegation, not an impersonation.
+ */
+function resolveImpersonation(
+  ctx: RequestContext,
+  params: LogParams,
+): ImpersonationContext | undefined {
+  const explicit = params.impersonation ?? ctx.var.impersonation;
+  if (explicit) return explicit;
+
+  const token = ctx.var.user;
+  const impersonatorId = impersonatorOf(token?.act);
+  if (token && impersonatorId) {
+    return {
+      impersonator: { user_id: impersonatorId },
+      user: { user_id: token.sub },
+    };
+  }
+
+  const record = readLoginSessionData(
+    ctx.var.loginSession?.state_data,
+  ).impersonation;
+  return record
+    ? { impersonator: record.impersonator, user: { user_id: record.user_id } }
+    : undefined;
+}
+
 /** The affected user for the flat log's `user_id`: the target for user-scoped
  *  management operations, otherwise the subject/actor user. */
 function subjectUserId(params: LogParams, ctx: RequestContext): string {
@@ -245,7 +285,11 @@ function subjectUserId(params: LogParams, ctx: RequestContext): string {
     return params.targetId;
   }
   return (
-    params.userId || ctx.var.user_id || ctx.var.sessionAuth?.user?.user_id || ""
+    params.userId ||
+    (params.impersonation ?? ctx.var.impersonation)?.user.user_id ||
+    ctx.var.user_id ||
+    ctx.var.sessionAuth?.user?.user_id ||
+    ""
   );
 }
 
@@ -297,6 +341,8 @@ type LogEnrichment = {
   /** The caller's client id when the token is a client-credentials token that
    *  carries no `azp` (authhero mints those with `sub` = the client id). */
   caller_client_id?: string;
+  /** Who acts as whom, with their emails when they could be resolved. */
+  impersonation?: ImpersonationContext;
 };
 
 type UserLookup = (
@@ -383,6 +429,20 @@ async function resolveCaller(
 }
 
 /**
+ * The connection to log. A request that acts for an impersonated user only
+ * names one that the caller passed: the connection on the context is how the
+ * impersonator signed in, not the user the entry is about.
+ */
+function logConnectionName(ctx: RequestContext, params: LogParams): string {
+  return (
+    params.connection ||
+    (params.impersonation || ctx.var.impersonation
+      ? ""
+      : ctx.var.connection || "")
+  );
+}
+
+/**
  * Resolve `connection_id`, `client_name` and `user_name` from the data layer
  * when the caller didn't pass them. All reads are keyed gets or the
  * parameterless connections list, so they're served from the per-request
@@ -394,7 +454,8 @@ async function resolveLogEnrichment(
   tenantId: string,
   params: LogParams,
 ): Promise<LogEnrichment> {
-  const connectionName = params.connection || ctx.var.connection || "";
+  const impersonation = resolveImpersonation(ctx, params);
+  const connectionName = logConnectionName(ctx, params);
   const clientId = ctx.var.client_id;
   // Resolve user_name for the same subject the flat log records as user_id —
   // the target for user-scoped management ops, otherwise the actor/subject.
@@ -417,7 +478,22 @@ async function resolveLogEnrichment(
     return lookup;
   };
 
-  const [connectionInfo, client_name, user_name, caller] = await Promise.all([
+  const withEmail = async (user: { user_id: string; email?: string }) => {
+    if (user.email) return user;
+    const email = await getUser(tenantId, user.user_id)
+      .then((it) => it?.email)
+      .catch(() => undefined);
+    return email ? { ...user, email } : user;
+  };
+
+  const [
+    connectionInfo,
+    client_name,
+    user_name,
+    caller,
+    impersonator,
+    impersonatedUser,
+  ] = await Promise.all([
     (async () => {
       if (!connectionName) return undefined;
       return getConnectionInfo(ctx, tenantId, connectionName);
@@ -438,7 +514,9 @@ async function resolveLogEnrichment(
       // subject is the target user — resolve its name from the data layer (or
       // omit it) rather than mislabelling it with the actor's name.
       if (!isUserTarget) {
-        const explicit = ctx.var.username || params.username;
+        // While impersonating, ctx.var.username may name either user.
+        const explicit =
+          (impersonation ? undefined : ctx.var.username) || params.username;
         if (explicit) return explicit;
       }
       const sessionUser = ctx.var.sessionAuth?.user;
@@ -454,6 +532,8 @@ async function resolveLogEnrichment(
       }
     })(),
     resolveCaller(ctx, tenantId, getUser),
+    impersonation ? withEmail(impersonation.impersonator) : undefined,
+    impersonation ? withEmail(impersonation.user) : undefined,
   ]);
 
   // Only correct the connection *name* when the request carried the generic
@@ -472,6 +552,9 @@ async function resolveLogEnrichment(
     client_name,
     user_name,
     ...caller,
+    ...(impersonator && impersonatedUser
+      ? { impersonation: { impersonator, user: impersonatedUser } }
+      : {}),
   };
 }
 
@@ -504,7 +587,10 @@ function buildAuditEvent(
   // target user's email to an admin actor.
   const subjectId = subjectUserId(params, ctx);
   const sessionUser = ctx.var.sessionAuth?.user;
+  const impersonation =
+    enrichment?.impersonation ?? resolveImpersonation(ctx, params);
   const actorId =
+    impersonation?.impersonator.user_id ||
     ctx.var.user_id ||
     params.actorUserId ||
     sessionUser?.user_id ||
@@ -521,11 +607,11 @@ function buildAuditEvent(
       : params.type,
     log_type: params.type,
     description: params.description,
-    category: inferCategory(ctx, params),
+    category: impersonation ? "admin_action" : inferCategory(ctx, params),
 
     actor: {
       type:
-        ctx.var.user_id || params.actorUserId
+        impersonation || ctx.var.user_id || params.actorUserId
           ? "admin"
           : sessionUser || params.userId
             ? "user"
@@ -533,12 +619,13 @@ function buildAuditEvent(
               ? "client_credentials"
               : "system",
       id: actorId || undefined,
-      email:
-        ctx.var.username ||
-        params.username ||
-        (actorId === sessionUser?.user_id ? sessionUser?.email : undefined) ||
-        actorEmailFallback ||
-        undefined,
+      email: impersonation
+        ? impersonation.impersonator.email
+        : ctx.var.username ||
+          params.username ||
+          (actorId === sessionUser?.user_id ? sessionUser?.email : undefined) ||
+          actorEmailFallback ||
+          undefined,
       org_id: ctx.var.organization_id || ctx.var.user?.org_id || undefined,
       org_name: ctx.var.org_name || ctx.var.user?.org_name || undefined,
       scopes: ctx.var.user?.scope ? ctx.var.user.scope.split(" ") : undefined,
@@ -547,7 +634,11 @@ function buildAuditEvent(
 
     target: {
       type: params.targetType || "unknown",
-      id: params.targetId || params.userId || ctx.var.user_id || "",
+      id:
+        params.targetId ||
+        params.userId ||
+        (impersonation && !params.targetType ? subjectId : ctx.var.user_id) ||
+        "",
       before: beforeState,
       after: afterState,
       diff: computeDiff(beforeState, afterState),
@@ -590,10 +681,7 @@ function buildAuditEvent(
     // resolved to the tenant's real database connection (e.g. "password").
     // Fall back to the raw requested name in every other case.
     connection:
-      enrichment?.connection ||
-      params.connection ||
-      ctx.var.connection ||
-      undefined,
+      enrichment?.connection || logConnectionName(ctx, params) || undefined,
     connection_id:
       params.connection_id || enrichment?.connection_id || undefined,
     client_name: params.client_name || enrichment?.client_name || undefined,
@@ -607,8 +695,15 @@ function buildAuditEvent(
     auth0_client: ctx.var.auth0_client,
     ...(params.execution_id ? { execution_id: params.execution_id } : {}),
     ...(loginSessionId ? { login_session_id: loginSessionId } : {}),
-    ...(params.details || params.diagnostics
-      ? { details: { ...params.details, ...params.diagnostics } }
+    ...(impersonation || params.details || params.diagnostics
+      ? {
+          details: {
+            // First, so it survives stores that cut long details short.
+            ...(impersonation ? { impersonation } : {}),
+            ...params.details,
+            ...params.diagnostics,
+          },
+        }
       : {}),
     timestamp: new Date().toISOString(),
   };
@@ -718,6 +813,10 @@ export async function logMessage(
       auth0_client: ctx.var.auth0_client,
       date: new Date().toISOString(),
       details: {
+        // First, so it survives stores that cut long details short.
+        ...(enrichment.impersonation
+          ? { impersonation: enrichment.impersonation }
+          : {}),
         ...details,
         ...(params.execution_id ? { execution_id: params.execution_id } : {}),
         ...(loginSessionId ? { login_session_id: loginSessionId } : {}),
@@ -732,8 +831,7 @@ export async function logMessage(
       hostname: ctx.var.host || "",
       user_name: enrichment.user_name,
       connection_id: enrichment.connection_id,
-      connection:
-        enrichment.connection || params.connection || ctx.var.connection || "",
+      connection: enrichment.connection || logConnectionName(ctx, params),
       strategy: params.strategy || "",
       strategy_type: params.strategy_type || "",
       audience: params.audience || "",

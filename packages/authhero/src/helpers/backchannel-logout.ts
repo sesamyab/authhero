@@ -12,6 +12,7 @@ import {
   ssrfFetchOptionsFromEnv,
 } from "../utils/ssrf-fetch";
 import { waitUntil } from "./wait-until";
+import { sessionImpersonation } from "./impersonation";
 
 // OIDC Back-Channel Logout 1.0
 // https://openid.net/specs/openid-connect-backchannel-1_0.html
@@ -24,7 +25,10 @@ const DELIVERY_TIMEOUT_MS = 5000;
 const BACKCHANNEL_LOGOUT_EVENT =
   "http://schemas.openid.net/event/backchannel-logout";
 
-type BackchannelSession = Pick<Session, "id" | "user_id" | "clients">;
+type BackchannelSession = Pick<
+  Session,
+  "id" | "user_id" | "clients" | "authentication"
+>;
 
 /**
  * Notify every RP that participated in `session` and registered
@@ -95,14 +99,19 @@ async function deliverBackchannelLogout(
       try {
         // §2.4 logout token. Contains both sub and sid (we always bind
         // sessions to a user), and — per spec — MUST NOT contain a nonce so
-        // it can never be replayed as an ID token.
+        // it can never be replayed as an ID token. A client that got tokens
+        // for a user this session's user acts as only gets the sid: its
+        // tokens name neither the session's user, nor may a `sub` make it end
+        // that other user's own sessions.
         const logout_token = await signJWT(
           signingAlg,
           keyBuffer,
           {
             iss,
             aud: client_id,
-            sub: session.user_id,
+            ...(sessionImpersonation(session, client_id)
+              ? {}
+              : { sub: session.user_id }),
             sid: session.id,
             jti: nanoid(),
             events: { [BACKCHANNEL_LOGOUT_EVENT]: {} },

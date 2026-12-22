@@ -104,6 +104,6 @@ export async function recordSessionMfa(
   };
 
   await sessions.update(tenantId, session.id, {
-    authentication: { methods: [...methods, entry] },
+    authentication: { ...session.authentication, methods: [...methods, entry] },
   });
 }

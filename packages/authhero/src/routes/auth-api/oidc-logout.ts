@@ -8,8 +8,10 @@ import { setTenantId } from "../../helpers/set-tenant-id";
 import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { cimdTenantHint, isCimdClientId } from "../../helpers/cimd";
-import { validateJwtToken } from "../../utils/jwt";
+import { impersonatorOf, validateJwtToken } from "../../utils/jwt";
 import { sendBackchannelLogout } from "../../helpers/backchannel-logout";
+import { sessionImpersonationContext } from "../../helpers/impersonation";
+import { ImpersonationContext } from "../../types/Variables";
 
 import { renderInvalidLogoutUrlPage } from "../universal-login/branded-error-response";
 import { defineRoute } from "../../utils/define-route";
@@ -81,6 +83,7 @@ const getRoot = defineRoute({
     let resolvedClientId: string | undefined;
     let idTokenSub: string | undefined;
     let idTokenSid: string | undefined;
+    let impersonation: ImpersonationContext | undefined;
 
     if (id_token_hint) {
       let payload;
@@ -93,7 +96,16 @@ const getRoot = defineRoute({
       }
       const aud = payload.aud;
       resolvedClientId = Array.isArray(aud) ? aud[0] : aud;
-      idTokenSub = payload.sub;
+      // The session belongs to the user who signed in. When they acted as
+      // somebody else, that is the token's `act`, not its `sub`.
+      const impersonatorId = impersonatorOf(payload.act);
+      idTokenSub = impersonatorId ?? payload.sub;
+      if (impersonatorId) {
+        impersonation = {
+          impersonator: { user_id: impersonatorId },
+          user: { user_id: payload.sub },
+        };
+      }
       idTokenSid = (payload as Record<string, unknown>).sid as
         | string
         | undefined;
@@ -190,6 +202,13 @@ const getRoot = defineRoute({
             }
           }
 
+          impersonation ??= await sessionImpersonationContext(
+            ctx,
+            client.tenant.id,
+            session,
+            client.client_id,
+          );
+
           // RP-initiated logout ends the session only — same rationale as
           // /v2/logout: refresh tokens are client-scoped grants revoked via
           // POST /oauth/revoke (RFC 7009), and the OP session is shared by
@@ -211,6 +230,13 @@ const getRoot = defineRoute({
       logMessage(ctx, client.tenant.id, {
         type: LogTypes.SUCCESS_LOGOUT,
         description: "User successfully logged out",
+        ...(impersonation
+          ? {
+              impersonation,
+              userId: impersonation.impersonator.user_id,
+              connection: ctx.var.connection,
+            }
+          : {}),
       });
     }
 

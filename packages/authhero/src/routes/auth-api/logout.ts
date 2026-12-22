@@ -9,6 +9,8 @@ import { getEnrichedClient } from "../../helpers/client";
 import { prefetchClientBundle } from "../../helpers/prefetch-client-bundle";
 import { cimdTenantHint, isCimdClientId } from "../../helpers/cimd";
 import { sendBackchannelLogout } from "../../helpers/backchannel-logout";
+import { sessionImpersonationContext } from "../../helpers/impersonation";
+import { ImpersonationContext } from "../../types/Variables";
 import { defineRoute } from "../../utils/define-route";
 import { renderInvalidLogoutUrlPage } from "../universal-login/branded-error-response";
 const getRoot = defineRoute({
@@ -108,6 +110,7 @@ const getRoot = defineRoute({
 
     const cookie = ctx.req.header("cookie");
 
+    let impersonation: ImpersonationContext | undefined;
     // The session cookie is set non-partitioned and partitioned, and the two
     // can point to different sessions; end every session this browser sent.
     for (const tokenState of new Set(
@@ -126,6 +129,12 @@ const getRoot = defineRoute({
           ctx.set("user_id", user.user_id);
           ctx.set("connection", user.connection);
         }
+        impersonation ??= await sessionImpersonationContext(
+          ctx,
+          client.tenant.id,
+          session,
+          client_id,
+        );
 
         // Front-channel logout ends the browser session only. Refresh
         // tokens are grants, not sessions — the auth cookie is shared by
@@ -143,6 +152,14 @@ const getRoot = defineRoute({
     logMessage(ctx, client.tenant.id, {
       type: LogTypes.SUCCESS_LOGOUT,
       description: "User successfully logged out",
+      // The session is the signed-in user's, also when they acted as another.
+      ...(impersonation
+        ? {
+            impersonation,
+            userId: impersonation.impersonator.user_id,
+            connection: ctx.var.connection,
+          }
+        : {}),
     });
 
     const headers = new Headers();

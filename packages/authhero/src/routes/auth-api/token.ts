@@ -409,20 +409,26 @@ const postRoot = defineRoute({
       // The connection/strategy actually used to authenticate: the login
       // session's stored auth_connection/auth_strategy when the grant carries
       // one (authorization_code), else the flow's explicit authConnection
-      // (refresh_token, passwordless), else the user's own connection.
-      const authStrategy =
-        grantResult.loginSession?.auth_strategy ?? grantResult.authStrategy;
+      // (refresh_token, passwordless), else the user's own connection. While
+      // impersonating, the login session tells how the impersonator signed in,
+      // which says nothing about this user, so neither is claimed.
+      const impersonating = !!grantResult.impersonatingUser;
+      const authStrategy = impersonating
+        ? undefined
+        : (grantResult.loginSession?.auth_strategy ?? grantResult.authStrategy);
       logMessage(ctx, grantResult.client.tenant.id, {
         type: successLogType,
         userId: grantUser?.user_id,
         username: grantUser
           ? grantUser.email || grantUser.phone_number || grantUser.name
           : undefined,
-        connection: resolveConnectionName({
-          loginSession: grantResult.loginSession,
-          authConnection: grantResult.authConnection,
-          user: grantUser,
-        }),
+        connection: impersonating
+          ? undefined
+          : resolveConnectionName({
+              loginSession: grantResult.loginSession,
+              authConnection: grantResult.authConnection,
+              user: grantUser,
+            }),
         strategy: authStrategy?.strategy,
         strategy_type: authStrategy?.strategy_type,
         client_name: grantResult.client.name,
