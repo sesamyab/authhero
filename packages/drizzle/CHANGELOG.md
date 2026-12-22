@@ -1,5 +1,15 @@
 # @authhero/drizzle
 
+## 1.32.4
+
+### Patch Changes
+
+- Updated dependencies [e827663]
+- Updated dependencies [0abfa4a]
+- Updated dependencies [0abfa4a]
+  - @authhero/adapter-interfaces@4.49.0
+  - @authhero/proxy@0.11.36
+
 ## 1.32.3
 
 ### Patch Changes
