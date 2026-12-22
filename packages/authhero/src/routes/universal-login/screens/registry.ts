@@ -5,6 +5,7 @@
 import type { ScreenDefinition, ScreenContext, ScreenResult } from "./types";
 import { withPromptPartials } from "./login-partials";
 import { withPreScreen } from "../pre-screen-gates";
+import { withMfaSession } from "../mfa-session-gate";
 import { identifierScreenDefinition } from "./identifier";
 import { loginScreenDefinition } from "./login";
 import { emailOtpChallengeScreenDefinition } from "./email-otp-challenge";
@@ -112,11 +113,15 @@ export const screenRegistry: Map<string, ScreenDefinition> = new Map([
 // sign-in form screens that don't read them themselves (see
 // `screen-prompt-map.ts`). Every definition is wrapped, since a POST on one
 // screen can return another (identifier → email code); screens without a
-// partials target pass through untouched.
+// partials target pass through untouched. The MFA screens also check
+// that the login is waiting for MFA (see `mfa-session-gate.ts`).
 for (const [screenId, definition] of screenRegistry) {
   screenRegistry.set(
     screenId,
-    withPromptPartials(screenId, withPreScreen(screenId, definition)),
+    withPromptPartials(
+      screenId,
+      withPreScreen(screenId, withMfaSession(screenId, definition)),
+    ),
   );
 }
 
