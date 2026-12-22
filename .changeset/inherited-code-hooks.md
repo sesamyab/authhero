@@ -10,4 +10,4 @@ Code hooks that a tenant inherits from the control plane at read time now run. T
 - User writes made through the management API run inherited code hooks as well.
 - The control-plane defaults projection copies the actions and hook code that inheritable hooks run into a Workers for Platforms tenant's database, with their secrets encrypted under the control-plane key. Sync the defaults again to bring them to tenants that already exist.
 
-Before you upgrade, check which code hooks on the control plane have `metadata.inheritable: true`: they start running for every tenant that inherits at read time.
+Before you upgrade, check which code hooks the control plane shares with its tenants: they start running for every tenant that inherits at read time.

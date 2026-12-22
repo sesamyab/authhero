@@ -29,6 +29,7 @@ Background: [per-tenant sync mode](./runtime-fallback.md#per-tenant-sync-mode-co
 - A connection's `enabled_clients` is not copied (it holds the parent's client ids). When a synced connection is **first added**, it is enabled on the tenant's clients that list their connections explicitly; clients without a list already use every connection. Later syncs leave the tenant's choice alone, so enable or disable it per client afterwards if you want something else.
 - A row the tenant already has with the same strategy and name (connections), identifier (resource servers) or name (actions) **wins**: no synced copy is added next to it, and the dry run lists `skip entity:key (the tenant has its own)`. Rename or remove one side if you want the parent's row instead.
 - `inherit: true` action stubs only resolve against the control plane while the tenant is `inherit-on-read`, and client URLs from the control plane's client are no longer merged once it is `synced`. Copy what the tenant needs into the tenant itself.
+- An action is copied only when it is shared itself. A hook that is shared while its action is not runs for a tenant on `inherit-on-read` and **stops running** once the tenant is synced. With `fail_closed` on such a hook, the logins it guards are denied. Set the action's scope as well; the script under [Who runs a control plane hook](./runtime-fallback.md#who-runs-a-control-plane-hook) lists these hooks.
 - Platform-scoped rows are copied so they can run, but are hidden from the tenant's management API.
 
 ## 1. Dry run
@@ -101,7 +102,7 @@ For at least a few days (pick the length with the tenant's owner), watch:
 **Rollback.** Set `config_sync` back to `inherit-on-read` (same call as the flip). Read-time inheritance resumes. Know what stays behind:
 
 - The synced rows (`sy` ids) remain in the tenant. They are not removed.
-- An inheritable hook is not run twice: the original is skipped when the tenant holds its synced copy.
+- A shared hook is not run twice: the original is skipped when the tenant holds its synced copy.
 - Changes made on the control plane while the tenant was `synced` are not applied to the copies. Run `sync-defaults` again (it still works in `inherit-on-read`) if you want them current.
 - The copies stay read-only to the tenant's admin, according to their `override` and `enforce`.
 

@@ -164,9 +164,9 @@ flowchart LR
     subgraph T1DB["acme D1"]
         direction TB
         own["tenant_id = acme<br/>• clients<br/>• users<br/>• own connections"]
-        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• inheritable hooks and their code<br/>• email provider / branding / prompts"]
+        cp["tenant_id = control_plane<br/>• inherited connections (google…)<br/>• is_system resource servers<br/>• shared hooks and their code<br/>• email provider / branding / prompts"]
     end
-    own -. "runtime fallback<br/>merges by strategy / is_system / inheritable" .-> cp
+    own -. "runtime fallback<br/>merges by strategy / is_system / scope" .-> cp
 ```
 
 Because the rows live under the control plane tenant id,
@@ -175,15 +175,15 @@ code** it uses in a shared database. Nothing on the read path is WFP-aware.
 
 What gets projected (the "defaults bundle"):
 
-| Entity           | Filter                          | Consumed on read by                      |
-| ---------------- | ------------------------------- | ---------------------------------------- |
-| Connections      | all                             | runtime fallback, matched by `strategy`  |
-| Resource servers | `is_system === true`            | runtime fallback scope inheritance       |
-| Hooks            | `metadata.inheritable === true` | runtime fallback hook inheritance        |
-| Actions / code   | run by a projected hook         | code hook execution                      |
-| Email provider   | singleton                       | runtime fallback email-provider fallback |
-| Branding         | singleton                       | tenant resolving control-plane branding  |
-| Prompt settings  | singleton                       | tenant resolving control-plane prompts   |
+| Entity           | Filter                                                                                                  | Consumed on read by                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Connections      | all                                                                                                     | runtime fallback, matched by `strategy`  |
+| Resource servers | `is_system === true`                                                                                    | runtime fallback scope inheritance       |
+| Hooks            | `scope` `shared` or `platform` ([who runs a hook](./runtime-fallback.md#who-runs-a-control-plane-hook)) | runtime fallback hook inheritance        |
+| Actions / code   | run by a projected hook                                                                                 | code hook execution                      |
+| Email provider   | singleton                                                                                               | runtime fallback email-provider fallback |
+| Branding         | singleton                                                                                               | tenant resolving control-plane branding  |
+| Prompt settings  | singleton                                                                                               | tenant resolving control-plane prompts   |
 
 ## The rollout
 
@@ -466,6 +466,7 @@ A row published with `scope: "platform"` is copied into the child so it can run,
 - It still runs: login, pre-registration and other hooks load it directly, and hooks that run inside a management request read an unfiltered view.
 - Control-plane credentials (operators) still see it, and the tenant that publishes it still sees its own copy.
 - A copy is recognised by its id (the `sy` marker), so the filter needs no extra column.
+- Hooks that a tenant inherits on read follow the same rule: a `platform` hook runs, but the tenant's management API does not list it or return its execution records.
 - Hiding is applied after the query, so page totals and cursors in list responses can include hidden rows.
 
 **Limit:** the code and the (encrypted) secrets are still stored in the tenant's database and are available to the tenant's worker. Hiding them protects against the tenant's management API only, not against someone with access to the worker environment or the database. Action code is not encrypted at rest. If a piece of logic must never reach a tenant, run it on the control plane instead.
