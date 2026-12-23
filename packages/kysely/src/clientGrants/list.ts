@@ -1,6 +1,7 @@
 import { Kysely, Selectable } from "kysely";
 import {
   ListParams,
+  splitRangeClauses,
   ListClientGrantsResponse,
   ClientGrant,
   clientGrantSchema,
@@ -43,8 +44,15 @@ export function list(db: Kysely<Database>) {
       .selectFrom("client_grants")
       .where("client_grants.tenant_id", "=", tenantId);
 
-    if (q) {
-      const trimmedQ = q.trim();
+    // The position of a cursor walk is applied on its own, so that the rest of
+    // the query means the same on every page.
+    const { ranges, rest } = splitRangeClauses(q ?? "", "id");
+    for (const { operator, value } of ranges) {
+      query = query.where("client_grants.id", operator, value);
+    }
+
+    if (rest) {
+      const trimmedQ = rest.trim();
       const parts = trimmedQ.split(/\s+/);
       const one = parts.length === 1 ? parts[0] : undefined;
       // Handle both quoted and unquoted values: field:"value" or field:value

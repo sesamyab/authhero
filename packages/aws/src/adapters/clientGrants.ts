@@ -104,7 +104,7 @@ export function createClientGrantsAdapter(
         ctx,
         clientGrantKeys.pk(tenantId),
         params,
-        { skPrefix: "CLIENT_GRANT#" },
+        { skPrefix: "CLIENT_GRANT#", cursorField: "id" },
       );
 
       return {

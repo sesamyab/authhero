@@ -95,7 +95,7 @@ export function createRolesAdapter(ctx: DynamoDBContext): RolesAdapter {
         ctx,
         roleKeys.pk(tenantId),
         params,
-        { skPrefix: "ROLE#" },
+        { skPrefix: "ROLE#", cursorField: "id" },
       );
 
       return {

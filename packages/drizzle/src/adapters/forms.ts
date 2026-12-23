@@ -14,7 +14,8 @@ import {
 import type { DrizzleDb } from "./types";
 
 const JSON_FIELDS = ["nodes", "start", "ending"] as const;
-const ALLOWED_Q_FIELDS = ["name"];
+const SEARCHABLE_COLUMNS = ["name"];
+const ALLOWED_Q_FIELDS = ["id", ...SEARCHABLE_COLUMNS];
 
 function sqlToForm(row: typeof forms.$inferSelect) {
   const { tenant_id: _, ...rest } = row;
@@ -120,7 +121,11 @@ export function createFormsAdapter(db: DrizzleDb) {
         // arbitrary columns and bypass the tenant boundary.
         const sanitized = sanitizeLuceneQuery(q, ALLOWED_Q_FIELDS);
         if (sanitized) {
-          const filter = buildLuceneFilter(forms, sanitized, ALLOWED_Q_FIELDS);
+          const filter = buildLuceneFilter(
+            forms,
+            sanitized,
+            SEARCHABLE_COLUMNS,
+          );
           if (filter) conditions.push(filter);
         }
       }

@@ -110,6 +110,44 @@ export function splitLuceneOrGroups(query: string): string[][] {
   return groups.filter((group) => group.length > 0);
 }
 
+export interface RangeClause {
+  operator: ">" | "<";
+  value: string;
+}
+
+// Split the `field:>value` / `field:<value` clauses off a query. A cursor walk
+// (`sort` by a unique field plus "everything after the last row") adds such a
+// clause to the caller's own query. Adapters whose `q` handling is not a full
+// Lucene filter use this to apply the position exactly and treat the rest as
+// they would without it, so every page of the walk filters the same way.
+//
+// `rest` is the query as given when there is nothing to split off. An OR query
+// is never split: a range inside one disjunct does not limit the others.
+export function splitRangeClauses(
+  query: string,
+  field: string,
+): { ranges: RangeClause[]; rest: string } {
+  const groups = splitLuceneOrGroups(query);
+  const tokens = groups.length === 1 ? (groups[0] ?? []) : [];
+  const prefix = `${field}:`;
+  const ranges: RangeClause[] = [];
+  const others: string[] = [];
+
+  for (const token of tokens) {
+    const operand = token.startsWith(prefix) ? token.slice(prefix.length) : "";
+    const operator = operand[0];
+    if ((operator === ">" || operator === "<") && operand[1] !== "=") {
+      ranges.push({ operator, value: unquoteLuceneValue(operand.slice(1)) });
+    } else if (token !== "AND") {
+      others.push(token);
+    }
+  }
+
+  return ranges.length > 0
+    ? { ranges, rest: others.join(" ") }
+    : { ranges, rest: query };
+}
+
 // Strip field-scoped clauses (`field:value`, `-field:value`, `_exists_:field`,
 // `field=value`) whose field is not in `allowedFields`. Bare-string tokens are
 // preserved (the adapters' lucene filters route them through their own

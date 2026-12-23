@@ -116,7 +116,7 @@ export function createOrganizationsAdapter(
         ctx,
         organizationKeys.pk(tenantId),
         params,
-        { skPrefix: "ORGANIZATION#" },
+        { skPrefix: "ORGANIZATION#", cursorField: "id" },
       );
 
       return {

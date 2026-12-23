@@ -5,6 +5,7 @@ import {
   CreateTenantParams,
   Totals,
   tenantSchema,
+  splitRangeClauses,
   tokenizeLuceneQuery,
   unquoteLuceneValue,
 } from "@authhero/adapter-interfaces";
@@ -79,7 +80,10 @@ export function createTenantsAdapter(ctx: DynamoDBContext): TenantsDataAdapter {
       tenants: Tenant[];
       totals?: Totals;
     }> {
-      const { include_totals = false, q } = params;
+      const { include_totals = false } = params;
+      // The position of a cursor walk (`id:>…`) is not something to search
+      // for: the key range below applies it.
+      const { ranges, rest: q } = splitRangeClauses(params.q ?? "", "id");
 
       // Free-text `q` matches the slug (id) and friendly_name,
       // case-insensitively and on partial matches. A single
@@ -96,11 +100,16 @@ export function createTenantsAdapter(ctx: DynamoDBContext): TenantsDataAdapter {
         const all = await queryWithPagination<TenantItem>(
           ctx,
           tenantKeys.gsi1pk(),
-          { page: 0, per_page: 100000 },
-          { indexName: "GSI1", skPrefix: "TENANT#" },
+          { page: 0, per_page: 100000, sort: params.sort },
+          { indexName: "GSI1", skPrefix: "TENANT#", cursorField: "id" },
         );
         const matches = all.items
           .map(toTenant)
+          .filter((t) =>
+            ranges.every(({ operator, value }) =>
+              operator === ">" ? t.id > value : t.id < value,
+            ),
+          )
           .filter((t) =>
             parentId !== undefined
               ? t.parent_tenant_id === parentId
@@ -131,6 +140,7 @@ export function createTenantsAdapter(ctx: DynamoDBContext): TenantsDataAdapter {
         {
           indexName: "GSI1",
           skPrefix: "TENANT#",
+          cursorField: "id",
         },
       );
 

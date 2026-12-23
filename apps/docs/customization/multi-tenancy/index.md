@@ -131,7 +131,7 @@ const { entityHooks, tenantHooks } = createSyncHooks({
     const allTenants = await fetchAll(
       (params) => dataAdapter.tenants.list(params),
       "tenants",
-      { cursorField: "id", pageSize: 100 },
+      { cursorField: "id", pageSize: 100, maxItems: -1 },
     );
     return allTenants
       .filter((t) => t.id !== CONTROL_PLANE_TENANT_ID)

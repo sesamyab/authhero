@@ -109,14 +109,16 @@ export function withPlatformRowsHidden(
   const inheritedHiddenActions = () =>
     (inheritedActions ??= (async () => {
       const hidden: HiddenAction[] = [];
-      const { executorHooks, resolveInheritedHook } =
+      const { executorHooks, listInheritedHooks, resolveInheritedHook } =
         data.multiTenancyConfig ?? {};
       if (!executorHooks || !resolveInheritedHook) return hidden;
-      const hooks = await fetchAll<Hook>(
-        (params) => executorHooks.list(tenantId, params),
-        "hooks",
-        { cursorField: "hook_id" },
-      );
+      const hooks = listInheritedHooks
+        ? await listInheritedHooks(tenantId)
+        : await fetchAll<Hook>(
+            (params) => executorHooks.list(tenantId, params),
+            "hooks",
+            { cursorField: "hook_id" },
+          );
       for (const hook of hooks) {
         if (!("code_id" in hook)) continue;
         const source = await resolveInheritedHook({

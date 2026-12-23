@@ -125,7 +125,7 @@ export function createResourceServersAdapter(
         ctx,
         resourceServerKeys.pk(tenantId),
         params,
-        { skPrefix: "RESOURCE_SERVER#" },
+        { skPrefix: "RESOURCE_SERVER#", cursorField: "id" },
       );
 
       return {

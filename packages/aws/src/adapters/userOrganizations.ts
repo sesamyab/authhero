@@ -144,6 +144,8 @@ export function createUserOrganizationsAdapter(
         {
           indexName: "GSI1",
           skPrefix: "USER_ORG#",
+          // The sort key holds the organization id, the `id` of these rows.
+          cursorField: "id",
         },
       );
 

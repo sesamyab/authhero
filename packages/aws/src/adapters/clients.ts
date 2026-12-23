@@ -308,7 +308,7 @@ export function createClientsAdapter(ctx: DynamoDBContext): ClientsAdapter {
         ctx,
         clientKeys.pk(tenantId),
         params,
-        { skPrefix: "CLIENT#" },
+        { skPrefix: "CLIENT#", cursorField: "client_id" },
       );
 
       const clients = result.items.map(toClient);

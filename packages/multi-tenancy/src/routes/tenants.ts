@@ -1099,6 +1099,7 @@ export function createTenantsOpenAPIRouter(
               await fetchAll<{ id: string; parent_tenant_id?: string | null }>(
                 (p) => getRequestData(ctx).tenants.list(p),
                 "tenants",
+                { maxItems: -1 },
               )
             )
               .filter((t) => t.parent_tenant_id === id)
@@ -1215,6 +1216,7 @@ export function createTenantsOpenAPIRouter(
               await fetchAll<{ id: string; parent_tenant_id?: string | null }>(
                 (p) => tenants.list(p),
                 "tenants",
+                { maxItems: -1 },
               )
             )
               .filter((t) => t.parent_tenant_id === parentId)

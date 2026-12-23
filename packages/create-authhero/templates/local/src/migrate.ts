@@ -31,6 +31,7 @@ async function migrateDb() {
     const tenants = await fetchAll<Tenant>(
       (params) => adapters.tenants.list(params),
       "tenants",
+      { maxItems: -1 },
     );
     for (const { id } of tenants) {
       const result = await syncManagementApi(adapters, { tenantId: id });

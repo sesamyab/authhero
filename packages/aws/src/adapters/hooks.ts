@@ -89,7 +89,7 @@ export function createHooksAdapter(ctx: DynamoDBContext): HooksAdapter {
         ctx,
         hookKeys.pk(tenantId),
         params,
-        { skPrefix: "HOOK#" },
+        { skPrefix: "HOOK#", cursorField: "hook_id" },
       );
 
       return {
