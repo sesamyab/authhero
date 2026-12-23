@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "npx tsx entrypoint.ts"
+    "start": "npx tsx entrypoint.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@authhero/admin": "workspace:*",

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["entrypoint.ts"]
+  "include": ["entrypoint.ts", "test"]
 }
