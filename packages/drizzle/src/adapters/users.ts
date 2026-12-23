@@ -26,6 +26,7 @@ import {
   authenticationMethods,
   userGroups,
 } from "../schema/sqlite";
+import { ID_LIST_CHUNK, chunk } from "../helpers/bound-parameters";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
 import {
   buildLuceneFilter,
@@ -544,18 +545,19 @@ export function createUsersAdapter(db: DrizzleDb) {
       ): Promise<User[]> => {
         const primaryIds = results.map((r) => r.user_id);
 
-        const allLinked =
-          primaryIds.length > 0
-            ? await db
-                .select()
-                .from(users)
-                .where(
-                  and(
-                    eq(users.tenant_id, tenant_id),
-                    inArray(users.linked_to, primaryIds),
-                  ),
-                )
-            : [];
+        const allLinked: (typeof users.$inferSelect)[] = [];
+        for (const ids of chunk(primaryIds, ID_LIST_CHUNK)) {
+          const linked = await db
+            .select()
+            .from(users)
+            .where(
+              and(
+                eq(users.tenant_id, tenant_id),
+                inArray(users.linked_to, ids),
+              ),
+            );
+          allLinked.push(...linked);
+        }
 
         return results.map((row) => {
           const linked = allLinked.filter((u) => u.linked_to === row.user_id);
@@ -692,14 +694,14 @@ export function createUsersAdapter(db: DrizzleDb) {
       // Apply the cascade deletes atomically so we never leave a user behind
       // with its auth methods / passwords removed (or vice versa). runAtomic
       // uses db.batch() on D1 and BEGIN/COMMIT on better-sqlite3.
-      const statements: AtomicStatementList = [
+      const credentialDeletes = (ids: string[]): AtomicStatementList => [
         // Delete authentication methods for all users
         db
           .delete(authenticationMethods)
           .where(
             and(
               eq(authenticationMethods.tenant_id, tenant_id),
-              inArray(authenticationMethods.user_id, allUserIds),
+              inArray(authenticationMethods.user_id, ids),
             ),
           ),
         // Delete passwords for all users
@@ -708,7 +710,7 @@ export function createUsersAdapter(db: DrizzleDb) {
           .where(
             and(
               eq(passwords.tenant_id, tenant_id),
-              inArray(passwords.user_id, allUserIds),
+              inArray(passwords.user_id, ids),
             ),
           ),
         // Delete activity counters for all users (don't rely on FK cascades —
@@ -718,7 +720,7 @@ export function createUsersAdapter(db: DrizzleDb) {
           .where(
             and(
               eq(userActivity.tenant_id, tenant_id),
-              inArray(userActivity.user_id, allUserIds),
+              inArray(userActivity.user_id, ids),
             ),
           ),
         // Delete group memberships for all users, so a deleted user is not
@@ -729,28 +731,39 @@ export function createUsersAdapter(db: DrizzleDb) {
           .where(
             and(
               eq(userGroups.tenant_id, tenant_id),
-              inArray(userGroups.user_id, allUserIds),
+              inArray(userGroups.user_id, ids),
             ),
           ),
-        // Delete linked users — by the same captured IDs the credential
-        // deletes above use, so the cascade never diverges from a live
-        // `linked_to` predicate if linkage changes between read and batch.
-        db
-          .delete(users)
-          .where(
-            and(
-              eq(users.tenant_id, tenant_id),
-              inArray(users.user_id, linkedIds),
+      ];
+      const [firstIds = [user_id], ...moreIds] = chunk(
+        allUserIds,
+        ID_LIST_CHUNK,
+      );
+      const statements = credentialDeletes(firstIds);
+      for (const ids of moreIds) statements.push(...credentialDeletes(ids));
+
+      // Delete linked users — by the same captured IDs the credential
+      // deletes above use, so the cascade never diverges from a live
+      // `linked_to` predicate if linkage changes between read and batch.
+      for (const ids of chunk(linkedIds, ID_LIST_CHUNK)) {
+        statements.push(
+          db
+            .delete(users)
+            .where(
+              and(eq(users.tenant_id, tenant_id), inArray(users.user_id, ids)),
             ),
-          ),
-        // Delete primary user
+        );
+      }
+
+      // Delete primary user
+      statements.push(
         db
           .delete(users)
           .where(
             and(eq(users.tenant_id, tenant_id), eq(users.user_id, user_id)),
           )
           .returning(),
-      ];
+      );
 
       // The primary-user delete carries `.returning()` and its result tells us
       // whether a row existed. Capture its index before appending any companion

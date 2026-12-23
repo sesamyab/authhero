@@ -13,15 +13,9 @@ import {
   tenantOperationRowSchema,
 } from "@authhero/adapter-interfaces";
 import { tenantOperationRows } from "../schema/control-plane";
-import { runAtomic, type SqliteBatchItem } from "./atomic";
+import { chunk, rowsPerInsert } from "../helpers/bound-parameters";
+import { runAtomic, runAtomicWrites, type SqliteBatchItem } from "./atomic";
 import type { DrizzleDb } from "./types";
-
-/**
- * Rows written per INSERT statement. Each row binds 10 columns, and D1 caps
- * the bound parameters of a single statement, so stay well under it —
- * callers stage thousands of items at a time.
- */
-const INSERT_CHUNK_SIZE = 50;
 
 /** Update statements sent as one atomic unit by `recordOutcomes`. */
 const UPDATE_CHUNK_SIZE = 50;
@@ -49,14 +43,6 @@ function rowToTenantOperationRow(
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
 }
 
 /**
@@ -118,9 +104,14 @@ export function createTenantOperationRowsAdapter(
         return value;
       });
 
-      for (const batch of chunk(values, INSERT_CHUNK_SIZE)) {
-        await db.insert(tenantOperationRows).values(batch);
-      }
+      // All or nothing across the statements: a users import does not record
+      // how many rows it staged, so a partly staged one would be worked off
+      // and reported as succeeded with the remaining users missing.
+      const [first, ...rest] = chunk(
+        values,
+        rowsPerInsert(tenantOperationRows),
+      ).map((part) => db.insert(tenantOperationRows).values(part));
+      if (first) await runAtomicWrites(db, [first, ...rest]);
 
       return values.length;
     },

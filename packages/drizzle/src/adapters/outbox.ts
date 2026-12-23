@@ -18,6 +18,7 @@ import type {
   OutboxAdapter,
 } from "@authhero/adapter-interfaces";
 import { outboxEvents } from "../schema/sqlite";
+import { ID_LIST_CHUNK, chunk } from "../helpers/bound-parameters";
 import { parseJsonIfString } from "../helpers/transform";
 import {
   isKeysetRequest,
@@ -94,13 +95,16 @@ export function createOutboxAdapter(db: DrizzleDb): OutboxAdapter {
     async getByIds(ids: string[]) {
       if (ids.length === 0) return [];
 
-      const results = await db
-        .select()
-        .from(outboxEvents)
-        .where(inArray(outboxEvents.id, ids))
-        .all();
-
-      return results.map(sqlToOutboxEvent);
+      const events: ReturnType<typeof sqlToOutboxEvent>[] = [];
+      for (const part of chunk(ids, ID_LIST_CHUNK)) {
+        const results = await db
+          .select()
+          .from(outboxEvents)
+          .where(inArray(outboxEvents.id, part))
+          .all();
+        events.push(...results.map(sqlToOutboxEvent));
+      }
+      return events;
     },
 
     async getUnprocessed(limit: number) {
@@ -139,45 +143,52 @@ export function createOutboxAdapter(db: DrizzleDb): OutboxAdapter {
       const now = new Date().toISOString();
       const claimExpires = new Date(Date.now() + leaseMs).toISOString();
 
-      await db
-        .update(outboxEvents)
-        .set({
-          claimed_by: workerId,
-          claim_expires_at: claimExpires,
-        })
-        .where(
-          and(
-            inArray(outboxEvents.id, ids),
-            isNull(outboxEvents.processed_at),
-            or(
-              isNull(outboxEvents.claimed_by),
-              lte(outboxEvents.claim_expires_at, now),
+      const claimedIds: string[] = [];
+      for (const part of chunk(ids, ID_LIST_CHUNK)) {
+        await db
+          .update(outboxEvents)
+          .set({
+            claimed_by: workerId,
+            claim_expires_at: claimExpires,
+          })
+          .where(
+            and(
+              inArray(outboxEvents.id, part),
+              isNull(outboxEvents.processed_at),
+              or(
+                isNull(outboxEvents.claimed_by),
+                lte(outboxEvents.claim_expires_at, now),
+              ),
             ),
-          ),
-        );
+          );
 
-      // Read back to confirm which were claimed
-      const claimed = await db
-        .select({ id: outboxEvents.id })
-        .from(outboxEvents)
-        .where(
-          and(
-            inArray(outboxEvents.id, ids),
-            eq(outboxEvents.claimed_by, workerId),
-          ),
-        )
-        .all();
+        // Read back to confirm which were claimed
+        const claimed = await db
+          .select({ id: outboxEvents.id })
+          .from(outboxEvents)
+          .where(
+            and(
+              inArray(outboxEvents.id, part),
+              eq(outboxEvents.claimed_by, workerId),
+            ),
+          )
+          .all();
+        claimedIds.push(...claimed.map((r) => r.id));
+      }
 
-      return claimed.map((r) => r.id);
+      return claimedIds;
     },
 
     async markProcessed(ids: string[]): Promise<void> {
       if (ids.length === 0) return;
 
-      await db
-        .update(outboxEvents)
-        .set({ processed_at: new Date().toISOString() })
-        .where(inArray(outboxEvents.id, ids));
+      const processed_at = new Date().toISOString();
+      for (const part of chunk(ids, ID_LIST_CHUNK)) {
+        await db
+          .update(outboxEvents)
+          .set({ processed_at })
+          .where(inArray(outboxEvents.id, part));
+      }
     },
 
     async markRetry(

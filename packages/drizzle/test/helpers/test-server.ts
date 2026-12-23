@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "../../src/schema/sqlite";
 import * as controlPlaneSchema from "../../src/schema/control-plane";
 import createAdapters from "../../src/adapters";
+import { limitBoundParameters } from "../../../adapter-interfaces/test-utils/bound-parameters";
 import fs from "fs";
 import path from "path";
 
@@ -33,6 +34,8 @@ export function getTestServer(options: { controlPlane?: boolean } = {}) {
   const controlPlane = options.controlPlane ?? true;
 
   const sqlite = new Database(":memory:");
+  // Production runs on D1, which rejects statements better-sqlite3 accepts.
+  limitBoundParameters(sqlite);
   const db = drizzle(sqlite, {
     schema: controlPlane ? { ...schema, ...controlPlaneSchema } : schema,
   });

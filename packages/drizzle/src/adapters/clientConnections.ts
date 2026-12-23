@@ -1,6 +1,7 @@
 import { eq, and, inArray, sql } from "drizzle-orm";
 import type { Connection } from "@authhero/adapter-interfaces";
 import { clients, connections } from "../schema/sqlite";
+import { ID_LIST_CHUNK, chunk } from "../helpers/bound-parameters";
 import { parseJsonIfString, removeNullProperties } from "../helpers/transform";
 import type { DrizzleDb } from "./types";
 
@@ -38,19 +39,22 @@ export function createClientConnectionsAdapter(db: DrizzleDb) {
 
       if (connectionIds.length === 0) return [];
 
-      const results = await db
-        .select()
-        .from(connections)
-        .where(
-          and(
-            eq(connections.tenant_id, tenant_id),
-            inArray(connections.id, connectionIds),
-          ),
-        )
-        .all();
+      const mapped: Connection[] = [];
+      for (const ids of chunk(connectionIds, ID_LIST_CHUNK)) {
+        const results = await db
+          .select()
+          .from(connections)
+          .where(
+            and(
+              eq(connections.tenant_id, tenant_id),
+              inArray(connections.id, ids),
+            ),
+          )
+          .all();
+        mapped.push(...results.map(sqlToConnection));
+      }
 
       // Return in the order specified by the client's connections array
-      const mapped = results.map(sqlToConnection);
       return connectionIds
         .map((id) => mapped.find((c) => c.id === id))
         .filter(Boolean) as Connection[];
