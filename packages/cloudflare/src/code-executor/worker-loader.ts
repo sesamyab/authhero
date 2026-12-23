@@ -239,6 +239,7 @@ export class WorkerLoaderCodeExecutor implements CodeExecutor {
     const start = Date.now();
     const timedOut = (): CodeExecutionResult => ({
       success: false,
+      timedOut: true,
       error: `Action execution timed out after ${timeoutMs}ms`,
       durationMs: Date.now() - start,
       apiCalls: [],

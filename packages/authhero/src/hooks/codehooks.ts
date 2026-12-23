@@ -464,6 +464,8 @@ export async function executeCodeHook(params: {
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+  // The executor's own timer has the same length and can fire first.
+  if (execResult.timedOut) timedOut = true;
   // Code that keeps the CPU busy can block this timer too, and its result then
   // arrives first. It is as late as any other.
   if (!timedOut && Date.now() - startedMs > timeoutMs) {

@@ -624,6 +624,12 @@ describe("executeCodeHook", () => {
     const failure = await run({ execute: failed });
     expect(failure.failure).toBe("action_failed");
 
+    // The executor's timer fired before the host's: the label is the same.
+    const stopped = await run({
+      execute: async () => ({ ...(await failed()), timedOut: true }),
+    });
+    expect(stopped.failure).toBe("action_timeout");
+
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let started!: () => void;
     const running = new Promise<void>((resolve) => (started = resolve));

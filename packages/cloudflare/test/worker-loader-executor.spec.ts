@@ -104,7 +104,11 @@ describe("WorkerLoaderCodeExecutor limits", () => {
       ...PARAMS,
       timeoutMs: 20,
     });
-    expect(result).toMatchObject({ success: false, apiCalls: [] });
+    expect(result).toMatchObject({
+      success: false,
+      timedOut: true,
+      apiCalls: [],
+    });
     expect(result.error).toContain("timed out after 20ms");
   });
 
