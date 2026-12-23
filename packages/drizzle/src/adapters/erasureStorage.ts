@@ -34,7 +34,7 @@ import {
   userSubjects,
 } from "../schema/sqlite";
 import { removeNullProperties } from "../helpers/transform";
-import { runAtomicWrites } from "./atomic";
+import { queueDirectWrites, runAtomicWrites } from "./atomic";
 import type { DrizzleDb } from "./types";
 
 const FIRST_KEY_VERSION = 1;
@@ -85,7 +85,10 @@ function keyWriteError(error: unknown, wrapped_dek: string): Error {
  * Only for a tenant that has a database of its own. Never create it on the
  * control plane's database, which may not hold rows per user.
  */
-export function createErasureStorage(db: DrizzleDb): ErasureStorage {
+export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
+  // Not built by createAdapters, so it can't rely on that for this.
+  const db = queueDirectWrites(connection);
+
   function noUserTombstone(tenant_id: string, subject_id: string) {
     return notExists(
       db

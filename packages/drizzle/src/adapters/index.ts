@@ -76,6 +76,8 @@ import {
   bindToScope,
   hasBatch,
   isBoundToTransaction,
+  queueDirectWrites,
+  runControl,
   runExclusive,
   runInChildScope,
   settleChildren,
@@ -96,9 +98,12 @@ export interface CreateAdaptersOptions {
 }
 
 export default function createAdapters(
-  db: DrizzleDb,
+  connection: DrizzleDb,
   databaseOptions: CreateAdaptersOptions = { useTransactions: true },
 ): DataAdapters {
+  // Every adapter below gets this view, so none can write into another
+  // request's open transaction on better-sqlite3. On D1 it is `connection`.
+  const db = queueDirectWrites(connection);
   // Individual adapter factories use loose types internally for pragmatism.
   // The assembled object satisfies DataAdapters at the structural level.
   const adapters = {
@@ -210,7 +215,7 @@ export default function createAdapters(
           bindToScope(db, scope),
           databaseOptions,
         );
-        await db.run(sql`BEGIN`);
+        await runControl(db, sql`BEGIN`);
         let result: T;
         try {
           result = await fn(trxAdapters);
@@ -220,15 +225,15 @@ export default function createAdapters(
           // all back, so none of it can continue on its own afterwards.
           await settleChildren(scope);
           scope.closed = true;
-          await db.run(sql`ROLLBACK`);
+          await runControl(db, sql`ROLLBACK`);
           throw e;
         }
         await settleChildren(scope);
         scope.closed = true;
         try {
-          await db.run(sql`COMMIT`);
+          await runControl(db, sql`COMMIT`);
         } catch (e) {
-          await db.run(sql`ROLLBACK`);
+          await runControl(db, sql`ROLLBACK`);
           throw e;
         }
         return result;

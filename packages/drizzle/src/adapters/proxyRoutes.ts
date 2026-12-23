@@ -12,6 +12,7 @@ import type {
 } from "@authhero/adapter-interfaces";
 import { handlerConfigSchema, matchSchema } from "@authhero/adapter-interfaces";
 import { proxyRoutes as proxyRoutesTable } from "../schema/sqlite";
+import { queueDirectWrites } from "./atomic";
 import type { DrizzleDb } from "./types";
 
 function parseMatch(raw: string | null | undefined): RouteMatch {
@@ -57,7 +58,11 @@ function rowToProxyRoute(
   };
 }
 
-export function createProxyRoutesAdapter(db: DrizzleDb): ProxyRoutesAdapter {
+export function createProxyRoutesAdapter(
+  connection: DrizzleDb,
+): ProxyRoutesAdapter {
+  // Exported on its own too, so it can't rely on createAdapters for this.
+  const db = queueDirectWrites(connection);
   return {
     async create(
       tenant_id: string,
