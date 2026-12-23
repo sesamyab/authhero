@@ -49,6 +49,7 @@ import * as groups from "./2026-12-11T12:00:00_groups";
 import * as groupClosure from "./2026-12-12T12:00:00_group_closure";
 import * as scimSamlUserIdAttribute from "./2026-12-13T12:00:00_scim_saml_user_id_attribute";
 import * as directoryProvisionings from "./2026-12-14T12:00:00_directory_provisionings";
+import * as logsColumnLengths from "./2026-12-23T12:00:00_logs_column_lengths";
 
 export default {
   "2026-07-16T14:00:00_baseline": baseline,
@@ -92,4 +93,5 @@ export default {
   "2026-12-12T12:00:00_group_closure": groupClosure,
   "2026-12-13T12:00:00_scim_saml_user_id_attribute": scimSamlUserIdAttribute,
   "2026-12-14T12:00:00_directory_provisionings": directoryProvisionings,
+  "2026-12-23T12:00:00_logs_column_lengths": logsColumnLengths,
 };

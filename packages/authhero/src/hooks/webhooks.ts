@@ -19,6 +19,18 @@ export interface WebHookResult {
   error?: string;
 }
 
+/**
+ * Waits for the log entry of a failed hook, but doesn't let a failed log write
+ * reach the request: the hook result is what the caller needs.
+ */
+async function logFailedHook(...args: Parameters<typeof logMessage>) {
+  try {
+    await logMessage(...args);
+  } catch (error) {
+    console.error("Failed to record log entry for hook", error);
+  }
+}
+
 export async function invokeWebHook(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   hook: Hook & { url: string },
@@ -76,7 +88,7 @@ export async function invokeWebHook(
         hook_url: hook.url,
         body: responseBody?.substring(0, 512),
       });
-      await logMessage(ctx, data.tenant_id, {
+      await logFailedHook(ctx, data.tenant_id, {
         type: LogTypes.FAILED_HOOK,
         description: failDescription,
         userId: data.user?.user_id,
@@ -124,7 +136,7 @@ export async function invokeWebHook(
   } catch (error) {
     const errorDescription = `Failed to invoke hook ${hook.hook_id} - ${error instanceof Error ? error.message : "Unknown error"}`;
     console.error(errorDescription, error);
-    await logMessage(ctx, data.tenant_id, {
+    await logFailedHook(ctx, data.tenant_id, {
       type: LogTypes.FAILED_HOOK,
       description: errorDescription,
       userId: data.user?.user_id,

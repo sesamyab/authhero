@@ -1,8 +1,11 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { Hono } from "hono";
 import { getTestServer } from "../helpers/test-server";
 import { Strategy } from "@authhero/adapter-interfaces";
 import { testClient } from "hono/testing";
 import http from "node:http";
+import { invokeWebHook } from "../../src/hooks/webhooks";
+import { Bindings, Variables } from "../../src/types";
 
 function createWebhookServer(
   handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
@@ -238,4 +241,53 @@ describe("webhook error logging", () => {
     // Description should mention 403
     expect(failedHookLog!.description).toContain("403");
   });
+
+  it.each([
+    ["answers with an error", 500],
+    ["is unreachable", undefined],
+  ])(
+    "returns the result when the log write fails and the hook %s",
+    async (_, status) => {
+      let url = "http://127.0.0.1:1";
+      if (status) {
+        const webhook = await createWebhookServer((_req, res) => {
+          res.writeHead(status);
+          res.end("body");
+        });
+        url = webhook.url;
+        closeServer = webhook.close;
+      }
+
+      const { env } = await getTestServer({ mockEmail: true });
+      const create = vi
+        .spyOn(env.data.logs, "create")
+        .mockRejectedValue(new Error("Data too long for column 'details'"));
+
+      const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+      app.get("/", async (ctx) =>
+        ctx.json(
+          await invokeWebHook(
+            ctx,
+            {
+              hook_id: "hook",
+              url,
+              trigger_id: "post-user-login",
+              enabled: true,
+              synchronous: false,
+              created_at: "",
+              updated_at: "",
+            },
+            { tenant_id: "tenantId", trigger_id: "post-user-login" },
+          ),
+        ),
+      );
+      const response = await app.request("/", {}, env);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject(
+        status ? { ok: false, status, body: "body" } : { ok: false },
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+    },
+  );
 });
