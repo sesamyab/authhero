@@ -248,6 +248,10 @@ function cursorRange(
  * Offset mode then honors `sort` on that field and `field:>value` /
  * `field:<value` in `q`, which is what a walk with `fetchAll` needs. Other
  * sorts and filters have no key to run on and are not applied.
+ *
+ * `keep` leaves items out of an offset page and reads on until the page is
+ * full, so that a short page still means the last one. A keyset page may be
+ * short; there `next` tells whether more follows. `total` counts every item.
  */
 export async function queryWithPagination<T>(
   ctx: DynamoDBContext,
@@ -258,6 +262,7 @@ export async function queryWithPagination<T>(
     indexName?: string;
     scanIndexForward?: boolean;
     cursorField?: string;
+    keep?: (item: T) => Promise<boolean>;
   },
 ): Promise<{
   items: T[];
@@ -269,7 +274,7 @@ export async function queryWithPagination<T>(
   next?: string;
 }> {
   const { page, per_page, include_totals = false, from, take } = params;
-  const { skPrefix, indexName, cursorField } = options || {};
+  const { skPrefix, indexName, cursorField, keep } = options || {};
   let scanIndexForward = options?.scanIndexForward ?? true;
 
   const limit = take || per_page || 50;
@@ -380,9 +385,11 @@ export async function queryWithPagination<T>(
       }),
     );
 
-    const items = (result.Items ?? []).filter(
-      (item) => !isExcluded(item),
-    ) as T[];
+    let items = (result.Items ?? []).filter((item) => !isExcluded(item)) as T[];
+    if (keep) {
+      const kept = await Promise.all(items.map(keep));
+      items = items.filter((_, index) => kept[index]);
+    }
     allItems = allItems.concat(items);
     totalFetched += items.length;
     lastKey = result.LastEvaluatedKey;

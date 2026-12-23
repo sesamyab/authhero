@@ -267,5 +267,43 @@ export function defineCursorWalkConformance(
         }
       }, 60_000);
     }
+
+    // A caller takes a short page as the last one.
+    it("organizations of a user: a deleted organization does not make a page short", async () => {
+      const { data, tenantId } = await setup();
+      const entity = ENTITIES.find(
+        (e) => e.name === "organizations of a user",
+      )!;
+      await entity.prepare?.(data, tenantId);
+      for (let i = 0; i < ROWS; i++) {
+        await entity.create(data, tenantId, rowId(i), i);
+      }
+      // Two within the first page, and the one right before its last row.
+      const deleted = ["row-000", "row-050", "row-101"];
+      for (const id of deleted) await data.organizations.remove(tenantId, id);
+      const expected = Array.from({ length: ROWS }, (_, i) => rowId(i))
+        .filter((id) => !deleted.includes(id))
+        .sort();
+
+      const list = (params: ListParams) =>
+        entity.list(data, tenantId, {
+          page: 0,
+          per_page: PAGE,
+          sort: { sort_by: "id", sort_order: "asc" },
+          ...params,
+        });
+      const first = await list({});
+      expect(first).toEqual(expected.slice(0, PAGE));
+      const last = first.at(-1);
+      expect(await list({ q: `id:>"${last}"` })).toEqual(expected.slice(PAGE));
+      expect(await list({ page: 1 })).toEqual(expected.slice(PAGE));
+      expect(
+        await list({
+          q: `id:<"${last}"`,
+          per_page: 1,
+          sort: { sort_by: "id", sort_order: "desc" },
+        }),
+      ).toEqual([expected[PAGE - 2]]);
+    }, 60_000);
   });
 }
