@@ -93,7 +93,11 @@ How the sandbox works:
   `client_metadata`).
 - **Timeout:** AuthHero stops waiting for an Action after 5 seconds and discards
   the API calls it made. Outbound requests the Action already started are not
-  cancelled.
+  cancelled. A run that keeps the CPU busy past the 5 seconds counts as timed out
+  as well, also when it finishes.
+- **Limits:** with `WorkerLoaderCodeExecutor`, Cloudflare stops a run after 5
+  seconds of CPU time or 1,000 subrequests. Waiting for a `fetch()` is not CPU
+  time. See [the executor's options](./hooks.md#workerloadercodeexecutor).
 
 ## Triggers
 

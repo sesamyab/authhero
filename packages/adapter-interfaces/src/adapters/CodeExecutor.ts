@@ -6,6 +6,11 @@ export interface CodeExecutionLog {
 export interface CodeExecutionResult {
   success: boolean;
   error?: string;
+  /**
+   * Set by an executor that stopped waiting for the run because of
+   * `timeoutMs`, so the host does not have to guess it from the clock.
+   */
+  timedOut?: boolean;
   durationMs: number;
   apiCalls: Array<{ method: string; args: unknown[] }>;
   /**

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { Hono } from "hono";
 import { testClient } from "hono/testing";
 import { nanoid } from "nanoid";
@@ -530,6 +530,79 @@ describe("pre-user-registration actions", () => {
   });
 });
 
+/** A run that takes 6 seconds without the host's timer firing. */
+const busyFor6Seconds = (
+  result: Partial<CodeExecutionResult> = {},
+): Behaviour => {
+  return async () => {
+    vi.setSystemTime(Date.now() + 6000);
+    return { success: true, durationMs: 0, apiCalls: [], ...result };
+  };
+};
+
+describe("an action that keeps the CPU busy past the timeout", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const run = async (execute: Behaviour, api = {}) => {
+    const server = await getTestServer();
+    const action = await server.env.data.actions.create("tenantId", {
+      name: "busy",
+      code: "exports.handler = async () => {};",
+    });
+    return executeCodeHook({
+      codeExecutor: { execute },
+      data: server.env.data,
+      tenantId: "tenantId",
+      hook: { code_id: action.id },
+      event: {},
+      triggerId: "credentials-exchange",
+      api,
+    });
+  };
+
+  it("counts as a timeout, and its API calls are dropped", async () => {
+    const setCustomClaim = vi.fn();
+    const outcome = await run(
+      busyFor6Seconds({
+        apiCalls: [
+          { method: "accessToken.setCustomClaim", args: ["late", true] },
+        ],
+        logs: [{ level: "log", message: "looping" }],
+      }),
+      { accessToken: { setCustomClaim } },
+    );
+    expect(outcome.failure).toBe("action_timeout");
+    expect(outcome.result.error?.msg).toContain("timed out");
+    expect(outcome.logs).toEqual([{ level: "log", message: "looping" }]);
+    expect(setCustomClaim).not.toHaveBeenCalled();
+  });
+
+  it("keeps the message of a run that a limit stopped", async () => {
+    const outcome = await run(
+      busyFor6Seconds({ success: false, error: "exceeded CPU time limit" }),
+    );
+    expect(outcome.failure).toBe("action_timeout");
+    expect(outcome.result.error?.msg).toBe("exceeded CPU time limit");
+  });
+
+  it("denies the login with fail_closed", async () => {
+    const server = await setup(
+      { "post-user-login": busyFor6Seconds() },
+      { metadata: { fail_closed: true } },
+    );
+    const { response } = await login(server);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error_description: "action_timeout",
+    });
+  });
+});
+
 describe("executeCodeHook", () => {
   it("marks a timeout as action_timeout and a failure as action_failed", async () => {
     const server = await getTestServer();
@@ -550,6 +623,12 @@ describe("executeCodeHook", () => {
 
     const failure = await run({ execute: failed });
     expect(failure.failure).toBe("action_failed");
+
+    // The executor's timer fired before the host's: the label is the same.
+    const stopped = await run({
+      execute: async () => ({ ...(await failed()), timedOut: true }),
+    });
+    expect(stopped.failure).toBe("action_timeout");
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let started!: () => void;

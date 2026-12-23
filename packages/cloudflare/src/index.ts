@@ -80,6 +80,7 @@ export {
   type WorkerCode,
   type WorkerStub,
   type WorkerLoaderCodeExecutorOptions,
+  type WorkerLoaderLimits,
 } from "./code-executor/worker-loader";
 
 // Re-export adapters for direct usage

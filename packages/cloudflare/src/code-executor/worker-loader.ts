@@ -16,6 +16,19 @@ export interface WorkerLoader {
   get(id: string, callback: () => Promise<WorkerCode>): WorkerStub;
 }
 
+/**
+ * Limits of one invocation of a dynamic worker. Cloudflare stops a run that
+ * reaches one of them with an exception. Waiting for the network is not CPU
+ * time.
+ * https://developers.cloudflare.com/dynamic-workers/usage/limits/
+ */
+export interface WorkerLoaderLimits {
+  /** CPU time in milliseconds. */
+  cpuMs?: number;
+  /** Number of subrequests, such as `fetch()` calls. */
+  subRequests?: number;
+}
+
 export interface WorkerCode {
   compatibilityDate: string;
   mainModule: string;
@@ -23,13 +36,28 @@ export interface WorkerCode {
 }
 
 export interface WorkerStub {
-  getEntrypoint(): { fetch(request: Request): Promise<Response> };
+  getEntrypoint(
+    name?: string,
+    options?: { limits?: WorkerLoaderLimits },
+  ): { fetch(request: Request): Promise<Response> };
 }
 
 export interface WorkerLoaderCodeExecutorOptions {
   loader: WorkerLoader;
   compatibilityDate?: string;
+  /**
+   * Limits for each run of an action. `cpuMs` defaults to 5000 and is never
+   * more than the `timeoutMs` of the run; `subRequests` defaults to 1000.
+   */
+  limits?: WorkerLoaderLimits;
 }
+
+/**
+ * The same as the host's timeout for an action, so the limit stops no run that
+ * would have finished in time. A slow network call uses almost no CPU time.
+ */
+const DEFAULT_CPU_MS = 5_000;
+const DEFAULT_SUB_REQUESTS = 1_000;
 
 const TRIGGER_FN_NAMES = TRIGGER_FUNCTION_NAMES;
 
@@ -174,6 +202,9 @@ export default {
  * boundary. Plan: a future AI/static-analysis layer inspects action code on
  * upload to flag exfiltration patterns before they reach the executor.
  *
+ * Each run has a CPU time and a subrequest limit, which Cloudflare enforces
+ * (local workerd does not), and a wall-clock timeout, which this class enforces.
+ *
  * Contrast with `DispatchNamespaceCodeExecutor`, which uses Workers for
  * Platforms dispatch namespaces and requires user code to be pre-deployed
  * as individual worker scripts via the Cloudflare API.
@@ -181,9 +212,11 @@ export default {
 export class WorkerLoaderCodeExecutor implements CodeExecutor {
   private loader: WorkerLoader;
   private compatibilityDate: string;
+  private limits: WorkerLoaderLimits;
 
   constructor(options: WorkerLoaderCodeExecutorOptions) {
     this.loader = options.loader;
+    this.limits = options.limits ?? {};
     this.compatibilityDate = options.compatibilityDate || "2025-01-01";
   }
 
@@ -192,14 +225,52 @@ export class WorkerLoaderCodeExecutor implements CodeExecutor {
     hookCodeId?: string;
     triggerId: string;
     event: Record<string, unknown>;
+    /**
+     * Wall-clock timeout. The Worker Loader has no such option: the run is not
+     * cancelled, its result is dropped.
+     */
+    timeoutMs?: number;
+    /** CPU time limit. Defaults to the `cpuMs` the executor was created with. */
+    cpuLimitMs?: number;
+  }): Promise<CodeExecutionResult> {
+    const { timeoutMs } = params;
+    if (timeoutMs === undefined) return this.run(params);
+
+    const start = Date.now();
+    const timedOut = (): CodeExecutionResult => ({
+      success: false,
+      timedOut: true,
+      error: `Action execution timed out after ${timeoutMs}ms`,
+      durationMs: Date.now() - start,
+      apiCalls: [],
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        this.run(params),
+        new Promise<CodeExecutionResult>((resolve) => {
+          timer = setTimeout(() => resolve(timedOut()), timeoutMs);
+        }),
+      ]);
+      // A busy action can block this worker as well. The timer then fires late,
+      // and the result of the action gets here before it.
+      return result.success && Date.now() - start > timeoutMs
+        ? { ...timedOut(), logs: result.logs }
+        : result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async run(params: {
+    code: string;
+    hookCodeId?: string;
+    triggerId: string;
+    event: Record<string, unknown>;
     timeoutMs?: number;
     cpuLimitMs?: number;
   }): Promise<CodeExecutionResult> {
     const start = Date.now();
-
-    // timeoutMs / cpuLimitMs are not enforceable through the Worker Loader
-    // API today; accept and ignore so callers that pass a default value
-    // (e.g. handleCodeHook) don't fail before the worker is even spawned.
 
     try {
       const workerScript = buildWorkerScript(params.code);
@@ -220,7 +291,17 @@ export class WorkerLoaderCodeExecutor implements CodeExecutor {
         ? this.loader.get(cacheId, async () => workerCode)
         : this.loader.load(workerCode);
 
-      const response = await worker.getEntrypoint().fetch(
+      // Given per call and not in the worker's code: the loader requires the
+      // same content for the same id, and limits may change between deploys.
+      const limits: WorkerLoaderLimits = {
+        cpuMs: Math.min(
+          params.cpuLimitMs ?? this.limits.cpuMs ?? DEFAULT_CPU_MS,
+          params.timeoutMs ?? Infinity,
+        ),
+        subRequests: this.limits.subRequests ?? DEFAULT_SUB_REQUESTS,
+      };
+
+      const response = await worker.getEntrypoint(undefined, { limits }).fetch(
         new Request("https://hook/execute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -231,6 +312,11 @@ export class WorkerLoaderCodeExecutor implements CodeExecutor {
         }),
       );
 
+      // The generated worker answers 200 also when the action fails. Anything
+      // else comes from the runtime, such as a run stopped by a limit.
+      if (!response.ok) {
+        throw new Error(`Action worker failed with status ${response.status}`);
+      }
       const result: CodeExecutionResult = await response.json();
       return result;
     } catch (err) {
