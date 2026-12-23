@@ -16,6 +16,7 @@ import type {
   User,
   ListParams,
   WriteOptions,
+  UserConnection,
 } from "@authhero/adapter-interfaces";
 import { isUniqueViolation, parseUserId } from "@authhero/adapter-interfaces";
 import {
@@ -45,6 +46,9 @@ import { createUserActivityAdapter } from "./userActivity";
 import type { DrizzleDb } from "./types";
 import { runAtomic, type AtomicStatementList } from "./atomic";
 import { buildOutboxInsert } from "./outbox";
+
+// D1 allows at most 100 bound parameters per statement.
+const ID_CHUNK = 90;
 
 /**
  * Map companion outbox events (issue #1057) to their insert statements so they
@@ -373,6 +377,33 @@ export function createUsersAdapter(db: DrizzleDb) {
         withActivity(result.users, result.user_activity),
         linked,
       );
+    },
+
+    async getConnectionsByIds(
+      tenantId: string,
+      ids: string[],
+    ): Promise<UserConnection[]> {
+      const unique = [...new Set(ids)];
+      const found: UserConnection[] = [];
+      for (let i = 0; i < unique.length; i += ID_CHUNK) {
+        const rows = await db
+          .select({ user_id: users.user_id, connection: users.connection })
+          .from(users)
+          .where(
+            and(
+              eq(users.tenant_id, tenantId),
+              inArray(users.user_id, unique.slice(i, i + ID_CHUNK)),
+            ),
+          )
+          .all();
+        for (const row of rows) {
+          found.push({
+            user_id: row.user_id,
+            connection: row.connection ?? "",
+          });
+        }
+      }
+      return found;
     },
 
     async update(

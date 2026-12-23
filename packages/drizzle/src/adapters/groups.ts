@@ -32,6 +32,7 @@ import {
   type EffectiveRole,
   type Role,
   type UserGroupsAdapter,
+  type GroupMembership,
 } from "@authhero/adapter-interfaces";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import {
@@ -64,6 +65,9 @@ const DELETE_CHUNK = 90;
 // Guarded statements bind up to seven values besides the member ids (D1
 // allows 100 bound parameters per statement).
 const GUARDED_CHUNK = 80;
+// listMembersOfGroups binds the group ids plus five more values.
+const MEMBERSHIP_GROUP_CHUNK = 90;
+const MEMBERSHIP_PAGE = 5000;
 
 function chunk<T>(values: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -632,6 +636,42 @@ export function createUserGroupsAdapter(db: DrizzleDb): UserGroupsAdapter {
         length: rows.length,
         total: Number(total?.count ?? 0),
       };
+    },
+
+    async listMembersOfGroups(tenantId: string, groupIds: string[]) {
+      const memberships: GroupMembership[] = [];
+      for (const ids of chunk([...new Set(groupIds)], MEMBERSHIP_GROUP_CHUNK)) {
+        let last: GroupMembership | undefined;
+        for (;;) {
+          const rows: GroupMembership[] = await db
+            .select({
+              group_id: userGroups.group_id,
+              user_id: userGroups.user_id,
+            })
+            .from(userGroups)
+            .where(
+              and(
+                eq(userGroups.tenant_id, tenantId),
+                inArray(userGroups.group_id, ids),
+                last &&
+                  or(
+                    gt(userGroups.group_id, last.group_id),
+                    and(
+                      eq(userGroups.group_id, last.group_id),
+                      gt(userGroups.user_id, last.user_id),
+                    ),
+                  ),
+              ),
+            )
+            .orderBy(asc(userGroups.group_id), asc(userGroups.user_id))
+            .limit(MEMBERSHIP_PAGE)
+            .all();
+          for (const row of rows) memberships.push(row);
+          if (rows.length < MEMBERSHIP_PAGE) break;
+          last = rows[rows.length - 1];
+        }
+      }
+      return memberships;
     },
 
     async listGroups(tenantId: string, userId: string, params = {}) {

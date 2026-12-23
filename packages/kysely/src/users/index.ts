@@ -2,6 +2,7 @@ import { Kysely } from "kysely";
 import { create } from "./create";
 import { createMany } from "./createMany";
 import { get } from "./get";
+import { getConnectionsByIds } from "./getConnectionsByIds";
 import { list } from "./list";
 import { remove } from "./remove";
 import { update } from "./update";
@@ -20,6 +21,7 @@ export function createUsersAdapter(
     createMany: createMany(db),
     remove: remove(db, options),
     get: get(db),
+    getConnectionsByIds: getConnectionsByIds(db),
     list: list(db),
     update: update(db),
     // TODO - think about this more when other issues fixed

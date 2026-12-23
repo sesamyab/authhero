@@ -25,8 +25,23 @@ export interface WriteOptions {
   outboxEvents?: OutboxEventInsert[];
 }
 
+/** What `getConnectionsByIds` reads about each user. */
+export type UserConnection = Pick<User, "user_id" | "connection">;
+
 export interface UserDataAdapter {
   get(tenant_id: string, id: string): Promise<User | null>;
+  /**
+   * The connection of each of the tenant's users among `ids`, linked
+   * (secondary) users included. Ids that are not users are left out, and the
+   * result has no particular order. Any number of ids can be passed: the
+   * adapter splits them into as many queries as its backend needs.
+   *
+   * Optional. Callers MUST fall back to `get` per id when it is absent.
+   */
+  getConnectionsByIds?(
+    tenantId: string,
+    ids: string[],
+  ): Promise<UserConnection[]>;
   create(
     tenantId: string,
     user: UserInsert,

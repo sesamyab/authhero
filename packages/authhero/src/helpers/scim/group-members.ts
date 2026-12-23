@@ -134,6 +134,68 @@ export async function listAllMemberIds(
 }
 
 /**
+ * The member ids of each group, ordered as `listAllMemberIds` returns them.
+ * Read for all groups together when the adapter can.
+ */
+export async function listMemberIdsOfGroups(
+  data: DataAdapters,
+  tenantId: string,
+  groupIds: string[],
+): Promise<Map<string, string[]>> {
+  const members = new Map<string, string[]>(groupIds.map((id) => [id, []]));
+  const userGroups = data.userGroups;
+  if (groupIds.length === 0) return members;
+  if (userGroups?.listMembersOfGroups) {
+    const memberships = await userGroups.listMembersOfGroups(
+      tenantId,
+      groupIds,
+    );
+    for (const { group_id, user_id } of memberships) {
+      members.get(group_id)?.push(user_id);
+    }
+    return members;
+  }
+  for (const groupId of groupIds) {
+    members.set(groupId, await listAllMemberIds(data, tenantId, groupId));
+  }
+  return members;
+}
+
+/**
+ * The connection of each id that is a user of the tenant, read in bulk when
+ * the adapter can.
+ */
+async function userConnections(
+  data: DataAdapters,
+  tenantId: string,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  const connections = new Map<string, string>();
+  const readOne = async (id: string) => {
+    const user = await data.users.get(tenantId, id);
+    if (user) connections.set(id, user.connection);
+  };
+  if (!data.users.getConnectionsByIds) {
+    for (let i = 0; i < userIds.length; i += USER_LOOKUP_BATCH) {
+      await Promise.all(userIds.slice(i, i + USER_LOOKUP_BATCH).map(readOne));
+    }
+    return connections;
+  }
+  const found = await data.users.getConnectionsByIds(tenantId, userIds);
+  for (const user of found) connections.set(user.user_id, user.connection);
+  // A database with a case-insensitive collation answers with the stored
+  // spelling of an id. `get` decides for those, as it does without the bulk
+  // lookup.
+  const spellings = new Set(found.map((user) => user.user_id.toLowerCase()));
+  for (const id of userIds) {
+    if (!connections.has(id) && spellings.has(id.toLowerCase())) {
+      await readOne(id);
+    }
+  }
+  return connections;
+}
+
+/**
  * The ids among `userIds` that are not users of the connection. Only users
  * provisioned on the same connection can be members of its groups.
  */
@@ -143,18 +205,11 @@ export async function usersOutsideConnection(
   connectionName: string,
   userIds: string[],
 ): Promise<Set<string>> {
-  const outside = new Set<string>();
-  for (let i = 0; i < userIds.length; i += USER_LOOKUP_BATCH) {
-    const batch = userIds.slice(i, i + USER_LOOKUP_BATCH);
-    const users = await Promise.all(
-      batch.map((id) => data.users.get(tenantId, id)),
-    );
-    batch.forEach((id, idx) => {
-      const user = users[idx];
-      if (!user || user.connection !== connectionName) outside.add(id);
-    });
-  }
-  return outside;
+  if (userIds.length === 0) return new Set();
+  const connections = await userConnections(data, tenantId, userIds);
+  return new Set(
+    userIds.filter((id) => connections.get(id) !== connectionName),
+  );
 }
 
 export function supportsStaging(data: DataAdapters): boolean {

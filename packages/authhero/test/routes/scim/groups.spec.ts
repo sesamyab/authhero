@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { getTestServer } from "../../helpers/test-server";
 import { mintScimToken } from "../../../src/helpers/scim/mint-token";
 import {
+  DEFAULT_CHUNK_SIZE,
   INLINE_MEMBER_CHANGES,
   SCIM_GROUP_MEMBERS_KIND,
   advanceScimGroupMembers,
@@ -1418,6 +1419,174 @@ describe("SCIM /Groups endpoints", () => {
       },
     });
     expect(await memberIds(env, id)).toHaveLength(users.length);
+  });
+
+  describe("query budget", () => {
+    async function createGroup(
+      app: Awaited<ReturnType<typeof getTestServer>>["app"],
+      env: Env,
+      base: string,
+      h: Record<string, string>,
+      displayName: string,
+      userIds: string[],
+    ) {
+      return app.request(
+        `${base}/Groups`,
+        {
+          method: "POST",
+          headers: h,
+          body: JSON.stringify({
+            schemas: [GROUP_URN],
+            displayName,
+            members: userIds.map((value) => ({ value })),
+          }),
+        },
+        env,
+      );
+    }
+
+    async function createUsers(env: Env, connection: string, count: number) {
+      const ids: string[] = [];
+      for (let i = 0; i < count; i++) {
+        ids.push((await createUser(env, connection, `q${i}`)).user_id);
+      }
+      return ids;
+    }
+
+    it.each([INLINE_MEMBER_CHANGES, INLINE_MEMBER_CHANGES + 20])(
+      "validates a write of %i members without reading them one by one",
+      async (count) => {
+        const { app, env } = await getTestServer();
+        const { connection, token } = await setupScim(env);
+        const base = `/scim/v2/connections/${connection.id}`;
+        const ids = await createUsers(env, connection.name, count);
+        const get = vi.spyOn(env.data.users, "get");
+        const lookup = vi.spyOn(env.data.users, "getConnectionsByIds");
+
+        const create = await createGroup(
+          app,
+          env,
+          base,
+          headers(token),
+          "Big",
+          ids,
+        );
+        expect(create.status).toBe(201);
+        const { id } = await create.json();
+        expect(await memberIds(env, id)).toHaveLength(count);
+        expect(get).not.toHaveBeenCalled();
+        // One lookup per request, or per chunk of a staged job.
+        expect(lookup).toHaveBeenCalledTimes(
+          count > INLINE_MEMBER_CHANGES
+            ? Math.ceil(count / DEFAULT_CHUNK_SIZE)
+            : 1,
+        );
+        expect(lookup.mock.calls.flatMap((call) => call[1])).toHaveLength(
+          count,
+        );
+      },
+    );
+
+    it("reads a page of groups with one member read, as it did group by group", async () => {
+      const { app, env } = await getTestServer();
+      const { connection, token } = await setupScim(env);
+      const base = `/scim/v2/connections/${connection.id}`;
+      const h = headers(token);
+      const ids = await createUsers(env, connection.name, 3);
+      // A linked (secondary) user of the connection is a member like any other.
+      await env.data.users.update(TENANT, ids[2]!, { linked_to: ids[0] });
+      const groupIds: string[] = [];
+      for (const [name, members] of [
+        ["A", [ids[2]!, ids[0]!]],
+        ["B", []],
+        ["C", [ids[1]!]],
+      ] as const) {
+        const res = await createGroup(app, env, base, h, name, [...members]);
+        expect(res.status).toBe(201);
+        groupIds.push((await res.json()).id);
+      }
+      // A member added by other means may be from outside the connection.
+      await env.data.userGroups!.assign(TENANT, groupIds[1]!, ["auth0|other"]);
+
+      const queries = [
+        "",
+        "?startIndex=2&count=2",
+        "?excludedAttributes=members",
+        `?filter=${encodeURIComponent('displayName eq "A"')}`,
+      ];
+      const readAll = async () => {
+        const bodies: unknown[] = [];
+        for (const query of queries) {
+          const res = await app.request(
+            `${base}/Groups${query}`,
+            { headers: h },
+            env,
+          );
+          expect(res.status).toBe(200);
+          bodies.push(await res.json());
+        }
+        return bodies;
+      };
+
+      const single = vi.spyOn(env.data.userGroups!, "listMembers");
+      const batched = vi.spyOn(env.data.userGroups!, "listMembersOfGroups");
+      const bodies = await readAll();
+      expect(single).not.toHaveBeenCalled();
+      // Not for the request that excludes members.
+      expect(batched).toHaveBeenCalledTimes(3);
+
+      // An adapter without the batched read answers the same.
+      env.data.userGroups!.listMembersOfGroups = undefined;
+      expect(await readAll()).toEqual(bodies);
+      expect(single).toHaveBeenCalled();
+    });
+
+    it("rejects the same members with and without the bulk lookup", async () => {
+      const { app, env } = await getTestServer();
+      const { connection, token } = await setupScim(env);
+      const base = `/scim/v2/connections/${connection.id}`;
+      const h = headers(token);
+      const member = await createUser(env, connection.name, "in");
+      const linked = await createUser(env, connection.name, "linked");
+      await env.data.users.update(TENANT, linked.user_id, {
+        linked_to: member.user_id,
+      });
+      const outsider = await createUser(env, "another-connection", "out");
+      await env.data.tenants.create({ id: "other", friendly_name: "Other" });
+      await env.data.users.create("other", {
+        user_id: "oidc|foreign",
+        email: "foreign@example.com",
+        email_verified: true,
+        is_social: false,
+        provider: "oidc",
+        connection: connection.name,
+      });
+
+      const statuses = async (suffix: string) => {
+        const results: number[] = [];
+        for (const id of [
+          linked.user_id,
+          outsider.user_id,
+          "oidc|foreign",
+          "oidc|ghost",
+        ]) {
+          const res = await createGroup(
+            app,
+            env,
+            base,
+            h,
+            `${results.length}${suffix}`,
+            [member.user_id, id],
+          );
+          results.push(res.status);
+        }
+        return results;
+      };
+
+      expect(await statuses("bulk")).toEqual([201, 400, 400, 400]);
+      env.data.users.getConnectionsByIds = undefined;
+      expect(await statuses("single")).toEqual([201, 400, 400, 400]);
+    });
   });
 
   it("resumes staged operations in order and lets a replacement supersede them", async () => {
