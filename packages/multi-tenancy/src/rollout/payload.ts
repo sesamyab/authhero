@@ -17,8 +17,7 @@ import {
   attempt,
   emptyOutcome,
   emptyResult,
-  readControlPlaneDefaults,
-  readProjectedHookCode,
+  readProjectableDefaults,
   resolveDefaultsEntities,
   writeControlPlaneDefaults,
 } from "./defaults-projection";
@@ -203,16 +202,10 @@ export async function buildControlPlaneDefaultsPayload(
   const includeSigningKeys = entities.signingKeys ?? true;
   const includeTenants = entities.tenants ?? true;
 
-  const data = await readControlPlaneDefaults(
+  const data = await readProjectableDefaults(
     controlPlaneAdapters,
     controlPlaneTenantId,
     project,
-  );
-
-  const code = await readProjectedHookCode(
-    controlPlaneAdapters,
-    controlPlaneTenantId,
-    data.hooks,
   );
 
   const signingKeys = includeSigningKeys
@@ -235,7 +228,9 @@ export async function buildControlPlaneDefaultsPayload(
     // this only keeps the payload minimal).
     resourceServers: data.resourceServers.filter((rs) => rs.is_system),
     hooks: data.hooks.filter(isInheritableHook),
-    ...code,
+    actions: data.actions,
+    hookCode: data.hookCode,
+    ...(data.hookSet ? { hookSet: data.hookSet } : {}),
     emailProvider: data.emailProvider,
     branding: data.branding,
     theme: data.theme,
@@ -439,6 +434,8 @@ export async function applyControlPlaneDefaultsPayload(
     // Absent in payloads from senders that don't project hook code.
     actions: payload.actions,
     hookCode: payload.hookCode,
+    // Checked against the hooks and code before anything is removed.
+    hookSet: payload.hookSet,
     emailProvider: payload.emailProvider
       ? emailProviderSchema.parse(payload.emailProvider)
       : null,

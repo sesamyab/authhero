@@ -217,6 +217,57 @@ Every row is **upserted by its stable id**, so re-running converges instead of
 duplicating — a re-sync, a later rollout, and a provision-time seed all reach
 the same state.
 
+### Hooks that are no longer shared
+
+A sync also **removes** hooks. When a control plane hook is deleted, or its
+`scope` is set to `local`, the next sync disables the copy in each tenant's
+database, removes the action or hook code it ran with its secrets, and then
+removes the hook. The code is also removed when the action was deleted under its
+hook, or when the hook moved to other code. The counts are in
+`result.withdrawnHooks`.
+
+A row that is missing from a payload is not enough to remove it. The control
+plane sends a `hookSet` with the ids of all shared hooks and their code and the
+time it read them. Nothing is removed when:
+
+- the payload has no `hookSet` (an older control plane, or a push without hooks);
+- the ids do not match the rows in the payload;
+- a hook or its code could not be written;
+- the control plane's tenant row did not exist, or a hook moved to other code,
+  while the payload was built.
+
+A payload that was read before the last one applied is late: its hooks and code
+are ignored altogether, so it can't bring back a hook that was withdrawn. The
+time is kept in `config_synced_at` of the control plane's row in the tenant's
+database. `result.withdrawnHooks.skipped` says why nothing was removed.
+
+The time is checked again before every write and delete, so an older sync that is
+still running stops when a newer one starts. There is no lock: a single write
+that is already on its way can still land after the newer sync's, until the next
+sync repairs it. Code an older sync had just created for a withdrawn hook can
+stay stored. It never runs, because no hook leads to it.
+
+The tenant's own rows are never touched. Its own hooks and token exchange
+profiles run only the tenant's own actions, so removing these copies does not
+affect them. The one exception is an action of the tenant with `inherit`: it
+takes its code from the system action of the control plane with the same name,
+and falls back to the code stored on itself when that action is gone.
+
+This covers the copies under the control plane's id. A tenant that was also
+synced with [a resolved parent chain](#syncing-a-resolved-parent-chain) has a
+second copy under its own id, which keeps running until a sync with `prune`
+(_Remove unshared_ on the tenant's Operations page).
+
+Only hooks and their code are removed this way. Connections, resource servers,
+the email provider, branding, the theme, the login template and prompt settings
+stay in the tenant's database when the control plane removes them.
+
+::: warning Never sync into the control plane's own database
+`getAdapters` and the target of `applyControlPlaneDefaultsPayload` must be the
+tenant's own database. In the control plane's database the rows under its id are
+the originals.
+:::
+
 ```typescript
 import { createDirectRolloutAdapter } from "@authhero/multi-tenancy";
 
@@ -439,6 +490,10 @@ const result = await applyResolvedConfigBlock(block, tenantAdapters, tenantId, {
 - **Stale copies** (a synced row the chain no longer publishes) are found from the
   tenant's own `sy` rows, and removed only with `prune: true`. Removal is
   skipped when any upsert failed, and refused for a block with no ancestors.
+  Without `prune` a hook the parent stopped sharing keeps running from its copy.
+  A tenant's own hook or token exchange profile that names a removed copy is
+  kept, but has nothing to run: the hook counts as failed (`fail_closed` hooks
+  refuse) and the exchange is refused.
 - **Secrets** are copied as stored. Pass the tenant's `keyRing`: if it cannot
   decrypt a key id the block carries, the apply fails before writing and names
   the key ids (never the values). Action and hook code secrets are encrypted at
