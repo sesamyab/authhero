@@ -28,7 +28,7 @@ OpenID Connect Core layers identity semantics on top of OAuth 2.0: ID tokens, th
 ## Partial / not yet implemented
 
 - **Pairwise subject identifiers** — only `public` subject type is supported.
-- **Claims parameter** — the `claims` request parameter (OIDC Core §5.5) for requesting specific claims is partially honored (`essential` claims tracked in [#781](https://github.com/markusahlstrand/authhero/issues/781)). An essential `acr` request that the login doesn't meet does not fail the login (§5.5.1.1); the claim is omitted.
+- **Claims parameter** — the `claims` request parameter (OIDC Core §5.5) for requesting specific claims is partially honored (`essential` claims tracked in [#781](https://github.com/markusahlstrand/authhero/issues/781)). An essential `acr` request that the login doesn't meet does not fail the login, as §5.5.1.1 asks for. The claim still states what the login reached: omitted without MFA, and the multi-factor value after MFA even if another value was requested.
 - **Encrypted ID tokens / UserInfo** — JWE encryption (`id_token_encrypted_response_alg`, `userinfo_encrypted_response_alg`) is not supported.
 
 ## Related AuthHero documentation
