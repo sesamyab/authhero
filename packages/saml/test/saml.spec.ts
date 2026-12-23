@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { createSamlMetadata, createSamlResponse } from "../src/helpers";
-import { HttpSamlSigner } from "../src/signers/http";
 import { XMLParser } from "fast-xml-parser";
 
 describe("SAML Package", () => {
@@ -17,19 +16,6 @@ describe("SAML Package", () => {
       expect(metadata).toContain("https://idp.example.com");
       expect(metadata).toContain("https://idp.example.com/acs");
       expect(metadata).toContain("TEST_CERTIFICATE_1");
-    });
-  });
-
-  describe("HttpSamlSigner", () => {
-    it("should create HttpSamlSigner instance", () => {
-      const signer = new HttpSamlSigner("https://signing-service.com/sign");
-      expect(signer).toBeDefined();
-      expect(signer).toHaveProperty("signSAML");
-    });
-
-    it("should have signSAML method", () => {
-      const signer = new HttpSamlSigner("https://signing-service.com/sign");
-      expect(typeof signer.signSAML).toBe("function");
     });
   });
 

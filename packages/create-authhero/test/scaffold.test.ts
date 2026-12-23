@@ -577,3 +577,22 @@ describe("error handling", () => {
     }
   }, 30_000);
 });
+
+describe("SAML signing", () => {
+  // Without a samlSigner, AuthHero refuses the logins of SAML applications.
+  it.each([
+    ["local", "src/app.ts"],
+    ["local-workspace-multi", "src/app.ts"],
+    ["cloudflare", "src/app.ts"],
+    ["wfp-tenant", "src/index.ts"],
+    ["control-plane", "src/app.ts"],
+    ["aws-sst", "src/app.ts"],
+  ] as const)("%s passes a samlSigner", (name, file) => {
+    const { projectPath } = projects[name];
+    expect(readFile(projectPath, file)).toContain(
+      "samlSigner: new LocalSamlSigner()",
+    );
+    const pkg = readJson(path.join(projectPath, "package.json"));
+    expect(pkg.dependencies["@authhero/saml"]).toBeTruthy();
+  });
+});

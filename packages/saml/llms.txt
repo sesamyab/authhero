@@ -12,38 +12,29 @@ This package provides SAML (Security Assertion Markup Language) support for Auth
 npm install @authhero/saml
 ```
 
-For local signing (Node.js):
-```bash
-npm install xml-crypto
-```
+`LocalSamlSigner` and `LocalSamlVerifier` use the optional dependencies xml-crypto and @xmldom/xmldom.
 
 ## Features
 
 - Parse SAML requests
 - Generate SAML metadata
 - Create SAML responses
-- Pluggable signing implementations:
-  - **LocalSamlSigner** - xml-crypto for Node.js
-  - **HttpSamlSigner** - HTTP-based for edge/browser environments
+- **LocalSamlSigner** - in-process signing with xml-crypto (Node.js, and Cloudflare Workers with `nodejs_compat`)
+- Custom signing through the `SamlSigner` interface
 
 ## Import Strategies
 
-### Full Import (Node.js)
+### Full Import
 
 ```typescript
-import {
-  createSamlResponse,
-  LocalSamlSigner,
-  HttpSamlSigner,
-} from "@authhero/saml";
+import { createSamlResponse, LocalSamlSigner } from "@authhero/saml";
 ```
 
-### Core Import (Edge/Cloudflare Workers) - Recommended
+### Core Import (no xml-crypto)
 
 ```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
+import { createSamlResponse } from "@authhero/saml/core";
 ```
-No xml-crypto imports, smaller bundle size.
 
 ### Local Signer Only
 
@@ -53,12 +44,11 @@ import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 ## Usage
 
-### Edge Environment (HTTP Signer)
+### Sign a Response
 
 ```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
-
-const signer = new HttpSamlSigner("https://your-signing-service.com/sign");
+import { createSamlResponse } from "@authhero/saml/core";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const response = await createSamlResponse(
   {
@@ -69,23 +59,13 @@ const response = await createSamlResponse(
     userId: "user-123",
     email: "user@example.com",
     sessionIndex: "session-123",
+    signature: { privateKeyPem, cert, kid },
   },
-  signer
+  new LocalSamlSigner(),
 );
 ```
 
-### Node.js Environment (Local Signer)
-
-```typescript
-import { createSamlResponse, LocalSamlSigner } from "@authhero/saml";
-
-const signer = new LocalSamlSigner({
-  privateKey: process.env.SAML_PRIVATE_KEY,
-  certificate: process.env.SAML_CERTIFICATE,
-});
-
-const response = await createSamlResponse(config, signer);
-```
+Pass both `signature` and a signer. Passing only one throws; leaving out both returns an unsigned response.
 
 ### Parse SAML Request
 
@@ -132,24 +112,20 @@ const metadata = generateMetadata({
 ## Signing Implementations
 
 ### LocalSamlSigner
-- Uses xml-crypto library
-- Node.js only (uses crypto module)
-- Best for: Server environments
+- Uses the xml-crypto library, loaded on first use
+- Runs on Node.js and on Cloudflare Workers with the `nodejs_compat` flag
 
-### HttpSamlSigner
-- Signs via HTTP endpoint
-- Edge/browser compatible
-- Best for: Cloudflare Workers, edge functions
+### Custom
+- Implement `SamlSigner.signSAML(xmlContent, privateKey, publicCert)`
 
 ## Key Files
 
 - `src/index.ts` - Full exports (includes xml-crypto dependency)
-- `src/core.ts` - Core exports without xml-crypto (edge-compatible)
+- `src/core.ts` - Core exports without xml-crypto (no Node.js requirement)
 - `src/helpers.ts` - SAML response generation, request parsing, metadata creation
 - `src/signer.ts` - Base signer interface
 - `src/types.ts` - TypeScript types and Zod schemas
 - `src/signers/local.ts` - LocalSamlSigner implementation
-- `src/signers/http.ts` - HttpSamlSigner implementation
 - `src/local-signer.ts` - Re-export of LocalSamlSigner
 
 ## Related Packages

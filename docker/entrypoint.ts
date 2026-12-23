@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import createAdapters, { migrateToLatest } from "@authhero/kysely-adapter";
 import { Context } from "hono";
 import { AuthHeroConfig, init, seed } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { swaggerUI } from "@hono/swagger-ui";
 import { serveStatic } from "@hono/node-server/serve-static";
 import path from "path";
@@ -173,6 +174,8 @@ const config: AuthHeroConfig = {
   }),
   adminHandler,
   adminIndexHtml,
+  // Applications with the `samlp` addon are refused without a signer.
+  samlSigner: new LocalSamlSigner(),
 };
 
 const { app } = init(config);

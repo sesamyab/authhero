@@ -278,7 +278,6 @@ export async function getTestServer(
     STRATEGIES: {
       "mock-strategy": mockStrategy,
     },
-    SAML_SIGN_URL: "http://localhost:3000/saml/sign",
   };
 
   if (args.outbox) {

@@ -85,6 +85,7 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
         dependencies: {
           "@authhero/drizzle": v,
           ...(adminUi && { "@authhero/admin": v }),
+          "@authhero/saml": v,
           "@authhero/widget": v,
           "@hono/swagger-ui": "^0.6.0",
           "@hono/zod-openapi": "^1.4.0",
@@ -147,6 +148,7 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
         dependencies: {
           "@authhero/drizzle": v,
           ...(adminUi && { "@authhero/admin": v }),
+          "@authhero/saml": v,
           "@authhero/widget": v,
           "@hono/swagger-ui": "^0.6.0",
           "@hono/zod-openapi": "^1.4.0",
@@ -240,6 +242,7 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
           "@authhero/cloudflare-adapter": v,
           "@authhero/drizzle": v,
           "@authhero/multi-tenancy": v,
+          "@authhero/saml": v,
           "@authhero/widget": v,
           "@hono/swagger-ui": "^0.6.0",
           "@hono/zod-openapi": "^1.4.0",
@@ -304,6 +307,7 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
           "@authhero/cloudflare-adapter": v,
           "@authhero/drizzle": v,
           "@authhero/multi-tenancy": v,
+          "@authhero/saml": v,
           "@authhero/widget": v,
           "@hono/swagger-ui": "^0.6.0",
           "@hono/zod-openapi": "^1.4.0",
@@ -377,6 +381,7 @@ const setupConfigs: Record<SetupType, SetupConfig> = {
         dependencies: {
           "@authhero/aws-adapter": v,
           ...(adminUi && { "@authhero/admin": v }),
+          "@authhero/saml": v,
           "@authhero/widget": v,
           "@aws-sdk/client-dynamodb": "^3.0.0",
           "@aws-sdk/lib-dynamodb": "^3.0.0",
@@ -752,6 +757,7 @@ const adminIndexPath = path.join(adminDistPath, "index.html");
     return `import { Context } from "hono";
 import { swaggerUI } from "@hono/swagger-ui";
 import { AuthHeroConfig, DataAdapters } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { initMultiTenant } from "@authhero/multi-tenancy";
 import path from "path";
@@ -770,6 +776,9 @@ const CONTROL_PLANE_CLIENT_ID = "default";
 
 export default function createApp(config: AuthHeroConfig & { dataAdapter: DataAdapters }) {
   const configWithHandlers: AuthHeroConfig & { dataAdapter: DataAdapters } = {
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     widgetHandler: serveStatic({
       root: widgetPath,
@@ -813,6 +822,7 @@ ${adminHandlerCode}
 
   return `import { Context } from "hono";
 import { AuthHeroConfig, init } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { swaggerUI } from "@hono/swagger-ui";
 import { serveStatic } from "@hono/node-server/serve-static";
 import path from "path";
@@ -827,6 +837,9 @@ const widgetPath = path.resolve(
 ${adminPaths}
 export default function createApp(config: AuthHeroConfig) {
   const configWithHandlers: AuthHeroConfig = {
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     widgetHandler: serveStatic({
       root: widgetPath,
@@ -959,6 +972,7 @@ function generateCloudflareAppFileContent(
     return `import { Context } from "hono";
 import { swaggerUI } from "@hono/swagger-ui";
 import { AuthHeroConfig, DataAdapters } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { initMultiTenant } from "@authhero/multi-tenancy";
 ${adminImport}
 // Control plane configuration
@@ -968,6 +982,9 @@ const CONTROL_PLANE_CLIENT_ID = "default";
 export default function createApp(config: AuthHeroConfig & { dataAdapter: DataAdapters }) {
   // Initialize multi-tenant AuthHero - syncs resource servers, roles, and connections by default
   const { app } = initMultiTenant({
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
 ${adminConfig}    controlPlane: {
       tenantId: CONTROL_PLANE_TENANT_ID,
@@ -1003,10 +1020,14 @@ ${adminConfig}    controlPlane: {
   return `import { Context } from "hono";
 import { cors } from "hono/cors";
 import { AuthHeroConfig, init } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { swaggerUI } from "@hono/swagger-ui";
 ${adminImport}
 export default function createApp(config: AuthHeroConfig) {
   const { app } = init({
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
 ${adminConfig}  });
 
@@ -1048,6 +1069,7 @@ function generateAwsSstAppFileContent(
     return `import { Context } from "hono";
 import { swaggerUI } from "@hono/swagger-ui";
 import { AuthHeroConfig, DataAdapters } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { initMultiTenant } from "@authhero/multi-tenancy";
 
 // Control plane configuration
@@ -1062,6 +1084,9 @@ interface AppConfig extends AuthHeroConfig {
 export default function createApp(config: AppConfig) {
   // Initialize multi-tenant AuthHero
   const { app } = initMultiTenant({
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     widgetHandler: config.widgetHandler ?? ((ctx) =>
       ctx.redirect(
@@ -1105,6 +1130,7 @@ export default function createApp(config: AppConfig) {
   return `import { Context } from "hono";
 import { cors } from "hono/cors";
 import { AuthHeroConfig, init, DataAdapters } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { swaggerUI } from "@hono/swagger-ui";
 
 interface AppConfig extends AuthHeroConfig {
@@ -1114,6 +1140,9 @@ interface AppConfig extends AuthHeroConfig {
 
 export default function createApp(config: AppConfig) {
   const { app } = init({
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     widgetHandler: config.widgetHandler ?? ((ctx) =>
       ctx.redirect(

@@ -1,5 +1,6 @@
 import { Context } from "hono";
 import { AuthHeroConfig, init } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { swaggerUI } from "@hono/swagger-ui";
 import { serveStatic } from "@hono/node-server/serve-static";
 import path from "path";
@@ -23,6 +24,9 @@ const adminIndexPath = path.join(adminDistPath, "index.html");
 export default function createApp(config: AuthHeroConfig) {
   // Configure widget and admin handlers before init()
   const configWithHandlers: AuthHeroConfig = {
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     widgetHandler: serveStatic({
       root: widgetPath,

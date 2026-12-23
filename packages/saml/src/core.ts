@@ -1,5 +1,5 @@
-// Core SAML functionality without LocalSamlSigner
-// This can be used in edge environments without xml-crypto
+// Core SAML functionality without LocalSamlSigner and LocalSamlVerifier, so
+// that importing it never pulls xml-crypto into a bundle.
 
 // Types
 export * from "./types";
@@ -15,6 +15,5 @@ export * from "./verifier";
 // Identity-provider side request handling
 export * from "./idp";
 
-// Signing interface and HTTP implementation only
+// Signing interface only; LocalSamlSigner is in @authhero/saml/local-signer
 export * from "./signer";
-export * from "./signers/http";

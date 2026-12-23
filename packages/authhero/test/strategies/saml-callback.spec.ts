@@ -13,12 +13,15 @@ vi.mock("../../src/helpers/signing-keys", () => ({
 
 vi.mock("@authhero/saml/core", () => ({
   createSamlResponse: vi.fn(async () => "BASE64_ASSERTION"),
-  HttpSamlSigner: class {},
 }));
 
+import { createSamlResponse } from "@authhero/saml/core";
 import { samlCallback } from "../../src/strategies/saml";
 
-const ctx: any = { env: { data: { keys: {} }, ISSUER: "https://issuer/" } };
+const samlSigner = { signSAML: async (xml: string) => xml };
+const ctx: any = {
+  env: { data: { keys: {} }, ISSUER: "https://issuer/", samlSigner },
+};
 
 function makeClient(overrides: Record<string, unknown> = {}): any {
   return {
@@ -41,6 +44,7 @@ const user: any = { user_id: "auth0|1", email: "a@example.com" };
 
 beforeEach(() => {
   logMessage.mockClear();
+  vi.mocked(createSamlResponse).mockClear();
   resolveSigningKeys.mockReset();
   resolveSigningKeys.mockResolvedValue([
     { kid: "kid1", cert: "CERT", pkcs7: "KEY" },
@@ -151,6 +155,30 @@ describe("samlCallback logging", () => {
       expect(params.description).toMatch(re);
     },
   );
+
+  it("passes the configured signer on", async () => {
+    await samlCallback(ctx, makeClient(), authParams, user, "sid");
+    expect(createSamlResponse).toHaveBeenCalledWith(
+      expect.anything(),
+      samlSigner,
+    );
+  });
+
+  it("refuses and logs when no signer is configured", async () => {
+    const noSigner: any = { env: { ...ctx.env, samlSigner: undefined } };
+    await expect(
+      samlCallback(noSigner, makeClient(), authParams, user, "sid"),
+    ).rejects.toMatchObject({
+      status: 500,
+      message: JSON.stringify({ message: "SAML login is not available" }),
+    });
+    expect(createSamlResponse).not.toHaveBeenCalled();
+    expect(logMessage).toHaveBeenCalledTimes(1);
+    expect(logMessage.mock.calls[0][2]).toMatchObject({
+      type: LogTypes.FAILED_LOGIN,
+      description: expect.stringContaining("No SAML signer configured"),
+    });
+  });
 
   it("logs a failed login when no signing key exists", async () => {
     resolveSigningKeys.mockResolvedValue([]);

@@ -7,6 +7,7 @@ import {
   LogTypes,
   Strategy,
 } from "@authhero/adapter-interfaces";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { getTestServer } from "../../helpers/test-server";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
 import { createX509Certificate } from "../../../src/utils/encryption";
@@ -189,8 +190,7 @@ describe("u2 impersonate screen", () => {
 
   it("returns the SAML POST form for the impersonated user", async () => {
     const { u2App, env } = await getTestServer();
-    // The fixture's SAML_SIGN_URL points at a service that isn't running.
-    env.samlSigner = { signSAML: async (xml) => xml };
+    env.samlSigner = new LocalSamlSigner();
     const signingKey = await createX509Certificate({ name: "CN=saml" });
     await env.data.keys.create({ ...signingKey, type: "saml_encryption" });
     await env.data.clients.update("tenantId", "clientId", {
