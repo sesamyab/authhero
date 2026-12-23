@@ -129,6 +129,37 @@ describe("D1's limit of 100 bound parameters per statement", () => {
     expect(await data.users.get(TENANT, "auth0|u119")).toBeNull();
   });
 
+  it("reads the connections of more than 100 users", async () => {
+    const { data } = await setup();
+    await createUsers(data, 120);
+    const ids = Array.from({ length: 120 }, (_, i) => `auth0|u${i}`);
+
+    const found = await data.users.getConnectionsByIds!(TENANT, [
+      ...ids,
+      "auth0|missing",
+    ]);
+    expect(found.map((user) => user.user_id).sort()).toEqual([...ids].sort());
+  });
+
+  it("reads the members of more than 100 groups", async () => {
+    const { data } = await setup();
+    await createUsers(data, 1);
+    const userGroups = data.userGroups!;
+    const first = await data.groups!.create(TENANT, { name: "First" });
+    const last = await data.groups!.create(TENANT, { name: "Last" });
+    await userGroups.assign(TENANT, first.id, ["auth0|u0"]);
+    await userGroups.assign(TENANT, last.id, ["auth0|u0"]);
+    // Far enough apart to need two statements.
+    const unknown = Array.from({ length: 118 }, (_, i) => `grp_unknown${i}`);
+
+    const memberships = await userGroups.listMembersOfGroups!(TENANT, [
+      first.id,
+      ...unknown,
+      last.id,
+    ]);
+    expect(memberships.map((m) => m.group_id)).toEqual([first.id, last.id]);
+  });
+
   it("lists more than 100 connections of a client in their order", async () => {
     const { data } = await setup();
     await data.clients.create(TENANT, { client_id: "app", name: "App" });

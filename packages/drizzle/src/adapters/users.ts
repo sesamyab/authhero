@@ -48,9 +48,6 @@ import type { DrizzleDb } from "./types";
 import { runAtomic, type AtomicStatementList } from "./atomic";
 import { buildOutboxInsert } from "./outbox";
 
-// D1 allows at most 100 bound parameters per statement.
-const ID_CHUNK = 90;
-
 /**
  * Map companion outbox events (issue #1057) to their insert statements so they
  * can be appended to a user-write `runAtomic` batch — the event row then lands
@@ -386,15 +383,12 @@ export function createUsersAdapter(db: DrizzleDb) {
     ): Promise<UserConnection[]> {
       const unique = [...new Set(ids)];
       const found: UserConnection[] = [];
-      for (let i = 0; i < unique.length; i += ID_CHUNK) {
+      for (const part of chunk(unique, ID_LIST_CHUNK)) {
         const rows = await db
           .select({ user_id: users.user_id, connection: users.connection })
           .from(users)
           .where(
-            and(
-              eq(users.tenant_id, tenantId),
-              inArray(users.user_id, unique.slice(i, i + ID_CHUNK)),
-            ),
+            and(eq(users.tenant_id, tenantId), inArray(users.user_id, part)),
           )
           .all();
         for (const row of rows) {
