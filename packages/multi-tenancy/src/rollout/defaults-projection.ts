@@ -19,6 +19,17 @@ import {
   isRetiredHookTrigger,
 } from "authhero";
 import { isInheritableHook } from "../inheritance/scope";
+import {
+  beginHookSet,
+  buildHookSetManifest,
+  findStoredHookCopies,
+  removeWithdrawnHooks,
+} from "./withdrawn-hooks";
+import type {
+  HookSetManifest,
+  HookSetStart,
+  WithdrawnHooksOutcome,
+} from "./withdrawn-hooks";
 
 /**
  * Which control plane entities to project into a tenant's own database. Every
@@ -88,6 +99,11 @@ export interface ProjectableDefaults {
    */
   actions?: Action[];
   hookCode?: HookCode[];
+  /**
+   * States that `hooks`, `actions` and `hookCode` are the full set, and when it
+   * was read. Without it nothing is removed: older senders don't write it.
+   */
+  hookSet?: HookSetManifest;
   emailProvider: EmailProvider | null;
   branding: Branding | null;
   /** The `default` theme. Optional so older payloads still parse. */
@@ -115,7 +131,8 @@ export interface DefaultsProjectionConfig {
    * Adapters for the target tenant's own database. For a WFP tenant this is the
    * adapter over the tenant's D1, ideally wrapped with a key ring that tags
    * control-plane-tenant rows with a control-plane-only key id so the tenant
-   * operator cannot read the inherited secrets.
+   * operator cannot read the inherited secrets. Never the control plane's own
+   * database: hooks that are no longer shared are removed from this one.
    */
   getAdapters: (tenantId: string) => Promise<DataAdapters>;
 
@@ -144,6 +161,11 @@ export interface DefaultsProjectionResult {
   hooks: EntityProjectionOutcome;
   /** The actions and hook code that the projected hooks run. */
   hookCode: EntityProjectionOutcome;
+  /**
+   * The copies removed because the control plane no longer shares them, or why
+   * none were. Absent when hooks are not projected.
+   */
+  withdrawnHooks?: WithdrawnHooksOutcome;
   emailProvider: EntityProjectionOutcome;
   branding: EntityProjectionOutcome;
   themes: EntityProjectionOutcome;
@@ -208,6 +230,25 @@ export async function readProjectedHookCode(
     if (code) hookCode.push(code);
   }
   return { actions, hookCode };
+}
+
+/**
+ * Reads everything a sync sends: the defaults, the code of the shared hooks and
+ * the statement that the hooks and code are complete.
+ */
+export async function readProjectableDefaults(
+  cp: DataAdapters,
+  cpId: string,
+  project: ResolvedDefaultsEntities,
+): Promise<ProjectableDefaults> {
+  // Before the read: a change made while reading must not look included.
+  const readAt = new Date().toISOString();
+  const defaults = await readControlPlaneDefaults(cp, cpId, project);
+  const code = await readProjectedHookCode(cp, cpId, defaults.hooks);
+  const hookSet = project.hooks
+    ? await buildHookSetManifest(cp, cpId, readAt, defaults.hooks, code)
+    : undefined;
+  return { ...defaults, ...code, ...(hookSet ? { hookSet } : {}) };
 }
 
 /**
@@ -294,10 +335,147 @@ export async function readControlPlaneDefaults(
 }
 
 /**
+ * Writes the shared hooks and the code they run, then removes the copies of
+ * those the control plane no longer sends.
+ */
+async function writeHooks(
+  data: ProjectableDefaults,
+  target: DataAdapters,
+  cpId: string,
+  continueOnError: boolean,
+  result: DefaultsProjectionResult,
+): Promise<void> {
+  const errorsBefore =
+    result.hooks.errors.length + result.hookCode.errors.length;
+
+  const set: { start: HookSetStart; stored: Hook[] } = {
+    start: { status: "unverified", reason: "the hook set could not be read" },
+    stored: [],
+  };
+  await attempt(result.hooks, "hook set", continueOnError, async () => {
+    set.start = await beginHookSet(data, target, cpId);
+    // Before the hooks are written: one that points at new code no longer leads
+    // to the code it ran until now.
+    if (set.start.status === "complete") {
+      set.stored = await findStoredHookCopies(target, cpId);
+    }
+  });
+  const { start, stored } = set;
+  if (start.status === "outdated") {
+    // Writing it would bring back hooks that were withdrawn since.
+    result.withdrawnHooks = { hooks: 0, code: 0, skipped: start.reason };
+    console.warn(`defaults projection: hooks not applied, ${start.reason}`);
+    return;
+  }
+
+  // Code before the hooks that run it. A payload is filtered here as well, so
+  // only code that a projected hook points at is stored. Empty secrets are
+  // written out: leaving them away would keep the ones stored earlier.
+  const codeIds = projectedCodeIds(data.hooks);
+  for (const action of data.actions ?? []) {
+    if (!codeIds.has(action.id)) continue;
+    await attempt(
+      result.hookCode,
+      `action ${action.id}`,
+      continueOnError,
+      async () => {
+        const insert = {
+          ...actionInsertSchema.parse(action),
+          secrets: action.secrets ?? [],
+        };
+        if (await target.actions.get(cpId, action.id)) {
+          await target.actions.update(cpId, action.id, insert);
+        } else {
+          await target.actions.create(cpId, insert, {
+            importMetadata: { id: action.id },
+          });
+        }
+        result.hookCode.upserted += 1;
+      },
+    );
+  }
+  for (const code of data.hookCode ?? []) {
+    if (!codeIds.has(code.id)) continue;
+    await attempt(
+      result.hookCode,
+      `hook_code ${code.id}`,
+      continueOnError,
+      async () => {
+        const insert = {
+          ...hookCodeInsertSchema.parse(code),
+          secrets: code.secrets ?? {},
+        };
+        if (await target.hookCode.get(cpId, code.id)) {
+          await target.hookCode.update(cpId, code.id, insert);
+        } else {
+          await target.hookCode.create(cpId, insert, {
+            importMetadata: { id: code.id },
+          });
+        }
+        result.hookCode.upserted += 1;
+      },
+    );
+  }
+
+  for (const hook of data.hooks) {
+    if (!isInheritableHook(hook) || !hook.hook_id) continue;
+    if (isRetiredHookTrigger(hook.trigger_id)) {
+      console.warn(
+        `defaults projection: skipping hook ${hook.hook_id} bound to the removed trigger ${hook.trigger_id}`,
+      );
+      continue;
+    }
+    await attempt(
+      result.hooks,
+      `hook ${hook.hook_id}`,
+      continueOnError,
+      async () => {
+        const insert = hookInsertSchema.parse(hook);
+        const existing = await target.hooks.get(cpId, hook.hook_id!);
+        if (existing) {
+          await target.hooks.update(cpId, hook.hook_id!, insert);
+        } else {
+          await target.hooks.create(cpId, insert);
+        }
+        result.hooks.upserted += 1;
+      },
+    );
+  }
+
+  if (start.status !== "complete") {
+    result.withdrawnHooks = { hooks: 0, code: 0, skipped: start.reason };
+    return;
+  }
+  if (
+    result.hooks.errors.length + result.hookCode.errors.length >
+    errorsBefore
+  ) {
+    result.withdrawnHooks = {
+      hooks: 0,
+      code: 0,
+      skipped: "not every hook and its code could be written",
+    };
+    return;
+  }
+  result.withdrawnHooks = await removeWithdrawnHooks({
+    stored,
+    hookSet: start.hookSet,
+    target,
+    cpId,
+    attempt: (entity, label, op) =>
+      attempt(result[entity], label, continueOnError, op),
+  });
+}
+
+/**
  * Writes `data` into `target` under `cpId`, upserting each row by its stable id
  * so re-runs converge. Resource servers are filtered to `is_system` and hooks
  * to `inheritable` — the same set the runtime fallback reads — so passing the
  * full (unfiltered) read result here is safe. `result` is mutated in place.
+ *
+ * When `data.hookSet` states that the hooks and their code are complete, the
+ * copies of hooks and code that are no longer in it are removed, once all of
+ * them are written. Nothing is removed for any other entity.
  */
 export async function writeControlPlaneDefaults(
   data: ProjectableDefaults,
@@ -351,79 +529,7 @@ export async function writeControlPlaneDefaults(
   }
 
   if (project.hooks) {
-    // Code before the hooks that run it. A payload is filtered here as well, so
-    // only code that a projected hook points at is stored. Empty secrets are
-    // written out: leaving them away would keep the ones stored earlier.
-    const codeIds = projectedCodeIds(data.hooks);
-    for (const action of data.actions ?? []) {
-      if (!codeIds.has(action.id)) continue;
-      await attempt(
-        result.hookCode,
-        `action ${action.id}`,
-        continueOnError,
-        async () => {
-          const insert = {
-            ...actionInsertSchema.parse(action),
-            secrets: action.secrets ?? [],
-          };
-          if (await target.actions.get(cpId, action.id)) {
-            await target.actions.update(cpId, action.id, insert);
-          } else {
-            await target.actions.create(cpId, insert, {
-              importMetadata: { id: action.id },
-            });
-          }
-          result.hookCode.upserted += 1;
-        },
-      );
-    }
-    for (const code of data.hookCode ?? []) {
-      if (!codeIds.has(code.id)) continue;
-      await attempt(
-        result.hookCode,
-        `hook_code ${code.id}`,
-        continueOnError,
-        async () => {
-          const insert = {
-            ...hookCodeInsertSchema.parse(code),
-            secrets: code.secrets ?? {},
-          };
-          if (await target.hookCode.get(cpId, code.id)) {
-            await target.hookCode.update(cpId, code.id, insert);
-          } else {
-            await target.hookCode.create(cpId, insert, {
-              importMetadata: { id: code.id },
-            });
-          }
-          result.hookCode.upserted += 1;
-        },
-      );
-    }
-
-    for (const hook of data.hooks) {
-      if (!isInheritableHook(hook) || !hook.hook_id) continue;
-      if (isRetiredHookTrigger(hook.trigger_id)) {
-        console.warn(
-          `defaults projection: skipping hook ${hook.hook_id} bound to the removed trigger ${hook.trigger_id}`,
-        );
-        continue;
-      }
-      await attempt(
-        result.hooks,
-        `hook ${hook.hook_id}`,
-        continueOnError,
-        async () => {
-          const insert = hookInsertSchema.parse(hook);
-          const existing = await target.hooks.get(cpId, hook.hook_id!);
-          if (existing) {
-            await target.hooks.update(cpId, hook.hook_id!, insert);
-          } else {
-            await target.hooks.create(cpId, insert);
-          }
-          result.hooks.upserted += 1;
-        },
-      );
-    }
+    await writeHooks(data, target, cpId, continueOnError, result);
   }
 
   if (project.emailProvider && data.emailProvider) {
@@ -515,11 +621,7 @@ export async function projectControlPlaneDefaults(
   const project = resolveDefaultsEntities(entities);
 
   const cp = await getControlPlaneAdapters();
-  const defaults = await readControlPlaneDefaults(cp, cpId, project);
-  const data = {
-    ...defaults,
-    ...(await readProjectedHookCode(cp, cpId, defaults.hooks)),
-  };
+  const data = await readProjectableDefaults(cp, cpId, project);
   const target = await getAdapters(targetTenantId);
 
   const result = emptyResult(targetTenantId);

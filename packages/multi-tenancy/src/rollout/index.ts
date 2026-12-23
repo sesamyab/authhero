@@ -12,6 +12,7 @@ export type {
   ProjectableDefaults,
 } from "./defaults-projection";
 export { projectControlPlaneDefaults } from "./defaults-projection";
+export type { HookSetManifest, WithdrawnHooksOutcome } from "./withdrawn-hooks";
 
 export type {
   ControlPlaneDefaultsPayload,

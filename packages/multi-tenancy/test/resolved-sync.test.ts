@@ -313,6 +313,39 @@ describe("resolved config sync", () => {
       expect(await raw.hookCode.get(CHILD, newCopy)).toBeTruthy();
     });
 
+    it("removes a withdrawn action also when the tenant's own rows name it, and keeps those rows", async () => {
+      const { action } = await seedControlPlane();
+      const first = await buildResolvedConfigBlock(raw, CHILD, {
+        legacyControlPlane: CP,
+      });
+      await applyResolvedConfigBlock(first, raw, CHILD);
+      const copy = await syncedRowId("action", CHILD, "enrich");
+      expect(await raw.actions.get(CHILD, copy)).toBeTruthy();
+      const ownHook = await raw.hooks.create(CHILD, {
+        trigger_id: "post-user-login",
+        enabled: true,
+        code_id: copy,
+      });
+      const profile = await raw.tokenExchangeProfiles!.create(CHILD, {
+        name: "own",
+        subject_token_type: "urn:example:token",
+        type: "custom_authentication",
+        action_id: copy,
+      });
+
+      await raw.actions.remove(CP, action.id);
+      const block = await buildResolvedConfigBlock(raw, CHILD, {
+        legacyControlPlane: CP,
+      });
+      await applyResolvedConfigBlock(block, raw, CHILD, { prune: true });
+
+      expect(await raw.actions.get(CHILD, copy)).toBeFalsy();
+      expect(await raw.hooks.get(CHILD, ownHook.hook_id)).toEqual(ownHook);
+      expect(
+        await raw.tokenExchangeProfiles!.get(CHILD, profile.id),
+      ).toMatchObject({ action_id: copy });
+    });
+
     it("refuses to prune a block that resolved no ancestors", async () => {
       await seedControlPlane();
       const block = await buildResolvedConfigBlock(raw, CHILD, {
