@@ -27,7 +27,7 @@ const app = init({
 
 ### Without a signer
 
-There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail with status 500 and a failed login entry (`No SAML signer configured`) in the tenant log. Other logins are not affected, so a deployment that doesn't use the `samlp` addon needs no signer.
+There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail, and the tenant log gets a failed login entry with the reason (`No SAML signer configured`). Other logins are not affected, so a deployment that doesn't use the `samlp` addon needs no signer.
 
 The `SAML_SIGN_URL` environment variable is no longer read. See [Removal of HTTP signing](/auth0-comparison/saml-migration#removal-of-http-signing).
 

@@ -13,13 +13,21 @@ All SAML signers must implement the `SamlSigner` interface:
 
 ```typescript
 interface SamlSigner {
-  signSAML(xml: string): Promise<string>;
+  signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string>;
 }
 ```
 
-The interface has a single method:
+`signSAML` takes the unsigned SAML response and returns it signed:
 
-- **`signSAML(xml: string): Promise<string>`** - Takes unsigned SAML XML and returns signed XML
+- `xmlContent` - The unsigned XML
+- `privateKey` - The tenant's SAML private key (PEM)
+- `publicCert` - The tenant's SAML certificate (PEM)
+
+AuthHero passes the tenant's current SAML signing key, and publishes its certificate in the IdP metadata. A signer that uses another key must sign with one whose certificate the service provider trusts. AuthHero does not check that the returned XML is signed.
 
 ## Basic Custom Signer
 
@@ -30,9 +38,17 @@ import type { SamlSigner } from "authhero";
 import { init } from "authhero";
 
 class MyCustomSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
     // Your signing logic here
-    const signedXml = await yourSigningFunction(xml);
+    const signedXml = await yourSigningFunction(
+      xmlContent,
+      privateKey,
+      publicCert,
+    );
     return signedXml;
   }
 }
@@ -63,9 +79,13 @@ class AwsKmsSigner implements SamlSigner {
     this.keyId = keyId;
   }
 
-  async signSAML(xml: string): Promise<string> {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
     // Parse XML and find the element to sign
-    const elementToSign = this.extractElementToSign(xml);
+    const elementToSign = this.extractElementToSign(xmlContent);
 
     // Create digest
     const digest = await this.createDigest(elementToSign);
@@ -81,7 +101,7 @@ class AwsKmsSigner implements SamlSigner {
     const { Signature } = await this.kms.send(command);
 
     // Insert signature into XML
-    return this.insertSignature(xml, Signature);
+    return this.insertSignature(xmlContent, Signature);
   }
 
   private extractElementToSign(xml: string): string {
@@ -114,67 +134,55 @@ const app = init({
 });
 ```
 
-### 2. Multi-Key Signer
+### 2. Different Key per Application
 
-Rotate between multiple signing keys:
+`LocalSamlSigner` signs with the key and certificate it is given, so a wrapper can choose them. This one uses a separate key for some service providers, and the tenant's own key for the rest:
 
 ```typescript
 import type { SamlSigner } from "authhero";
+import { init } from "authhero";
 import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
+interface SigningKey {
+  privateKey: string; // PEM
+  publicCert: string; // PEM
+}
+
 class MultiKeySigner implements SamlSigner {
-  private signers: SamlSigner[];
-  private currentIndex: number = 0;
+  private signer = new LocalSamlSigner();
 
-  constructor(signers: SamlSigner[]) {
-    if (signers.length === 0) {
-      throw new Error("At least one signer required");
-    }
-    this.signers = signers;
-  }
+  // Keys by the response's Destination: the service provider's ACS URL
+  constructor(private keys: Map<string, SigningKey>) {}
 
-  async signSAML(xml: string): Promise<string> {
-    const signer = this.getCurrentSigner();
-    return await signer.signSAML(xml);
-  }
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
+    const destination = /<samlp:Response[^>]* Destination="([^"]*)"/.exec(
+      xmlContent,
+    )?.[1];
+    const key = destination ? this.keys.get(destination) : undefined;
 
-  private getCurrentSigner(): SamlSigner {
-    return this.signers[this.currentIndex];
-  }
-
-  // Call this to rotate to next key
-  rotate(): void {
-    this.currentIndex = (this.currentIndex + 1) % this.signers.length;
-  }
-
-  // Call this to set a specific key
-  useKey(index: number): void {
-    if (index < 0 || index >= this.signers.length) {
-      throw new Error(`Invalid key index: ${index}`);
-    }
-    this.currentIndex = index;
+    return this.signer.signSAML(
+      xmlContent,
+      key?.privateKey ?? privateKey,
+      key?.publicCert ?? publicCert,
+    );
   }
 }
 
-// Usage
-const signer1 = new LocalSamlSigner();
-const signer2 = new LocalSamlSigner();
-const multiKeySigner = new MultiKeySigner([signer1, signer2]);
-
 const app = init({
   dataAdapter,
-  samlSigner: multiKeySigner,
+  samlSigner: new MultiKeySigner(
+    new Map([
+      ["https://sp.example.com/acs", { privateKey: spKey, publicCert: spCert }],
+    ]),
+  ),
 });
-
-// Rotate keys periodically
-setInterval(
-  () => {
-    multiKeySigner.rotate();
-    console.log("Rotated to next signing key");
-  },
-  24 * 60 * 60 * 1000,
-); // Daily rotation
 ```
+
+The IdP metadata only contains the tenant's own certificates, so give the service provider the certificate of its key yourself. To rotate the tenant's own key you don't need a custom signer: see [Certificate lifecycle](./configuration.md#certificate-lifecycle).
 
 ## Best Practices
 
@@ -184,9 +192,13 @@ Always handle errors appropriately:
 
 ```typescript
 class MySigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
     try {
-      return await this.performSigning(xml);
+      return await this.performSigning(xmlContent, privateKey, publicCert);
     } catch (error) {
       // Log the error
       console.error("Signing failed:", error);
@@ -204,16 +216,20 @@ Validate inputs before processing:
 
 ```typescript
 class ValidatingSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
-    if (!xml || xml.trim().length === 0) {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
+    if (!xmlContent || xmlContent.trim().length === 0) {
       throw new Error("XML cannot be empty");
     }
 
-    if (!xml.includes("<saml")) {
+    if (!xmlContent.includes("<saml")) {
       throw new Error("Invalid SAML XML");
     }
 
-    return await this.sign(xml);
+    return await this.sign(xmlContent, privateKey, publicCert);
   }
 }
 ```
@@ -229,9 +245,13 @@ class TimeoutSigner implements SamlSigner {
     private timeoutMs: number = 5000,
   ) {}
 
-  async signSAML(xml: string): Promise<string> {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
     return Promise.race([
-      this.innerSigner.signSAML(xml),
+      this.innerSigner.signSAML(xmlContent, privateKey, publicCert),
       this.timeout(this.timeoutMs),
     ]);
   }
@@ -250,9 +270,13 @@ Make your signers testable:
 
 ```typescript
 class MockSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
     // Return unsigned XML for testing
-    return xml.replace(
+    return xmlContent.replace(
       "</samlp:Response>",
       "<ds:Signature>mock-signature</ds:Signature></samlp:Response>",
     );

@@ -168,7 +168,10 @@ describe("samlCallback logging", () => {
     const noSigner: any = { env: { ...ctx.env, samlSigner: undefined } };
     await expect(
       samlCallback(noSigner, makeClient(), authParams, user, "sid"),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: JSON.stringify({ message: "SAML login is not available" }),
+    });
     expect(createSamlResponse).not.toHaveBeenCalled();
     expect(logMessage).toHaveBeenCalledTimes(1);
     expect(logMessage.mock.calls[0][2]).toMatchObject({

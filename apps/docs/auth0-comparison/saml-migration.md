@@ -38,6 +38,8 @@ To upgrade:
 
 The signing key, certificate and entity ID don't change, so service providers need no update. You can make this change before upgrading: `samlSigner` already takes priority over `SAML_SIGN_URL` in earlier versions.
 
+The Docker image and projects created with `create-authhero` from 0.56.0 pass `LocalSamlSigner` already. Older projects need step 1.
+
 If you have to keep signing outside the process, implement [`SamlSigner`](/customization/saml/custom-signers).
 
 ## Direct Package Usage
@@ -78,8 +80,8 @@ import type { SamlSigner, SAMLResponseJSON } from "@authhero/saml";
 import type { SamlSigner } from "authhero";
 
 class MockSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
-    return xml; // Return unsigned for tests
+  async signSAML(xmlContent: string): Promise<string> {
+    return xmlContent; // Return unsigned for tests
   }
 }
 
@@ -102,9 +104,9 @@ pnpm install authhero
 npm install authhero
 ```
 
-### SAML logins fail with "No SAML signer configured"
+### SAML logins fail with "SAML login is not available"
 
-No `samlSigner` was passed to `init()`. See [Removal of HTTP signing](#removal-of-http-signing).
+The tenant log has the reason, "No SAML signer configured". No `samlSigner` was passed to `init()`. See [Removal of HTTP signing](#removal-of-http-signing).
 
 ### "Failed to sign SAML locally"
 

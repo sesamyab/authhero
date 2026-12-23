@@ -85,9 +85,15 @@ export async function samlCallback(
       },
     });
 
-  function fail(status: 400 | 500, message: string): never {
-    logFailure(message);
-    throw new JSONHTTPException(status, { message });
+  // `publicMessage` replaces `reason` in the response, which a login screen may
+  // show to the user, when the reason is about the server's configuration.
+  function fail(
+    status: 400 | 500,
+    reason: string,
+    publicMessage = reason,
+  ): never {
+    logFailure(reason);
+    throw new JSONHTTPException(status, { message: publicMessage });
   }
 
   // Refuse rather than fall back to an unsigned assertion. There is no default
@@ -98,6 +104,7 @@ export async function samlCallback(
     fail(
       500,
       "No SAML signer configured: pass samlSigner to init(). SAML_SIGN_URL is no longer supported",
+      "SAML login is not available",
     );
   }
 

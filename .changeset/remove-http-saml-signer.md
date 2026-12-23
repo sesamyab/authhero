@@ -6,7 +6,7 @@ Remove HTTP-based SAML signing, and refuse SAML logins when no signer is configu
 
 Removed: the `HttpSamlSigner` export and the `SAML_SIGN_URL` binding, including the automatic fallback to it.
 
-**Breaking:** applications with the `samlp` addon now need a `samlSigner`. Without one the login fails with status 500 and a failed login entry in the tenant log. Before, the response was sent unsigned when neither `samlSigner` nor `SAML_SIGN_URL` was set. A leftover `SAML_SIGN_URL` is ignored.
+**Breaking:** applications with the `samlp` addon now need a `samlSigner`. Without one the login fails, with the reason in a failed login entry in the tenant log. Before, the response was sent unsigned when neither `samlSigner` nor `SAML_SIGN_URL` was set. A leftover `SAML_SIGN_URL` is ignored.
 
 To migrate, sign in-process:
 

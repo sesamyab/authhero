@@ -16,7 +16,7 @@ const app = init({
 
 ## Without a signer
 
-There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail with status 500 and a failed login entry (`No SAML signer configured`) in the tenant log. Everything else keeps working, so a deployment that doesn't use SAML needs no signer.
+There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail, and the tenant log gets a failed login entry with the reason (`No SAML signer configured`). Everything else keeps working, so a deployment that doesn't use SAML needs no signer.
 
 The `SAML_SIGN_URL` environment variable and `HttpSamlSigner` were removed in `authhero` 11.0.0. See the [migration note](https://authhero.net/auth0-comparison/saml-migration#removal-of-http-signing).
 
