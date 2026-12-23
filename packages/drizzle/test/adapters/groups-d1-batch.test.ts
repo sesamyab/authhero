@@ -203,7 +203,7 @@ describe("group writes on a driver without batch()", () => {
     const groups = data.groups!;
     await groups.create("t1", { name: "Taken" });
 
-    // Another request writes a role directly (not queued) as soon as the
+    // Another request writes a role directly as soon as the
     // creation touches the connection. Its code runs whenever the creation
     // yields to the event loop.
     let direct: Promise<string> | undefined;
@@ -336,7 +336,7 @@ describe("group writes on a driver without batch()", () => {
     await groups.create("t1", { name: "Taken" });
     const target = await groups.create("t1", { name: "Target" });
 
-    // A role written directly (not queued) by another request as soon as the
+    // A role written directly by another request as soon as the
     // group write touches the connection: inside its transaction, if it
     // opened one.
     let roleId: string | undefined;
