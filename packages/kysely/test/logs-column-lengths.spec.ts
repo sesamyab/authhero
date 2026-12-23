@@ -233,6 +233,26 @@ describe("logs column lengths", () => {
     },
   );
 
+  it.each([
+    ["an array", [1]],
+    ["a string", "text"],
+    ["missing", undefined],
+    ["using the same key", { log_type: "other", a: 1 }],
+    [
+      "many small entries",
+      Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`k${i}`, 0])),
+    ],
+  ])("keeps the full type when details is %s", async (_, details) => {
+    const { create, rows } = strictLogs(await logsColumns({ until: WIDENING }));
+    const type = LogTypes.ACTIONS_EXECUTION_FAILED;
+    await create("t", { type, date: "2026-01-01", isMobile: false, details });
+    const stored = JSON.parse(String(rows[0]!.details));
+    expect(stored.log_type).toBe(type);
+    if (Array.isArray(details) || typeof details === "string") {
+      expect(stored.details).toEqual(details);
+    }
+  });
+
   it("does not try again when the values fit the old columns", async () => {
     const { create, refused, rows } = strictLogs(
       await logsColumns({ until: WIDENING }),
@@ -286,7 +306,7 @@ describe("fit", () => {
   it("cuts a scope between two values", () => {
     expect(fitWords("read:users read:users_private", 20)).toBe("read:users");
     expect(fitWords("read:users write:users", 10)).toBe("read:users");
-    expect(fitWords("x".repeat(30), 10)).toBe("x".repeat(10));
+    expect(fitWords("x".repeat(30), 10)).toBe("");
   });
 
   it("stays valid JSON within every length", () => {

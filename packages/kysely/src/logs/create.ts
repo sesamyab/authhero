@@ -10,19 +10,37 @@ import {
   refusedLogColumns,
   WidenedLogColumn,
 } from "./columns";
-import { characterLength, fitWords } from "./fit";
+import { characterLength, fitJson, fitWords } from "./fit";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
- * Before `logs.type` is widened, a long type is stored cut short. Keep the
- * full one in `details`, first so that it stands out.
+ * Before `logs.type` is widened, a long type is stored cut short. `details`
+ * then starts with the full one as `log_type`. Its space is reserved, so the
+ * other entries get up to about 60 characters less.
  */
-function withFullType(log: LogInsert, narrow: NarrowLogColumns): unknown {
+function fitDetails(
+  log: LogInsert,
+  narrow: NarrowLogColumns,
+): string | undefined {
   const { details, type } = log;
-  if (type.length <= logColumnLength("type", narrow)) return details;
-  if (!details) return { log_type: type };
-  return typeof details === "object" && !Array.isArray(details)
-    ? { log_type: type, ...details }
-    : details;
+  if (characterLength(type) <= logColumnLength("type", narrow)) {
+    return fitLogJson("details", details, narrow);
+  }
+  const start = `{"log_type":${JSON.stringify(type)}`;
+  const { log_type: _, ...rest } = isRecord(details)
+    ? details
+    : { log_type: undefined, ...(details ? { details } : {}) };
+  // The comma takes the place of the opening bracket of `rest`.
+  const restJson = fitJson(
+    rest,
+    logColumnLength("details", narrow) - characterLength(start),
+  );
+  return !restJson || restJson === "{}"
+    ? `${start}}`
+    : `${start},${restJson.slice(1)}`;
 }
 
 function toRow(log: LogInsert, narrow: NarrowLogColumns) {
@@ -62,7 +80,7 @@ function toRow(log: LogInsert, narrow: NarrowLogColumns) {
     strategy_type: text("strategy_type", log.strategy_type),
     hostname: text("hostname", log.hostname),
     auth0_client: fitLogJson("auth0_client", log.auth0_client, narrow),
-    details: fitLogJson("details", withFullType(log, narrow), narrow),
+    details: fitDetails(log, narrow),
     country_code: code("country_code", location?.country_code),
     city_name: text("city_name", location?.city_name),
     latitude: text("latitude", location?.latitude),

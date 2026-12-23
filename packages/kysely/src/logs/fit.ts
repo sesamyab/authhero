@@ -32,12 +32,14 @@ export function fitText(value: string, max: number): string {
   return value;
 }
 
-/** Like `fitText`, for space-separated values: drops one cut in half. */
+/**
+ * Like `fitText`, for space-separated values: one that doesn't fit completely
+ * is dropped, also when it is the only one.
+ */
 export function fitWords(value: string, max: number): string {
   const text = fitText(value, max);
   if (text === value || value[text.length] === " ") return text;
-  const lastSpace = text.lastIndexOf(" ");
-  return lastSpace > 0 ? text.slice(0, lastSpace) : text;
+  return text.slice(0, Math.max(text.lastIndexOf(" "), 0));
 }
 
 /**
