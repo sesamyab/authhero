@@ -1,5 +1,20 @@
 # @authhero/kysely-adapter
 
+## 12.33.0
+
+### Minor Changes
+
+- 561c911: SCIM `/Groups`: validate members and build list pages with a few queries instead of one or more per item, so large requests fit D1's per-invocation query limit. Adds two optional adapter methods, `users.getConnectionsByIds` and `userGroups.listMembersOfGroups`. Adapters without them keep working.
+
+### Patch Changes
+
+- adf2fac: Store long log entries on MySQL. The kysely adapter now keeps every value within its `logs` column, counts characters the way MySQL does, and keeps shortened `details` valid JSON. A migration widens `logs.type`, `logs.user_id` and `logs.details`; the adapter works before and after it. A failed log write for a webhook that failed no longer reaches the request.
+- Updated dependencies [213e796]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - @authhero/proxy@0.11.37
+
 ## 12.32.4
 
 ### Patch Changes

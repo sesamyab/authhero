@@ -1,5 +1,20 @@
 # @authhero/drizzle
 
+## 1.33.0
+
+### Minor Changes
+
+- 561c911: SCIM `/Groups`: validate members and build list pages with a few queries instead of one or more per item, so large requests fit D1's per-invocation query limit. Adds two optional adapter methods, `users.getConnectionsByIds` and `userGroups.listMembersOfGroups`. Adapters without them keep working.
+
+### Patch Changes
+
+- ea3d12f: On better-sqlite3, a write made outside a transaction now waits for any transaction that is open on the shared connection, instead of running inside it and being undone if it rolls back. This covers every adapter. A write through the outer adapters inside a `transaction()` callback now fails with a timeout error, and a write through the adapters of a finished transaction is refused, as multi-statement writes already were. D1 is unchanged.
+- Updated dependencies [213e796]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - @authhero/proxy@0.11.37
+
 ## 1.32.4
 
 ### Patch Changes
