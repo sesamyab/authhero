@@ -4,7 +4,10 @@ import {
   openIDConfigurationSchema,
 } from "@authhero/adapter-interfaces";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
-import { JWKS_CACHE_TIMEOUT_IN_SECONDS } from "../../constants";
+import {
+  JWKS_CACHE_TIMEOUT_IN_SECONDS,
+  MULTI_FACTOR_ACR,
+} from "../../constants";
 import { Bindings, Variables } from "../../types";
 import { getAuthUrl, getIssuer } from "../../variables";
 import { getJwksForPublication } from "../../utils/jwks";
@@ -138,6 +141,7 @@ async function buildAuthServerMetadata(ctx: {
     code_challenge_methods_supported: ["S256", "plain"],
     response_modes_supported: ["query", "fragment", "form_post"],
     subject_types_supported: ["public"],
+    acr_values_supported: [MULTI_FACTOR_ACR],
     id_token_signing_alg_values_supported: SUPPORTED_ID_TOKEN_SIGNING_ALGS,
     token_endpoint_auth_methods_supported: [
       "none",

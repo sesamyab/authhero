@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DrizzleDb } from "./types";
 
@@ -48,11 +48,17 @@ export function hasBatch(db: DrizzleDb): db is DrizzleDb & BatchCapableDb {
 //   siblings started concurrently (Promise.all) can't release or roll back each
 //   other's savepoints. Work inside a child uses the child's adapters and nests
 //   under it instead of waiting behind it.
+// - A write made outside any transaction waits for the open one instead of
+//   landing inside it, where a ROLLBACK would undo it (#1900). This is done
+//   once for every adapter, in queueDirectWrites below.
 //
 // D1 never reaches this: it uses db.batch() and runs transaction() callbacks
-// directly. Single-statement writes are not queued: made outside the
-// transaction helpers they run directly on the shared connection, and inside
-// a callback they run in whichever savepoint is open at that moment.
+// directly.
+//
+// Two things are deliberately left alone. Reads are never queued, so a read
+// from another request can see rows an open transaction has not committed yet.
+// And a single-statement write inside a callback runs in whichever savepoint
+// of its own transaction is open at that moment.
 // ---------------------------------------------------------------------------
 
 const SCOPE = Symbol("authhero.drizzle.transactionScope");
@@ -103,6 +109,10 @@ interface ConnectionState {
   owner: symbol | null;
   /** Settles when every queued holder so far has released the connection. */
   tail: Promise<void>;
+  /** Callers that hold the connection or are queued for it. */
+  holders: number;
+  /** Set while the holder's own statement executes; see {@link asHolder}. */
+  executing: boolean;
 }
 
 const connectionStates = new WeakMap<object, ConnectionState>();
@@ -122,7 +132,12 @@ function stateFor(db: DrizzleDb): ConnectionState {
   const key = connectionKey(db);
   let state = connectionStates.get(key);
   if (!state) {
-    state = { owner: null, tail: Promise.resolve() };
+    state = {
+      owner: null,
+      tail: Promise.resolve(),
+      holders: 0,
+      executing: false,
+    };
     connectionStates.set(key, state);
   }
   return state;
@@ -228,18 +243,170 @@ export async function runExclusive<T>(
   work: (scope: TransactionScope) => Promise<T>,
 ): Promise<T> {
   const state = stateFor(db);
-  const release = await takeTurn(state);
-  const scope = newScope(Symbol("transaction"));
-  state.owner = scope.root;
+  state.holders++;
   try {
-    return await work(scope);
+    const release = await takeTurn(state);
+    const scope = newScope(Symbol("transaction"));
+    state.owner = scope.root;
+    try {
+      return await work(scope);
+    } finally {
+      // work() settles children before it commits or rolls back; closing here
+      // too covers a work() that throws before it gets that far.
+      scope.closed = true;
+      state.owner = null;
+      release();
+    }
   } finally {
-    // work() settles children before it commits or rolls back; closing here
-    // too covers a work() that throws before it gets that far.
-    scope.closed = true;
-    state.owner = null;
-    release();
+    state.holders--;
   }
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof value.then === "function"
+  );
+}
+
+/**
+ * Start a lazy query now instead of when it is awaited: drizzle queries run
+ * when `then` is called. Anything else has run already and is returned as is.
+ */
+function startNow(result: unknown): unknown {
+  if (!isThenable(result)) return result;
+  return new Promise((resolve, reject) => {
+    result.then(resolve, reject);
+  });
+}
+
+/**
+ * Execute a statement that belongs to whoever holds the connection, so that
+ * {@link queueDirectWrites} lets it through instead of queuing it behind its
+ * own transaction. `start` runs the statement, or returns a lazy query, which
+ * is started here. Either way it executes before this function returns, so no
+ * other caller's write can slip through while the flag is set.
+ */
+function asHolder(db: DrizzleDb, start: () => unknown): unknown {
+  const state = stateFor(db);
+  const before = state.executing;
+  state.executing = true;
+  try {
+    return startNow(start());
+  } finally {
+    state.executing = before;
+  }
+}
+
+/** Run a transaction control statement (BEGIN, COMMIT, SAVEPOINT, …). */
+export function runControl(db: DrizzleDb, statement: SQL): unknown {
+  return asHolder(db, () => db.run(statement));
+}
+
+/** The parts of a drizzle session that execute statements. */
+interface Session {
+  prepareQuery(...args: unknown[]): object;
+  run(query: unknown): unknown;
+}
+
+const SESSION = Symbol("authhero.drizzle.session");
+
+function isSession(value: unknown): value is Session {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "prepareQuery" in value &&
+    typeof value.prepareQuery === "function" &&
+    "run" in value &&
+    typeof value.run === "function"
+  );
+}
+
+/** The session drizzle created, also when `db` already queues its writes. */
+function sessionOf(db: DrizzleDb): Session | undefined {
+  const candidate: object = db;
+  if (SESSION in candidate && isSession(candidate[SESSION])) {
+    return candidate[SESSION];
+  }
+  return "session" in candidate && isSession(candidate.session)
+    ? candidate.session
+    : undefined;
+}
+
+/**
+ * SQLite's own verdict on whether a prepared statement writes. It also covers
+ * raw SQL and writes with RETURNING. Unknown means "writes": queuing a read
+ * is only slower, letting a write through is the bug.
+ */
+function isReadOnly(prepared: object): boolean {
+  return (
+    "stmt" in prepared &&
+    typeof prepared.stmt === "object" &&
+    prepared.stmt !== null &&
+    "readonly" in prepared.stmt &&
+    prepared.stmt.readonly === true
+  );
+}
+
+/**
+ * A view of `db` whose writes never join a transaction they don't belong to.
+ *
+ * Every query builder and raw query executes through the session, so wrapping
+ * it covers all adapters built on the view without any of them opting in:
+ *
+ * - Outside a transaction, a write waits while anyone holds the connection or
+ *   is queued for it. With no one there it runs at once, as before.
+ * - Through adapters handed to a transaction() callback, it runs right away,
+ *   inside that transaction, and fails once the transaction has finished.
+ *
+ * Reads always run right away. Batch-capable drivers (D1) get `db` back
+ * untouched: they never hold a transaction open on a shared connection.
+ */
+export function queueDirectWrites(db: DrizzleDb): DrizzleDb {
+  if (hasBatch(db)) return db;
+  const session = sessionOf(db);
+  if (!session) return db;
+
+  const write = (execute: () => unknown): unknown => {
+    const state = stateFor(db);
+    if (state.executing) return execute();
+    if (isBoundToTransaction(db)) {
+      assertTransactionOpen(db);
+      return execute();
+    }
+    if (state.holders === 0) return execute();
+    return runExclusive(db, async () => execute());
+  };
+
+  const queued: Session = Object.create(session, {
+    prepareQuery: {
+      value: (...args: unknown[]) => {
+        const prepared = session.prepareQuery(...args);
+        if (isReadOnly(prepared)) return prepared;
+        const methods: PropertyDescriptorMap = {};
+        // Deletes go through execute(), which returns a lazy result on sync
+        // drivers. Start it here, so it runs under the same check.
+        for (const name of ["run", "all", "get", "values", "execute"]) {
+          const method: unknown = Reflect.get(prepared, name);
+          if (typeof method !== "function") continue;
+          methods[name] = {
+            value: (...params: unknown[]) =>
+              write(() => startNow(Reflect.apply(method, prepared, params))),
+          };
+        }
+        return Object.create(prepared, methods);
+      },
+    },
+    // Queued as a whole, so drizzle's error wrapping applies either way.
+    run: { value: (query: unknown) => write(() => session.run(query)) },
+  });
+
+  return Object.create(db, {
+    session: { value: queued },
+    [SESSION]: { value: session },
+  });
 }
 
 let savepointCounter = 0;
@@ -285,7 +452,7 @@ async function runChild<T>(
     const child = newScope(parent.root);
     // An internal counter, never user input, so a raw identifier is safe.
     const name = sql.raw(`authhero_sp_${++savepointCounter}`);
-    await db.run(sql`SAVEPOINT ${name}`);
+    await runControl(db, sql`SAVEPOINT ${name}`);
     let result: T;
     try {
       result = await work(bindToScope(db, child));
@@ -293,8 +460,8 @@ async function runChild<T>(
       await settleChildren(child);
       child.closed = true;
       try {
-        await db.run(sql`ROLLBACK TO ${name}`);
-        await db.run(sql`RELEASE ${name}`);
+        await runControl(db, sql`ROLLBACK TO ${name}`);
+        await runControl(db, sql`RELEASE ${name}`);
       } catch (rollbackError) {
         console.error("savepoint rollback failed", rollbackError);
       }
@@ -302,17 +469,20 @@ async function runChild<T>(
     }
     await settleChildren(child);
     child.closed = true;
-    await db.run(sql`RELEASE ${name}`);
+    await runControl(db, sql`RELEASE ${name}`);
     return result;
   } finally {
     release();
   }
 }
 
-async function runInOrder(statements: AtomicStatements): Promise<unknown[]> {
+async function runInOrder(
+  db: DrizzleDb,
+  statements: AtomicStatements,
+): Promise<unknown[]> {
   const results: unknown[] = [];
   for (const statement of statements) {
-    results.push(await statement);
+    results.push(await asHolder(db, () => statement));
   }
   return results;
 }
@@ -347,28 +517,26 @@ export async function runAtomic(
   // never on their own, even after it has finished.
   if (isBoundToTransaction(db)) {
     assertTransactionOpen(db);
-    return runInChildScope(db, () => runInOrder(statements));
+    return runInChildScope(db, () => runInOrder(db, statements));
   }
 
-  // A single statement is atomic on its own. It still waits for any open
-  // transaction, but opens none: direct writes from other requests are not
-  // queued, so one that ran inside a BEGIN here would be rolled back with
-  // this statement if it failed.
+  // A single statement is atomic on its own: it waits for any open
+  // transaction, but needs none itself.
   if (statements.length === 1) {
-    return runExclusive(db, () => runInOrder(statements));
+    return runExclusive(db, () => runInOrder(db, statements));
   }
 
   return runExclusive(db, async () => {
-    await db.run(sql`BEGIN`);
+    await runControl(db, sql`BEGIN`);
     try {
-      const results = await runInOrder(statements);
-      await db.run(sql`COMMIT`);
+      const results = await runInOrder(db, statements);
+      await runControl(db, sql`COMMIT`);
       return results;
     } catch (error) {
       // Roll back best-effort: a failing ROLLBACK must not mask the original
       // write/commit error that actually explains what went wrong.
       try {
-        await db.run(sql`ROLLBACK`);
+        await runControl(db, sql`ROLLBACK`);
       } catch (rollbackError) {
         console.error("runAtomic rollback failed", rollbackError);
       }
@@ -399,27 +567,16 @@ function unwrap(write: AtomicWrite): SqliteBatchItem {
   return isReturningWrite(write) ? write.rows : write;
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "then" in value &&
-    typeof value.then === "function"
-  );
-}
-
 /**
  * Apply write statements atomically, like {@link runAtomic}, without ever
  * holding a transaction open across an `await` on better-sqlite3. Returns the
  * per-statement results like runAtomic: the rows of a {@link ReturningWrite},
  * the driver's run result otherwise.
  *
- * Direct writes from other requests are not queued (see above), so one that
- * ran while runAtomic's `BEGIN … COMMIT` awaited its statements would join
- * that transaction and be rolled back with it if a statement failed (#1900).
- * Here, on better-sqlite3, the transaction runs synchronously from `BEGIN` to
+ * On better-sqlite3 the transaction runs synchronously from `BEGIN` to
  * `COMMIT` or `ROLLBACK`: no other JavaScript runs on the connection in
- * between, so nothing else can land inside it.
+ * between, so other requests can't even read its uncommitted rows, as they
+ * can while {@link runAtomic} awaits its statements.
  *
  * D1, a transaction's own adapters and single statements take the
  * {@link runAtomic} path, which is already safe for them.
@@ -437,24 +594,24 @@ export async function runAtomicWrites(
     // better-sqlite3 runs a raw query when it is built; an async driver
     // returns a lazy query that has not run yet. Without one, this cannot
     // stay synchronous, so it awaits each step as runAtomic does.
-    const begin: unknown = db.run(sql`BEGIN`);
+    const begin = runControl(db, sql`BEGIN`);
     const synchronous = !isThenable(begin);
     if (!synchronous) await begin;
     try {
       const results: unknown[] = [];
       for (const statement of statements) {
-        const result: unknown = isReturningWrite(statement)
-          ? statement.rows.all()
-          : statement.run();
+        const result = asHolder(db, () =>
+          isReturningWrite(statement) ? statement.rows.all() : statement.run(),
+        );
         results.push(synchronous ? result : await result);
       }
-      const commit: unknown = db.run(sql`COMMIT`);
+      const commit = runControl(db, sql`COMMIT`);
       if (!synchronous) await commit;
       return results;
     } catch (error) {
       // Best-effort, as in runAtomic: the write error explains the failure.
       try {
-        const rollback: unknown = db.run(sql`ROLLBACK`);
+        const rollback = runControl(db, sql`ROLLBACK`);
         if (!synchronous) await rollback;
       } catch (rollbackError) {
         console.error("runAtomicWrites rollback failed", rollbackError);

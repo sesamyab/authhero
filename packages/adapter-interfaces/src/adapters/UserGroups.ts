@@ -16,6 +16,9 @@ export interface ListUserGroupsResponse extends Totals {
   groups: UserGroupWithMembership[];
 }
 
+/** One membership, as `listMembersOfGroups` reads it. */
+export type GroupMembership = Pick<UserGroup, "group_id" | "user_id">;
+
 /**
  * A role that applies to a user in a token: assigned directly (`user_roles`)
  * or inherited from one of the user's groups (`group_roles`).
@@ -98,6 +101,19 @@ export interface UserGroupsAdapter {
     groupId: string,
     params?: ListParams,
   ): Promise<ListGroupMembersResponse>;
+  /**
+   * Every membership of the given groups, ordered by group_id and then
+   * user_id, so each group's members come in `listMembers` order. Not
+   * paginated: the adapter splits the work into as many queries as its
+   * backend needs.
+   *
+   * Optional: without it, callers read one group at a time with
+   * `listMembers`.
+   */
+  listMembersOfGroups?(
+    tenantId: string,
+    groupIds: string[],
+  ): Promise<GroupMembership[]>;
   /**
    * Groups a user is a direct member of, ordered by group id. Offset or
    * checkpoint pagination. Memberships of groups that no longer exist are
