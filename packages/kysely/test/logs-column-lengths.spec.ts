@@ -309,25 +309,42 @@ describe("fit", () => {
     expect(fitWords("x".repeat(30), 10)).toBe("");
   });
 
+  /** Every kind of value, with `size` list entries and long strings to match. */
+  const mixedValue = (size: number) => ({
+    list: Array.from({ length: size }, (_, i) => ({
+      i,
+      text: "é😀\n".repeat(i),
+    })),
+    nested: { a: { b: { c: "x".repeat(size * 10) } }, none: null, yes: true },
+    ["key".repeat(size)]: 1,
+    __proto__key: "z",
+    date: new Date(0),
+    skipped: undefined,
+  });
+
+  function expectFits(value: unknown, max: number) {
+    const json = fitJson(value, max)!;
+    expect([...json].length, `max ${max}`).toBeLessThanOrEqual(max);
+    JSON.parse(json);
+  }
+
   it("stays valid JSON within every length", () => {
-    const value = {
-      list: Array.from({ length: 30 }, (_, i) => ({
-        i,
-        text: "é😀\n".repeat(i),
-      })),
-      nested: { a: { b: { c: "x".repeat(300) } }, none: null, yes: true },
-      ["key".repeat(40)]: 1,
-      __proto__key: "z",
-      date: new Date(0),
-      skipped: undefined,
-    };
-    for (let max = 2; max < 2500; max++) {
-      const json = fitJson(value, max)!;
-      expect([...json].length).toBeLessThanOrEqual(max);
-      JSON.parse(json);
-    }
+    const value = mixedValue(5);
     const full = JSON.stringify(value);
-    expect(fitJson(value, [...full].length)).toBe(full);
+    const length = [...full].length;
+    for (let max = 2; max < length; max++) expectFits(value, max);
+    expect(fitJson(value, length)).toBe(full);
+  });
+
+  // Not every length: that takes seconds.
+  it("stays valid JSON within short, sampled and almost full lengths", () => {
+    const value = mixedValue(30);
+    const full = JSON.stringify(value);
+    const length = [...full].length;
+    for (let max = 2; max < 100; max++) expectFits(value, max);
+    for (let max = 100; max < length; max += 37) expectFits(value, max);
+    for (let max = length - 10; max < length; max++) expectFits(value, max);
+    expect(fitJson(value, length)).toBe(full);
   });
 
   it("handles many keys and deep nesting", () => {
