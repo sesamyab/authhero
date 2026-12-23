@@ -35,6 +35,7 @@ COPY docker/ docker/
 # Build packages in dependency order
 RUN pnpm --filter @authhero/adapter-interfaces build
 RUN pnpm --filter @authhero/kysely-adapter build
+RUN pnpm --filter @authhero/saml build
 RUN pnpm --filter @authhero/widget build
 RUN NODE_OPTIONS="--max-old-space-size=4096" pnpm --filter authhero build
 RUN pnpm --filter @authhero/admin exec vite build

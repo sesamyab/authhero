@@ -9,6 +9,7 @@
   "dependencies": {
     "@authhero/admin": "workspace:*",
     "@authhero/kysely-adapter": "workspace:*",
+    "@authhero/saml": "workspace:*",
     "@authhero/widget": "workspace:*",
     "@hono/node-server": "latest",
     "@hono/swagger-ui": "^0.5.0",
