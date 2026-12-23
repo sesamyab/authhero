@@ -20,7 +20,8 @@ import type { DrizzleDb } from "./types";
 
 // Fields organizations.list() accepts in `q`. Excludes `tenant_id` so a clause
 // like `q=tenant_id:other` cannot reach arbitrary columns.
-const ALLOWED_Q_FIELDS = ["name", "display_name"];
+const SEARCHABLE_COLUMNS = ["name", "display_name"];
+const ALLOWED_Q_FIELDS = ["id", ...SEARCHABLE_COLUMNS];
 
 function generateOrganizationId(): string {
   const generate = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 17);
@@ -173,7 +174,7 @@ export function createOrganizationsAdapter(db: DrizzleDb) {
           const filter = buildLuceneFilter(
             organizations,
             sanitized,
-            ALLOWED_Q_FIELDS,
+            SEARCHABLE_COLUMNS,
           );
           if (filter) conditions.push(filter);
         }

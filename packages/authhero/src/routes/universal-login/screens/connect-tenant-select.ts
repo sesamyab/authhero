@@ -98,6 +98,7 @@ async function listUserTenantOptions(
     const allTenants = await fetchAll<Tenant>(
       (params) => ctx.env.data.tenants.list(params),
       "tenants",
+      { allowTruncated: true },
     );
     return allTenants
       .filter((t) => t.id !== controlPlaneTenantId)
@@ -129,6 +130,7 @@ async function listUserTenantOptions(
               (params) =>
                 ctx.env.data.organizations.list(controlPlaneTenantId, params),
               "organizations",
+              { allowTruncated: true },
             )),
             ...memberOrganizations,
           ].map((org) => [org.id, org]),

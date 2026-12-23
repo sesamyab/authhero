@@ -1,7 +1,24 @@
 import { Kysely } from "kysely";
 import { Database } from "../db";
-import { Organization, Totals, ListParams } from "@authhero/adapter-interfaces";
+import {
+  Organization,
+  Totals,
+  ListParams,
+  sanitizeLuceneQuery,
+} from "@authhero/adapter-interfaces";
+import { luceneFilter } from "../helpers/filter";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
+
+const SEARCHABLE_COLUMNS = ["name", "display_name"];
+
+// The organization fields a caller can filter and sort on. Qualified, since
+// both joined tables have an `id` and a `created_at`.
+const FIELD_MAP: Record<string, string> = {
+  id: "organizations.id",
+  name: "organizations.name",
+  display_name: "organizations.display_name",
+  created_at: "organizations.created_at",
+};
 
 type MembershipRow = {
   id: string;
@@ -46,6 +63,11 @@ export function listUserOrganizations(db: Kysely<Database>) {
     const per_page = params?.per_page || 50;
     const offset = page * per_page;
 
+    // Whitelist the fields before they reach SQL, as organizations.list does.
+    const q = params?.q
+      ? sanitizeLuceneQuery(params.q, Object.keys(FIELD_MAP))
+      : "";
+
     // Join user_organizations with organizations to get full organization details
     let query = db
       .selectFrom("user_organizations")
@@ -68,6 +90,10 @@ export function listUserOrganizations(db: Kysely<Database>) {
       ])
       .where("user_organizations.tenant_id", "=", tenantId)
       .where("user_organizations.user_id", "=", userId);
+
+    if (q) {
+      query = luceneFilter(db, query, q, SEARCHABLE_COLUMNS, [], FIELD_MAP);
+    }
 
     // Keyset (checkpoint) pagination: from/take, newest membership first with
     // the membership id as tiebreaker. The joined query is wrapped so the sort
@@ -98,7 +124,19 @@ export function listUserOrganizations(db: Kysely<Database>) {
       };
     }
 
-    query = query.orderBy("user_organizations.created_at", "desc");
+    const sort = params?.sort;
+    const sortColumn =
+      sort && Object.hasOwn(FIELD_MAP, sort.sort_by)
+        ? FIELD_MAP[sort.sort_by]
+        : undefined;
+    if (sortColumn) {
+      query = query.orderBy(
+        db.dynamic.ref(sortColumn),
+        sort?.sort_order === "desc" ? "desc" : "asc",
+      );
+    } else {
+      query = query.orderBy("user_organizations.created_at", "desc");
+    }
 
     if (per_page > 0) {
       query = query.limit(per_page).offset(offset);
@@ -107,7 +145,7 @@ export function listUserOrganizations(db: Kysely<Database>) {
     const results = await query.execute();
 
     // Get total count
-    const countResult = await db
+    let countQuery = db
       .selectFrom("user_organizations")
       .innerJoin("organizations", (join) =>
         join
@@ -116,8 +154,18 @@ export function listUserOrganizations(db: Kysely<Database>) {
       )
       .select(db.fn.count("user_organizations.id").as("count"))
       .where("user_organizations.tenant_id", "=", tenantId)
-      .where("user_organizations.user_id", "=", userId)
-      .executeTakeFirst();
+      .where("user_organizations.user_id", "=", userId);
+    if (q) {
+      countQuery = luceneFilter(
+        db,
+        countQuery,
+        q,
+        SEARCHABLE_COLUMNS,
+        [],
+        FIELD_MAP,
+      );
+    }
+    const countResult = await countQuery.executeTakeFirst();
 
     const organizations: Organization[] = results.map(toOrganization);
 

@@ -1,6 +1,8 @@
 import { Kysely, Selectable } from "kysely";
 import {
   ListParams,
+  splitRangeClauses,
+  unescapeLuceneValue,
   ListClientGrantsResponse,
   ClientGrant,
   clientGrantSchema,
@@ -43,16 +45,24 @@ export function list(db: Kysely<Database>) {
       .selectFrom("client_grants")
       .where("client_grants.tenant_id", "=", tenantId);
 
-    if (q) {
-      const trimmedQ = q.trim();
+    // The position of a cursor walk is applied on its own, so that the rest of
+    // the query means the same on every page.
+    const { ranges, rest } = splitRangeClauses(q ?? "", "id");
+    for (const { operator, value } of ranges) {
+      query = query.where("client_grants.id", operator, value);
+    }
+
+    if (rest) {
+      const trimmedQ = rest.trim();
       const parts = trimmedQ.split(/\s+/);
       const one = parts.length === 1 ? parts[0] : undefined;
       // Handle both quoted and unquoted values: field:"value" or field:value
       const match = one
-        ? one.match(/^(-)?([a-zA-Z_][a-zA-Z0-9_]*):"?([^"]*)"?$/)
+        ? // `_exists_` is an operator, not a column: luceneFilter handles it.
+          one.match(/^(-)?(?!_exists_:)([a-zA-Z_][a-zA-Z0-9_]*):"?([^"]*)"?$/)
         : null;
-      const value = match ? match[3] : "";
-      const hasRangeOp = /^(>=|>|<=|<)/.test(value || "");
+      const hasRangeOp = /^(>=|>|<=|<)/.test(match?.[3] ?? "");
+      const value = unescapeLuceneValue(match?.[3] ?? "");
       if (match && !hasRangeOp && value) {
         const neg = !!match[1];
         const fieldName = match[2];

@@ -283,6 +283,88 @@ describe("resolved config sync", () => {
       expect(again.changes.some((c) => c.startsWith("delete "))).toBe(false);
     });
 
+    describe("with more rows than one page holds", () => {
+      const COUNT = 105;
+
+      // Ids in an order that is not the order the rows are created in.
+      async function shareMany() {
+        for (let i = 0; i < COUNT; i++) {
+          const n = String((i * 52) % COUNT).padStart(3, "0");
+          await raw.connections.create(CP, {
+            id: `con_${n}`,
+            name: `connection-${n}`,
+            // A tenant inherits one connection per strategy.
+            strategy: `strategy-${n}`,
+            options: {},
+            scope: "shared",
+          });
+          await raw.resourceServers.create(CP, {
+            id: `api_${n}`,
+            name: `API ${n}`,
+            identifier: `https://api-${n}.example.com`,
+            scopes: [],
+            scope: "shared",
+          });
+          await raw.actions.create(CP, {
+            name: `action-${n}`,
+            code: CODE,
+            scope: "shared",
+          });
+        }
+      }
+
+      const build = (adapters: typeof raw) =>
+        buildResolvedConfigBlock(adapters, CHILD, { legacyControlPlane: CP });
+
+      it("copies every row and prunes only what is no longer shared", async () => {
+        await shareMany();
+        const block = await build(raw);
+        expect(block.connections).toHaveLength(COUNT);
+        expect(block.resourceServers).toHaveLength(COUNT);
+        expect(block.actions).toHaveLength(COUNT);
+        await applyResolvedConfigBlock(block, raw, CHILD);
+
+        await raw.connections.update(CP, "con_050", { scope: "local" });
+        const result = await applyResolvedConfigBlock(
+          await build(raw),
+          raw,
+          CHILD,
+          { prune: true },
+        );
+
+        expect(result.rows.filter((r) => r.action === "delete")).toEqual([
+          expect.objectContaining({ entity: "connection" }),
+        ]);
+        const left = async (table: "connections" | "resource_servers") =>
+          (
+            await db
+              .selectFrom(table)
+              .select("id")
+              .where("tenant_id", "=", CHILD)
+              .execute()
+          ).length;
+        expect(await left("connections")).toBe(COUNT - 1);
+        expect(await left("resource_servers")).toBe(COUNT);
+      }, 60_000);
+
+      it("builds no block from a list that ignores the sort", async () => {
+        await shareMany();
+        await expect(
+          build({
+            ...raw,
+            connections: {
+              ...raw.connections,
+              list: (tenantId, params) =>
+                raw.connections.list(tenantId, {
+                  ...params,
+                  sort: { sort_by: "name", sort_order: "desc" },
+                }),
+            },
+          }),
+        ).rejects.toThrow(/cannot read all "connections"/);
+      }, 60_000);
+    });
+
     it("prunes the old code copy of a hook that now points at other code", async () => {
       const { hookCode } = await seedControlPlane();
       const first = await buildResolvedConfigBlock(raw, CHILD, {

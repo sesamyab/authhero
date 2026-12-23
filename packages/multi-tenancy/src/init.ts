@@ -620,7 +620,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
                   await fetchAll<Tenant>(
                     (params) => rawDataAdapter.tenants.list(params),
                     "tenants",
-                    { cursorField: "id", pageSize: 100 },
+                    { cursorField: "id", pageSize: 100, maxItems: -1 },
                   )
                 )
                   .map((tenant) => tenant.id)
@@ -696,7 +696,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
     const allTenants = await fetchAll<Tenant>(
       (params) => dataAdapter.tenants.list(params),
       "tenants",
-      { cursorField: "id", pageSize: 100 },
+      { cursorField: "id", pageSize: 100, maxItems: -1 },
     );
     return allTenants
       .filter((t) => t.id !== controlPlaneTenantId)

@@ -33,7 +33,7 @@ export async function listSyncedDescendants(
   const tenants = await fetchAll<Tenant>(
     (params) => adapters.tenants.list(params),
     "tenants",
-    { cursorField: "id", pageSize: 100 },
+    { cursorField: "id", pageSize: 100, maxItems: -1 },
   );
   const byId = new Map(tenants.map((t) => [t.id, t]));
 

@@ -110,6 +110,61 @@ export function splitLuceneOrGroups(query: string): string[][] {
   return groups.filter((group) => group.length > 0);
 }
 
+export interface RangeClause {
+  operator: ">" | "<";
+  value: string;
+}
+
+// Split the `field:>value` / `field:<value` clauses off a query. A cursor walk
+// (`sort` by a unique field plus "everything after the last row") adds such a
+// clause to the caller's own query. Adapters whose `q` handling is not a full
+// Lucene filter use this to apply the position exactly and treat the rest as
+// they would without it, so every page of the walk filters the same way.
+//
+// `rest` is the caller's query character for character: only the clauses and
+// the `AND` that joins each of them are cut out, since a free-text search sees
+// the caller's own `AND` and spacing too. An OR query is never split: a range
+// inside one disjunct does not limit the others.
+export function splitRangeClauses(
+  query: string,
+  field: string,
+): { ranges: RangeClause[]; rest: string } {
+  if (splitLuceneOrGroups(query).length !== 1) {
+    return { ranges: [], rest: query };
+  }
+
+  const prefix = `${field}:`;
+  const ranges: RangeClause[] = [];
+  const tokens = tokenizeLuceneQuery(query);
+  const cut = new Set<number>();
+  tokens.forEach((token, i) => {
+    const operand = token.startsWith(prefix) ? token.slice(prefix.length) : "";
+    const operator = operand[0];
+    if ((operator !== ">" && operator !== "<") || operand[1] === "=") return;
+    ranges.push({ operator, value: unquoteLuceneValue(operand.slice(1)) });
+    cut.add(i);
+    if (tokens[i - 1] === "AND" && !cut.has(i - 1)) cut.add(i - 1);
+    else if (tokens[i + 1] === "AND") cut.add(i + 1);
+  });
+
+  let rest = "";
+  let position = 0;
+  tokens.forEach((token, i) => {
+    // Only whitespace lies between two tokens, so this finds the token itself.
+    const start = query.indexOf(token, position);
+    const end = start + token.length;
+    if (!cut.has(i)) {
+      rest += query.slice(position, end);
+    } else if (rest) {
+      // Without the one space that separated the clause from the rest.
+      rest += query.slice(position, start - 1);
+    }
+    position = end;
+    if (cut.has(i) && !rest) position += 1;
+  });
+  return { ranges, rest: rest + query.slice(position) };
+}
+
 // Strip field-scoped clauses (`field:value`, `-field:value`, `_exists_:field`,
 // `field=value`) whose field is not in `allowedFields`. Bare-string tokens are
 // preserved (the adapters' lucene filters route them through their own

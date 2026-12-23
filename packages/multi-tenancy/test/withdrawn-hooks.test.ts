@@ -344,6 +344,45 @@ describe("control plane hooks that are no longer shared", () => {
       await expect(build()).rejects.toThrow("db down");
     });
 
+    it("when there are more hooks than a sync reads", async () => {
+      // One page of 10,001 hooks at a time, as an adapter lists them.
+      const tooMany: DataAdapters["hooks"]["list"] = async (_, params) => {
+        const [, op, bound] =
+          /^hook_id:([<>])"?(\w+)"?$/.exec(params?.q ?? "") ?? [];
+        let ids = Array.from(
+          { length: 10_001 },
+          (_, i) => `hook_${String(i).padStart(5, "0")}`,
+        );
+        if (bound) {
+          ids = ids.filter((id) => (op === ">" ? id > bound : id < bound));
+        }
+        if (params?.sort?.sort_order === "desc") ids.reverse();
+        const hooks = ids.slice(0, params?.per_page).map((hook_id) => ({
+          ...shared.hook,
+          hook_id,
+        }));
+        return { hooks, start: 0, limit: hooks.length, length: hooks.length };
+      };
+      const payload = await build();
+
+      // In the tenant: the hooks are written, the rest stays.
+      const target = { ...tenant, hooks: { ...tenant.hooks, list: tooMany } };
+      const result = await apply(payload, target);
+      expect(result.hooks.errors).toEqual([
+        expect.stringMatching(/^hook set: .*10000/),
+      ]);
+      expect(result.withdrawnHooks).toMatchObject({ hooks: 0, code: 0 });
+      expect(result.withdrawnHooks?.skipped).toBeTruthy();
+      await expectKept();
+      await expect(apply(payload, target, false)).rejects.toThrow(/10000/);
+      await expectKept();
+
+      // In the control plane: there is no payload to apply.
+      vi.spyOn(cp.hooks, "list").mockImplementation(tooMany);
+      await expect(build()).rejects.toThrow(/10000/);
+      await expectKept();
+    });
+
     it("when a hook or its code could not be written, until a sync succeeds", async () => {
       await share("b");
       const failing: DataAdapters = {

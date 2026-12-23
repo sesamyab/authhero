@@ -15,6 +15,7 @@ import {
   getItem,
   putItem,
   deleteItem,
+  isKeysetRequest,
   queryWithPagination,
   updateItem,
   stripDynamoDBFields,
@@ -136,6 +137,19 @@ export function createUserOrganizationsAdapter(
       userId: string,
       params: ListParams = {},
     ): Promise<{ organizations: Organization[] } & Totals> {
+      // A membership can outlive its organization. Looked up while the page is
+      // read, so that such a row doesn't make the page shorter than asked for.
+      const found = new Map<string, Organization>();
+      const loadOrganization = async (userOrg: UserOrganizationItem) => {
+        const orgItem = await getItem<OrganizationItem>(
+          ctx,
+          organizationKeys.pk(tenantId),
+          organizationKeys.sk(userOrg.organization_id),
+        );
+        if (orgItem) found.set(orgItem.id, toOrganization(orgItem));
+        return !!orgItem;
+      };
+
       // Query by user using GSI1 with pagination
       const result = await queryWithPagination<UserOrganizationItem>(
         ctx,
@@ -144,21 +158,19 @@ export function createUserOrganizationsAdapter(
         {
           indexName: "GSI1",
           skPrefix: "USER_ORG#",
+          // The sort key holds the organization id, the `id` of these rows.
+          cursorField: "id",
+          keep: loadOrganization,
         },
       );
 
-      // Fetch the actual organization details for the paginated results
-      const organizations: Organization[] = [];
-      for (const userOrg of result.items) {
-        const orgItem = await getItem<OrganizationItem>(
-          ctx,
-          organizationKeys.pk(tenantId),
-          organizationKeys.sk(userOrg.organization_id),
-        );
-        if (orgItem) {
-          organizations.push(toOrganization(orgItem));
-        }
+      // Checkpoint mode returns the memberships as they are.
+      if (isKeysetRequest(params)) {
+        await Promise.all(result.items.map(loadOrganization));
       }
+      const organizations = result.items.flatMap(
+        (userOrg) => found.get(userOrg.organization_id) ?? [],
+      );
 
       return {
         organizations,

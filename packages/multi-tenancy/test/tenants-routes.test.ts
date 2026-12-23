@@ -1237,6 +1237,25 @@ describe("PATCH /tenants/{id}", () => {
     expect((await adapters.tenants.get("child"))!.parent_tenant_id).toBeFalsy();
   });
 
+  it("reads the tenants once to check the tenants below a moved one", async () => {
+    await adapters.tenants.create(tenantRow("parent"));
+    for (const id of ["child-1", "child-2", "child-3"]) {
+      await adapters.tenants.create(tenantRow(id));
+      await adapters.tenants.update(id, { parent_tenant_id: "acme" });
+    }
+    const list = vi.spyOn(adapters.tenants, "list");
+
+    const response = await patch(appAs(controlPlaneUser), "acme", {
+      parent_tenant_id: "parent",
+    });
+
+    expect(response.status).toBe(200);
+    // The response also counts the children, with a query of its own.
+    const wholeList = list.mock.calls.filter(([params]) => !params?.q);
+    expect(wholeList).toHaveLength(1);
+    list.mockRestore();
+  });
+
   it("tells the host when the sync mode changed", async () => {
     const onConfigSyncChange = vi.fn();
     const withHook: MultiTenancyConfig = { ...config, onConfigSyncChange };

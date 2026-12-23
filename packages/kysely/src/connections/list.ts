@@ -1,4 +1,5 @@
 import { Kysely } from "kysely";
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import {
   ListConnectionsResponse,
@@ -8,6 +9,14 @@ import { Database } from "../db";
 import getCountAsInt from "../utils/getCountAsInt";
 import { transformConnections } from "./transform";
 import { keysetPaginate, isKeysetRequest } from "../helpers/paginate";
+
+const SORTABLE_COLUMNS = {
+  id: "id",
+  name: "name",
+  strategy: "strategy",
+  created_at: "created_at",
+  updated_at: "updated_at",
+};
 
 export function list(db: Kysely<Database>) {
   return async (
@@ -42,7 +51,14 @@ export function list(db: Kysely<Database>) {
       };
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     const dbConnections = await filteredQuery.selectAll().execute();
     const connections = transformConnections(dbConnections);

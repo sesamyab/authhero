@@ -7,7 +7,7 @@ import {
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { DynamoDBContext, DynamoDBBaseItem } from "./types";
-import { ListParams } from "@authhero/adapter-interfaces";
+import { ListParams, splitRangeClauses } from "@authhero/adapter-interfaces";
 import { decodeDynamoCursor, encodeDynamoCursor } from "./cursor";
 
 /**
@@ -201,6 +201,51 @@ export function isKeysetRequest(params?: ListParams): boolean {
   return params?.from !== undefined || params?.take !== undefined;
 }
 
+/** Sorts after every character that can follow a sort-key prefix. */
+const MAX_CHARACTER = "\u{10FFFF}";
+
+/**
+ * Orders strings as DynamoDB orders string keys: by UTF-8 bytes, which is the
+ * order of the code points. JavaScript's `<` compares UTF-16 units and puts
+ * U+E000–U+FFFF after the characters above them.
+ */
+export function compareKeys(a: string, b: string): number {
+  const left = Array.from(a, (character) => character.codePointAt(0) ?? 0);
+  const right = Array.from(b, (character) => character.codePointAt(0) ?? 0);
+  for (const [index, codePoint] of left.entries()) {
+    const other = right[index];
+    if (other === undefined) return 1;
+    if (codePoint !== other) return codePoint - other;
+  }
+  return left.length - right.length;
+}
+
+/**
+ * The part of the sort-key range that `field:>value` / `field:<value` clauses
+ * in `q` leave over, for a list whose sort key is `skPrefix` followed by that
+ * field. `BETWEEN` is inclusive, so the given values themselves are returned
+ * as `excluded`.
+ */
+function cursorRange(
+  q: string | undefined,
+  field: string,
+  skPrefix: string,
+): { low: string; high: string; excluded: Set<string> } | undefined {
+  const { ranges } = splitRangeClauses(q ?? "", field);
+  if (ranges.length === 0) return undefined;
+
+  let low = skPrefix;
+  let high = skPrefix + MAX_CHARACTER;
+  const excluded = new Set<string>();
+  for (const { operator, value } of ranges) {
+    const key = skPrefix + value;
+    excluded.add(key);
+    if (operator === ">" && compareKeys(key, low) > 0) low = key;
+    if (operator === "<" && compareKeys(key, high) < 0) high = key;
+  }
+  return { low, high, excluded };
+}
+
 /**
  * Query with pagination support.
  *
@@ -214,6 +259,15 @@ export function isKeysetRequest(params?: ListParams): boolean {
  * - **Offset** — `page`/`per_page`. Unchanged, including the read-and-discard
  *   loop DynamoDB forces on us (it has no native offset). The admin UI uses
  *   this, and it is what `include_totals` is for.
+ *
+ * `cursorField` names the field the sort key consists of after `skPrefix`.
+ * Offset mode then honors `sort` on that field and `field:>value` /
+ * `field:<value` in `q`, which is what a walk with `fetchAll` needs. Other
+ * sorts and filters have no key to run on and are not applied.
+ *
+ * `keep` leaves items out of an offset page and reads on until the page is
+ * full, so that a short page still means the last one. A keyset page may be
+ * short; there `next` tells whether more follows. `total` counts every item.
  */
 export async function queryWithPagination<T>(
   ctx: DynamoDBContext,
@@ -223,6 +277,8 @@ export async function queryWithPagination<T>(
     skPrefix?: string;
     indexName?: string;
     scanIndexForward?: boolean;
+    cursorField?: string;
+    keep?: (item: T) => Promise<boolean>;
   },
 ): Promise<{
   items: T[];
@@ -234,7 +290,8 @@ export async function queryWithPagination<T>(
   next?: string;
 }> {
   const { page, per_page, include_totals = false, from, take } = params;
-  const { skPrefix, indexName, scanIndexForward = true } = options || {};
+  const { skPrefix, indexName, cursorField, keep } = options || {};
+  let scanIndexForward = options?.scanIndexForward ?? true;
 
   const limit = take || per_page || 50;
 
@@ -291,6 +348,37 @@ export async function queryWithPagination<T>(
 
   const skip = (page || 0) * limit;
 
+  const skAttribute = indexName ? `${indexName}SK` : "SK";
+  let excluded: Set<string> | undefined;
+  if (cursorField && skPrefix) {
+    if (params.sort?.sort_by === cursorField) {
+      scanIndexForward = params.sort.sort_order !== "desc";
+    }
+    const range = cursorRange(params.q, cursorField, skPrefix);
+    if (range) {
+      // An empty range: BETWEEN rejects bounds in the wrong order.
+      if (compareKeys(range.low, range.high) > 0) {
+        return {
+          items: [],
+          start: skip,
+          limit,
+          length: 0,
+          total: include_totals ? 0 : undefined,
+        };
+      }
+      // A key takes one condition, and this one implies the prefix.
+      keyConditionExpression = `${indexName ? `${indexName}PK` : "PK"} = :pk AND ${skAttribute} BETWEEN :low AND :high`;
+      delete expressionAttributeValues[":skPrefix"];
+      expressionAttributeValues[":low"] = range.low;
+      expressionAttributeValues[":high"] = range.high;
+      excluded = range.excluded;
+    }
+  }
+  const isExcluded = (item: Record<string, unknown>) => {
+    const key = item[skAttribute];
+    return typeof key === "string" && excluded?.has(key) === true;
+  };
+
   // If we need to skip items, we need to query more and filter
   // This is a limitation of DynamoDB - no native offset support
   let allItems: T[] = [];
@@ -313,7 +401,11 @@ export async function queryWithPagination<T>(
       }),
     );
 
-    const items = (result.Items as T[]) || [];
+    let items = (result.Items ?? []).filter((item) => !isExcluded(item)) as T[];
+    if (keep) {
+      const kept = await Promise.all(items.map(keep));
+      items = items.filter((_, index) => kept[index]);
+    }
     allItems = allItems.concat(items);
     totalFetched += items.length;
     lastKey = result.LastEvaluatedKey;

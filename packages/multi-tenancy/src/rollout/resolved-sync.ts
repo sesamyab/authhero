@@ -526,7 +526,7 @@ export async function applyResolvedConfigBlock(
       const clients = await fetchAll<{ client_id: string }>(
         (params) => target.clients.list(tenantId, params),
         "clients",
-        { cursorField: "client_id", pageSize: 100 },
+        { cursorField: "client_id", pageSize: 100, maxItems: -1 },
       );
       for (const client of clients) {
         const enabled = await target.clientConnections.listByClient(
