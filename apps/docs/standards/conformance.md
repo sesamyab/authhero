@@ -99,7 +99,7 @@ The OpenID Configuration certification — verifies the discovery document again
 
 The OpenID Foundation's Basic OP certification suite. Variant: `{ server_metadata: "discovery", client_registration: "static_client" }`. The runner enumerates 38 modules statically; the live suite resolves the plan to 35 for this variant, so 3 spec entries are skipped at runtime via `test.skip(!moduleEntry, …)`.
 
-::: details Core code flow (9 modules, all ✅)
+::: details Core code flow (9 modules, 1 🟡)
 | Module | What it tests | Status |
 | ------ | ------------- | ------ |
 | `oidcc-server` | Happy-path authorization-code flow end-to-end (authorize → callback → token → userinfo). | ✅ |
@@ -109,7 +109,7 @@ The OpenID Foundation's Basic OP certification suite. Variant: `{ server_metadat
 | `oidcc-ensure-registered-redirect-uri` | Token request with an unregistered `redirect_uri` is rejected. | ✅ |
 | `oidcc-ensure-request-without-nonce-succeeds-for-code-flow` | Code flow works without `nonce` (only required for implicit/hybrid). | ✅ |
 | `oidcc-ensure-other-scope-order-succeeds` | Scope ordering doesn't matter (`profile email openid` works). | ✅ |
-| `oidcc-ensure-request-with-acr-values-succeeds` | `acr_values` parameter is accepted (even when not acted on). | ✅ |
+| `oidcc-ensure-request-with-acr-values-succeeds` | `acr_values` parameter is accepted (even when not acted on). Ends in `WARNING`: the test user logs in without MFA, so the ID token has no `acr`, which the spec allows. | 🟡 |
 | `oidcc-server-client-secret-post` | Token endpoint accepts `client_secret_post` auth, not just `client_secret_basic`. | ✅ |
 :::
 

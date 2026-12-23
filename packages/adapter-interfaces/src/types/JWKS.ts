@@ -80,6 +80,7 @@ export const openIDConfigurationSchema = z.object({
   code_challenge_methods_supported: z.array(z.string()),
   response_modes_supported: z.array(z.string()),
   subject_types_supported: z.array(z.string()),
+  acr_values_supported: z.array(z.string()).optional(),
   id_token_signing_alg_values_supported: z.array(z.string()),
   token_endpoint_auth_methods_supported: z.array(z.string()),
   claims_supported: z.array(z.string()),

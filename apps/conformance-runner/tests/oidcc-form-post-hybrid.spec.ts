@@ -37,7 +37,11 @@ test.afterAll(async () => {
   await downloadPlanReport(client, FORM_POST_HYBRID_PLAN_NAME, planId);
 });
 
-const MODULES_ALLOWED_TO_WARN = new Set<string>([]);
+const MODULES_ALLOWED_TO_WARN = new Set<string>([
+  // Requests the multi-factor acr, but the test user logs in without MFA, so
+  // the ID token has no acr. The spec allows that (SHOULD); see #1729.
+  "oidcc-ensure-request-with-acr-values-succeeds",
+]);
 
 // No serial mode: with per-test isolation a failure tears down only its own
 // worker (the next test gets a fresh worker + plan), so one flaky module
