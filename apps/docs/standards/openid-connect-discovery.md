@@ -21,6 +21,7 @@ OpenID Connect Discovery lets clients dynamically learn an OP's endpoints and ca
 - **Supported grant types** — `authorization_code`, `client_credentials`, `refresh_token`, `implicit`, plus Auth0-compatible passwordless OTP grant.
 - **Supported scopes** — `openid`, `profile`, `email`, `address`, `phone`, `offline_access`, plus profile claim scopes.
 - **Supported subject types** — `public`.
+- **Supported `acr` values** — `acr_values_supported` lists `http://schemas.openid.net/pape/policies/2007/06/multi-factor`, the `acr` of ID tokens after MFA.
 - **ID token signing algorithms** — `RS256` (default), `ES256`, `ES384`, `ES512`. The algorithm is derived from the tenant's `jwt_signing` key material.
 - **Token endpoint auth methods** — `client_secret_basic`, `client_secret_post`, `client_secret_jwt`, `private_key_jwt`. See [RFC 7523](/standards/rfc-7523).
 - **Request objects** — `request_parameter_supported: true`, `request_uri_parameter_supported: true`, with `request_object_signing_alg_values_supported` listing `RS256/384/512`, `ES256/384/512`, `HS256/384/512`. See [RFC 9101](/standards/rfc-9101).

@@ -144,6 +144,22 @@ describe("jwks", () => {
     );
   });
 
+  it.each(["openid-configuration", "oauth-authorization-server"] as const)(
+    "should advertise the multi-factor acr in %s",
+    async (document) => {
+      const { oauthApp, env } = await getTestServer();
+      const response = await testClient(oauthApp, env)[".well-known"][
+        document
+      ].$get({ param: {} }, { headers: { "tenant-id": "tenantId" } });
+
+      expect(response.status).toBe(200);
+      const body = openIDConfigurationSchema.parse(await response.json());
+      expect(body.acr_values_supported).toEqual([
+        "http://schemas.openid.net/pape/policies/2007/06/multi-factor",
+      ]);
+    },
+  );
+
   it("should advertise grant_types_supported including refresh_token in openid-configuration", async () => {
     const { oauthApp, env } = await getTestServer();
     const client = testClient(oauthApp, env);

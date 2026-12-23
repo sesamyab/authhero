@@ -36,7 +36,11 @@ test.afterAll(async () => {
 // Modules whose WARNING outcome reflects a known unimplemented feature
 // rather than a regression. Each entry should reference the issue tracking
 // the work to make it PASS.
-const MODULES_ALLOWED_TO_WARN = new Set<string>([]);
+const MODULES_ALLOWED_TO_WARN = new Set<string>([
+  // Requests the multi-factor acr, but the test user logs in without MFA, so
+  // the ID token has no acr. The spec allows that (SHOULD); see #1729.
+  "oidcc-ensure-request-with-acr-values-succeeds",
+]);
 
 // No serial mode: with per-test isolation a failure tears down only its own
 // worker (the next test gets a fresh worker + plan), so one flaky module

@@ -38,6 +38,7 @@ import { computeIdTokenHash } from "../utils/id-token-hash";
 import { Bindings, Variables } from "../types";
 import {
   AUTHORIZATION_CODE_EXPIRES_IN_SECONDS,
+  MULTI_FACTOR_ACR,
   TICKET_EXPIRATION_TIME,
   UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS,
 } from "../constants";
@@ -573,11 +574,10 @@ export async function createAuthTokens(
     // flows.
     ...(auth_time !== undefined ? { auth_time } : {}),
     ...(amr ? { amr } : {}),
-    // OIDC Core 2.1: When acr_values is requested, the server SHOULD return
-    // an acr claim with one of the requested values
-    ...(authParams.acr_values
-      ? { acr: authParams.acr_values.split(" ")[0] }
-      : {}),
+    // States the level this login reached, never the one requested
+    // (`acr_values` or `claims.id_token.acr`): a relying party may use it for
+    // step-up. Omitted without MFA, which OIDC Core 3.1.2.1 allows.
+    ...(amr?.includes("mfa") ? { acr: MULTI_FACTOR_ACR } : {}),
   };
 
   const idTokenAuthorizationClaims: ServerOwnedIdTokenClaims = {

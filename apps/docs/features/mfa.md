@@ -320,6 +320,21 @@ How AuthHero applies it:
 
 The tenant setting `customize_mfa_in_postlogin_action` is stored for Auth0 parity but has no effect. In Auth0 it enables `api.authentication.challengeWith` / `enrollWith`, which AuthHero does not implement. `api.multifactor.enable` works whatever its value.
 
+## Checking for MFA in the ID Token
+
+When the user completed MFA, the ID token says so in two claims:
+
+```json
+{
+  "amr": ["mfa"],
+  "acr": "http://schemas.openid.net/pape/policies/2007/06/multi-factor"
+}
+```
+
+Without MFA both claims are left out, also when the application asked for the multi-factor level with [`acr_values`](/api/authorize#login-experience-and-sessions) or the `claims` parameter. Asking for the level does not trigger MFA by itself, so an application that needs it must check the claim and treat a missing one as "no MFA".
+
+ID tokens from a refresh token or silent authentication carry the claims while the user's browser session is active and has completed MFA. `acr_values_supported` in the [discovery document](/standards/openid-connect-discovery) lists the value.
+
 ## Remember This Device
 
 After a successful TOTP or SMS challenge, the user can tick **Remember this device for N days**. Later logins of the same user from that browser skip the MFA challenge until the period ends. This is an AuthHero extension for the tenant policy: Auth0 has no tenant setting for it.
@@ -343,7 +358,7 @@ How it works:
 
 - The browser gets an `HttpOnly` cookie named `{tenant_id}-mfa-remember-browser` holding a random token. Only the token's SHA-256 is stored, as a code of type `mfa_remember_browser` bound to the user, so a database read does not yield usable tokens. One browser can be remembered for up to 5 users.
 - `mfa.remember_browser_lifetime_in_days` sets the period (1 to 365, default 30). Lowering it also shortens browsers remembered earlier.
-- A remembered browser satisfies MFA but is not MFA: the ID token gets **no** `amr` claim, and the browser session is not marked as having completed MFA. Relying parties that check `amr` for step-up still see the difference.
+- A remembered browser satisfies MFA but is not MFA: the ID token gets **no** `amr` or `acr` claim, and the browser session is not marked as having completed MFA. Relying parties that check `amr` or `acr` for step-up still see the difference.
 - It never skips enrollment: a user with no confirmed MFA enrollment (for example after an admin removed all of their authentication methods) has to enroll again.
 - Silent authentication (`prompt=none`) accepts a remembered browser under the same rule: everything that requires MFA for the request has to allow remembering.
 - The option is shown on the TOTP and SMS challenge screens (including the challenge that completes a new enrollment). Passkey challenges don't offer it.
@@ -483,7 +498,7 @@ AuthHero's MFA implementation is compatible with Auth0's Guardian API:
 | `PUT /api/v2/guardian/factors/{name}` | Supported |
 | `GET/PUT /api/v2/guardian/policies` | Supported (`confidence-score` is enforced like `all-applications`) |
 | Post-login `api.multifactor.enable` | Supported (`"none"` never disables MFA) |
-| `allowRememberBrowser` / "Remember this device" | Supported (no `amr` on remembered logins) |
+| `allowRememberBrowser` / "Remember this device" | Supported (no `amr` or `acr` on remembered logins) |
 | `POST /api/v2/users/{id}/multifactor/actions/invalidate-remember-browser` | Supported |
 | `GET/PUT /api/v2/guardian/factors/sms/selected-provider` | Supported |
 | `GET/PUT /api/v2/guardian/factors/sms/providers/twilio` | Supported |
