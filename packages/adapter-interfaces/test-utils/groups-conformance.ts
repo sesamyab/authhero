@@ -756,6 +756,100 @@ export function defineGroupsConformance(options: GroupsConformanceOptions) {
       expect(found.groups.map((g) => g.id)).toEqual([composed.id]);
     });
 
+    it("reads the members of several groups at once, in listMembers order", async () => {
+      const { data, groups, userGroups, tenantId } = await init();
+      await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });
+      const a = await groups.create(tenantId, { name: "A" });
+      const b = await groups.create(tenantId, { name: "B" });
+      const empty = await groups.create(tenantId, { name: "Empty" });
+      const notAsked = await groups.create(tenantId, { name: "Not asked" });
+      await userGroups.assign(tenantId, a.id, ["u3", "u1", "u2"]);
+      await userGroups.assign(tenantId, b.id, ["u1"]);
+      await userGroups.assign(tenantId, notAsked.id, ["u1"]);
+      // The same group id in another tenant is another group.
+      await userGroups.assign("other-tenant", a.id, ["intruder"]);
+
+      const read = userGroups.listMembersOfGroups!.bind(userGroups);
+      // More ids than one statement can bind, with a repeat.
+      const unknown = Array.from({ length: 200 }, (_, i) => `grp_unknown${i}`);
+      const memberships = await read(tenantId, [
+        b.id,
+        ...unknown,
+        a.id,
+        empty.id,
+        a.id,
+      ]);
+      const membersOf = (groupId: string) =>
+        memberships.filter((m) => m.group_id === groupId).map((m) => m.user_id);
+      expect(membersOf(a.id)).toEqual(["u1", "u2", "u3"]);
+      expect(membersOf(b.id)).toEqual(["u1"]);
+      expect(memberships.length).toBe(4);
+      expect(await read(tenantId, [])).toEqual([]);
+    });
+
+    it("reads every member when they exceed one result page", async () => {
+      const { groups, userGroups, tenantId } = await init();
+      const a = await groups.create(tenantId, { name: "A" });
+      const b = await groups.create(tenantId, { name: "B" });
+      const ids = Array.from(
+        { length: 2600 },
+        (_, i) => `u${String(i).padStart(4, "0")}`,
+      );
+      await userGroups.assign(tenantId, a.id, ids);
+      await userGroups.assign(tenantId, b.id, ids);
+
+      const memberships = await userGroups.listMembersOfGroups!(tenantId, [
+        a.id,
+        b.id,
+      ]);
+      expect(memberships.length).toBe(5200);
+      for (const group of [a, b]) {
+        expect(
+          memberships
+            .filter((m) => m.group_id === group.id)
+            .map((m) => m.user_id),
+        ).toEqual(ids);
+      }
+    });
+
+    it("looks up the connections of many users of one tenant", async () => {
+      const { data, tenantId } = await init();
+      await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });
+      const newUser = (
+        tenant: string,
+        id: string,
+        connection: string,
+        linked_to?: string,
+      ) =>
+        data.users.create(tenant, {
+          user_id: `auth0|${id}`,
+          email: `${id}@example.com`,
+          email_verified: true,
+          is_social: false,
+          provider: "auth0",
+          connection,
+          linked_to,
+        });
+      await newUser(tenantId, "primary", "one");
+      await newUser(tenantId, "linked", "two", "auth0|primary");
+      await newUser("other-tenant", "elsewhere", "one");
+
+      const lookup = data.users.getConnectionsByIds!.bind(data.users);
+      const unknown = Array.from({ length: 200 }, (_, i) => `auth0|no${i}`);
+      const found = await lookup(tenantId, [
+        "auth0|primary",
+        ...unknown,
+        "auth0|linked",
+        "auth0|elsewhere",
+      ]);
+      expect(
+        found
+          .map((u) => `${u.user_id}:${u.connection}`)
+          .sort((x, y) => x.localeCompare(y)),
+      ).toEqual(["auth0|linked:two", "auth0|primary:one"]);
+      expect(await lookup(tenantId, [])).toEqual([]);
+    });
+
     it("removes a tenant's groups, members and role assignments with it", async () => {
       const { data, groups, userGroups, groupRoles, tenantId } = await init();
       await data.tenants.create({ id: "other-tenant", friendly_name: "Other" });

@@ -21,6 +21,7 @@ import {
   EffectiveRole,
   Role,
   UserGroupsAdapter,
+  GroupMembership,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
@@ -29,6 +30,11 @@ import { insertSelfRow, removeGroup, setGroupParent } from "./tree";
 // Rows per multi-row insert / ids per delete. Kept well under MySQL's
 // placeholder limit and SQLite's default of 999 variables.
 const CHUNK = 100;
+// listMembersOfGroups binds the group ids plus five more values, and D1
+// allows 100 bound parameters per statement.
+const MEMBERSHIP_GROUP_CHUNK = 90;
+// Below PlanetScale's 100,000-row result limit.
+const MEMBERSHIP_PAGE = 5000;
 
 function chunk<T>(values: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -594,6 +600,42 @@ export function createUserGroupsAdapter(
         length: rows.length,
         total: Number(total?.count ?? 0),
       };
+    },
+
+    async listMembersOfGroups(tenant_id: string, groupIds: string[]) {
+      const unique = [...new Set(groupIds)];
+      const memberships: GroupMembership[] = [];
+      for (let i = 0; i < unique.length; i += MEMBERSHIP_GROUP_CHUNK) {
+        const query = db
+          .selectFrom("user_groups")
+          .select(["group_id", "user_id"])
+          .where("tenant_id", "=", tenant_id)
+          .where("group_id", "in", unique.slice(i, i + MEMBERSHIP_GROUP_CHUNK))
+          .orderBy("group_id", "asc")
+          .orderBy("user_id", "asc")
+          .limit(MEMBERSHIP_PAGE);
+        let last: GroupMembership | undefined;
+        for (;;) {
+          const after = last;
+          const rows: GroupMembership[] = await (
+            after
+              ? query.where((eb) =>
+                  eb.or([
+                    eb("group_id", ">", after.group_id),
+                    eb.and([
+                      eb("group_id", "=", after.group_id),
+                      eb("user_id", ">", after.user_id),
+                    ]),
+                  ]),
+                )
+              : query
+          ).execute();
+          for (const row of rows) memberships.push(row);
+          if (rows.length < MEMBERSHIP_PAGE) break;
+          last = rows[rows.length - 1];
+        }
+      }
+      return memberships;
     },
 
     async listGroups(tenant_id: string, user_id: string, params = {}) {

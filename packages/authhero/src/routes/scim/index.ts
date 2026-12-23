@@ -70,6 +70,7 @@ import { parseGroupPatch, MemberStep } from "../../helpers/scim/group-patch";
 import {
   INLINE_MEMBER_CHANGES,
   listAllMemberIds,
+  listMemberIdsOfGroups,
   supportsStaging,
 } from "../../helpers/scim/group-members";
 import {
@@ -775,10 +776,16 @@ async function listGroupsResponse(
   withMembers: boolean,
 ): Promise<Response> {
   const { groups, total } = await queryGroups(s, filter, startIndex, count);
-  const resources: ScimGroupResource[] = [];
-  for (const group of groups) {
-    resources.push(await toGroupResource(s, group, withMembers));
-  }
+  const members = withMembers
+    ? await listMemberIdsOfGroups(
+        s.data,
+        s.tenant_id,
+        groups.map((group) => group.id),
+      )
+    : undefined;
+  const resources: ScimGroupResource[] = groups.map((group) =>
+    groupToScimResource(group, s.baseUrl, members?.get(group.id)),
+  );
   return scimJson(
     ctx,
     scimListResponse(resources, total, startIndex, resources.length),
