@@ -35,6 +35,31 @@ import {
 const SEARCH_BATCH_SIZE = 100;
 const SEARCH_MAX_BATCHES = 100;
 
+/**
+ * Answers which tenants have a given parent. All tenants are read once, at the
+ * first question: create one for each validation, not for longer.
+ */
+function createChildrenReader(
+  tenants: Pick<DataAdapters["tenants"], "list">,
+): (parentId: string) => Promise<string[]> {
+  let children: Promise<Map<string, string[]>> | undefined;
+  const read = async () => {
+    const all = await fetchAll<Tenant>((p) => tenants.list(p), "tenants", {
+      maxItems: -1,
+    });
+    const byParent = new Map<string, string[]>();
+    for (const { id, parent_tenant_id: parent } of all) {
+      if (!parent) continue;
+      byParent.set(parent, [...(byParent.get(parent) ?? []), id]);
+    }
+    return byParent;
+  };
+  return async (parentId) => {
+    children ??= read();
+    return (await children).get(parentId) ?? [];
+  };
+}
+
 const deploymentTypeSchema = z.enum(["shared", "wfp"]);
 
 // The shared insert schema defaults `deployment_type` to "shared", which would
@@ -1094,16 +1119,7 @@ export function createTenantsOpenAPIRouter(
           tenantId: ctx.var.tenant_id,
           parentTenantId: sanitizedUpdates.parent_tenant_id,
           getTenant: (id) => getRequestData(ctx).tenants.get(id),
-          getChildren: async (id) =>
-            (
-              await fetchAll<{ id: string; parent_tenant_id?: string | null }>(
-                (p) => getRequestData(ctx).tenants.list(p),
-                "tenants",
-                { maxItems: -1 },
-              )
-            )
-              .filter((t) => t.parent_tenant_id === id)
-              .map((t) => t.id),
+          getChildren: createChildrenReader(getRequestData(ctx).tenants),
         });
       }
 
@@ -1211,16 +1227,7 @@ export function createTenantsOpenAPIRouter(
           tenantId: id,
           parentTenantId: updates.parent_tenant_id,
           getTenant: (tenantId) => tenants.get(tenantId),
-          getChildren: async (parentId) =>
-            (
-              await fetchAll<{ id: string; parent_tenant_id?: string | null }>(
-                (p) => tenants.list(p),
-                "tenants",
-                { maxItems: -1 },
-              )
-            )
-              .filter((t) => t.parent_tenant_id === parentId)
-              .map((t) => t.id),
+          getChildren: createChildrenReader(tenants),
         });
         changes.parent_tenant_id = updates.parent_tenant_id;
       }

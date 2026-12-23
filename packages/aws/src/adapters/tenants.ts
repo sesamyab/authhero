@@ -16,6 +16,7 @@ import {
   putItem,
   deleteItem,
   queryWithPagination,
+  compareKeys,
   isKeysetRequest,
   updateItem,
   stripDynamoDBFields,
@@ -107,7 +108,9 @@ export function createTenantsAdapter(ctx: DynamoDBContext): TenantsDataAdapter {
           .map(toTenant)
           .filter((t) =>
             ranges.every(({ operator, value }) =>
-              operator === ">" ? t.id > value : t.id < value,
+              operator === ">"
+                ? compareKeys(t.id, value) > 0
+                : compareKeys(t.id, value) < 0,
             ),
           )
           .filter((t) =>

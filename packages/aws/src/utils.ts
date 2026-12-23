@@ -205,6 +205,22 @@ export function isKeysetRequest(params?: ListParams): boolean {
 const MAX_CHARACTER = "\u{10FFFF}";
 
 /**
+ * Orders strings as DynamoDB orders string keys: by UTF-8 bytes, which is the
+ * order of the code points. JavaScript's `<` compares UTF-16 units and puts
+ * U+E000–U+FFFF after the characters above them.
+ */
+export function compareKeys(a: string, b: string): number {
+  const left = Array.from(a, (character) => character.codePointAt(0) ?? 0);
+  const right = Array.from(b, (character) => character.codePointAt(0) ?? 0);
+  for (const [index, codePoint] of left.entries()) {
+    const other = right[index];
+    if (other === undefined) return 1;
+    if (codePoint !== other) return codePoint - other;
+  }
+  return left.length - right.length;
+}
+
+/**
  * The part of the sort-key range that `field:>value` / `field:<value` clauses
  * in `q` leave over, for a list whose sort key is `skPrefix` followed by that
  * field. `BETWEEN` is inclusive, so the given values themselves are returned
@@ -224,8 +240,8 @@ function cursorRange(
   for (const { operator, value } of ranges) {
     const key = skPrefix + value;
     excluded.add(key);
-    if (operator === ">" && key > low) low = key;
-    if (operator === "<" && key < high) high = key;
+    if (operator === ">" && compareKeys(key, low) > 0) low = key;
+    if (operator === "<" && compareKeys(key, high) < 0) high = key;
   }
   return { low, high, excluded };
 }
@@ -341,7 +357,7 @@ export async function queryWithPagination<T>(
     const range = cursorRange(params.q, cursorField, skPrefix);
     if (range) {
       // An empty range: BETWEEN rejects bounds in the wrong order.
-      if (range.low > range.high) {
+      if (compareKeys(range.low, range.high) > 0) {
         return {
           items: [],
           start: skip,

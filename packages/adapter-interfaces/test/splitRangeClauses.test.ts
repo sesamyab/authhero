@@ -13,6 +13,21 @@ describe("splitRangeClauses", () => {
     });
   });
 
+  it.each([
+    ["foo AND bar AND id:>c", "foo AND bar"],
+    ["foo  AND bar AND id:>c", "foo  AND bar"],
+    ["foo bar  AND id:>c", "foo bar "],
+    ["id:>c AND foo AND bar", "foo AND bar"],
+    ["foo AND id:>c AND bar", "foo AND bar"],
+    ["foo id:>c bar", "foo bar"],
+    ["id:>a AND foo AND id:<c", "foo"],
+    ["id:>a AND id:<c", ""],
+    ["id:>a AND id:<c AND foo", "foo"],
+    ['"a AND id:>b" AND id:>c', '"a AND id:>b"'],
+  ])("cuts only the position out of %j", (query, rest) => {
+    expect(splitRangeClauses(query, "id").rest).toBe(rest);
+  });
+
   it("reverses the escaping of the value", () => {
     const value = 'a "b" \\ c OR d';
     expect(
