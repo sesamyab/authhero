@@ -1,5 +1,33 @@
 # authhero
 
+## 10.9.0
+
+### Minor Changes
+
+- f19df6a: The ID token's `acr` claim now states the level the login reached instead of repeating the first requested `acr_values` entry. It is `http://schemas.openid.net/pape/policies/2007/06/multi-factor` when the login completed MFA, together with `amr: ["mfa"]`, and is omitted otherwise. Refreshed ID tokens and silent authentication follow the browser session's MFA state. Discovery now publishes `acr_values_supported`.
+
+  Applications that expect `acr` to echo a requested value have to change: the claim is missing when the user did not complete MFA. `acr_values` still doesn't trigger MFA.
+
+### Patch Changes
+
+- 213e796: An action that keeps the CPU busy no longer outlives its timeout and then counts as a success.
+  - `WorkerLoaderCodeExecutor` passes Cloudflare's limits for dynamic workers on every run: 5000 ms of CPU time and 1000 subrequests. Change them with the new `limits` option. Waiting for the network is not CPU time, so actions with slow network calls keep working. A run that reaches a limit fails.
+  - The executor now applies `timeoutMs` itself, which also covers the action test endpoint.
+  - A run that ends after the timeout is recorded as `action_timeout` and its API calls are dropped, whichever executor ran it. Blocking and `fail_closed` hooks refuse the request.
+  - `CodeExecutionResult` has an optional `timedOut`, which an executor sets when it gave up because of `timeoutMs`. The run is then always recorded as `action_timeout`.
+
+  Local `workerd` accepts the limits but does not enforce them.
+
+- adf2fac: Store long log entries on MySQL. The kysely adapter now keeps every value within its `logs` column, counts characters the way MySQL does, and keeps shortened `details` valid JSON. A migration widens `logs.type`, `logs.user_id` and `logs.details`; the adapter works before and after it. A failed log write for a webhook that failed no longer reaches the request.
+- 561c911: SCIM `/Groups`: validate members and build list pages with a few queries instead of one or more per item, so large requests fit D1's per-invocation query limit. Adds two optional adapter methods, `users.getConnectionsByIds` and `userGroups.listMembersOfGroups`. Adapters without them keep working.
+- Updated dependencies [213e796]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - @authhero/proxy@0.11.37
+  - @authhero/saml@0.8.5
+  - @authhero/widget@0.45.14
+
 ## 10.8.0
 
 ### Minor Changes
