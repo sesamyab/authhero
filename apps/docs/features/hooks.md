@@ -1755,6 +1755,19 @@ const { app } = init({
 });
 ```
 
+**Limits:** every run gets a [CPU time and a subrequest limit](https://developers.cloudflare.com/dynamic-workers/usage/limits/). Cloudflare stops a run that reaches one, and the run counts as failed: blocking and `fail_closed` hooks refuse. An action that catches the error of a refused `fetch()` can still succeed. Change the defaults with `limits`:
+
+```typescript
+new WorkerLoaderCodeExecutor({
+  loader: env.LOADER,
+  limits: { cpuMs: 1000, subRequests: 50 }, // default: 5000 and 1000
+});
+```
+
+`cpuMs` never exceeds the 5-second timeout of a run. Waiting for the network is not CPU time, so an action with a slow `fetch()` is not affected by it.
+
+Local `workerd` (`wrangler dev`) accepts these limits but does not enforce them (tested with 1.20261217.1). A busy loop then blocks the worker until it ends, after which the run counts as timed out.
+
 > Previously exported as `CloudflareCodeExecutor` from the `authhero` package. That export has been removed — import `WorkerLoaderCodeExecutor` from `@authhero/cloudflare-adapter` instead.
 
 ### User Code Format

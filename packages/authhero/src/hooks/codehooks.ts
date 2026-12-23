@@ -434,8 +434,15 @@ export async function executeCodeHook(params: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
   let execResult: CodeExecutionResult;
+  const timeoutResult = (): CodeExecutionResult => ({
+    success: false,
+    error: `Action execution timed out after ${timeoutMs}ms`,
+    durationMs: timeoutMs,
+    apiCalls: [],
+  });
+  const startedMs = Date.now();
   try {
-    // Executors such as Worker Loader cannot enforce timeoutMs themselves.
+    // Not every executor enforces timeoutMs, and none can cancel a request.
     // Bound the host's wait and discard late results, including their API calls.
     execResult = await Promise.race([
       codeExecutor.execute({
@@ -448,12 +455,7 @@ export async function executeCodeHook(params: {
       new Promise<CodeExecutionResult>((resolve) => {
         timer = setTimeout(() => {
           timedOut = true;
-          resolve({
-            success: false,
-            error: `Action execution timed out after ${timeoutMs}ms`,
-            durationMs: timeoutMs,
-            apiCalls: [],
-          });
+          resolve(timeoutResult());
         }, timeoutMs);
       }),
     ]);
@@ -461,6 +463,15 @@ export async function executeCodeHook(params: {
     throw hidden ? asHiddenError(err) : err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+  // Code that keeps the CPU busy can block this timer too, and its result then
+  // arrives first. It is as late as any other.
+  if (!timedOut && Date.now() - startedMs > timeoutMs) {
+    timedOut = true;
+    // A failure keeps its own message, which can name the limit it reached.
+    if (execResult.success) {
+      execResult = { ...timeoutResult(), logs: execResult.logs };
+    }
   }
 
   const ended_at = new Date().toISOString();

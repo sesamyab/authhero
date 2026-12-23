@@ -990,6 +990,9 @@ import { init } from "authhero";
 
 const codeExecutor = new WorkerLoaderCodeExecutor({
   loader: env.LOADER,
+  // Optional, per run. These are the defaults. `cpuMs` is never more than the
+  // run's timeout, and waiting for the network is not CPU time.
+  limits: { cpuMs: 5000, subRequests: 1000 },
 });
 
 const { app } = init({ dataAdapter, codeExecutor });
