@@ -142,6 +142,7 @@ const app = init({
 import type { SamlSigner } from "authhero";
 import { init } from "authhero";
 import { LocalSamlSigner } from "@authhero/saml/local-signer";
+import { XMLParser } from "fast-xml-parser";
 
 interface SigningKey {
   privateKey: string; // PEM
@@ -159,9 +160,13 @@ class MultiKeySigner implements SamlSigner {
     privateKey: string,
     publicCert: string,
   ): Promise<string> {
-    const destination = /<samlp:Response[^>]* Destination="([^"]*)"/.exec(
-      xmlContent,
-    )?.[1];
+    // Parsed, not matched as text: "&" in the URL is escaped in the XML
+    const parsed = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: "@_",
+    }).parse(xmlContent);
+    const destination: string | undefined =
+      parsed["samlp:Response"]?.["@_Destination"];
     const key = destination ? this.keys.get(destination) : undefined;
 
     return this.signer.signSAML(

@@ -25,6 +25,12 @@ const app = init({
 `LocalSamlSigner` runs on Node.js and on Cloudflare Workers with the `nodejs_compat` compatibility flag (all `create-authhero` Workers templates set it), but not on runtimes without `node:crypto`. Write a [custom signer](./custom-signers.md) for those.
 :::
 
+### What is signed
+
+`LocalSamlSigner` signs the assertion, not the `Response` element around it. Most service providers accept that. One that requires a signature on the `Response` itself needs a [custom signer](./custom-signers.md).
+
+Logout responses (`LogoutResponse`) are sent unsigned, whichever signer is used.
+
 ### Without a signer
 
 There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail, and the tenant log gets a failed login entry with the reason (`No SAML signer configured`). Other logins are not affected, so a deployment that doesn't use the `samlp` addon needs no signer.

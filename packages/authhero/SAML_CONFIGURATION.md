@@ -1,6 +1,6 @@
 # SAML Signing Configuration
 
-AuthHero signs the SAML responses it sends to service providers (applications with the `samlp` addon) with the signer passed to `init()`:
+AuthHero signs the SAML login responses it sends to service providers (applications with the `samlp` addon) with the signer passed to `init()`:
 
 ```typescript
 import { init } from "authhero";
@@ -13,6 +13,12 @@ const app = init({
 ```
 
 `LocalSamlSigner` signs in-process with `xml-crypto`. It runs on Node.js and on Cloudflare Workers with the `nodejs_compat` compatibility flag. The key and certificate are the tenant's own SAML signing key.
+
+## What is signed
+
+`LocalSamlSigner` signs the assertion, not the `Response` element around it. Most service providers accept that. One that requires a signature on the `Response` itself needs a [custom signer](#custom-signer).
+
+Logout responses (`LogoutResponse`) are sent unsigned, whichever signer is used.
 
 ## Without a signer
 

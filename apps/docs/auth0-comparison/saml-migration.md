@@ -15,7 +15,7 @@ This guide covers the removal of HTTP signing and the move of SAML code to the `
 - The `SAML_SIGN_URL` environment variable is no longer read.
 - SAML logins without a `samlSigner` are refused. Earlier versions sent an **unsigned** response when neither `samlSigner` nor `SAML_SIGN_URL` was set.
 
-This only affects applications with the `samlp` addon. If you have none, there is nothing to do.
+This affects applications with the `samlp` addon, and code that calls `createSamlResponse` itself (see [Direct Package Usage](#direct-package-usage)). If you have neither, there is nothing to do.
 
 To upgrade:
 
@@ -59,6 +59,8 @@ import { createSamlResponse } from "authhero";
 ```typescript
 import { createSamlResponse } from "@authhero/saml";
 ```
+
+From `@authhero/saml` 0.9.0, pass `createSamlResponse` both a `signature` (key and certificate) and a signer, or neither. Only one of them now throws; earlier versions returned unsigned XML. This applies even if you have no applications with the `samlp` addon.
 
 ## TypeScript Types
 
@@ -110,7 +112,10 @@ The tenant log has the reason, "No SAML signer configured". No `samlSigner` was 
 
 ### "Failed to sign SAML locally"
 
-`LocalSamlSigner` could not load `xml-crypto` or `node:crypto`. Install `xml-crypto`, and on Cloudflare Workers set the `nodejs_compat` compatibility flag.
+`LocalSamlSigner` reports every signing failure this way. The cause is at the end of the message, after `Error:`:
+
+- A module could not be loaded: install `xml-crypto`, and on Cloudflare Workers set the `nodejs_compat` compatibility flag.
+- Anything else, such as an error about the key: check that the private key and certificate are valid PEM. Installing `xml-crypto` doesn't help here.
 
 ## Getting Help
 
