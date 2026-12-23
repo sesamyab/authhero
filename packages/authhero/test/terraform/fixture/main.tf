@@ -168,9 +168,26 @@ resource "auth0_connection" "samlp" {
 
   options {
     sign_in_endpoint     = "https://idp.example.com/saml/sso"
+    # Self-signed test certificate; its private key was never saved.
     signing_cert         = <<-EOT
       -----BEGIN CERTIFICATE-----
-      MIIDazCCAlOgAwIBAgIUFakeCertForTFTestDoNotUseInProductionMA0GCSqG
+      MIIDFzCCAf+gAwIBAgIUKmZUcAVqD71dIx3BBLF6e6NG51kwDQYJKoZIhvcNAQEL
+      BQAwGjEYMBYGA1UEAwwPaWRwLmV4YW1wbGUuY29tMCAXDTI2MTIyMzEyNTEwM1oY
+      DzIxMjYxMTI5MTI1MTAzWjAaMRgwFgYDVQQDDA9pZHAuZXhhbXBsZS5jb20wggEi
+      MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDELOieaxF/4S5OGyBzZtmqjwkV
+      n2jWPsJI7o8naH3pzNWbzclI3BLMPxq04XOi/ryJf97F7b+mdhKZWbeTE+gvzin9
+      6e57NoQy1cFjGhQrs+mZDoxdOB58XX34fkjmDRPxtjCHitIWfP/MvX6EzDgpoBmx
+      wvG38BzMyW057X/YojREDWQ+Vc6cqmX7hKiE9boawm7SJYJau9mh9euui/SBEKCl
+      dTlm40C2Gjz4zypxYT9H1ch0+q9XFrATwyMk0YE0el+Nq2YJP4q7DBC5JcUJZTpV
+      8MRq26lM6s6CGkEP0Czk1dfyc6gr9SM0JzEUqC5hFOPrIVDvpGxF/Gb22Iu5AgMB
+      AAGjUzBRMB0GA1UdDgQWBBQgGAsOOblJ9i0urXZKPyGQE6ip+TAfBgNVHSMEGDAW
+      gBQgGAsOOblJ9i0urXZKPyGQE6ip+TAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
+      DQEBCwUAA4IBAQA7M1m7ELHQBG52sMXz4YD1Yf1mFXV3ttSn0yrIiIFDgO8qeYVN
+      68D5wgR6HbpbeRlMwKCZTPRANAdVIqloTOOBHCm73sC2wkDuZgE4dgboIqA6aFGk
+      2+2YCyVD/CN93E3XpmNYS+Q+TL4bLGSizIzfqxO9y+hEBI9NyEJ7XQetiW42raXr
+      8z3H4xdFoTPnfUlsLHWbQBHlYFbXvAHHTonCN4A2DbLJiJpogsW7ZY8sFNWo09B/
+      DjIuGYDuPH3Skds+cdvpu/eT9p8kg61jlVAU6KL24Jfzm8ePLKS7im3oxMfGJlaU
+      eDVNrfKsuqNBx0tS8jpd8U+bT7JASIM3BCZa
       -----END CERTIFICATE-----
     EOT
     signature_algorithm  = "rsa-sha256"
