@@ -233,18 +233,30 @@ time it read them. Nothing is removed when:
 - the payload has no `hookSet` (an older control plane, or a push without hooks);
 - the ids do not match the rows in the payload;
 - a hook or its code could not be written;
-- the control plane's tenant row did not exist when the payload was built.
+- the control plane's tenant row did not exist, or a hook moved to other code,
+  while the payload was built.
 
 A payload that was read before the last one applied is late: its hooks and code
 are ignored altogether, so it can't bring back a hook that was withdrawn. The
 time is kept in `config_synced_at` of the control plane's row in the tenant's
 database. `result.withdrawnHooks.skipped` says why nothing was removed.
 
+The time is checked again before every write and delete, so an older sync that is
+still running stops when a newer one starts. There is no lock: a single write
+that is already on its way can still land after the newer sync's, until the next
+sync repairs it. Code an older sync had just created for a withdrawn hook can
+stay stored. It never runs, because no hook leads to it.
+
 The tenant's own rows are never touched. Its own hooks and token exchange
 profiles run only the tenant's own actions, so removing these copies does not
 affect them. The one exception is an action of the tenant with `inherit`: it
 takes its code from the system action of the control plane with the same name,
 and falls back to the code stored on itself when that action is gone.
+
+This covers the copies under the control plane's id. A tenant that was also
+synced with [a resolved parent chain](#syncing-a-resolved-parent-chain) has a
+second copy under its own id, which keeps running until a sync with `prune`
+(_Remove unshared_ on the tenant's Operations page).
 
 Only hooks and their code are removed this way. Connections, resource servers,
 the email provider, branding, the theme, the login template and prompt settings

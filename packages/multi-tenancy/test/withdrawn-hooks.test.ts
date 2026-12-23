@@ -381,6 +381,105 @@ describe("control plane hooks that are no longer shared", () => {
     expect(await secretsRun()).toEqual([{ KEY: "secret-second" }]);
   });
 
+  describe("an older sync that is still running when a newer one completes", () => {
+    /** Runs `newer` once, right before the older sync first writes such a row. */
+    function interrupted(
+      method: "create" | "remove",
+      entity: "hooks" | "actions",
+      newer: () => Promise<unknown>,
+    ): DataAdapters {
+      let ran = false;
+      const before = async () => {
+        if (ran) return;
+        ran = true;
+        await newer();
+      };
+      // The step that comes right before the write in question.
+      const get = tenant[entity].get;
+      return {
+        ...tenant,
+        [entity]: {
+          ...tenant[entity],
+          get: async (tenantId: string, id: string) => {
+            const row = await get(tenantId, id);
+            if ((method === "create") === !row) await before();
+            return row;
+          },
+        },
+      };
+    }
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    it("does not remove a hook and code the newer one wrote", async () => {
+      const { hook, action } = await share("a");
+      await sync();
+      await cp.hooks.update(CP, hook.hook_id, { scope: "local" });
+      const older = await build();
+      await wait();
+      await cp.hooks.update(CP, hook.hook_id, { scope: "shared" });
+      const newer = await build();
+
+      // The older one has disabled the hook and looks at its code when the
+      // newer one runs from start to end.
+      const result = await apply(
+        older,
+        interrupted("remove", "actions", () => apply(newer)),
+      );
+
+      expect(result.withdrawnHooks).toMatchObject({ hooks: 0, code: 0 });
+      expect(result.withdrawnHooks?.skipped).toMatch(/newer sync/);
+      expect(await hookIds()).toEqual([hook.hook_id]);
+      expect(await tenant.actions.get(CP, action.id)).not.toBeNull();
+      expect(await secretsRun()).toEqual([{ KEY: "secret-a" }]);
+    });
+
+    it.each(["actions", "hooks"] as const)(
+      "does not bring back a withdrawn hook while writing its %s",
+      async (entity) => {
+        const { hook, action } = await share("a");
+        const older = await build();
+        await wait();
+        await cp.hooks.remove(CP, hook.hook_id);
+        const newer = await build();
+
+        const result = await apply(
+          older,
+          interrupted("create", entity, () => apply(newer)),
+        );
+
+        expect(result.withdrawnHooks?.skipped).toMatch(/newer sync/);
+        expect(await hookIds()).toEqual([]);
+        expect(await secretsRun()).toEqual([]);
+        // Known leftover: code the older sync had already created. No hook
+        // leads to it, so it never runs, but no later sync finds it either.
+        const code = await tenant.actions.get(CP, action.id);
+        expect(code === null).toBe(entity === "actions");
+      },
+    );
+  });
+
+  it("removes no code when a hook moved while the control plane was read", async () => {
+    const { hook, action } = await share("a");
+    await sync();
+    const next = await cp.actions.create(CP, { name: "next", code: CODE });
+    const get = cp.actions.get;
+    vi.spyOn(cp.actions, "get").mockImplementationOnce(async (...args) => {
+      // After the hooks were read, before the code is.
+      await cp.hooks.update(CP, hook.hook_id, { code_id: next.id });
+      await cp.actions.remove(CP, action.id);
+      return get(...args);
+    });
+
+    const payload = await build();
+    expect(payload.hookSet).toBeUndefined();
+    await apply(payload);
+    expect(await secretsRun()).toEqual([{ KEY: "secret-a" }]);
+
+    await sync();
+    expect(await tenant.actions.get(CP, action.id)).toBeNull();
+    expect(await tenant.actions.get(CP, next.id)).not.toBeNull();
+  });
+
   it("stops the hook when removing its code fails, and finishes next time", async () => {
     const { hook, action } = await share("a");
     await sync();

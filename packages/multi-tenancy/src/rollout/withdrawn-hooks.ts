@@ -31,7 +31,10 @@ export interface WithdrawnHooksOutcome {
   hooks: number;
   /** Actions and hook code removed. */
   code: number;
-  /** Why nothing was removed, when the hook set could not be relied on. */
+  /**
+   * Why nothing was removed, or, when a newer sync took over, why this one
+   * stopped. The counts then hold what it had removed.
+   */
   skipped?: string;
 }
 
@@ -59,8 +62,9 @@ function codeIdOf(hook: Hook): string | undefined {
 
 /**
  * The manifest for what was read, or undefined when it can't be vouched for: a
- * list that may be cut off, or a control plane tenant that does not exist (a
- * wrong id or an empty database would otherwise withdraw every hook).
+ * list that may be cut off, a hook that changed while it was read, or a control
+ * plane tenant that does not exist (a wrong id or an empty database would
+ * otherwise withdraw every hook).
  */
 export async function buildHookSetManifest(
   cp: DataAdapters,
@@ -71,10 +75,21 @@ export async function buildHookSetManifest(
 ): Promise<HookSetManifest | undefined> {
   if (hooks.length >= FETCH_ALL_LIMIT) return undefined;
   if (!(await cp.tenants.get(cpId))) return undefined;
+
+  const shared = hooks.filter(isInheritableHook);
+  const codeIds = [...code.actions, ...code.hookCode].map((row) => row.id);
+  // Code that is missing was deleted, or the hook moved to other code after it
+  // was read. Only the first is a reason to remove the code from a tenant.
+  for (const hook of shared) {
+    const codeId = codeIdOf(hook);
+    if (!codeId || codeIds.includes(codeId)) continue;
+    const current = await cp.hooks.get(cpId, hook.hook_id);
+    if (!current || codeIdOf(current) !== codeId) return undefined;
+  }
   return {
     read_at: readAt,
-    hook_ids: hooks.filter(isInheritableHook).map((hook) => hook.hook_id),
-    code_ids: [...code.actions, ...code.hookCode].map((row) => row.id),
+    hook_ids: shared.map((hook) => hook.hook_id),
+    code_ids: codeIds,
   };
 }
 
@@ -143,6 +158,34 @@ export async function beginHookSet(
   return { status: "complete", hookSet };
 }
 
+export const SUPERSEDED = "a newer sync started before this one was done";
+
+/**
+ * Answers whether the hook set `beginHookSet` recorded is still the last one.
+ * A newer sync records its time before it writes anything, so asking right
+ * before a write keeps an older sync that is still running from undoing it.
+ *
+ * The adapters have no conditional write. What remains is a newer sync that
+ * records its time and writes the same row between this read and the one write
+ * after it, which the next sync repairs, and code the older sync had created
+ * for a hook it no longer writes. That code never runs, but it stays stored.
+ */
+export function createHookSetGuard(
+  target: DataAdapters,
+  cpId: string,
+  hookSet: HookSetManifest,
+): () => Promise<boolean> {
+  const readAt = Date.parse(hookSet.read_at);
+  let current = true;
+  return async () => {
+    if (current) {
+      const tenant = await target.tenants.get(cpId);
+      current = Date.parse(tenant?.config_synced_at ?? "") === readAt;
+    }
+    return current;
+  };
+}
+
 /** The control plane hooks stored in `target`, as they are before a sync. */
 export async function findStoredHookCopies(
   target: DataAdapters,
@@ -161,19 +204,23 @@ export async function findStoredHookCopies(
  *
  * A hook is disabled first and deleted last. It stops running at once, and when
  * a later step fails the next sync still finds its code through it.
+ *
+ * `isCurrent` is asked before each write; once a newer sync has started the
+ * rest is left to that one.
  */
 export async function removeWithdrawnHooks(params: {
   stored: Hook[];
   hookSet: HookSetManifest;
   target: DataAdapters;
   cpId: string;
+  isCurrent: () => Promise<boolean>;
   attempt: (
     entity: "hooks" | "hookCode",
     label: string,
     op: () => Promise<void>,
   ) => Promise<void>;
 }): Promise<WithdrawnHooksOutcome> {
-  const { stored, hookSet, target, cpId, attempt } = params;
+  const { stored, hookSet, target, cpId, isCurrent, attempt } = params;
   const outcome: WithdrawnHooksOutcome = { hooks: 0, code: 0 };
 
   const copies = stored.filter(isInheritableHook);
@@ -199,6 +246,10 @@ export async function removeWithdrawnHooks(params: {
   for (const hook of withdrawn) {
     const before = disabled.length;
     await attempt("hooks", `disable hook ${hook.hook_id}`, async () => {
+      if (!(await isCurrent())) {
+        outcome.skipped = SUPERSEDED;
+        return;
+      }
       await target.hooks.update(cpId, hook.hook_id, { enabled: false });
       disabled.push(hook);
     });
@@ -211,12 +262,17 @@ export async function removeWithdrawnHooks(params: {
   for (const id of unusedCode) {
     keptCode.add(id);
     await attempt("hookCode", `remove code ${id}`, async () => {
-      if (await target.actions.get(cpId, id)) {
-        await target.actions.remove(cpId, id);
-        outcome.code += 1;
-      }
-      if (await target.hookCode.get(cpId, id)) {
-        await target.hookCode.remove(cpId, id);
+      const store = (await target.actions.get(cpId, id))
+        ? target.actions
+        : (await target.hookCode.get(cpId, id))
+          ? target.hookCode
+          : null;
+      if (store) {
+        if (!(await isCurrent())) {
+          outcome.skipped = SUPERSEDED;
+          return;
+        }
+        await store.remove(cpId, id);
         outcome.code += 1;
       }
       keptCode.delete(id);
@@ -227,6 +283,10 @@ export async function removeWithdrawnHooks(params: {
     const codeId = codeIdOf(hook);
     if (codeId && keptCode.has(codeId)) continue;
     await attempt("hooks", `remove hook ${hook.hook_id}`, async () => {
+      if (!(await isCurrent())) {
+        outcome.skipped = SUPERSEDED;
+        return;
+      }
       await target.hooks.remove(cpId, hook.hook_id);
       outcome.hooks += 1;
     });

@@ -20,8 +20,10 @@ import {
 } from "authhero";
 import { isInheritableHook } from "../inheritance/scope";
 import {
+  SUPERSEDED,
   beginHookSet,
   buildHookSetManifest,
+  createHookSetGuard,
   findStoredHookCopies,
   removeWithdrawnHooks,
 } from "./withdrawn-hooks";
@@ -368,6 +370,11 @@ async function writeHooks(
     return;
   }
 
+  const isCurrent =
+    start.status === "complete"
+      ? createHookSetGuard(target, cpId, start.hookSet)
+      : async () => true;
+
   // Code before the hooks that run it. A payload is filtered here as well, so
   // only code that a projected hook points at is stored. Empty secrets are
   // written out: leaving them away would keep the ones stored earlier.
@@ -383,7 +390,9 @@ async function writeHooks(
           ...actionInsertSchema.parse(action),
           secrets: action.secrets ?? [],
         };
-        if (await target.actions.get(cpId, action.id)) {
+        const existing = await target.actions.get(cpId, action.id);
+        if (!(await isCurrent())) return;
+        if (existing) {
           await target.actions.update(cpId, action.id, insert);
         } else {
           await target.actions.create(cpId, insert, {
@@ -405,7 +414,9 @@ async function writeHooks(
           ...hookCodeInsertSchema.parse(code),
           secrets: code.secrets ?? {},
         };
-        if (await target.hookCode.get(cpId, code.id)) {
+        const existing = await target.hookCode.get(cpId, code.id);
+        if (!(await isCurrent())) return;
+        if (existing) {
           await target.hookCode.update(cpId, code.id, insert);
         } else {
           await target.hookCode.create(cpId, insert, {
@@ -432,6 +443,7 @@ async function writeHooks(
       async () => {
         const insert = hookInsertSchema.parse(hook);
         const existing = await target.hooks.get(cpId, hook.hook_id!);
+        if (!(await isCurrent())) return;
         if (existing) {
           await target.hooks.update(cpId, hook.hook_id!, insert);
         } else {
@@ -457,11 +469,16 @@ async function writeHooks(
     };
     return;
   }
+  if (!(await isCurrent())) {
+    result.withdrawnHooks = { hooks: 0, code: 0, skipped: SUPERSEDED };
+    return;
+  }
   result.withdrawnHooks = await removeWithdrawnHooks({
     stored,
     hookSet: start.hookSet,
     target,
     cpId,
+    isCurrent,
     attempt: (entity, label, op) =>
       attempt(result[entity], label, continueOnError, op),
   });
