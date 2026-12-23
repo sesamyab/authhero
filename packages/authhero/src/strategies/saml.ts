@@ -6,7 +6,7 @@ import { JSONHTTPException } from "../errors/json-http-exception";
 import { resolveSigningKeys } from "../helpers/signing-keys";
 import { logMessage } from "../helpers/logging";
 // Use core import to avoid xml-crypto dependency
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
+import { createSamlResponse } from "@authhero/saml/core";
 import { getSamlIdpEntityId } from "../helpers/saml-idp-issuer";
 
 // Escape values destined for an HTML attribute value (double-quoted). Without
@@ -90,6 +90,17 @@ export async function samlCallback(
     throw new JSONHTTPException(status, { message });
   }
 
+  // Refuse rather than fall back to an unsigned assertion. There is no default
+  // signer: importing LocalSamlSigner here, even lazily, would make bundlers
+  // pull xml-crypto and node:crypto into every deployment.
+  const signer = ctx.env.samlSigner;
+  if (!signer) {
+    fail(
+      500,
+      "No SAML signer configured: pass samlSigner to init(). SAML_SIGN_URL is no longer supported",
+    );
+  }
+
   if (!authParams.redirect_uri) {
     fail(400, "Missing redirect_uri in authParams");
   }
@@ -143,16 +154,6 @@ export async function samlCallback(
     );
     throw err;
   }
-
-  // Priority order for SAML signer:
-  // 1. Configured signer instance (ctx.env.samlSigner)
-  // 2. HTTP signer via SAML_SIGN_URL
-  // 3. undefined (no signing - for testing or when signature is not required)
-  const signer =
-    ctx.env.samlSigner ||
-    (ctx.env.SAML_SIGN_URL
-      ? new HttpSamlSigner(ctx.env.SAML_SIGN_URL)
-      : undefined);
 
   const vimeoUserId = user.app_metadata?.vimeo?.user_id;
   // Sent as the assertion's `id` attribute; the saml:NameID itself is the email.

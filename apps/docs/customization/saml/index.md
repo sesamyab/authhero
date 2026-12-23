@@ -1,6 +1,6 @@
 ---
 title: SAML Package
-description: SAML authentication for AuthHero with support for request parsing, response generation, metadata, and pluggable signing strategies for edge environments.
+description: SAML authentication for AuthHero with support for request parsing, response generation, metadata, and in-process or custom signing on Node.js and Cloudflare Workers.
 ---
 
 # @authhero/saml
@@ -10,7 +10,7 @@ The `@authhero/saml` package provides SAML 2.0 for AuthHero, in both directions:
 - **AuthHero as identity provider**: the `samlp` addon on an application issues signed assertions to a SAML service provider.
 - **AuthHero as service provider**: a `samlp` [connection](./connections.md) signs users in through an upstream SAML identity provider such as Okta, Microsoft Entra ID or ADFS.
 
-It supports both Node.js environments with local signing and edge/serverless environments with HTTP-based signing.
+It runs on Node.js and on Cloudflare Workers with the `nodejs_compat` compatibility flag.
 
 ## Features
 
@@ -18,8 +18,8 @@ It supports both Node.js environments with local signing and edge/serverless env
 - ✍️ **SAML Response Generation** - Create signed SAML responses
 - 📄 **SAML Metadata** - Generate IdP and SP metadata, parse IdP metadata
 - 🔁 **SAML Connections** - AuthnRequests and signed response validation for upstream identity providers
-- 🔌 **Pluggable Signing** - Support for local (xml-crypto) or HTTP-based signing
-- 🌍 **Edge Compatible** - Core functionality works in edge/serverless environments
+- 🔌 **Pluggable Signing** - Sign in-process with xml-crypto, or bring your own signer
+- 🌍 **Workers Compatible** - Signing and verification run on Cloudflare Workers with `nodejs_compat`
 - 📦 **Tree-shakeable** - Multiple entry points for optimal bundle size
 
 ## Installation
@@ -34,18 +34,9 @@ yarn add @authhero/saml
 
 ## Quick Start
 
-### Using HTTP-Based Signing (Edge Compatible)
+### Signing SAML Responses
 
-```typescript
-import { init, HttpSamlSigner } from "authhero";
-
-const app = init({
-  dataAdapter,
-  samlSigner: new HttpSamlSigner("https://signing-service.com/sign"),
-});
-```
-
-### Using Local Signing (Node.js, or Workers with nodejs_compat)
+Required for applications with the `samlp` addon. Without a signer their logins are refused.
 
 ```typescript
 import { init } from "authhero";
@@ -79,48 +70,12 @@ const app = init({
 
 ## Package Structure
 
-The package provides three entry points for optimal bundle size:
+- **`@authhero/saml`** - Full package
+- **`@authhero/saml/core`** - Everything except the local signer and verifier, without xml-crypto
+- **`@authhero/saml/local-signer`** - Only `LocalSamlSigner`
+- **`@authhero/saml/local-verifier`** - Only `LocalSamlVerifier`
 
-- **`@authhero/saml`** - Full package including LocalSamlSigner
-- **`@authhero/saml/core`** - Core functionality without xml-crypto ⭐ **Recommended**
-- **`@authhero/saml/local-signer`** - Only LocalSamlSigner class
-
-### Real Bundle Sizes
-
-| Entry Point                             | Bundled Size   | Gzipped | Dependencies                         |
-| --------------------------------------- | -------------- | ------- | ------------------------------------ |
-| `@authhero/saml` (with LocalSamlSigner) | **~305 KB** 🚨 | ~82 KB  | Includes xml-crypto (~850 KB source) |
-| `@authhero/saml/core` (HTTP only)       | **~105 KB** ✅ | ~28 KB  | Minimal (fast-xml-parser, etc.)      |
-| `@authhero/saml/local-signer`           | ~1 KB + deps   | ~0.6 KB | Requires xml-crypto                  |
-
-**Bundle savings using core: ~200 KB minified (~54 KB gzipped) - 3x smaller!**
-
-::: tip Bundle Optimization
-The `xml-crypto` dependency and its transitive dependencies (@xmldom/xmldom, xpath) add **~200 KB** to your bundle.
-
-Use `@authhero/saml/core` or import from the main `authhero` package to avoid this overhead and keep your edge/serverless deployments lightweight!
-:::
-
-::: warning xml-crypto Impact
-If you use `LocalSamlSigner`, you'll pull in:
-
-- xml-crypto (348 KB)
-- @xmldom/xmldom (208 KB)
-- xpath (264 KB)
-- Other utilities (32 KB)
-
-Total: **~850 KB** of source code, **~200 KB** in final minified bundle!
-:::
-
-## Why a Separate Package?
-
-The SAML package was separated from the core AuthHero library to:
-
-1. **Support Multiple Environments** - Enable both Node.js (with native crypto) and edge/serverless (HTTP-based signing)
-2. **Reduce Bundle Size** - The `xml-crypto` library and its dependencies add **~200 KB** to your bundle - only include them when absolutely necessary
-3. **Flexibility** - Allow choosing the signing strategy at runtime
-4. **Tree-shaking** - Enable bundlers to eliminate unused code
-5. **Edge Compatibility** - The core package works everywhere; xml-crypto requires Node.js
+`xml-crypto` and its dependencies add about 190 KB minified (50 KB gzipped) to a bundle. `authhero` only imports `@authhero/saml/core`, so a deployment pays for them only when it imports the signer or the verifier. See [Bundle size](./configuration.md#bundle-size).
 
 ## Related Packages
 

@@ -1,21 +1,9 @@
-# SAML Configuration Options
+# SAML Signing Configuration
 
-The SAML functionality now supports three ways to configure signing:
-
-## 1. Pass a Signer Instance (Recommended)
-
-This gives you full control over the signing implementation at initialization time:
+AuthHero signs the SAML responses it sends to service providers (applications with the `samlp` addon) with the signer passed to `init()`:
 
 ```typescript
-import { init, HttpSamlSigner } from "authhero";
-
-// Option A: Use HTTP-based signing (for edge environments)
-const app = init({
-  dataAdapter,
-  samlSigner: new HttpSamlSigner("https://signing-service.com/sign"),
-});
-
-// Option B: Use local signing (Node.js environments only)
+import { init } from "authhero";
 import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const app = init({
@@ -24,62 +12,32 @@ const app = init({
 });
 ```
 
-## 2. Environment Variable (Legacy)
+`LocalSamlSigner` signs in-process with `xml-crypto`. It runs on Node.js and on Cloudflare Workers with the `nodejs_compat` compatibility flag. The key and certificate are the tenant's own SAML signing key.
 
-Set the `SAML_SIGN_URL` environment variable:
+## Without a signer
 
-```typescript
-// This will automatically create an HttpSamlSigner
-// SAML_SIGN_URL=https://signing-service.com/sign
-const app = init({ dataAdapter });
-```
+There is no default signer and no unsigned mode. Without `samlSigner`, SAML logins fail with status 500 and a failed login entry (`No SAML signer configured`) in the tenant log. Everything else keeps working, so a deployment that doesn't use SAML needs no signer.
 
-## 3. No Signing
+The `SAML_SIGN_URL` environment variable and `HttpSamlSigner` were removed in `authhero` 11.0.0. See the [migration note](https://authhero.net/auth0-comparison/saml-migration#removal-of-http-signing).
 
-If you don't need SAML signing:
+## Custom signer
 
-```typescript
-const app = init({ dataAdapter });
-// SAML responses will be created without signatures
-```
-
-## Priority
-
-When determining which signer to use, the system follows this priority:
-
-1. **Custom instance** passed to `init()` (highest priority)
-2. **SAML_SIGN_URL** environment variable
-3. **undefined** (no signing)
-
-## Custom Signer Implementation
-
-You can also implement your own signer by adhering to the `SamlSigner` interface:
+To sign some other way, for example with a key held in a KMS, implement `SamlSigner`:
 
 ```typescript
 import type { SamlSigner } from "authhero";
 
 class MyCustomSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
-    // Your custom signing logic here
-    return signedXml;
+  async signSAML(
+    xmlContent: string,
+    privateKey: string,
+    publicCert: string,
+  ): Promise<string> {
+    // Return the signed XML
   }
 }
-
-const app = init({
-  dataAdapter,
-  samlSigner: new MyCustomSigner(),
-});
 ```
 
-## Bundle Size Optimization
+## Bundle size
 
-To avoid including the heavy `xml-crypto` dependency in your bundle when using `HttpSamlSigner`:
-
-- The main `authhero` package only imports from `@authhero/saml/core` (no xml-crypto)
-- `HttpSamlSigner` is included in the core bundle (no extra dependencies)
-- `LocalSamlSigner` must be imported separately: `import { LocalSamlSigner } from '@authhero/saml/local-signer'`
-
-This means:
-
-- ✅ Using `HttpSamlSigner` = **64 KB** (no xml-crypto)
-- ⚠️ Using `LocalSamlSigner` = **64 KB + xml-crypto dependencies**
+`authhero` only imports `@authhero/saml/core`, which contains no `xml-crypto`. Importing `LocalSamlSigner` adds `xml-crypto` and its dependencies: about 190 KB minified (50 KB gzipped).

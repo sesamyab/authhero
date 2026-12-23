@@ -5,8 +5,8 @@ const digestAlgorithm = "http://www.w3.org/2001/04/xmlenc#sha256";
 const canonicalizationAlgorithm = "http://www.w3.org/2001/10/xml-exc-c14n#";
 
 /**
- * Local SAML signer that uses xml-crypto library.
- * This implementation requires Node.js and cannot be used in edge/browser environments.
+ * Signs in-process with xml-crypto. Runs on Node.js and on Cloudflare Workers
+ * with the `nodejs_compat` flag. xml-crypto is loaded on first use.
  */
 export class LocalSamlSigner implements SamlSigner {
   async signSAML(

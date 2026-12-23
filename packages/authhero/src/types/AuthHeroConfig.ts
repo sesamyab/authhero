@@ -360,6 +360,21 @@ export interface AuthHeroConfig {
   managementDataAdapter?: DataAdapters;
 
   allowedOrigins?: string[];
+
+  /**
+   * Signs the SAML responses AuthHero sends to service providers
+   * (applications with the `samlp` addon). Required for those logins: without
+   * a signer they are refused, never answered with an unsigned response.
+   *
+   * @example
+   * ```typescript
+   * import { LocalSamlSigner } from "@authhero/saml/local-signer";
+   *
+   * init({ dataAdapter, samlSigner: new LocalSamlSigner() });
+   * ```
+   * `LocalSamlSigner` uses xml-crypto and runs on Node.js and on
+   * Cloudflare Workers with the `nodejs_compat` flag.
+   */
   samlSigner?: SamlSigner;
 
   /**

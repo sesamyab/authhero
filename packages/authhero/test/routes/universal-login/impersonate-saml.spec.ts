@@ -1,10 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { deflateRawSync } from "node:zlib";
 import { testClient } from "hono/testing";
 import { getTestServer } from "../../helpers/test-server";
 import { u2Screen } from "../../helpers/u2-screen";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
+import { LocalSamlVerifier } from "@authhero/saml/local-verifier";
 import {
   AuthorizationResponseMode,
+  LogTypes,
   Strategy,
 } from "@authhero/adapter-interfaces";
 import { USERNAME_PASSWORD_PROVIDER } from "../../../src/constants";
@@ -18,10 +21,19 @@ function decode(html: string) {
   return Buffer.from(b64, "base64").toString("utf8");
 }
 
+/** The one assertion covered by a valid signature from `cert`. */
+async function signedAssertion(html: string, cert: string) {
+  const signed = await new LocalSamlVerifier().verifySignedReferences(
+    decode(html),
+    [cert],
+  );
+  expect(signed).toHaveLength(1);
+  return signed[0];
+}
+
 async function setup() {
   const { u2App, env } = await getTestServer();
-  // The fixture's SAML_SIGN_URL points at a service that isn't running.
-  env.samlSigner = { signSAML: async (xml) => xml };
+  env.samlSigner = new LocalSamlSigner();
   const key = await createX509Certificate({ name: "CN=saml" });
   await env.data.keys.create({ ...key, type: "saml_encryption" });
   await env.data.clients.update("tenantId", "clientId", {
@@ -80,18 +92,21 @@ async function setup() {
     impersonate: u2Screen(u2App, env, "impersonate"),
     state: loginSession.id,
     env,
+    cert: key.cert,
   };
 }
 
 describe("u2 impersonate with SAML", () => {
-  it("switch returns the SAML form", async () => {
-    const { impersonate, state } = await setup();
+  it("switch returns the SAML form with a valid signature", async () => {
+    const { impersonate, state, cert } = await setup();
     const res = await impersonate.$post({
       query: { state },
       form: { impersonate: "true", user_id: TARGET },
     });
     expect(res.status).toBe(200);
-    expect(decode(await res.text())).toContain("target@example.com");
+    expect(await signedAssertion(await res.text(), cert)).toContain(
+      "target@example.com",
+    );
   });
   it("switch leaves the browser session and its MFA to the signed-in user", async () => {
     const { impersonate, state, env } = await setup();
@@ -124,13 +139,52 @@ describe("u2 impersonate with SAML", () => {
     });
   });
   it("continue returns the SAML form", async () => {
-    const { impersonate, state } = await setup();
+    const { impersonate, state, cert } = await setup();
     const res = await impersonate.$post({
       query: { state },
       form: { continue: "true" },
     });
     expect(res.status).toBe(200);
-    expect(decode(await res.text())).toContain("admin@example.com");
+    expect(await signedAssertion(await res.text(), cert)).toContain(
+      "admin@example.com",
+    );
+  });
+});
+
+describe("SAML response without a samlSigner", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["no signing configuration", {}],
+    [
+      "a leftover SAML_SIGN_URL",
+      { SAML_SIGN_URL: "https://signing.example.com/sign" },
+    ],
+  ])("is refused with %s", async (_name, leftover) => {
+    const { impersonate, state, env } = await setup();
+    env.samlSigner = undefined;
+    Object.assign(env, leftover);
+    const fetchMock = vi.fn(async () => new Response("<signed/>"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await impersonate.$post({
+      query: { state },
+      form: { impersonate: "true", user_id: TARGET },
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("SAMLResponse");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const { logs } = await env.data.logs.list("tenantId");
+    expect(
+      logs.find((log) =>
+        log.description?.includes("No SAML signer configured"),
+      ),
+    ).toMatchObject({ type: LogTypes.FAILED_LOGIN });
+    expect(
+      logs.some((log) => log.description?.includes("SAML assertion issued")),
+    ).toBe(false);
   });
 });
 
@@ -139,7 +193,7 @@ describe("SAML login with a post-login page hook", () => {
     const { u2App, samlApp, env } = await getTestServer({
       mockEmail: true,
     });
-    env.samlSigner = { signSAML: async (xml) => xml };
+    env.samlSigner = new LocalSamlSigner();
     const key = await createX509Certificate({ name: "CN=saml" });
     await env.data.keys.create({ ...key, type: "saml_encryption" });
     await env.data.clients.update("tenantId", "clientId", {
@@ -223,6 +277,8 @@ describe("SAML login with a post-login page hook", () => {
       form: { impersonate: "true", user_id: TARGET },
     });
     expect(switchResponse.status).toBe(200);
-    expect(decode(await switchResponse.text())).toContain("target@example.com");
+    expect(
+      await signedAssertion(await switchResponse.text(), key.cert),
+    ).toContain("target@example.com");
   });
 });
