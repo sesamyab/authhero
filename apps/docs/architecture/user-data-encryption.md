@@ -58,6 +58,48 @@ Before the old value is dropped, every user key that names it has to be wrapped 
 
 A host that keeps its KEKs elsewhere, such as in a key service, can implement `KeyEncryptionKeyProvider` itself.
 
+## Where keys are stored
+
+Wrapped keys, tombstones and generations are in the database that holds the tenant's users. Both adapters below pass the same test suite. DynamoDB is not supported.
+
+| Adapter                    | Database                                      | Migration                                   |
+| -------------------------- | --------------------------------------------- | ------------------------------------------- |
+| `@authhero/drizzle`        | The tenant's own D1                           | `0035_erasure_storage`, `0038_user_key_ids` |
+| `@authhero/kysely-adapter` | MySQL 8, shared by many tenants (PlanetScale) | `2026-12-29T12:00:00_erasure_storage`       |
+
+The migrations only create empty tables, and `0038` adds a column and an index to one of them. The kysely storage needs interactive transactions. Ids compare by bytes there too, also where `users` ignores case, so a subject has to be registered with the `user_id` as it is stored in `users`.
+
+## Switching to a restored branch
+
+For a database that several tenants share. On PlanetScale a restore creates a new branch, so production is only affected once traffic is switched to it. **This procedure has not been built or rehearsed.** It is what a switch would have to do, and the gaps below show what is missing.
+
+A restored branch differs from production in both directions, for all its tenants at once:
+
+- **It brings back** destroyed keys, erased users, revoked sessions and older generations. Tombstones that were written since the restore point are gone.
+- **It lacks** the keys and subjects that were created since. What was sealed with those keys can't be read without them, although nobody was erased.
+
+### Steps
+
+1. **Keep the old branch.** It is the only copy of the newer keys. Keep every `ENCRYPTION_KEY` that a key in the restored branch names.
+2. **Close every tenant in the database**, and make sure that nothing writes to the old branch any more.
+3. **Install a new traffic generation for every tenant**, higher than any that was handed out before. The restored one can match an approval from before the switch.
+4. **Apply every erasure in every tenant's journal again**, from the first entry. Recording a tombstone twice is harmless, so the exact restore point doesn't matter. For each entry: lock the subject's row, write the tombstone, mark the subject as erased and clear its `user_id`, delete its keys and sessions, and purge its other data.
+5. **Copy the newer subjects and keys** from the old branch, except for subjects with a tombstone. This comes after step 4, because someone who registered again after an erasure has the same `user_id` as the erased subject. Match keys by `key_id`. If a version is taken, use the next free one: sealed values don't depend on it.
+6. **Compare** the number of tombstones per tenant with the anchor of its journal, and check that no erased subject has a key.
+7. **Switch the traffic**, then open the tenants one by one.
+8. **Delete the old branch** when all of this is verified. Until then it still holds what was erased.
+
+### Known gaps
+
+- There is no list of the tenants in a database, and no way to close all of them at once. The [block service](/architecture/erasure-block-service) works per tenant.
+- A tenant without a block service has no journal, so its erasures can't be applied again.
+- An ordinary `DELETE /users/{id}` is not in any journal. Those users come back.
+- Nothing notices that a branch was restored. Someone who switches to it without this procedure undoes erasures unseen.
+- Nothing records how far a journal has been applied to a database, so an interrupted run starts from the beginning.
+- If the old branch is gone, step 5 is impossible. `open` then reports `key_missing`.
+- If one tenant's journal is damaged, it isn't decided whether only that tenant stays closed or all of them do.
+- A destroyed key can be recovered until the last backup or branch that contains it is gone.
+
 ## Format
 
 Both layers are AES-256-GCM with a random 96-bit IV, using WebCrypto only.

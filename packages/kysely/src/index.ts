@@ -81,6 +81,7 @@ export type {
   PlannedStatement,
 } from "../migrate/plan";
 export type { Database } from "./db";
+export { createErasureStorage } from "./erasureStorage";
 export {
   createProxyRoutesAdapter,
   createProxyDataAdapter,

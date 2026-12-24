@@ -51,6 +51,7 @@ import * as scimSamlUserIdAttribute from "./2026-12-13T12:00:00_scim_saml_user_i
 import * as directoryProvisionings from "./2026-12-14T12:00:00_directory_provisionings";
 import * as logsColumnLengths from "./2026-12-23T12:00:00_logs_column_lengths";
 import * as tenantManagementApiRateLimit from "./2026-12-28T12:00:00_tenant_management_api_rate_limit";
+import * as erasureStorage from "./2026-12-29T12:00:00_erasure_storage";
 
 export default {
   "2026-07-16T14:00:00_baseline": baseline,
@@ -97,4 +98,5 @@ export default {
   "2026-12-23T12:00:00_logs_column_lengths": logsColumnLengths,
   "2026-12-28T12:00:00_tenant_management_api_rate_limit":
     tenantManagementApiRateLimit,
+  "2026-12-29T12:00:00_erasure_storage": erasureStorage,
 };

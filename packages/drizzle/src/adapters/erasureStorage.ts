@@ -82,7 +82,8 @@ function keyWriteError(error: unknown, wrapped_dek: string): Error {
  * own database. See `ErasureStorage` for the contract.
  *
  * Only for a tenant that has a database of its own. Never create it on the
- * control plane's database, which may not hold rows per user.
+ * control plane's database, which may not hold rows per user. Tenants that share
+ * a MySQL database use `createErasureStorage` from the kysely adapter.
  */
 export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
   // Not built by createAdapters, so it can't rely on that for this.
