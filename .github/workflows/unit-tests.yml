@@ -8,6 +8,21 @@ on: pull_request
 jobs:
   node-test:
     runs-on: ubuntu-latest
+    # Only for "Run MySQL tests". The root account has no password, since the
+    # server is thrown away with the job.
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306
+        # Over TCP: while the image sets itself up, it answers on its socket only.
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 40
     steps:
       - uses: actions/checkout@v4
 
@@ -83,6 +98,13 @@ jobs:
       # wrangler can pull in another zod), so the tests run on the lockfile.
       - name: Run tests
         run: pnpm -r test
+
+      # What SQLite can't show: the kysely migration chain, and the erasure
+      # storage with its locks, on a real MySQL. Fails when there is no server.
+      - name: Run MySQL tests
+        run: pnpm kysely test:mysql
+        env:
+          MYSQL_TEST_URL: mysql://root@127.0.0.1:${{ job.services.mysql.ports['3306'] }}
 
       # Smoke-test the Cloudflare Workers deployment path: scaffold a fresh
       # multi-tenant project via create-authhero, then run `wrangler deploy
