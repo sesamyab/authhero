@@ -53,6 +53,9 @@ const SENSITIVE_FIELDS = new Set([
   "session_transfer_token",
   "admin_access_token",
   "admin_refresh_token",
+  // Twilio: the tenant's `mfa.twilio` and an SMS connection's options.
+  "auth_token",
+  "twilio_token",
 ]);
 
 /**

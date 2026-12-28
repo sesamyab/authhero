@@ -283,6 +283,10 @@ export { HttpSamlSigner } from "@authhero/saml/core";
 export { fetchAll } from "./utils/fetchAll";
 export type { FetchAllOptions } from "./utils/fetchAll";
 export { deepMergePatch } from "./utils/deep-merge";
+export {
+  maskTenantSecrets,
+  dropMaskedTenantSecrets,
+} from "./helpers/tenant-secrets";
 
 // Export signing-key helpers — the control-plane key selection
 // (`-_exists_:tenant_id`) is the single source of truth reused by

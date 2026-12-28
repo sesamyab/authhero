@@ -14,6 +14,7 @@ import {
   MfaPolicy,
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
+import { TENANT_SECRET_MASK } from "../../helpers/tenant-secrets";
 
 import { defineRoute } from "../../utils/define-route";
 import { requireTenantId } from "./helpers";
@@ -249,7 +250,7 @@ const getFactorsSmsProvidersTwilio = defineRoute({
     return ctx.json({
       sid: twilio.sid,
       // Mask the auth token if it exists
-      auth_token: twilio.auth_token ? "********" : undefined,
+      auth_token: twilio.auth_token ? TENANT_SECRET_MASK : undefined,
       from: twilio.from,
       messaging_service_sid: twilio.messaging_service_sid,
     });
@@ -305,7 +306,8 @@ const putFactorsSmsProvidersTwilio = defineRoute({
       ...twilioConfig,
       // Only update auth_token if a new one is provided (not masked)
       auth_token:
-        twilioConfig.auth_token && twilioConfig.auth_token !== "********"
+        twilioConfig.auth_token &&
+        twilioConfig.auth_token !== TENANT_SECRET_MASK
           ? twilioConfig.auth_token
           : existingTwilio.auth_token,
     };
@@ -326,7 +328,7 @@ const putFactorsSmsProvidersTwilio = defineRoute({
 
     return ctx.json({
       sid: updatedTwilio.sid,
-      auth_token: updatedTwilio.auth_token ? "********" : undefined,
+      auth_token: updatedTwilio.auth_token ? TENANT_SECRET_MASK : undefined,
       from: updatedTwilio.from,
       messaging_service_sid: updatedTwilio.messaging_service_sid,
     });

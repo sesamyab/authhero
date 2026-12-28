@@ -15,6 +15,10 @@ import {
 } from "@authhero/adapter-interfaces";
 import { deepMergePatch } from "../../utils/deep-merge";
 import { logMessage } from "../../helpers/logging";
+import {
+  dropMaskedTenantSecrets,
+  maskTenantSecrets,
+} from "../../helpers/tenant-secrets";
 import { defineRoute } from "../../utils/define-route";
 import { isInteractiveClient } from "../../helpers/provision-tenant-clients";
 import { requireTenantId } from "./helpers";
@@ -53,7 +57,7 @@ const getSettings = defineRoute({
     }
 
     return ctx.json({
-      ...tenant,
+      ...maskTenantSecrets(tenant),
       is_control_plane: isControlPlaneTenant(ctx, tenant_id),
       has_children: await hasChildTenants(ctx, tenant_id),
     });
@@ -175,7 +179,10 @@ const patchSettings = defineRoute({
 
     // Deep merge with updates to preserve nested object properties
     // Note: created_at and updated_at are not in the update payload, they're only in the full tenant schema
-    const mergedTenant = deepMergePatch(existingTenant, sanitizedUpdates);
+    const mergedTenant = deepMergePatch(
+      existingTenant,
+      dropMaskedTenantSecrets(sanitizedUpdates),
+    );
 
     await ctx.env.data.tenants.update(tenant_id, mergedTenant);
 
@@ -198,7 +205,7 @@ const patchSettings = defineRoute({
     });
 
     return ctx.json({
-      ...updatedTenant,
+      ...maskTenantSecrets(updatedTenant),
       is_control_plane: isControlPlaneTenant(ctx, tenant_id),
       has_children: await hasChildTenants(ctx, tenant_id),
     });
@@ -296,7 +303,7 @@ const redeployTenant = defineRoute({
     });
 
     return ctx.json({
-      ...upgradedTenant,
+      ...maskTenantSecrets(upgradedTenant),
       is_control_plane: isControlPlaneTenant(ctx, id),
       has_children: await hasChildTenants(ctx, id),
     });
