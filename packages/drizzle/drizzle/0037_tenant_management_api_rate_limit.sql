@@ -1,0 +1,1 @@
+ALTER TABLE `tenants` ADD `management_api_rate_limit` text(32);

@@ -235,6 +235,23 @@ describe("tenants adapter", () => {
     expect(tenants[0]!.mfa).toEqual(updated);
   });
 
+  it("sets and clears management_api_rate_limit", async () => {
+    await data.tenants.create({
+      id: "t1",
+      friendly_name: "Rate limit",
+      management_api_rate_limit: "standard",
+    });
+    const stored = async () =>
+      (await data.tenants.get("t1"))!.management_api_rate_limit;
+    expect(await stored()).toBe("standard");
+
+    await data.tenants.update("t1", { friendly_name: "Renamed" });
+    expect(await stored()).toBe("standard");
+
+    await data.tenants.update("t1", { management_api_rate_limit: null });
+    expect(await stored()).toBeUndefined();
+  });
+
   it("has a column for every tenant setting", () => {
     const columns = Object.keys(getTableColumns(tenantsTable));
     const missing = Object.keys(tenantInsertSchema.shape).filter(

@@ -309,8 +309,9 @@ export interface MultiTenancyConfig {
   /**
    * Settings copied onto a new tenant when it is created, then the tenant's
    * own: a later change to the defaults does not reach existing tenants, and
-   * the tenant can change every one of them. A value in the create request
-   * wins over the default. May be a function, so a plan can decide the values.
+   * the tenant can change every one of them except the operator's
+   * `management_api_rate_limit`. A value in the create request wins over the
+   * default. May be a function, so a plan can decide the values.
    * Unset leaves creation as it was.
    */
   tenantDefaults?:

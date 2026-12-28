@@ -136,6 +136,20 @@ const patchSettings = defineRoute({
       });
     }
 
+    // The rate limit protects the deployment from the tenant, so the tenant
+    // may not lift it. An unchanged value is fine here too.
+    if (
+      "management_api_rate_limit" in sanitizedUpdates &&
+      (sanitizedUpdates.management_api_rate_limit ?? null) !==
+        (existingTenant.management_api_rate_limit ?? null) &&
+      !callerIsControlPlane(ctx)
+    ) {
+      throw new HTTPException(403, {
+        message:
+          "Only the control plane can change a tenant's management_api_rate_limit",
+      });
+    }
+
     // Only validate default_audience when it changes — leaves grandfathered
     // tenants able to PATCH unrelated fields, and a whole-record PATCH that
     // echoes a default_audience naming a resource server hidden from this

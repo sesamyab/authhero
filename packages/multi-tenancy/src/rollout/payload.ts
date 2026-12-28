@@ -58,6 +58,8 @@ export type DefaultsPayloadEntities = DefaultsProjectionEntities & {
  *    `database_version`);
  *  - references to entities that live elsewhere (`default_client_id`,
  *    `default_audience`, `default_organization`, `default_directory`);
+ *  - `management_api_rate_limit`, which is the operator's: a seed is written
+ *    once, so a later change on the control plane would not reach the tenant;
  *  - informational Auth0 compatibility fields (`sandbox_version*`).
  *
  * `mfa.twilio.auth_token` is a secret on the tenant row (encrypted at rest only

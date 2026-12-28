@@ -6,7 +6,25 @@
 export type RateLimitScope =
   | "pre-login"
   | "pre-user-registration"
-  | "brute-force";
+  | "brute-force"
+  | ManagementApiRateLimitScope;
+
+/**
+ * What a management API request counts as:
+ *
+ * - `read`: `GET` and `HEAD`.
+ * - `write`: every other method.
+ * - `heavy`: work far larger than one request, such as a tenant export or a
+ *   user import.
+ */
+export type ManagementApiRateLimitGroup = "read" | "write" | "heavy";
+
+/**
+ * The bucket for one tier (the tenant's `management_api_rate_limit`) and group,
+ * e.g. `management-api:standard:write`. Tier names are the deployment's own.
+ */
+export type ManagementApiRateLimitScope =
+  `management-api:${string}:${ManagementApiRateLimitGroup}`;
 
 export interface RateLimitDecision {
   /** True if the request is allowed; false if the limit was exceeded. */

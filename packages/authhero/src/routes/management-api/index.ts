@@ -30,6 +30,7 @@ import { connectionRoutes } from "./connections";
 import { promptsRoutes } from "./prompts";
 import { registerComponent } from "../../middlewares/register-component";
 import { createAuthMiddleware } from "../../middlewares/authentication";
+import { managementRateLimitMiddleware } from "../../middlewares/management-rate-limit";
 import { emailProviderRoutes } from "./emails";
 import { emailTemplatesRoutes } from "./email-templates";
 import { sessionsRoutes } from "./sessions";
@@ -132,6 +133,22 @@ function mountMatcher(mounts: string[]): (ctx: Context) => boolean {
   };
 }
 
+/**
+ * Requests that start work far larger than one request: a tenant export or
+ * import, a user import and a directory synchronization. Reading a job's
+ * status is an ordinary read.
+ */
+const isTenantDataPath = mountMatcher(["/tenant-data"]);
+const isBulkJobPath = mountMatcher([
+  "/jobs",
+  "/connections/:id/directory-provisioning/synchronizations",
+]);
+function isHeavyRequest(ctx: Context): boolean {
+  return (
+    isTenantDataPath(ctx) || (ctx.req.method === "POST" && isBulkJobPath(ctx))
+  );
+}
+
 function setCorsHeaders(headers: Headers, allowedOrigin: string) {
   headers.set("Access-Control-Allow-Origin", allowedOrigin);
   headers.set(
@@ -142,7 +159,10 @@ function setCorsHeaders(headers: Headers, allowedOrigin: string) {
     "Access-Control-Allow-Methods",
     "POST, PUT, GET, DELETE, PATCH, OPTIONS",
   );
-  headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range");
+  headers.set(
+    "Access-Control-Expose-Headers",
+    "Content-Length, Content-Range, Retry-After",
+  );
   headers.set("Access-Control-Max-Age", "600");
   headers.set("Access-Control-Allow-Credentials", "true");
 }
@@ -587,7 +607,11 @@ export default function create(config: AuthHeroConfig) {
     // expected "not found" reads don't show up as error-class events.
     const isBenignReadMiss = status === 404 && ctx.req.method === "GET";
 
-    if (status >= 400 && status < 600 && !isBenignReadMiss) {
+    // A caller over its rate limit would otherwise turn every refused request
+    // into a log write, which is the load the limit is there to stop.
+    const isRateLimited = ctx.var.managementRateLimited === true;
+
+    if (status >= 400 && status < 600 && !isBenignReadMiss && !isRateLimited) {
       const tenantId = ctx.var.tenant_id || ctx.req.header("tenant-id");
       if (tenantId && ctx.env.data?.logs) {
         try {
@@ -629,6 +653,12 @@ export default function create(config: AuthHeroConfig) {
         relaxManagementAudience: config.relaxManagementAudience,
         additionalManagementAudiences: config.additionalManagementAudiences,
         additionalIssuers: config.additionalIssuers,
+      }),
+    )
+    .use(
+      managementRateLimitMiddleware({
+        rateLimit: managementAdapter.rateLimit ?? config.dataAdapter.rateLimit,
+        isHeavy: isHeavyRequest,
       }),
     )
     // Add entity hooks after tenant is known

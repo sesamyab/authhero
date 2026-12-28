@@ -103,7 +103,7 @@ High-performance caching using Cloudflare's Cache API for fast data retrieval at
 
 ### Rate Limit (Optional)
 
-Wire AuthHero's `pre-login`, `brute-force`, and `pre-user-registration` scopes to Cloudflare Workers Rate Limiter bindings. Pass `rateLimitBindings` to `createAdapters` and the returned object will include a `rateLimit` field that you merge into your data adapter. The `pre-login` scope is additionally gated by the tenant's `attack_protection.suspicious_ip_throttling.enabled` flag.
+Wire AuthHero's `pre-login`, `brute-force`, and `pre-user-registration` scopes to Cloudflare Workers Rate Limiter bindings. Pass `rateLimitBindings` to `createAdapters` and the returned object will include a `rateLimit` field that you merge into your data adapter. Scopes named `management-api:{tier}:{group}` limit the Management API for tenants with that [rate limit tier](/customization/adapter-interfaces/rate-limit#management-api-limits). The `pre-login` scope is additionally gated by the tenant's `attack_protection.suspicious_ip_throttling.enabled` flag.
 
 **Key Features:**
 

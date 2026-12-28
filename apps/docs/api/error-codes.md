@@ -211,6 +211,11 @@ from Auth0.
 | `PATCH /users/{user_id}` with another `user_id` in the body          | 400    | `The user_id in the body must be the id of the user being updated.` | `invalid_body` |
 | `PATCH /users/{user_id}` with another `provider` in the body         | 400    | `The provider in the body must be the provider of the user being updated.` | `invalid_body` |
 
+**Rate limit (429).** A tenant over its
+[management API limit](/customization/adapter-interfaces/rate-limit#management-api-limits)
+gets `Global limit has been reached` with the `errorCode` `too_many_requests`
+and a `Retry-After` header. This body was not captured from a live Auth0 tenant.
+
 The `inexistent_<resource>` codes are: `inexistent_invitation`,
 `inexistent_member`, `inexistent_session`, `inexistent_refresh_token`,
 `inexistent_grant`, `inexistent_log_stream`, `inexistent_form`,
