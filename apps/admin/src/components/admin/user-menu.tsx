@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { getGeneratedAvatarInitials } from "@/utils/generatedAvatar";
 
 export type UserMenuProps = {
   children?: React.ReactNode;
@@ -48,6 +49,10 @@ export function UserMenu({ children }: UserMenuProps) {
 
   if (!authProvider) return null;
 
+  // A generated avatar has a color picked per user, which helps in lists but
+  // not here: show its initials on the brand color instead.
+  const generatedInitials = getGeneratedAvatarInitials(identity?.avatar);
+
   return (
     <UserMenuContext.Provider value={{ onClose: handleClose }}>
       <DropdownMenu open={open} onOpenChange={handleToggleOpen}>
@@ -56,9 +61,16 @@ export function UserMenu({ children }: UserMenuProps) {
             variant="ghost"
             className="relative h-8 w-8 ml-2 rounded-full"
           >
-            <Avatar className="h-8 w-8">
-              <AvatarImage src={identity?.avatar} role="presentation" />
-              <AvatarFallback>{identity?.fullName?.charAt(0)}</AvatarFallback>
+            {/* Keyed because Radix keeps hiding the fallback after a loaded
+                image is removed. */}
+            <Avatar key={identity?.avatar} className="h-8 w-8">
+              {generatedInitials ? null : (
+                <AvatarImage src={identity?.avatar} role="presentation" />
+              )}
+              <AvatarFallback className="bg-brand font-semibold text-brand-foreground">
+                {generatedInitials ??
+                  identity?.fullName?.charAt(0).toUpperCase()}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
