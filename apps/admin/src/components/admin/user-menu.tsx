@@ -61,7 +61,9 @@ export function UserMenu({ children }: UserMenuProps) {
             variant="ghost"
             className="relative h-8 w-8 ml-2 rounded-full"
           >
-            <Avatar className="h-8 w-8">
+            {/* Keyed because Radix keeps hiding the fallback after a loaded
+                image is removed. */}
+            <Avatar key={identity?.avatar} className="h-8 w-8">
               {generatedInitials ? null : (
                 <AvatarImage src={identity?.avatar} role="presentation" />
               )}
