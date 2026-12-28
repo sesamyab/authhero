@@ -15,12 +15,14 @@ import {
   type DataAdapters,
   type IssuerResolver,
 } from "authhero";
+import { createManagementRateLimitAdapter } from "../rate-limit/management";
 import { controlPlaneOrgGuard } from "./control-plane-org-guard";
 import {
   withInheritedPlatformHooksHidden,
   withRuntimeFallback,
   applyControlPlaneDefaultsPayload,
   applyControlPlaneSigningKeys,
+  applyOperatorTenantSettings,
   applyResolvedConfigBlock,
   createShadowReporter,
   detachTenantRows,
@@ -29,6 +31,7 @@ import {
   type InheritanceShadowOptions,
   type ResolvedConfigBlock,
   type ControlPlaneDefaultsPayload,
+  type OperatorTenantSettings,
 } from "@authhero/multi-tenancy";
 
 const CONTROL_PLANE_KEY_ID = "cp";
@@ -233,9 +236,14 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
 
   // Runtime fallback resolves the projected control-plane rows from this same
   // D1 — identical to a colocated tenant, no WFP-specific read code.
-  const dataAdapter = withRuntimeFallback(encrypted, {
+  const inherited = withRuntimeFallback(encrypted, {
     controlPlaneTenantId,
   });
+
+  // The provisioner's rate limit bindings. A limiter of the host's own wins.
+  const rateLimit =
+    inherited.rateLimit ?? createManagementRateLimitAdapter(env);
+  const dataAdapter = rateLimit ? { ...inherited, rateLimit } : inherited;
 
   const wfpCertificateAuthority = options.signingCertificateAuthority?.(env);
   const certificateAuthority = wfpCertificateAuthority
@@ -417,6 +425,8 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
       resolved?: ResolvedConfigBlock;
       /** The control plane's public signing keys. Absent from older pushes. */
       signingKeys?: SigningKey[];
+      /** Settings the control plane decides. Absent from older pushes. */
+      operatorSettings?: OperatorTenantSettings;
       dryRun?: boolean;
       force?: boolean;
       prune?: boolean;
@@ -454,6 +464,15 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
           continueOnError: options.continueOnError ?? true,
         },
       );
+      // Outside the hash too, so it is written when the block is up to date. A
+      // failure fails the push: the tenant would keep its old limit unnoticed.
+      if (body.dryRun !== true && body.operatorSettings) {
+        await applyOperatorTenantSettings(
+          body.operatorSettings,
+          encrypted,
+          body.tenantId,
+        );
+      }
       // The control plane's public keys, so its tokens keep verifying here
       // (new tenants, and after a rotation). Create-if-missing by kid and never
       // part of the hash, and a dry run writes nothing.

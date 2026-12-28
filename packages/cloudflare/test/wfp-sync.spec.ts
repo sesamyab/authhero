@@ -1555,6 +1555,80 @@ describe("sync-defaults operation transport (createDispatchSyncConfig → /inter
     });
   });
 
+  describe("the operator's rate limit tier", () => {
+    const TIER = "management_api_rate_limit";
+    const tierOf = async () =>
+      (await tenant.tenants.get("acme"))?.[TIER] ?? null;
+    const run = (dryRun = false) =>
+      syncFor(dispatcherToTenant())("acme", { dryRun, force: false });
+
+    it("is set, changed and cleared by a sync, also when the block is up to date", async () => {
+      const { hash } = await run();
+
+      for (const tier of ["standard", "high", null]) {
+        await cp.tenants.update("acme", { [TIER]: tier });
+        const result = await run();
+        expect(result.status).toBe("up-to-date");
+        expect(result.hash).toBe(hash);
+        expect(await tierOf()).toBe(tier);
+      }
+    });
+
+    it("replaces a tier that was set in the tenant's own database", async () => {
+      await tenant.tenants.update("acme", { [TIER]: "high" });
+      await run();
+      expect(await tierOf()).toBeNull();
+    });
+
+    it("is not written on a dry run", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      await run(true);
+      expect(await tierOf()).toBeNull();
+    });
+
+    it("fails the sync when it cannot be stored", async () => {
+      await run();
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const update = tenant.tenants.update;
+      tenant.tenants.update = async () => {
+        throw new Error("disk full");
+      };
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(run()).rejects.toThrow(/sync_config_apply_failed/);
+      } finally {
+        tenant.tenants.update = update;
+        spy.mockRestore();
+      }
+    });
+
+    it("is left alone by a control plane that does not send it", async () => {
+      await tenant.tenants.update("acme", { [TIER]: "standard" });
+      const { buildResolvedConfigBlock } =
+        await import("@authhero/multi-tenancy");
+      const res = await app.fetch(
+        new Request("https://tenant.internal/internal/sync-config", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer push-secret",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            tenantId: "acme",
+            resolved: await buildResolvedConfigBlock(cp, "acme", {
+              legacyControlPlane: CP,
+            }),
+          }),
+        }),
+        env,
+        ctx,
+      );
+
+      expect(res.status).toBe(200);
+      expect(await tierOf()).toBe("standard");
+    });
+  });
+
   it("refuses the push before any write when the tenant cannot decrypt a key id", async () => {
     // A control-plane action whose secret is stored under the "cp" key id.
     const cpKey = await loadEncryptionKey(b64Key(2));

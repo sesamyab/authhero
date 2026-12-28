@@ -1000,6 +1000,8 @@ Tenants with their own worker and database receive their resolved parent-chain c
 
 The same push carries the control plane's **public signing keys**, outside the block and its hash. The tenant adds the ones it does not have, by `kid`, and a dry run writes nothing. That is how a tenant verifies control-plane tokens, and how a rotated key reaches it: run a sync after a rotation, because the template does not schedule rollouts. The private part never leaves the control plane.
 
+It also carries the tenant's **rate limit tier** (`management_api_rate_limit`), outside the block and its hash as well. The tenant's own copy is replaced with the control plane's value, and a dry run writes nothing. See [Management API limits](../customization/adapter-interfaces/rate-limit.md#management-api-limits).
+
 The control plane side is `createDispatchSyncConfig({ dispatcher, internalSecret, controlPlaneTenantId, controlPlaneAdapters })` from `@authhero/cloudflare-adapter/wfp`, used as the transport of the [`sync-defaults` operation](../customization/multi-tenancy/tenant-operations.md#syncing-a-tenant-s-config-sync-defaults).
 
 ### Durable provisioning with Cloudflare Workflows
@@ -1025,7 +1027,7 @@ Later phases — fleet rollouts (waves + canary) and D1 Time Travel backups — 
 
 - **Local dev cannot emulate the namespace.** `wrangler dev` runs the dispatcher locally, but `env.DISPATCHER.get(...).fetch(...)` only resolves against a real namespace in your Cloudflare account. Use `npm run dev:remote` to test end-to-end.
 - **Per-tenant D1 limits.** Cloudflare imposes a maximum number of D1 databases per account. If you choose `own_d1` and onboard hundreds of tenants, you'll hit this — pick `existing_d1` or PlanetScale for the long tail.
-- **Bindings propagate per script.** Each tenant Worker's `wrangler.toml` declares its own bindings; the dispatcher's bindings don't carry through. Codify the per-tenant `wrangler.toml` in your deploy pipeline. When provisioning through `createCloudflareWfpD1Provisioner`, pass an `extraBindings` array to attach additional bindings (beyond the default `AUTH_DB` and `CONTROL_PLANE_BASE_URL`) — including a `service` binding to a shared upstream Worker.
+- **Bindings propagate per script.** Each tenant Worker's `wrangler.toml` declares its own bindings; the dispatcher's bindings don't carry through. Codify the per-tenant `wrangler.toml` in your deploy pipeline. When provisioning through `createCloudflareWfpD1Provisioner`, pass an `extraBindings` array to attach additional bindings (beyond the default `AUTH_DB` and `CONTROL_PLANE_BASE_URL`) — including a `service` binding to a shared upstream Worker. Management API rate limits have an option of their own, [`managementApiRateLimits`](../customization/adapter-interfaces/rate-limit.md#tenants-with-their-own-worker).
 - **Secrets distribution.** `ENCRYPTION_KEY` and other secrets are set per script, and `wrangler secret put` has no `--dispatch-namespace` option, so it cannot reach a Worker in a namespace. Pass them on each deploy with `--secrets-file` ([3.5](#_3-5-wire-secrets)); secrets you leave out of a later deploy are kept. Plan to automate this (and rotation) in your deploy tooling.
 - **Dispatch namespace cache.** The dispatcher caches host resolution for 30s by default. After inserting a new `custom_domains` row, the first request may still 404 until the cache expires. Configure a shorter `negativeTtlMs` (see [proxy cache options](/customization/proxy/caching)) if you onboard tenants frequently.
 

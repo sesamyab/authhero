@@ -19,6 +19,7 @@ export type {
   ControlPlaneDefaultsApplyResult,
   ControlPlaneTenantSeed,
   SeededTenantSettings,
+  OperatorTenantSettings,
   DefaultsPayloadEntities,
 } from "./payload";
 export {
@@ -26,6 +27,8 @@ export {
   applyControlPlaneDefaultsPayload,
   buildControlPlaneSigningKeys,
   applyControlPlaneSigningKeys,
+  operatorTenantSettings,
+  applyOperatorTenantSettings,
   SEEDED_TENANT_SETTING_KEYS,
 } from "./payload";
 export type {

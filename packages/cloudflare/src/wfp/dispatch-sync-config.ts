@@ -2,6 +2,7 @@ import type { DataAdapters } from "@authhero/adapter-interfaces";
 import {
   buildControlPlaneSigningKeys,
   buildResolvedConfigBlock,
+  operatorTenantSettings,
   type ApplyResolvedBlockResult,
   syncErrors,
   type SyncConfigFn,
@@ -81,6 +82,12 @@ export function createDispatchSyncConfig(
     const signingKeys =
       await buildControlPlaneSigningKeys(controlPlaneAdapters);
 
+    // So does the operator's tier, for the same reason: the tenant is limited by
+    // the value on its own row, which only this push changes.
+    const operatorSettings = tenant
+      ? operatorTenantSettings(tenant)
+      : undefined;
+
     const scriptName = fillTemplate(scriptNameTemplate, tenantId);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -99,6 +106,7 @@ export function createDispatchSyncConfig(
             tenantId,
             resolved,
             signingKeys,
+            operatorSettings,
             dryRun,
             force,
             prune,

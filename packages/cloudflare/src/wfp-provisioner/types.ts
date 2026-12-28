@@ -1,3 +1,4 @@
+import type { ManagementApiRateLimits } from "../rate-limit/management";
 import type { ScriptBinding } from "./cf-api";
 
 /**
@@ -125,6 +126,16 @@ export interface CloudflareWfpD1ProvisionerOptions {
    * metadata, so any binding type the CF API accepts is valid.
    */
   extraBindings?: ScriptBinding[];
+  /**
+   * The management API rate limits, per tier and group. Each becomes a binding
+   * on every tenant worker, which `createWfpTenantApp` uses without further
+   * setup. Only tenants with that tier (`management_api_rate_limit`) are
+   * limited, so all tenants can carry them.
+   *
+   * A worker gets its bindings when its script is uploaded: upgrade existing
+   * tenants after adding or changing a limit.
+   */
+  managementApiRateLimits?: ManagementApiRateLimits;
   /**
    * Naming convention for the namespaced script. Supports `{tenant_id}`
    * placeholder. Defaults to `"{tenant_id}"`.
