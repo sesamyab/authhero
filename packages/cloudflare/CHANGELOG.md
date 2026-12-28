@@ -1,5 +1,51 @@
 # @authhero/cloudflare-adapter
 
+## 4.7.0
+
+### Minor Changes
+
+- 213e796: An action that keeps the CPU busy no longer outlives its timeout and then counts as a success.
+  - `WorkerLoaderCodeExecutor` passes Cloudflare's limits for dynamic workers on every run: 5000 ms of CPU time and 1000 subrequests. Change them with the new `limits` option. Waiting for the network is not CPU time, so actions with slow network calls keep working. A run that reaches a limit fails.
+  - The executor now applies `timeoutMs` itself, which also covers the action test endpoint.
+  - A run that ends after the timeout is recorded as `action_timeout` and its API calls are dropped, whichever executor ran it. Blocking and `fail_closed` hooks refuse the request.
+  - `CodeExecutionResult` has an optional `timedOut`, which an executor sets when it gave up because of `timeoutMs`. The run is then always recorded as `action_timeout`.
+
+  Local `workerd` accepts the limits but does not enforce them.
+
+- 66c0724: Add per-tenant rate limits for the Management API.
+  - A tenant's new `management_api_rate_limit` field names a tier, such as `standard`. The tier's limits come from the `rateLimit` adapter, in the scopes `management-api:{tier}:read`, `:write` and `:heavy` (exports and imports).
+  - **Nothing changes until you set it.** A tenant without a tier, or a deployment without a `rateLimit` adapter, is not limited.
+  - Only the control plane can set or change the tier, with `PATCH /tenants/{id}` or `tenantDefaults`. Control-plane callers are not limited.
+  - A refused request gets a `429` with `Retry-After` and writes no `fapi` log entry.
+  - The Management API now exposes `Retry-After` to browsers through CORS.
+
+  Apply the migration before deploying: `0037_tenant_management_api_rate_limit` for drizzle, `2026-12-28T12:00:00_tenant_management_api_rate_limit` for kysely.
+
+- ce6c8cc: Management API rate limits for tenants with their own Worker (`deployment_type: "wfp"`).
+  - `createCloudflareWfpD1Provisioner` takes `managementApiRateLimits`, with limits per tier and group. They become rate limit bindings on every tenant Worker, and `createWfpTenantApp` uses them without more setup. Without the option nothing changes.
+  - A Worker gets its bindings when its script is uploaded, so upgrade existing tenants after adding or changing a limit.
+  - The tier is written to the tenant's own database when it is provisioned, and by every `sync-defaults` operation. The control plane's value replaces the tenant's, and an unset tier clears it.
+  - Changing the tier does not start a sync, and does not show as drift. Run a `sync-defaults` operation after changing it.
+  - Upgrade both packages together, and redeploy the tenant Workers. An older tenant Worker ignores the tier.
+
+### Patch Changes
+
+- Updated dependencies [213e796]
+- Updated dependencies [20b5b46]
+- Updated dependencies [adf2fac]
+- Updated dependencies [66c0724]
+- Updated dependencies [ce6c8cc]
+- Updated dependencies [52b586b]
+- Updated dependencies [20074df]
+- Updated dependencies [561c911]
+- Updated dependencies [ce6c8cc]
+- Updated dependencies [f19df6a]
+- Updated dependencies [213e796]
+  - @authhero/adapter-interfaces@4.50.0
+  - authhero@10.9.0
+  - @authhero/kysely-adapter@12.33.0
+  - @authhero/multi-tenancy@15.19.0
+
 ## 4.6.0
 
 ### Minor Changes

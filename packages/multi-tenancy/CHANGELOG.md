@@ -1,5 +1,69 @@
 # @authhero/multi-tenancy
 
+## 15.19.0
+
+### Minor Changes
+
+- 66c0724: Add per-tenant rate limits for the Management API.
+  - A tenant's new `management_api_rate_limit` field names a tier, such as `standard`. The tier's limits come from the `rateLimit` adapter, in the scopes `management-api:{tier}:read`, `:write` and `:heavy` (exports and imports).
+  - **Nothing changes until you set it.** A tenant without a tier, or a deployment without a `rateLimit` adapter, is not limited.
+  - Only the control plane can set or change the tier, with `PATCH /tenants/{id}` or `tenantDefaults`. Control-plane callers are not limited.
+  - A refused request gets a `429` with `Retry-After` and writes no `fapi` log entry.
+  - The Management API now exposes `Retry-After` to browsers through CORS.
+
+  Apply the migration before deploying: `0037_tenant_management_api_rate_limit` for drizzle, `2026-12-28T12:00:00_tenant_management_api_rate_limit` for kysely.
+
+- ce6c8cc: Management API rate limits for tenants with their own Worker (`deployment_type: "wfp"`).
+  - `createCloudflareWfpD1Provisioner` takes `managementApiRateLimits`, with limits per tier and group. They become rate limit bindings on every tenant Worker, and `createWfpTenantApp` uses them without more setup. Without the option nothing changes.
+  - A Worker gets its bindings when its script is uploaded, so upgrade existing tenants after adding or changing a limit.
+  - The tier is written to the tenant's own database when it is provisioned, and by every `sync-defaults` operation. The control plane's value replaces the tenant's, and an unset tier clears it.
+  - Changing the tier does not start a sync, and does not show as drift. Run a `sync-defaults` operation after changing it.
+  - Upgrade both packages together, and redeploy the tenant Workers. An older tenant Worker ignores the tier.
+
+- 213e796: The defaults sync now removes the copies of control plane hooks that were deleted or are no longer shared. Until now it only added and updated rows, so in a tenant with its own database such a hook kept running, with its stored secrets.
+
+  This covers the copies the defaults sync wrote. A tenant that also ran "Sync config" (`sync-defaults` with a resolved parent chain) has a second copy of the hook under its own id. That copy keeps running, with its secrets, until you run "Sync config" with "Remove unshared" (`prune`) for the tenant.
+
+  After a sync that wrote every hook and its code, the copies the control plane no longer sends are disabled and removed, together with the actions and hook code only they ran. Code is also removed when its action was deleted under the hook, or when the hook moved to other code. The result has a new `withdrawnHooks` field with the counts, or the reason nothing was removed.
+
+  Copies are removed only when the payload carries the new `hookSet`, which lists the shared hooks and code and says when they were read. A payload from an older control plane, one without hooks, or one that does not match its `hookSet` removes nothing. The hooks of a payload older than the last one applied are ignored, and an older sync that is still running stops when a newer one starts. The time is stored in `config_synced_at` of the control plane's row in the tenant's database.
+
+  The tenant's own rows are not touched, and no other entity is removed.
+
+  To get the effect, upgrade both the control plane and the tenant workers, in any order, and run the defaults sync once for each tenant. For tenants that also ran "Sync config", run that with "Remove unshared" as well. The target of a defaults sync must be the tenant's own database, never the control plane's.
+
+### Patch Changes
+
+- 52b586b: Stop returning and logging the tenant setting `mfa.twilio.auth_token` in clear text.
+  - The tenant endpoints return `********` in its place, as the Guardian Twilio endpoint already did. A tenant export that includes credentials still contains the token. Code that read the token from `GET /tenants/settings` or `GET /tenants` no longer gets it.
+  - A tenant write that leaves the token out, blank or as `********` keeps the stored one, so saving a whole tenant record back is safe. The Guardian Twilio endpoint now trims the token too, so whitespace alone no longer replaces it.
+  - Audit events redact `auth_token`, and `twilio_token` as well.
+  - `@authhero/multi-tenancy` now requires `authhero` 10.8.1 or later as a peer.
+  - The admin UI shows the masked token as an empty field with a "Leave blank to keep the current value" hint.
+
+- 20074df: `fetchAll` returns the whole list or throws. Several adapter lists ignored the sort or the position it pages by, so with more than 100 rows it could leave rows out, and a config sync with pruning could then remove rows that are still shared.
+  - The kysely, drizzle and aws lists now honor `sort` by their unique field and `>` / `<` on it in `q`. For kysely this concerns actions, connections, resource servers, roles, flows, forms, codes, clients, organizations and a user's organizations; for drizzle resource servers, forms, organizations and a user's organizations; for aws every list `fetchAll` is used with.
+  - In the aws adapter, a membership whose organization was deleted no longer makes a page of a user's organizations shorter than asked for.
+  - In the kysely adapter, `sort` now also takes effect on the Management API lists of those entities that ignored it. An unknown sort field is ignored. Without a sort, the lists that had no defined order are ordered by id.
+  - Before `fetchAll` reads a second page it checks, with one extra request, that the list sorts and filters by the cursor field, and throws when it does not.
+  - The parent check of a tenant update reads the tenant list once instead of once for each tenant below it.
+  - `fetchAll` throws when there are more than `maxItems` items (10,000 by default) instead of returning the first ones with a warning. Set `maxItems: -1` to read everything, or the new `allowTruncated: true` where a part of the list is good enough.
+  - `fetchAll` also throws when the response has no array under the given key, or when an item on a full page has no value for the cursor field.
+
+  Upgrade the adapter together with `authhero`: with an older adapter, `fetchAll` throws for the affected lists once they have 100 rows or more.
+
+- Updated dependencies [213e796]
+- Updated dependencies [20b5b46]
+- Updated dependencies [adf2fac]
+- Updated dependencies [66c0724]
+- Updated dependencies [ce6c8cc]
+- Updated dependencies [52b586b]
+- Updated dependencies [20074df]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - authhero@10.9.0
+
 ## 15.18.0
 
 ### Minor Changes

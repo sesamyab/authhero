@@ -1,5 +1,27 @@
 # create-authhero
 
+## 0.55.1
+
+### Patch Changes
+
+- 20074df: `fetchAll` returns the whole list or throws. Several adapter lists ignored the sort or the position it pages by, so with more than 100 rows it could leave rows out, and a config sync with pruning could then remove rows that are still shared.
+  - The kysely, drizzle and aws lists now honor `sort` by their unique field and `>` / `<` on it in `q`. For kysely this concerns actions, connections, resource servers, roles, flows, forms, codes, clients, organizations and a user's organizations; for drizzle resource servers, forms, organizations and a user's organizations; for aws every list `fetchAll` is used with.
+  - In the aws adapter, a membership whose organization was deleted no longer makes a page of a user's organizations shorter than asked for.
+  - In the kysely adapter, `sort` now also takes effect on the Management API lists of those entities that ignored it. An unknown sort field is ignored. Without a sort, the lists that had no defined order are ordered by id.
+  - Before `fetchAll` reads a second page it checks, with one extra request, that the list sorts and filters by the cursor field, and throws when it does not.
+  - The parent check of a tenant update reads the tenant list once instead of once for each tenant below it.
+  - `fetchAll` throws when there are more than `maxItems` items (10,000 by default) instead of returning the first ones with a warning. Set `maxItems: -1` to read everything, or the new `allowTruncated: true` where a part of the list is good enough.
+  - `fetchAll` also throws when the response has no array under the given key, or when an item on a full page has no value for the cursor field.
+
+  Upgrade the adapter together with `authhero`: with an older adapter, `fetchAll` throws for the affected lists once they have 100 rows or more.
+
+- ce6c8cc: Management API rate limits for tenants with their own Worker (`deployment_type: "wfp"`).
+  - `createCloudflareWfpD1Provisioner` takes `managementApiRateLimits`, with limits per tier and group. They become rate limit bindings on every tenant Worker, and `createWfpTenantApp` uses them without more setup. Without the option nothing changes.
+  - A Worker gets its bindings when its script is uploaded, so upgrade existing tenants after adding or changing a limit.
+  - The tier is written to the tenant's own database when it is provisioned, and by every `sync-defaults` operation. The control plane's value replaces the tenant's, and an unset tier clears it.
+  - Changing the tier does not start a sync, and does not show as drift. Run a `sync-defaults` operation after changing it.
+  - Upgrade both packages together, and redeploy the tenant Workers. An older tenant Worker ignores the tier.
+
 ## 0.55.0
 
 ### Minor Changes

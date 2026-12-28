@@ -1,5 +1,43 @@
 # @authhero/drizzle
 
+## 1.33.0
+
+### Minor Changes
+
+- 66c0724: Add per-tenant rate limits for the Management API.
+  - A tenant's new `management_api_rate_limit` field names a tier, such as `standard`. The tier's limits come from the `rateLimit` adapter, in the scopes `management-api:{tier}:read`, `:write` and `:heavy` (exports and imports).
+  - **Nothing changes until you set it.** A tenant without a tier, or a deployment without a `rateLimit` adapter, is not limited.
+  - Only the control plane can set or change the tier, with `PATCH /tenants/{id}` or `tenantDefaults`. Control-plane callers are not limited.
+  - A refused request gets a `429` with `Retry-After` and writes no `fapi` log entry.
+  - The Management API now exposes `Retry-After` to browsers through CORS.
+
+  Apply the migration before deploying: `0037_tenant_management_api_rate_limit` for drizzle, `2026-12-28T12:00:00_tenant_management_api_rate_limit` for kysely.
+
+- 561c911: SCIM `/Groups`: validate members and build list pages with a few queries instead of one or more per item, so large requests fit D1's per-invocation query limit. Adds two optional adapter methods, `users.getConnectionsByIds` and `userGroups.listMembersOfGroups`. Adapters without them keep working.
+
+### Patch Changes
+
+- 20431c0: Store a tenant's `attack_protection` and `mfa` settings. The `tenants` table had no columns for them, so `PATCH /api/v2/attack-protection/*` and the `/api/v2/guardian` settings appeared to succeed but the values were dropped: suspicious IP throttling never ran, and an MFA policy was never enforced. Apply the `0036_tenant_attack_protection_mfa` migration before deploying this version. Settings saved earlier were never stored and have to be saved again.
+- ea3d12f: On better-sqlite3, a write made outside a transaction now waits for any transaction that is open on the shared connection, instead of running inside it and being undone if it rolls back. This covers every adapter. A write through the outer adapters inside a `transaction()` callback now fails with a timeout error, and a write through the adapters of a finished transaction is refused, as multi-statement writes already were. D1 is unchanged.
+- 20074df: `fetchAll` returns the whole list or throws. Several adapter lists ignored the sort or the position it pages by, so with more than 100 rows it could leave rows out, and a config sync with pruning could then remove rows that are still shared.
+  - The kysely, drizzle and aws lists now honor `sort` by their unique field and `>` / `<` on it in `q`. For kysely this concerns actions, connections, resource servers, roles, flows, forms, codes, clients, organizations and a user's organizations; for drizzle resource servers, forms, organizations and a user's organizations; for aws every list `fetchAll` is used with.
+  - In the aws adapter, a membership whose organization was deleted no longer makes a page of a user's organizations shorter than asked for.
+  - In the kysely adapter, `sort` now also takes effect on the Management API lists of those entities that ignored it. An unknown sort field is ignored. Without a sort, the lists that had no defined order are ordered by id.
+  - Before `fetchAll` reads a second page it checks, with one extra request, that the list sorts and filters by the cursor field, and throws when it does not.
+  - The parent check of a tenant update reads the tenant list once instead of once for each tenant below it.
+  - `fetchAll` throws when there are more than `maxItems` items (10,000 by default) instead of returning the first ones with a warning. Set `maxItems: -1` to read everything, or the new `allowTruncated: true` where a part of the list is good enough.
+  - `fetchAll` also throws when the response has no array under the given key, or when an item on a full page has no value for the cursor field.
+
+  Upgrade the adapter together with `authhero`: with an older adapter, `fetchAll` throws for the affected lists once they have 100 rows or more.
+
+- Updated dependencies [213e796]
+- Updated dependencies [66c0724]
+- Updated dependencies [20074df]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - @authhero/proxy@0.11.37
+
 ## 1.32.4
 
 ### Patch Changes
