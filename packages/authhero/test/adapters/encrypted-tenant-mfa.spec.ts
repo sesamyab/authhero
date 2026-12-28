@@ -112,6 +112,14 @@ describe("encrypted tenant mfa.twilio.auth_token", () => {
     expect(created.created_at).toBe(created_at);
   });
 
+  it("keeps the id it is given, even an empty one", async () => {
+    const created = await ctx.data.tenants.create({
+      id: "",
+      friendly_name: "Tenant",
+    });
+    expect(created.id).toBe("");
+  });
+
   it("reads legacy plaintext and encrypts it on the next write", async () => {
     await ctx.raw.tenants.update("t1", { mfa: mfaWith(TOKEN) });
     expect((await storedTwilio("t1"))?.auth_token).toBe(TOKEN);

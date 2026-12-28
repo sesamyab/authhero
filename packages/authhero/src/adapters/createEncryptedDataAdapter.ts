@@ -572,7 +572,7 @@ function wrapTenants(
     create: async (params, options) => {
       // The key depends on the tenant id, so settle it here, in the order the
       // adapter contract gives, instead of leaving the adapter to generate one.
-      const id = options?.importMetadata?.id ?? (params.id || nanoid());
+      const id = options?.importMetadata?.id ?? params.id ?? nanoid();
       const codec = codecFor(id);
       // `mfa` is not in CreateTenantParams, but the tenant importer and the
       // tenant defaults pass it through and the adapters store it.
