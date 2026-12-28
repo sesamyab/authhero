@@ -1,5 +1,67 @@
 # authhero
 
+## 10.9.0
+
+### Minor Changes
+
+- 66c0724: Add per-tenant rate limits for the Management API.
+  - A tenant's new `management_api_rate_limit` field names a tier, such as `standard`. The tier's limits come from the `rateLimit` adapter, in the scopes `management-api:{tier}:read`, `:write` and `:heavy` (exports and imports).
+  - **Nothing changes until you set it.** A tenant without a tier, or a deployment without a `rateLimit` adapter, is not limited.
+  - Only the control plane can set or change the tier, with `PATCH /tenants/{id}` or `tenantDefaults`. Control-plane callers are not limited.
+  - A refused request gets a `429` with `Retry-After` and writes no `fapi` log entry.
+  - The Management API now exposes `Retry-After` to browsers through CORS.
+
+  Apply the migration before deploying: `0037_tenant_management_api_rate_limit` for drizzle, `2026-12-28T12:00:00_tenant_management_api_rate_limit` for kysely.
+
+- 20074df: `fetchAll` returns the whole list or throws. Several adapter lists ignored the sort or the position it pages by, so with more than 100 rows it could leave rows out, and a config sync with pruning could then remove rows that are still shared.
+  - The kysely, drizzle and aws lists now honor `sort` by their unique field and `>` / `<` on it in `q`. For kysely this concerns actions, connections, resource servers, roles, flows, forms, codes, clients, organizations and a user's organizations; for drizzle resource servers, forms, organizations and a user's organizations; for aws every list `fetchAll` is used with.
+  - In the aws adapter, a membership whose organization was deleted no longer makes a page of a user's organizations shorter than asked for.
+  - In the kysely adapter, `sort` now also takes effect on the Management API lists of those entities that ignored it. An unknown sort field is ignored. Without a sort, the lists that had no defined order are ordered by id.
+  - Before `fetchAll` reads a second page it checks, with one extra request, that the list sorts and filters by the cursor field, and throws when it does not.
+  - The parent check of a tenant update reads the tenant list once instead of once for each tenant below it.
+  - `fetchAll` throws when there are more than `maxItems` items (10,000 by default) instead of returning the first ones with a warning. Set `maxItems: -1` to read everything, or the new `allowTruncated: true` where a part of the list is good enough.
+  - `fetchAll` also throws when the response has no array under the given key, or when an item on a full page has no value for the cursor field.
+
+  Upgrade the adapter together with `authhero`: with an older adapter, `fetchAll` throws for the affected lists once they have 100 rows or more.
+
+- f19df6a: The ID token's `acr` claim now states the level the login reached instead of repeating the first requested `acr_values` entry. It is `http://schemas.openid.net/pape/policies/2007/06/multi-factor` when the login completed MFA, together with `amr: ["mfa"]`, and is omitted otherwise. Refreshed ID tokens and silent authentication follow the browser session's MFA state. Discovery now publishes `acr_values_supported`.
+
+  Applications that expect `acr` to echo a requested value have to change: the claim is missing when the user did not complete MFA. `acr_values` still doesn't trigger MFA.
+
+### Patch Changes
+
+- 213e796: An action that keeps the CPU busy no longer outlives its timeout and then counts as a success.
+  - `WorkerLoaderCodeExecutor` passes Cloudflare's limits for dynamic workers on every run: 5000 ms of CPU time and 1000 subrequests. Change them with the new `limits` option. Waiting for the network is not CPU time, so actions with slow network calls keep working. A run that reaches a limit fails.
+  - The executor now applies `timeoutMs` itself, which also covers the action test endpoint.
+  - A run that ends after the timeout is recorded as `action_timeout` and its API calls are dropped, whichever executor ran it. Blocking and `fail_closed` hooks refuse the request.
+  - `CodeExecutionResult` has an optional `timedOut`, which an executor sets when it gave up because of `timeoutMs`. The run is then always recorded as `action_timeout`.
+
+  Local `workerd` accepts the limits but does not enforce them.
+
+- 20b5b46: Encrypt the tenant setting `mfa.twilio.auth_token` at rest when the encrypted data adapter is used. Tokens already stored in plain text stay readable and are encrypted the next time the tenant's MFA settings are saved.
+- adf2fac: Store long log entries on MySQL. The kysely adapter now keeps every value within its `logs` column, counts characters the way MySQL does, and keeps shortened `details` valid JSON. A migration widens `logs.type`, `logs.user_id` and `logs.details`; the adapter works before and after it. A failed log write for a webhook that failed no longer reaches the request.
+- ce6c8cc: Management API rate limits: keep a tenant's tier in memory for a minute, and log when a tenant reaches its limit.
+  - Most requests no longer read the tenant to find its tier. A tier change can take up to a minute to apply. This needs an app that is built once per isolate, not once per request.
+  - A tenant over its limit gets an `api_limit` log entry, about once a minute.
+
+- 52b586b: Stop returning and logging the tenant setting `mfa.twilio.auth_token` in clear text.
+  - The tenant endpoints return `********` in its place, as the Guardian Twilio endpoint already did. A tenant export that includes credentials still contains the token. Code that read the token from `GET /tenants/settings` or `GET /tenants` no longer gets it.
+  - A tenant write that leaves the token out, blank or as `********` keeps the stored one, so saving a whole tenant record back is safe. The Guardian Twilio endpoint now trims the token too, so whitespace alone no longer replaces it.
+  - Audit events redact `auth_token`, and `twilio_token` as well.
+  - `@authhero/multi-tenancy` now requires `authhero` 10.8.1 or later as a peer.
+  - The admin UI shows the masked token as an empty field with a "Leave blank to keep the current value" hint.
+
+- 561c911: SCIM `/Groups`: validate members and build list pages with a few queries instead of one or more per item, so large requests fit D1's per-invocation query limit. Adds two optional adapter methods, `users.getConnectionsByIds` and `userGroups.listMembersOfGroups`. Adapters without them keep working.
+- Updated dependencies [213e796]
+- Updated dependencies [66c0724]
+- Updated dependencies [20074df]
+- Updated dependencies [561c911]
+- Updated dependencies [f19df6a]
+  - @authhero/adapter-interfaces@4.50.0
+  - @authhero/proxy@0.11.37
+  - @authhero/saml@0.8.5
+  - @authhero/widget@0.45.14
+
 ## 10.8.0
 
 ### Minor Changes
