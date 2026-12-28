@@ -9,13 +9,13 @@ AuthHero supports multiple MFA factors: TOTP (authenticator apps), SMS, and WebA
 
 ## Supported Factors
 
-| Factor              | Guardian Name       | Type in API         | Description                                                                       |
-| ------------------- | ------------------- | ------------------- | --------------------------------------------------------------------------------- |
-| TOTP                | `otp`               | `totp`              | Authenticator apps (Google Authenticator, Authy, 1Password, etc.)                 |
-| SMS                 | `sms`               | `phone`             | One-time code via text message                                                    |
-| WebAuthn (Roaming)  | `webauthn-roaming`  | `webauthn-roaming`  | Cross-platform security keys (YubiKey, etc.)                                      |
-| WebAuthn (Platform) | `webauthn-platform` | `webauthn-platform` | Built-in biometrics (Touch ID, Windows Hello, etc.)                               |
-| Passkey             | —                   | `passkey`           | Synced discoverable credentials — can be used for both passwordless login and MFA |
+| Factor | Guardian Name | Type in API | Description |
+|--------|--------------|-------------|-------------|
+| TOTP | `otp` | `totp` | Authenticator apps (Google Authenticator, Authy, 1Password, etc.) |
+| SMS | `sms` | `phone` | One-time code via text message |
+| WebAuthn (Roaming) | `webauthn-roaming` | `webauthn-roaming` | Cross-platform security keys (YubiKey, etc.) |
+| WebAuthn (Platform) | `webauthn-platform` | `webauthn-platform` | Built-in biometrics (Touch ID, Windows Hello, etc.) |
+| Passkey | — | `passkey` | Synced discoverable credentials — can be used for both passwordless login and MFA |
 
 ## Quick Start: TOTP
 
@@ -128,14 +128,14 @@ WebAuthn enables phishing-resistant MFA using security keys or platform biometri
 
 **Authentication Methods model**: WebAuthn credentials are stored alongside TOTP and SMS methods in the unified Authentication Methods API. Each WebAuthn method stores:
 
-| Field                  | Description                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| `credential_id`        | Base64url-encoded credential identifier                                             |
-| `public_key`           | Base64url-encoded COSE public key                                                   |
-| `sign_count`           | Signature counter for clone detection                                               |
-| `credential_backed_up` | Whether the credential is synced (e.g., iCloud Keychain)                            |
-| `transports`           | Array of supported transports (`"internal"`, `"usb"`, `"ble"`, `"nfc"`, `"hybrid"`) |
-| `friendly_name`        | User-chosen label (e.g., "My iPhone", "YubiKey 5C")                                 |
+| Field | Description |
+|-------|-------------|
+| `credential_id` | Base64url-encoded credential identifier |
+| `public_key` | Base64url-encoded COSE public key |
+| `sign_count` | Signature counter for clone detection |
+| `credential_backed_up` | Whether the credential is synced (e.g., iCloud Keychain) |
+| `transports` | Array of supported transports (`"internal"`, `"usb"`, `"ble"`, `"nfc"`, `"hybrid"`) |
+| `friendly_name` | User-chosen label (e.g., "My iPhone", "YubiKey 5C") |
 
 ### Enable WebAuthn Factors
 
@@ -228,11 +228,11 @@ Share the `ticket_url` with the user. When they open it, they are redirected to 
 
 `PUT /api/v2/guardian/policies` takes Auth0's Guardian policy values. The value is stored on `tenant.mfa.policy`:
 
-| Guardian policies      | Stored `mfa.policy` | Behaviour                                                                                                                                                                   |
-| ---------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[]`                   | `never`             | The tenant policy never requires MFA. Post-login actions can still require it per login.                                                                                    |
-| `["all-applications"]` | `always`            | MFA is required for every interactive login. `all-applications` can also be written directly to `mfa.policy` and is enforced the same way.                                  |
-| `["confidence-score"]` | `confidence-score`  | Adaptive MFA. **Not supported**: AuthHero has no risk score, so this is enforced like `all-applications`, never skipped. It is accepted so Auth0 tooling can round-trip it. |
+| Guardian policies | Stored `mfa.policy` | Behaviour |
+|-------------------|---------------------|-----------|
+| `[]` | `never` | The tenant policy never requires MFA. Post-login actions can still require it per login. |
+| `["all-applications"]` | `always` | MFA is required for every interactive login. `all-applications` can also be written directly to `mfa.policy` and is enforced the same way. |
+| `["confidence-score"]` | `confidence-score` | Adaptive MFA. **Not supported**: AuthHero has no risk score, so this is enforced like `all-applications`, never skipped. It is accepted so Auth0 tooling can round-trip it. |
 
 Any other value is rejected with `400`.
 
@@ -343,11 +343,11 @@ After a successful TOTP or SMS challenge, the user can tick **Remember this devi
 
 The option is offered, and a remembered browser is accepted, only when everything that requires MFA for the login allows it:
 
-| What requires MFA                                                    | Allowed by                                                        |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| What requires MFA | Allowed by |
+|-------------------|------------|
 | The tenant policy (`always`, `all-applications`, `confidence-score`) | `mfa.allow_remember_browser: true` on the tenant (off by default) |
-| A post-login action (`api.multifactor.enable`)                       | The action's `allowRememberBrowser: true`                         |
-| Both                                                                 | Both of the above                                                 |
+| A post-login action (`api.multifactor.enable`) | The action's `allowRememberBrowser: true` |
+| Both | Both of the above |
 
 ```bash
 curl -X PATCH "https://auth.example.com/api/v2/tenants/settings" \
@@ -494,18 +494,18 @@ curl -X POST /api/v2/users/{user_id}/authentication-methods \
 
 AuthHero's MFA implementation is compatible with Auth0's Guardian API:
 
-| Auth0 Endpoint                                                            | AuthHero Support                                                   |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `GET /api/v2/guardian/factors`                                            | Supported                                                          |
-| `PUT /api/v2/guardian/factors/{name}`                                     | Supported                                                          |
-| `GET/PUT /api/v2/guardian/policies`                                       | Supported (`confidence-score` is enforced like `all-applications`) |
-| Post-login `api.multifactor.enable`                                       | Supported (`"none"` never disables MFA)                            |
-| `allowRememberBrowser` / "Remember this device"                           | Supported (no `amr` or `acr` on remembered logins)                 |
-| `POST /api/v2/users/{id}/multifactor/actions/invalidate-remember-browser` | Supported                                                          |
-| `GET/PUT /api/v2/guardian/factors/sms/selected-provider`                  | Supported                                                          |
-| `GET/PUT /api/v2/guardian/factors/sms/providers/twilio`                   | Supported                                                          |
-| `POST /api/v2/guardian/enrollments/ticket`                                | Supported                                                          |
-| `GET/POST/DELETE /api/v2/users/{id}/authentication-methods`               | Supported                                                          |
+| Auth0 Endpoint | AuthHero Support |
+|----------------|-----------------|
+| `GET /api/v2/guardian/factors` | Supported |
+| `PUT /api/v2/guardian/factors/{name}` | Supported |
+| `GET/PUT /api/v2/guardian/policies` | Supported (`confidence-score` is enforced like `all-applications`) |
+| Post-login `api.multifactor.enable` | Supported (`"none"` never disables MFA) |
+| `allowRememberBrowser` / "Remember this device" | Supported (no `amr` or `acr` on remembered logins) |
+| `POST /api/v2/users/{id}/multifactor/actions/invalidate-remember-browser` | Supported |
+| `GET/PUT /api/v2/guardian/factors/sms/selected-provider` | Supported |
+| `GET/PUT /api/v2/guardian/factors/sms/providers/twilio` | Supported |
+| `POST /api/v2/guardian/enrollments/ticket` | Supported |
+| `GET/POST/DELETE /api/v2/users/{id}/authentication-methods` | Supported |
 
 ## Troubleshooting
 
