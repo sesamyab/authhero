@@ -107,15 +107,17 @@ function RateLimitForm({
   const save = async () => {
     setSaving(true);
     let kind: "sync-defaults" | "upgrade";
+    let deliver: boolean;
     try {
-      // Someone else may have detached the tenant since: the operation depends
-      // on it, and a detached tenant refuses a sync.
+      // Someone else may have detached or moved the tenant since, and how the
+      // tier is delivered depends on both: a detached tenant refuses a sync.
       const latest = await dataProvider.getList<TenantRow>(
         "tenants",
         lookupOf(tenantId),
       );
       const row = latest.data.find(({ id }) => id === tenantId) ?? tenant;
       kind = row.config_sync === "synced" ? "sync-defaults" : "upgrade";
+      deliver = row.deployment_type === "wfp";
       await dataProvider.setTenantRateLimit(
         tenantId,
         selected === NO_LIMIT ? null : selected,
@@ -129,7 +131,7 @@ function RateLimitForm({
     }
 
     try {
-      if (ownWorker) {
+      if (deliver) {
         const operation = await dataProvider.createTenantOperation(
           tenantId,
           kind,

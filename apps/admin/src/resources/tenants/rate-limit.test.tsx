@@ -154,6 +154,17 @@ describe("RateLimitCard", () => {
     expect(createTenantOperation).toHaveBeenCalledWith("acme", "upgrade");
   });
 
+  it("delivers to a tenant that got its own Worker behind the page's back", async () => {
+    const { changeOnServer, createTenantOperation } = renderCard({
+      deployment_type: "shared",
+    });
+    await choose("standard");
+    changeOnServer({ deployment_type: "wfp" });
+    fireEvent.click(save());
+    await screen.findByText(/Rate limit saved/);
+    expect(createTenantOperation).toHaveBeenCalledWith("acme", "sync-defaults");
+  });
+
   it("starts no operation for a tenant in the shared database", async () => {
     const { createTenantOperation } = renderCard({ deployment_type: "shared" });
     await choose("standard");
