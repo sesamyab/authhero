@@ -49,6 +49,7 @@ import type {
 } from "@/auth0DataProvider";
 import { StatusBadge, statusTone } from "@/components/StatusBadge";
 import { httpStatusOf } from "@/utils/httpStatus";
+import { RateLimitCard } from "./rate-limit";
 
 const ACTIVE_STATUSES: TenantOperationRecord["status"][] = [
   "pending",
@@ -283,6 +284,14 @@ export function TenantOperations() {
       />
 
       <LatestSyncCard operations={operations} />
+
+      {tenantId && (
+        <RateLimitCard
+          tenantId={tenantId}
+          disabled={enqueuing || hasActive}
+          onOperation={refresh}
+        />
+      )}
 
       <Confirm
         isOpen={detachOpen && canDetach}

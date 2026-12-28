@@ -133,6 +133,15 @@ export interface MultiTenantConfig extends Omit<
   tenantHostTemplate?: string;
 
   /**
+   * The names of the Management API rate limit tiers you have set limits for,
+   * e.g. `["standard"]`. Served to the admin UI by
+   * `GET /tenants/deployment-options`, so an operator can pick one for a
+   * tenant. It does not limit anything by itself, and unset, the admin UI does
+   * not offer tiers.
+   */
+  managementApiRateLimitTiers?: string[];
+
+  /**
    * Optional per-tenant override for runtime inheritance lookups
    * (connections, hooks, resource servers, email providers). When provided,
    * this resolver replaces `controlPlane` as the source for inheritance:
@@ -435,6 +444,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
     tenantCreationLimits,
     tenantDefaults,
     tenantHostTemplate,
+    managementApiRateLimitTiers,
     inheritanceShadow,
     syncDefaults,
     storedDataAdapter,
@@ -807,6 +817,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
       deploymentTypes,
       tenantCreationLimits,
       tenantHostTemplate,
+      managementApiRateLimitTiers,
       onConfigSyncChange: (tenantId) => forgetConfigSyncMode?.(tenantId),
       configSyncStatus: (tenantId) =>
         getConfigSyncStatus(

@@ -144,6 +144,18 @@ describe("tenant deployment types", () => {
     });
   });
 
+  it("serves the rate limit tiers when they are configured", async () => {
+    const response = await createHostApp({
+      ...wfpOnly,
+      managementApiRateLimitTiers: ["standard", "high"],
+    }).request("/tenants/deployment-options", {}, env);
+    expect(await response.json()).toEqual({
+      deployment_types: ["wfp"],
+      default_deployment_type: "wfp",
+      management_api_rate_limit_tiers: ["standard", "high"],
+    });
+  });
+
   it("creates a wfp tenant with its own D1 when the type is omitted on a wfp-only cluster", async () => {
     const response = await createTenant(createHostApp(wfpOnly), {
       id: "omitted",

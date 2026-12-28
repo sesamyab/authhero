@@ -358,6 +358,12 @@ export interface MultiTenancyConfig {
   tenantHostTemplate?: string;
 
   /**
+   * The Management API rate limit tiers that have limits. Served by
+   * `GET /tenants/deployment-options` as `management_api_rate_limit_tiers`.
+   */
+  managementApiRateLimitTiers?: string[];
+
+  /**
    * Reads a tenant's config sync status for `GET /tenants/{id}/config-sync`.
    * Supplied by `initMultiTenant`; the route is not mounted without it.
    */

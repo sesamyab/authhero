@@ -83,7 +83,9 @@ Content-Type: application/json
 { "management_api_rate_limit": "standard" }
 ```
 
-`null` removes the limit. To start every new tenant on a tier, set it in [`tenantDefaults`](/customization/multi-tenancy/control-plane#default-settings-for-new-tenants); only an operator can override it in the create request.
+`null` removes the limit. To choose it in the admin UI instead, on a tenant's **Operations** page, list your tiers in `initMultiTenant({ managementApiRateLimitTiers: ["standard"] })`. Saving there also starts the operation that delivers the tier to a tenant with its own Worker.
+
+To start every new tenant on a tier, set it in [`tenantDefaults`](/customization/multi-tenancy/control-plane#default-settings-for-new-tenants); only an operator can override it in the create request.
 
 ### Tenants with their own Worker
 
@@ -112,10 +114,10 @@ const provisioner = createCloudflareWfpD1Provisioner({
 - A Worker gets its bindings when its script is uploaded. After adding or changing a limit, upgrade the existing tenants.
 - A Worker you deploy with Wrangler needs the bindings in its own configuration, named `RATE_LIMIT_MGMT_<TIER>_<GROUP>` in capitals with `-` written as `_`.
 
-**The tier** reaches the tenant's own database when the tenant is provisioned, and with every [`sync-defaults` operation](/customization/multi-tenancy/tenant-operations#syncing-a-tenant-s-config-sync-defaults). `PATCH /tenants/{id}` does not start a sync, and a changed tier does not show as drift, so run one after changing it. Each sync replaces the tenant's copy with the control plane's value. A `detached` tenant is not synced and keeps the tier it has.
+**The tier** reaches the tenant's own database when the tenant is provisioned, and with every [`sync-defaults` operation](/customization/multi-tenancy/tenant-operations#syncing-a-tenant-s-config-sync-defaults). `PATCH /tenants/{id}` does not start a sync, and a changed tier does not show as drift, so run one after changing it. For a tenant that is not on `config_sync: "synced"`, run an `upgrade` instead: it delivers the tier too, while a sync would also copy the config the tenant inherits. Each sync replaces the tenant's copy with the control plane's value. A `detached` tenant is not synced and keeps the tier it has until its next `upgrade`.
 
 ::: warning Check it in a test environment first
-Cloudflare's API reference lists rate limit bindings for Workers in a dispatch namespace, but its Workers for Platforms documentation does not mention them. A binding that does not work limits nothing, so set a low limit on a test tenant and check that it gets a `429`.
+The bindings have been confirmed to work for Workers in a dispatch namespace (December 2026), but Cloudflare's Workers for Platforms documentation does not mention them. A binding that does not work limits nothing, so go over the limit on a test tenant and check that it gets a `429`.
 :::
 
 ## Not covered in-band
