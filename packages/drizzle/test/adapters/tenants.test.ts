@@ -200,14 +200,49 @@ describe("tenants adapter", () => {
     expect(tenants[0]!.attack_protection).toEqual(updated);
   });
 
+  it("round-trips mfa on create and update", async () => {
+    const factors = {
+      sms: true,
+      otp: true,
+      email: false,
+      push_notification: false,
+      webauthn_roaming: false,
+      webauthn_platform: false,
+      recovery_code: false,
+      duo: false,
+    };
+    const created = {
+      policy: "always" as const,
+      factors,
+      sms_provider: { provider: "twilio" as const },
+      twilio: { sid: "test-sid", auth_token: "test-token" },
+    };
+    await data.tenants.create({
+      id: "t1",
+      friendly_name: "MFA",
+      mfa: created,
+    });
+    expect((await data.tenants.get("t1"))!.mfa).toEqual(created);
+
+    const updated = {
+      policy: "never" as const,
+      factors: { ...factors, sms: false },
+    };
+    await data.tenants.update("t1", { mfa: updated });
+    expect((await data.tenants.get("t1"))!.mfa).toEqual(updated);
+
+    const { tenants } = await data.tenants.list();
+    expect(tenants[0]!.mfa).toEqual(updated);
+  });
+
   it("has a column for every tenant setting", () => {
     const columns = Object.keys(getTableColumns(tenantsTable));
     const missing = Object.keys(tenantInsertSchema.shape).filter(
       (key) => !columns.includes(key),
     );
     // drizzle ignores values without a column, so a missing one is lost
-    // silently on write. `mfa` is a known gap: remove it here once it has one.
-    expect(missing).toEqual(["mfa"]);
+    // silently on write.
+    expect(missing).toEqual([]);
   });
 
   it("should handle transactions", async () => {

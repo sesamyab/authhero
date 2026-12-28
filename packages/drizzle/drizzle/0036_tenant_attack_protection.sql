@@ -1,1 +1,0 @@
-ALTER TABLE `tenants` ADD `attack_protection` text;

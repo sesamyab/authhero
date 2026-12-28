@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a45f639f-17b4-4244-aa4d-f5df35a5acf3",
+  "id": "32293b6a-1594-405e-ba12-3e044a344a7d",
   "prevId": "0d8e564b-a0e4-46d9-8b69-bb36a3dbedcd",
   "tables": {
     "tenants": {
@@ -417,6 +417,13 @@
         },
         "attack_protection": {
           "name": "attack_protection",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "mfa": {
+          "name": "mfa",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
