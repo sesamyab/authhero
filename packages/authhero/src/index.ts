@@ -287,6 +287,18 @@ export {
   maskTenantSecrets,
   dropMaskedTenantSecrets,
 } from "./helpers/tenant-secrets";
+export {
+  createUserDataEncryption,
+  importKeyEncryptionKey,
+} from "./helpers/user-data-encryption";
+export { createTenantKeyEncryptionKeys } from "./helpers/tenant-key-encryption-keys";
+export type {
+  KeyEncryptionKeyProvider,
+  OpenResult,
+  SealResult,
+  UserDataContext,
+  UserDataEncryption,
+} from "./helpers/user-data-encryption";
 
 // Export signing-key helpers — the control-plane key selection
 // (`-_exists_:tenant_id`) is the single source of truth reused by

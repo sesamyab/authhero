@@ -47,8 +47,8 @@ export interface UserSubjectStore {
  */
 export interface UserKeyStore {
   /**
-   * Store the first key for a purpose, unless it has one, and resolve with the
-   * active key. Competing callers all get the same key, so a caller must seal
+   * Store the first key for a purpose as `FIRST_USER_KEY_VERSION`, unless it has
+   * one, and resolve with the active key. Competing callers all get the same key, so a caller must seal
    * with the returned key and discard its own candidate. Resolves null, storing
    * nothing, unless the subject is active, both generations match and there is
    * no tombstone.
@@ -59,7 +59,7 @@ export interface UserKeyStore {
     guard: SubjectGuard,
   ): Promise<UserKey | null>;
   /**
-   * Exactly the given version. Resolves null when it is missing or the subject
+   * Exactly the given key. Resolves null when it is missing or the subject
    * has a tombstone, and never creates a key. Whether the caller may use the
    * key is not decided here.
    */
@@ -67,7 +67,7 @@ export interface UserKeyStore {
     tenant_id: string,
     subject_id: string,
     purpose: string,
-    key_version: number,
+    key_id: string,
   ): Promise<UserKey | null>;
 }
 

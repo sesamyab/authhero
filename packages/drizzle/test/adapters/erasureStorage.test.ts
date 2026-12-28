@@ -29,6 +29,7 @@ function candidate(
   purpose = "audit",
 ): UserKeyInsert {
   return {
+    key_id: `key_${marker}`,
     subject_id,
     purpose,
     wrapped_dek: wrapped(marker),
@@ -133,7 +134,9 @@ describe("erasure storage", () => {
       expect(b).toEqual(a);
       expect(a?.key_version).toBe(1);
       expect(keyRows()).toHaveLength(1);
-      expect(await storage.keys.get("t1", subject, "audit", 1)).toEqual(a);
+      expect(
+        await storage.keys.get("t1", subject, "audit", a?.key_id ?? ""),
+      ).toEqual(a);
     });
 
     it("refuses a duplicate key version in the database itself", async () => {
@@ -152,6 +155,16 @@ describe("erasure storage", () => {
       ).toThrow(/UNIQUE constraint failed/);
     });
 
+    it("does not give a key id to two subjects", async () => {
+      const first = await openSubject(storage);
+      const second = await openSubject(storage, "t1", "auth2|u2");
+      await storage.keys.insertFirst("t1", candidate(first, "a"), GUARD);
+      await expect(
+        storage.keys.insertFirst("t1", candidate(second, "a"), GUARD),
+      ).rejects.toThrow("Storing a user key failed: UNIQUE constraint failed");
+      expect(keyRows()).toHaveLength(1);
+    });
+
     it("resolves with the highest version when one was added since", async () => {
       const subject = await openSubject(storage);
       await storage.keys.insertFirst("t1", candidate(subject, "a"), GUARD);
@@ -166,11 +179,15 @@ describe("erasure storage", () => {
       expect(
         await storage.keys.insertFirst("t1", candidate(subject, "c"), GUARD),
       ).toMatchObject({ key_version: 2, wrapped_dek: wrapped("rotated") });
-      // The old version still opens what it sealed.
-      expect(await storage.keys.get("t1", subject, "audit", 1)).toMatchObject({
+      // The old key still opens what it sealed.
+      expect(
+        await storage.keys.get("t1", subject, "audit", "key_a"),
+      ).toMatchObject({
         wrapped_dek: wrapped("a"),
       });
-      expect(await storage.keys.get("t1", subject, "audit", 3)).toBeNull();
+      expect(
+        await storage.keys.get("t1", subject, "audit", "key_c"),
+      ).toBeNull();
     });
 
     it("has a separate key per purpose", async () => {
@@ -222,7 +239,9 @@ describe("erasure storage", () => {
       await storage.keys.insertFirst("t1", candidate(subject, "a"), GUARD);
       // As after a restore: the key is back and the decision is replayed.
       await storage.tombstones.record("t1", tombstone(subject));
-      expect(await storage.keys.get("t1", subject, "audit", 1)).toBeNull();
+      expect(
+        await storage.keys.get("t1", subject, "audit", "key_a"),
+      ).toBeNull();
       expect(
         await storage.keys.insertFirst("t1", candidate(subject, "b"), GUARD),
       ).toBeNull();
@@ -488,7 +507,7 @@ describe("erasure storage", () => {
     // Another tenant reaches nothing, whichever tenant's guard it presents.
     expect(await storage.subjects.get("t2", subject)).toBeNull();
     expect(await storage.subjects.getByUserId("t2", "auth2|u1")).toBeNull();
-    expect(await storage.keys.get("t2", subject, "audit", 1)).toBeNull();
+    expect(await storage.keys.get("t2", subject, "audit", "key_a")).toBeNull();
     for (const guard of [GUARD, t2Guard]) {
       expect(
         await storage.keys.insertFirst("t2", candidate(subject, "b"), guard),
@@ -505,15 +524,19 @@ describe("erasure storage", () => {
       t2Guard,
     );
     expect(other?.wrapped_dek).toBe(wrapped("b"));
-    expect(await storage.keys.get("t1", subject, "audit", 1)).toEqual(key);
+    expect(await storage.keys.get("t1", subject, "audit", "key_a")).toEqual(
+      key,
+    );
 
     const decision = tombstone(subject);
     expect(await storage.tombstones.record("t2", decision)).toMatchObject({
       outcome: "recorded",
     });
     expect(await storage.tombstones.get("t1", "user", subject)).toBeNull();
-    expect(await storage.keys.get("t1", subject, "audit", 1)).toEqual(key);
-    expect(await storage.keys.get("t2", subject, "audit", 1)).toBeNull();
+    expect(await storage.keys.get("t1", subject, "audit", "key_a")).toEqual(
+      key,
+    );
+    expect(await storage.keys.get("t2", subject, "audit", "key_b")).toBeNull();
     expect(await storage.tombstones.record("t1", decision)).toMatchObject({
       outcome: "recorded",
     });
@@ -599,8 +622,9 @@ describe("erasure storage on two connections to one database", () => {
   it("gives both workers the key that was stored first", async () => {
     const a = connect();
     const migrations = path.join(__dirname, "../../drizzle");
-    const file = "0035_erasure_storage.sql";
-    a.sqlite.exec(fs.readFileSync(path.join(migrations, file), "utf-8"));
+    for (const file of ["0035_erasure_storage.sql", "0038_user_key_ids.sql"]) {
+      a.sqlite.exec(fs.readFileSync(path.join(migrations, file), "utf-8"));
+    }
     const b = connect();
     const subject = await openSubject(a.storage);
 

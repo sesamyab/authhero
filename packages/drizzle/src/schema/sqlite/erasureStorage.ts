@@ -65,6 +65,10 @@ export const userKeys = sqliteTable(
     wrapped_dek: text("wrapped_dek").notNull(),
     kek_id: text("kek_id", { length: 128 }).notNull(),
     created_at: text("created_at", { length: 35 }).notNull(),
+    // Always set. Only nullable because the column was added later (0038), and
+    // SQLite can't add a required one without a default. A key without an id is
+    // not usable: no sealed value can name it.
+    key_id: text("key_id", { length: 64 }),
   },
   (table) => [
     primaryKey({
@@ -76,6 +80,7 @@ export const userKeys = sqliteTable(
       ],
       name: "user_keys_pk",
     }),
+    uniqueIndex("user_keys_key_id_uq").on(table.tenant_id, table.key_id),
   ],
 );
 

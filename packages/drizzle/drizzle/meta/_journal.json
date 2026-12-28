@@ -267,6 +267,13 @@
       "when": 1798448485080,
       "tag": "0037_tenant_management_api_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798479375449,
+      "tag": "0038_user_key_ids",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,11 @@ const subjectIdSchema = z
   .string()
   .regex(/^sub_[A-Za-z0-9_-]{1,60}$/, "Must be an opaque subject id");
 
+// Random, so a key that is made after a restore never passes for a lost one.
+const keyIdSchema = z
+  .string()
+  .regex(/^key_[A-Za-z0-9_-]{1,60}$/, "Must be an opaque key id");
+
 const opaqueIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_.:-]{1,128}$/, "Must be an opaque id");
@@ -73,7 +78,16 @@ export const userSubjectSchema = z.object({
 });
 export type UserSubject = z.infer<typeof userSubjectSchema>;
 
+/** The version that the first key of a subject and purpose gets. */
+export const FIRST_USER_KEY_VERSION = 1;
+
 export const userKeyInsertSchema = z.object({
+  /**
+   * Random id of this one key, chosen by whoever creates it. It is what sealed
+   * values refer to. A version can't be: once a restore has lost a key, the next
+   * one gets the same version again.
+   */
+  key_id: keyIdSchema,
   subject_id: subjectIdSchema,
   /** What the key protects, for example `audit`. */
   purpose: codeSchema,
@@ -90,6 +104,7 @@ export const userKeyInsertSchema = z.object({
 export type UserKeyInsert = z.infer<typeof userKeyInsertSchema>;
 
 export const userKeySchema = userKeyInsertSchema.extend({
+  /** Order within a subject and purpose. The highest version is the active key. */
   key_version: z.number().int().positive(),
   created_at: isoTimestampSchema,
 });
