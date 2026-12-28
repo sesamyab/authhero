@@ -8,11 +8,15 @@ import {
   ClientsAdapter,
   Connection,
   ConnectionsAdapter,
+  CreateTenantParams,
   DataAdapters,
   EmailProvidersAdapter,
   HookCodeAdapter,
   MigrationSourcesAdapter,
+  Tenant,
+  TenantsDataAdapter,
 } from "@authhero/adapter-interfaces";
+import { nanoid } from "nanoid";
 import {
   decryptFieldWithRing,
   encryptFieldWithRing,
@@ -192,6 +196,21 @@ async function mapHookCodeSecrets<
     secrets[name] = typeof value === "string" ? await transform(value) : value;
   }
   return { ...entity, secrets };
+}
+
+async function mapTenantMfa<T extends { mfa?: Tenant["mfa"] }>(
+  entity: T,
+  transform: Transform,
+): Promise<T> {
+  const twilio = entity.mfa?.twilio;
+  if (typeof twilio?.auth_token !== "string") return entity;
+  return {
+    ...entity,
+    mfa: {
+      ...entity.mfa,
+      twilio: { ...twilio, auth_token: await transform(twilio.auth_token) },
+    },
+  };
 }
 
 function wrapClients(
@@ -545,12 +564,55 @@ function wrapMigrationSources(
   };
 }
 
+function wrapTenants(
+  base: TenantsDataAdapter,
+  codecFor: (tenantId: string) => FieldCodec,
+): TenantsDataAdapter {
+  return {
+    create: async (params, options) => {
+      // The key depends on the tenant id, so settle it here, in the order the
+      // adapter contract gives, instead of leaving the adapter to generate one.
+      const id = options?.importMetadata?.id ?? (params.id || nanoid());
+      const codec = codecFor(id);
+      // `mfa` is not in CreateTenantParams, but the tenant importer and the
+      // tenant defaults pass it through and the adapters store it.
+      const withId: CreateTenantParams & Pick<Tenant, "mfa"> = {
+        ...params,
+        id,
+      };
+      return mapTenantMfa(
+        await base.create(await mapTenantMfa(withId, codec.encrypt), options),
+        codec.decrypt,
+      );
+    },
+    get: async (id) => {
+      const tenant = await base.get(id);
+      return tenant ? mapTenantMfa(tenant, codecFor(id).decrypt) : tenant;
+    },
+    list: async (params) => {
+      const result = await base.list(params);
+      return {
+        ...result,
+        tenants: await Promise.all(
+          result.tenants.map((tenant) =>
+            mapTenantMfa(tenant, codecFor(tenant.id).decrypt),
+          ),
+        ),
+      };
+    },
+    update: async (id, tenant) =>
+      base.update(id, await mapTenantMfa(tenant, codecFor(id).encrypt)),
+    remove: (id) => base.remove(id),
+  };
+}
+
 function wrapWithCodecFactory(
   data: DataAdapters,
   codecFor: (tenantId: string) => FieldCodec,
 ): DataAdapters {
   const wrapped: DataAdapters = {
     ...data,
+    tenants: wrapTenants(data.tenants, codecFor),
     clients: wrapClients(data.clients, codecFor),
     connections: wrapConnections(data.connections, codecFor),
     clientConnections: wrapClientConnections(data.clientConnections, codecFor),
@@ -585,7 +647,8 @@ function wrapWithCodecFactory(
  * (client_secret/app_secret/twilio_token/configuration.client_secret),
  * email_providers.credentials, authentication_methods.totp_secret,
  * migration_sources.credentials.client_secret, actions.secrets[].value,
- * action_versions.secrets[].value, hook_code.secrets values.
+ * action_versions.secrets[].value, hook_code.secrets values,
+ * tenants.mfa.twilio.auth_token.
  *
  * clientConnections.listByClient is also wrapped so its returned Connection
  * objects are decrypted — getEnrichedClient uses this path to load connections

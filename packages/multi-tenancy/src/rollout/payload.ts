@@ -60,8 +60,9 @@ export type DefaultsPayloadEntities = DefaultsProjectionEntities & {
  *    `default_audience`, `default_organization`, `default_directory`);
  *  - informational Auth0 compatibility fields (`sandbox_version*`).
  *
- * `mfa.twilio.auth_token` is a plaintext secret on the tenant row and is
- * stripped (see {@link toSeedSettings}).
+ * `mfa.twilio.auth_token` is a secret on the tenant row (encrypted at rest only
+ * when the encrypted data adapter is used) and is stripped (see
+ * {@link toSeedSettings}).
  */
 export const SEEDED_TENANT_SETTING_KEYS = [
   "picture_url",
