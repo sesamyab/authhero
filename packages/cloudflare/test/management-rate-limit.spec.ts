@@ -50,16 +50,17 @@ describe("managementRateLimitBindings", () => {
       { a: { read: { ...rule("1"), period: 30 } } },
       /10 or 60/,
     ],
-    ["a namespaceId with letters", { a: { read: rule("x1") } }, /digits only/],
+    ["a namespaceId with letters", { a: { read: rule("x1") } }, /positive/],
+    ["a namespaceId of zero", { a: { read: rule("000") } }, /positive/],
     [
       "a namespaceId used twice, as the counters would be shared",
       { a: { read: rule("1"), write: rule("1") } },
       /used twice/,
     ],
     [
-      "tiers that end up with the same binding name",
-      { "a-b": { read: rule("1") }, a_b: { read: rule("2") } },
-      /share the binding name/,
+      "a tier name with _, as it would share bindings with the same name with -",
+      { a_b: { read: rule("1") } },
+      /tier name/,
     ],
   ])("refuses %s", (_what, limits, message) => {
     expect(() =>
@@ -97,6 +98,7 @@ describe("createManagementRateLimitAdapter", () => {
     // No binding for the group, the tier or the scope: not limited.
     for (const scope of [
       "management-api:pro-plus:read",
+      "management-api:pro_plus:write",
       "management-api:standard:write",
       "pre-login",
     ] as const) {

@@ -1602,6 +1602,73 @@ describe("sync-defaults operation transport (createDispatchSyncConfig → /inter
       }
     });
 
+    /** Changes the tier, and runs `during`, while the first push is under way. */
+    const changeTierDuringPush = (during: () => Promise<unknown>) => {
+      const real = dispatcherToTenant();
+      let pushes = 0;
+      return {
+        pushes: () => pushes,
+        dispatcher: {
+          get: () => ({
+            async fetch(url: Request | string, init?: RequestInit) {
+              if (++pushes === 1) {
+                await cp.tenants.update("acme", { [TIER]: "high" });
+                await during();
+              }
+              return real.get().fetch(url, init);
+            },
+          }),
+        },
+      };
+    };
+
+    it("ends on the newest one when an older sync lands last", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher, pushes } = changeTierDuringPush(async () => {
+        await run();
+        expect(await tierOf()).toBe("high");
+      });
+
+      const result = await syncFor(dispatcher)("acme", {
+        dryRun: false,
+        force: false,
+      });
+
+      expect(pushes()).toBe(2);
+      expect(await tierOf()).toBe("high");
+      expect((await cp.tenants.get("acme"))?.config_sync_hash).toBe(
+        result.hash,
+      );
+    });
+
+    it("ends on the newest one when it changes during the provisioning seed", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher, pushes } = changeTierDuringPush(run);
+
+      await createDispatchSyncDefaults({
+        dispatcher,
+        internalSecret: "push-secret",
+        controlPlaneTenantId: CP,
+        controlPlaneAdapters: cp,
+      })("acme");
+
+      expect(pushes()).toBe(2);
+      expect(await tierOf()).toBe("high");
+    });
+
+    it("sends once when nothing changed, and never resends a dry run", async () => {
+      const calls: string[] = [];
+      await syncFor(dispatcherToTenant(env, calls))("acme", {
+        dryRun: false,
+        force: false,
+      });
+      expect(calls).toHaveLength(1);
+
+      const { dispatcher, pushes } = changeTierDuringPush(async () => {});
+      await syncFor(dispatcher)("acme", { dryRun: true, force: false });
+      expect(pushes()).toBe(1);
+    });
+
     it("is left alone by a control plane that does not send it", async () => {
       await tenant.tenants.update("acme", { [TIER]: "standard" });
       const { buildResolvedConfigBlock } =

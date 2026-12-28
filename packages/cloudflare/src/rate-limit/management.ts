@@ -29,20 +29,27 @@ export interface ManagementApiRateLimit {
   /** Seconds. Cloudflare supports no other values. */
   period: 10 | 60;
   /**
-   * Identifies the counters in your Cloudflare account: a string of digits,
-   * used by no other rate limit there. Limits that share one share their
+   * Identifies the counters in your Cloudflare account: a positive integer as a
+   * string, used by no other rate limit there. Limits that share one share their
    * counters. All tenants use the same one, each with a counter of its own.
    */
   namespaceId: string;
 }
 
-/** Limits per tier (a tenant's `management_api_rate_limit`) and group. */
+/**
+ * Limits per tier (a tenant's `management_api_rate_limit`) and group. Tier
+ * names cannot contain `_` here, see {@link managementRateLimitBindingName}.
+ */
 export type ManagementApiRateLimits = Record<
   string,
   Partial<Record<ManagementApiRateLimitGroup, ManagementApiRateLimit>>
 >;
 
-/** E.g. `RATE_LIMIT_MGMT_STANDARD_READ`. Binding names cannot contain `-`. */
+/**
+ * E.g. `RATE_LIMIT_MGMT_STANDARD_READ`. Binding names cannot contain `-`, so it
+ * becomes `_`. Tiers with a `_` of their own are not supported: `pro_plus` would
+ * get the limits of `pro-plus`.
+ */
 export function managementRateLimitBindingName(
   tier: string,
   group: ManagementApiRateLimitGroup,
@@ -62,8 +69,10 @@ export function managementRateLimitBindings(
     new Error(`Invalid managementApiRateLimits: ${what}`);
 
   for (const [tier, groups] of Object.entries(limits)) {
-    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(tier)) {
-      throw invalid(`"${tier}" is not a valid tier name`);
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(tier)) {
+      throw invalid(
+        `"${tier}" is not a valid tier name (lowercase letters, digits and "-")`,
+      );
     }
     for (const group of Object.keys(groups)) {
       if (!GROUPS.some((known) => known === group)) {
@@ -74,25 +83,21 @@ export function managementRateLimitBindings(
       const rule = groups[group];
       if (!rule) continue;
       const where = `${tier}.${group}`;
-      const name = managementRateLimitBindingName(tier, group);
       if (!Number.isInteger(rule.limit) || rule.limit < 1) {
         throw invalid(`${where} needs a limit of at least 1`);
       }
       if (rule.period !== 10 && rule.period !== 60) {
         throw invalid(`${where} needs a period of 10 or 60 seconds`);
       }
-      if (!/^\d+$/.test(rule.namespaceId)) {
-        throw invalid(`${where} needs a namespaceId of digits only`);
-      }
-      if (bindings.some((other) => other.name === name)) {
-        throw invalid(`two tiers share the binding name ${name}`);
+      if (!/^[1-9]\d*$/.test(rule.namespaceId)) {
+        throw invalid(`${where} needs a positive integer as namespaceId`);
       }
       if (bindings.some((other) => other.namespace_id === rule.namespaceId)) {
         throw invalid(`namespaceId ${rule.namespaceId} is used twice`);
       }
       bindings.push({
         type: "ratelimit",
-        name,
+        name: managementRateLimitBindingName(tier, group),
         namespace_id: rule.namespaceId,
         simple: { limit: rule.limit, period: rule.period },
       });
@@ -115,7 +120,7 @@ function isRateLimitBinding(
 function bindingNameOf(scope: RateLimitScope): string | undefined {
   const [area, tier, group] = scope.split(":");
   const known = GROUPS.find((candidate) => candidate === group);
-  return area === "management-api" && tier && known
+  return area === "management-api" && tier && !tier.includes("_") && known
     ? managementRateLimitBindingName(tier, known)
     : undefined;
 }

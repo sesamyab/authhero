@@ -6,12 +6,14 @@ import {
   type ApplyResolvedBlockResult,
   syncErrors,
   type SyncConfigFn,
+  type SyncConfigOptions,
 } from "@authhero/multi-tenancy";
 import type { DispatchNamespace } from "../code-executor";
 import {
   DEFAULT_SCRIPT_NAME_TEMPLATE,
   DEFAULT_TIMEOUT_MS,
   fillTemplate,
+  resendChangedTier,
 } from "./dispatch-sync-defaults";
 
 const SYNC_CONFIG_PATH = "/internal/sync-config";
@@ -63,7 +65,10 @@ export function createDispatchSyncConfig(
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
 
-  return async (tenantId, { dryRun, force, prune }) => {
+  const push = async (
+    tenantId: string,
+    { dryRun, force, prune }: SyncConfigOptions,
+  ) => {
     const tenant = await controlPlaneAdapters.tenants.get(tenantId);
     if (tenant?.config_sync === "detached") {
       throw new Error(
@@ -127,6 +132,23 @@ export function createDispatchSyncConfig(
     }
 
     const result = (await response.json()) as ApplyResolvedBlockResult;
+    return { result, tenant, operatorSettings };
+  };
+
+  return async (tenantId, options) => {
+    const { dryRun } = options;
+    const { result, tenant, operatorSettings } = await push(tenantId, options);
+
+    if (!dryRun) {
+      await resendChangedTier(
+        controlPlaneAdapters,
+        tenantId,
+        operatorSettings,
+        async () =>
+          (await push(tenantId, { dryRun: false, force: false }))
+            .operatorSettings,
+      );
+    }
 
     // The tenant worker records the applied hash in its own database only.
     // Status and the drift reconcile read the control plane's row, so mirror it

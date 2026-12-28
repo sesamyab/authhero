@@ -105,7 +105,9 @@ const provisioner = createCloudflareWfpD1Provisioner({
 ```
 
 - Every tenant Worker gets every tier's bindings, and `createWfpTenantApp` uses them without more setup. A tenant without a tier is still not limited.
-- Each `namespaceId` must be used by no other rate limit in your Cloudflare account, or they share counters. All tenants can share it, as each has its own counter.
+- If the Worker's data adapter has a `rateLimit` of its own, that one is used and these bindings are ignored.
+- Tier names cannot contain `_` here. The provisioner refuses them, and a tenant with such a tier is not limited. Use `-` instead.
+- Each `namespaceId` is a positive integer that no other rate limit in your Cloudflare account uses, or they share counters. All tenants can share it, as each has its own counter.
 - A Worker gets its bindings when its script is uploaded. After adding or changing a limit, upgrade the existing tenants.
 - A Worker you deploy with Wrangler needs the bindings in its own configuration, named `RATE_LIMIT_MGMT_<TIER>_<GROUP>` in capitals with `-` written as `_`.
 
