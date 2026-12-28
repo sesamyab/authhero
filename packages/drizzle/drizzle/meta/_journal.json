@@ -253,6 +253,13 @@
       "when": 1797584674800,
       "tag": "0035_erasure_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798443358271,
+      "tag": "0036_tenant_attack_protection_mfa",
+      "breakpoints": true
     }
   ]
 }

@@ -42,6 +42,7 @@ const JSON_FIELDS = [
   "acr_values_supported",
   "mtls",
   "mfa",
+  "attack_protection",
 ] as const;
 
 const BOOLEAN_FIELDS = [
