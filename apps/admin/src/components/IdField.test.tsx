@@ -6,12 +6,29 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { IdValue } from "./IdField";
+import { RecordContextProvider } from "ra-core";
+import { IdField, IdValue } from "./IdField";
 
 afterEach(cleanup);
 
+describe("IdField", () => {
+  it("shows the ID without a copy button, so a click reaches the row", () => {
+    const onRowClick = vi.fn();
+    render(
+      <RecordContextProvider value={{ id: "abc-123" }}>
+        <div onClick={onRowClick}>
+          <IdField source="id" />
+        </div>
+      </RecordContextProvider>,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.click(screen.getByText("abc-123"));
+    expect(onRowClick).toHaveBeenCalledOnce();
+  });
+});
+
 describe("IdValue", () => {
-  it("copies the ID without triggering the row's click", async () => {
+  it("copies the ID without triggering a surrounding click handler", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     const onRowClick = vi.fn();

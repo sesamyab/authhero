@@ -6,8 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * An identifier in a table cell: monospace so similar IDs are easy to tell
- * apart, and a copy button that shows on hover or focus. Clicking copy doesn't
- * open the row.
+ * apart. It has no copy button, which would get in the way of clicking the row.
  */
 export function IdField({
   source = "id",
@@ -20,9 +19,28 @@ export function IdField({
   if (value == null || value === "") {
     return <span className="text-muted-foreground">—</span>;
   }
-  return <IdValue value={String(value)} className={className} />;
+  return <IdText value={String(value)} className={className} />;
 }
 
+/** An identifier in monospace, without a copy button. */
+export function IdText({
+  value,
+  className,
+}: {
+  value: string;
+  className?: string;
+}) {
+  return (
+    <span className={cn("font-mono text-xs whitespace-nowrap", className)}>
+      {value}
+    </span>
+  );
+}
+
+/**
+ * An identifier with a copy button that shows on hover or focus. For detail
+ * views; in tables with clickable rows use `IdField` or `IdText`.
+ */
 export function IdValue({
   value,
   maxLength,
