@@ -41,12 +41,3 @@ export function formatRelative(
   if (Math.abs(diff) < 60 * 1000) return "just now";
   return formatDistanceToNowStrict(date, { addSuffix: true });
 }
-
-/** The exact moment for a tooltip: local time with seconds, plus UTC. */
-export function formatExact(date: Date, locales?: string | string[]) {
-  const local = new Intl.DateTimeFormat(locales, {
-    dateStyle: "full",
-    timeStyle: "long",
-  }).format(date);
-  return `${local}\n${date.toISOString()}`;
-}
