@@ -81,7 +81,7 @@ curl -X PUT /api/v2/guardian/factors/sms/providers/twilio \
   }'
 ```
 
-The auth token is write-only. The Management API returns `********` in its place, here and as `mfa.twilio.auth_token` on the tenant (`/api/v2/tenants` and `/api/v2/tenants/settings`), and audit events redact it. A write that leaves the token out, blank or as `********` keeps the stored one.
+These endpoints and the tenant endpoints (`/api/v2/tenants` and `/api/v2/tenants/settings`, as `mfa.twilio.auth_token`) return `********` in place of the auth token, and audit events redact it. A tenant export that includes credentials still contains the token, so handle that file as a secret. A write that leaves the token out, blank or as `********` keeps the stored one.
 
 ### 2. Enable the SMS Factor
 
