@@ -7,6 +7,7 @@ import {
 import { Database } from "../db";
 import { keysetPaginate, isKeysetRequest } from "../helpers/paginate";
 
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import getCountAsInt from "../utils/getCountAsInt";
 import { removeNullProperties } from "../helpers/remove-nulls";
@@ -19,6 +20,13 @@ function toFlows(result: Selectable<Database["flows"]>) {
   };
   return flowSchema.parse(removeNullProperties(flow));
 }
+
+const SORTABLE_COLUMNS = {
+  id: "id",
+  name: "name",
+  created_at: "created_at",
+  updated_at: "updated_at",
+};
 
 export function list(db: Kysely<Database>) {
   return async (
@@ -53,7 +61,14 @@ export function list(db: Kysely<Database>) {
       };
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     // Execute the query
     const results = await filteredQuery.selectAll().execute();

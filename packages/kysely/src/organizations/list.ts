@@ -9,7 +9,8 @@ import { removeNullProperties } from "../helpers/remove-nulls";
 import { luceneFilter, sanitizeLuceneQuery } from "../helpers/filter";
 import { keysetPaginate, isKeysetRequest } from "../helpers/paginate";
 
-const ALLOWED_Q_FIELDS = ["name", "display_name"];
+const SEARCHABLE_COLUMNS = ["name", "display_name"];
+const ALLOWED_Q_FIELDS = ["id", ...SEARCHABLE_COLUMNS];
 
 export function list(db: Kysely<Database>) {
   return async (
@@ -28,7 +29,7 @@ export function list(db: Kysely<Database>) {
     if (params?.q) {
       const sanitized = sanitizeLuceneQuery(params.q, ALLOWED_Q_FIELDS);
       if (sanitized) {
-        baseQuery = luceneFilter(db, baseQuery, sanitized, ALLOWED_Q_FIELDS);
+        baseQuery = luceneFilter(db, baseQuery, sanitized, SEARCHABLE_COLUMNS);
       }
     }
 
@@ -66,10 +67,11 @@ export function list(db: Kysely<Database>) {
     if (params?.sort) {
       const sortOrder = params.sort.sort_order === "asc" ? "asc" : "desc";
       const sortBy = params.sort.sort_by as
+        | "id"
         | "name"
         | "display_name"
         | "created_at";
-      if (["name", "display_name", "created_at"].includes(sortBy)) {
+      if (["id", "name", "display_name", "created_at"].includes(sortBy)) {
         baseQuery = baseQuery.orderBy(sortBy, sortOrder);
       } else {
         baseQuery = baseQuery.orderBy("created_at", "desc");
@@ -113,7 +115,7 @@ export function list(db: Kysely<Database>) {
             db,
             countQuery,
             sanitized,
-            ALLOWED_Q_FIELDS,
+            SEARCHABLE_COLUMNS,
           );
         }
       }

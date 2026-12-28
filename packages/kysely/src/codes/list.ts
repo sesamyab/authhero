@@ -5,9 +5,17 @@ import {
 } from "@authhero/adapter-interfaces";
 import { Kysely } from "kysely";
 import { Database } from "../db";
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import { removeNullProperties } from "../helpers/remove-nulls";
 import getCountAsInt from "../utils/getCountAsInt";
+
+const SORTABLE_COLUMNS = {
+  code_id: "code_id",
+  login_id: "login_id",
+  created_at: "created_at",
+  expires_at: "expires_at",
+};
 
 export function list(db: Kysely<Database>) {
   return async (
@@ -22,7 +30,15 @@ export function list(db: Kysely<Database>) {
       query = luceneFilter(db, query, q, ["code", "login_id"]);
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+      "code_id",
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     const results = await filteredQuery.selectAll().execute();
 

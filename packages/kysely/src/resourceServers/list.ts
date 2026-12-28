@@ -4,9 +4,13 @@ import {
   ListResourceServersResponse,
   ResourceServer,
 } from "@authhero/adapter-interfaces";
-import { unquoteLuceneValue } from "@authhero/adapter-interfaces";
+import {
+  splitRangeClauses,
+  unquoteLuceneValue,
+} from "@authhero/adapter-interfaces";
 import { Database, sqlResourceServerSchema } from "../db";
 import getCountAsInt from "../utils/getCountAsInt";
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import { removeNullProperties } from "../helpers/remove-nulls";
 import { keysetPaginate, isKeysetRequest } from "../helpers/paginate";
@@ -48,6 +52,14 @@ function transformResourceServer(row: ResourceServerDbRow): ResourceServer {
   return resourceServer;
 }
 
+const SORTABLE_COLUMNS = {
+  id: "id",
+  name: "name",
+  identifier: "identifier",
+  created_at: "created_at",
+  updated_at: "updated_at",
+};
+
 export function list(db: Kysely<Database>) {
   return async (
     tenantId: string,
@@ -59,8 +71,15 @@ export function list(db: Kysely<Database>) {
       .selectFrom("resource_servers")
       .where("resource_servers.tenant_id", "=", tenantId);
 
-    if (q) {
-      const trimmedQ = q.trim();
+    // The position of a cursor walk is applied on its own, so that the rest of
+    // the query means the same on every page.
+    const { ranges, rest } = splitRangeClauses(q ?? "", "id");
+    for (const { operator, value } of ranges) {
+      query = query.where("resource_servers.id", operator, value);
+    }
+
+    if (rest) {
+      const trimmedQ = rest.trim();
       const parts = trimmedQ.split(/\s+/);
       const one = parts.length === 1 ? parts[0] : undefined;
       const match = one ? one.match(/^(-)?(name|identifier):(.*)$/) : null;
@@ -103,7 +122,14 @@ export function list(db: Kysely<Database>) {
       };
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     const rows = await filteredQuery.selectAll().execute();
     const resource_servers: ResourceServer[] = rows.map(

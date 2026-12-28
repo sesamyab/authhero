@@ -6,11 +6,19 @@ import {
   Role,
 } from "@authhero/adapter-interfaces";
 import getCountAsInt from "../utils/getCountAsInt";
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import { z } from "@hono/zod-openapi";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
 
 type RoleDbRow = z.infer<typeof sqlRoleSchema>;
+
+const SORTABLE_COLUMNS = {
+  id: "id",
+  name: "name",
+  created_at: "created_at",
+  updated_at: "updated_at",
+};
 
 export function list(db: Kysely<Database>) {
   return async (
@@ -35,7 +43,14 @@ export function list(db: Kysely<Database>) {
       return { roles, start: 0, limit, length: roles.length, next };
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     const rows = await filteredQuery.selectAll().execute();
 

@@ -4,6 +4,7 @@ import { ListActionsResponse } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
 import { keysetPaginate, isKeysetRequest } from "../helpers/paginate";
 
+import { applyListSort } from "../helpers/sort";
 import { luceneFilter } from "../helpers/filter";
 import getCountAsInt from "../utils/getCountAsInt";
 import { convertDatesToAdapter } from "../utils/dateConversion";
@@ -64,6 +65,13 @@ function toActions(row: Selectable<Database["actions"]>) {
   } as Action;
 }
 
+const SORTABLE_COLUMNS = {
+  id: "id",
+  name: "name",
+  created_at: "created_at_ts",
+  updated_at: "updated_at_ts",
+};
+
 export function list(db: Kysely<Database>) {
   return async (
     tenant_id: string,
@@ -97,7 +105,14 @@ export function list(db: Kysely<Database>) {
       };
     }
 
-    const filteredQuery = query.offset(page * per_page).limit(per_page);
+    const filteredQuery = applyListSort(
+      db,
+      query,
+      params.sort,
+      SORTABLE_COLUMNS,
+    )
+      .offset(page * per_page)
+      .limit(per_page);
 
     const results = await filteredQuery.selectAll().execute();
 

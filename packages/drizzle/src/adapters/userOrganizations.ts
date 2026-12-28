@@ -1,4 +1,4 @@
-import { eq, and, count as countFn, desc } from "drizzle-orm";
+import { eq, and, asc, count as countFn, desc } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { HTTPException } from "hono/http-exception";
 import type {
@@ -7,7 +7,7 @@ import type {
 } from "@authhero/adapter-interfaces";
 import { userOrganizations, organizations } from "../schema/sqlite";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
-import { buildLuceneFilter } from "../helpers/filter";
+import { buildLuceneFilter, sanitizeLuceneQuery } from "../helpers/filter";
 import {
   isKeysetRequest,
   keysetCondition,
@@ -17,6 +17,19 @@ import {
 } from "../helpers/paginate";
 import type { DrizzleDb } from "./types";
 import { isUniqueViolation } from "@authhero/adapter-interfaces";
+
+const ORGANIZATION_FIELDS = {
+  id: organizations.id,
+  name: organizations.name,
+  display_name: organizations.display_name,
+  created_at: organizations.created_at,
+};
+
+function isOrganizationField(
+  field: string,
+): field is keyof typeof ORGANIZATION_FIELDS {
+  return Object.hasOwn(ORGANIZATION_FIELDS, field);
+}
 
 export function createUserOrganizationsAdapter(db: DrizzleDb) {
   return {
@@ -248,71 +261,79 @@ export function createUserOrganizationsAdapter(db: DrizzleDb) {
         };
       }
 
-      const userOrgs = await db
-        .select()
-        .from(userOrganizations)
-        .where(
-          and(
-            eq(userOrganizations.tenant_id, tenantId),
-            eq(userOrganizations.user_id, userId),
-          ),
-        )
-        .offset(page * per_page)
-        .limit(per_page)
-        .all();
-
-      // Fetch organization details for each
-      const orgsWithDetails = await Promise.all(
-        userOrgs.map(async (uo) => {
-          const org = await db
-            .select()
-            .from(organizations)
-            .where(
-              and(
-                eq(organizations.tenant_id, tenantId),
-                eq(organizations.id, uo.organization_id),
-              ),
-            )
-            .get();
-
-          if (!org) return null;
-
-          const {
-            tenant_id: _,
-            branding,
-            metadata,
-            enabled_connections,
-            token_quota,
-            ...rest
-          } = org;
-          return removeNullProperties({
-            ...rest,
-            branding: parseJsonIfString(branding, {}),
-            metadata: parseJsonIfString(metadata, {}),
-            enabled_connections: parseJsonIfString(enabled_connections, []),
-            token_quota: parseJsonIfString(token_quota, {}),
-          });
-        }),
+      // Filters and sorts on the organization's own fields. Whitelisted before
+      // they reach SQL, as in the organizations list.
+      const conditions = [
+        eq(userOrganizations.tenant_id, tenantId),
+        eq(userOrganizations.user_id, userId),
+      ];
+      const sanitized = params?.q
+        ? sanitizeLuceneQuery(params.q, Object.keys(ORGANIZATION_FIELDS))
+        : "";
+      if (sanitized) {
+        const filter = buildLuceneFilter(ORGANIZATION_FIELDS, sanitized, [
+          "name",
+          "display_name",
+        ]);
+        if (filter) conditions.push(filter);
+      }
+      const whereCondition = and(...conditions);
+      const joinCondition = and(
+        eq(organizations.tenant_id, userOrganizations.tenant_id),
+        eq(organizations.id, userOrganizations.organization_id),
       );
 
-      const filtered = orgsWithDetails.filter(Boolean);
+      const sort = params?.sort;
+      const sortColumn =
+        sort && isOrganizationField(sort.sort_by)
+          ? ORGANIZATION_FIELDS[sort.sort_by]
+          : undefined;
+
+      // One joined query: a membership without its organization must not make
+      // a page shorter than asked for, which reads as the last page.
+      const rows = await db
+        .select({ organization: organizations })
+        .from(userOrganizations)
+        .innerJoin(organizations, joinCondition)
+        .where(whereCondition)
+        .orderBy(
+          ...(sortColumn
+            ? [sort?.sort_order === "desc" ? desc(sortColumn) : asc(sortColumn)]
+            : [desc(userOrganizations.created_at), desc(userOrganizations.id)]),
+        )
+        .offset(page * per_page)
+        .limit(per_page);
+
+      const mapped = rows.map(({ organization }) => {
+        const {
+          tenant_id: _,
+          branding,
+          metadata,
+          enabled_connections,
+          token_quota,
+          ...rest
+        } = organization;
+        return removeNullProperties({
+          ...rest,
+          branding: parseJsonIfString(branding, {}),
+          metadata: parseJsonIfString(metadata, {}),
+          enabled_connections: parseJsonIfString(enabled_connections, []),
+          token_quota: parseJsonIfString(token_quota, {}),
+        });
+      });
 
       if (!include_totals) {
-        return { organizations: filtered };
+        return { organizations: mapped };
       }
 
       const [countResult] = await db
         .select({ count: countFn() })
         .from(userOrganizations)
-        .where(
-          and(
-            eq(userOrganizations.tenant_id, tenantId),
-            eq(userOrganizations.user_id, userId),
-          ),
-        );
+        .innerJoin(organizations, joinCondition)
+        .where(whereCondition);
 
       return {
-        organizations: filtered,
+        organizations: mapped,
         start: page * per_page,
         limit: per_page,
         length: Number(countResult?.count ?? 0),

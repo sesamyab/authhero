@@ -481,6 +481,28 @@ describe("ClientGrantsAdapter", () => {
     expect(result.client_grants[0].scope).toEqual(["read:users"]);
   });
 
+  it("should filter the same with and without a cursor position", async () => {
+    const { id } = await adapter.clientGrants.create(tenantId, {
+      client_id: "test-client-id",
+      audience: "https://test.api.com",
+      organization_usage: "allow",
+    });
+    const ids = async (q: string) =>
+      (await adapter.clientGrants.list(tenantId, { q })).client_grants.map(
+        (grant: { id: string }) => grant.id,
+      );
+
+    for (const [clause, expected] of [
+      ["_exists_:organization_usage", [id]],
+      ["-_exists_:organization_usage", []],
+      ['client_id:"test\\-client\\-id"', [id]],
+      ['-client_id:"test\\-client\\-id"', []],
+    ] as const) {
+      expect(await ids(clause), clause).toEqual(expected);
+      expect(await ids(`${clause} AND id:>"!"`), clause).toEqual(expected);
+    }
+  });
+
   it("should update a client grant", async () => {
     const clientGrantData: ClientGrantInsert = {
       client_id: "test-client-id",

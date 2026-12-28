@@ -90,7 +90,7 @@ export function createFlowsAdapter(ctx: DynamoDBContext): FlowsAdapter {
         ctx,
         flowKeys.pk(tenantId),
         params,
-        { skPrefix: "FLOW#" },
+        { skPrefix: "FLOW#", cursorField: "id" },
       );
 
       return {

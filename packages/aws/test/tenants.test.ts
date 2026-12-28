@@ -1,4 +1,7 @@
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { queryWithPagination } from "../src/utils";
 import { getTestServer, teardownTestServer } from "./helpers/test-server";
 
 describe("tenants", () => {
@@ -156,5 +159,56 @@ describe("tenants", () => {
     expect(await children("parent_tenant_id:other")).toEqual([]);
     // Free-text search still matches the id and the name.
     expect(await children("partner")).toContain("partner");
+  });
+
+  it("compares positions in the order of the list, also outside ASCII", async () => {
+    const { data } = await getTestServer();
+    // U+FF21 comes before an emoji in UTF-8, and after it in UTF-16.
+    const ids = ["x-a", "x-\uFF21", "x-😀", "\uFF21-x"];
+    for (const id of ids) {
+      await data.tenants.create({
+        id,
+        friendly_name: id,
+        audience: "https://example.com",
+        sender_email: "login@example.com",
+        sender_name: id,
+      });
+    }
+    for (const search of ["", "x AND "]) {
+      const list = async (range: string) =>
+        (
+          await data.tenants.list({
+            q: `${search}id:${range}`,
+            sort: { sort_by: "id", sort_order: "asc" },
+          })
+        ).tenants.map((t) => t.id);
+
+      expect(await list('>"x-\uFF21"')).toEqual(["x-😀", "\uFF21-x"]);
+      expect(await list('>"x-😀"')).toEqual(["\uFF21-x"]);
+      expect(await list('<"x-😀"')).toEqual(["x-a", "x-\uFF21"]);
+      expect(await list('<"\uFF21-x"')).toEqual(ids.slice(0, 3));
+    }
+  });
+
+  it("reads on after a key above U+E000", async () => {
+    // Not through dynalite: it checks the bounds in UTF-16 order and refuses
+    // these, which DynamoDB, ordering by UTF-8 bytes, accepts.
+    const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+    const send = vi.spyOn(client, "send").mockImplementation(() => ({
+      Items: [],
+    }));
+    await queryWithPagination(
+      { client, tableName: "table" },
+      "pk",
+      { q: 'id:>"\uFF20"' },
+      { skPrefix: "X#", cursorField: "id" },
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      ExpressionAttributeValues: {
+        ":low": "X#\uFF20",
+        ":high": "X#\u{10FFFF}",
+      },
+    });
   });
 });

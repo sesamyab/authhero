@@ -22,6 +22,7 @@ import { CustomDomainsAdapter } from "./CustomDomains";
 import { KeysAdapter } from "./Keys";
 import { BrandingAdapter } from "./Branding";
 import { HooksAdapter } from "./Hooks";
+import type { Hook } from "../types/Hook";
 import { HookCodeAdapter } from "./HookCode";
 import { ThemesAdapter } from "./Themes";
 import { LoginSessionsAdapter } from "./LoginSessions";
@@ -317,6 +318,13 @@ export interface DataAdapters {
      * management read.
      */
     executorHooks?: Pick<HooksAdapter, "list">;
+    /**
+     * Every code hook `tenant_id` could inherit from its control plane at read
+     * time, read from the control plane alone. `executorHooks` joins a page of
+     * the tenant's hooks with a page of the inherited ones, so it cannot be
+     * read to the end reliably.
+     */
+    listInheritedHooks?: (tenant_id: string) => Promise<Hook[]>;
   };
 }
 

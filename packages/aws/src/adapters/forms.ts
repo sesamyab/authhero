@@ -100,7 +100,7 @@ export function createFormsAdapter(ctx: DynamoDBContext): FormsAdapter {
         ctx,
         formKeys.pk(tenantId),
         params,
-        { skPrefix: "FORM#" },
+        { skPrefix: "FORM#", cursorField: "id" },
       );
 
       return {

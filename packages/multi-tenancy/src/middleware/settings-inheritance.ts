@@ -7,6 +7,7 @@ import {
   ResourceServerScope,
   connectionSchema,
   connectionOptionsSchema,
+  fetchAll,
 } from "authhero";
 import {
   InheritanceShadowOptions,
@@ -515,6 +516,10 @@ export function createRuntimeFallbackAdapter(
         baseAdapters,
         resolveLegacy,
       ),
+      listInheritedHooks: createInheritedHookLister(
+        baseAdapters,
+        resolveLegacy,
+      ),
     },
 
     connections: {
@@ -855,6 +860,26 @@ function createInheritedHookResolver(
   };
 }
 
+/** Answers `multiTenancyConfig.listInheritedHooks`. */
+function createInheritedHookLister(
+  baseAdapters: DataAdapters,
+  resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
+): NonNullable<
+  NonNullable<DataAdapters["multiTenancyConfig"]>["listInheritedHooks"]
+> {
+  return async (tenant_id) => {
+    const cp = await resolve(tenant_id);
+    if (!cp || cp.tenantId === tenant_id) return [];
+
+    const hooks = await fetchAll<Hook>(
+      (params) => baseAdapters.hooks.list(cp.tenantId, params),
+      "hooks",
+      { cursorField: "hook_id" },
+    );
+    return hooks.filter((hook) => isInheritableHook(hook) && "code_id" in hook);
+  };
+}
+
 /**
  * What a management adapter needs on its `multiTenancyConfig` to run inherited
  * code hooks for user writes made through the management API. Its own `hooks`
@@ -865,7 +890,7 @@ export function createExecutorHookInheritance(
   resolve: (tenantId: string) => Promise<ResolvedControlPlane>,
 ): Pick<
   NonNullable<DataAdapters["multiTenancyConfig"]>,
-  "resolveInheritedHook" | "executorHooks"
+  "resolveInheritedHook" | "executorHooks" | "listInheritedHooks"
 > {
   const { list } = wrapHooksWithInheritance(
     baseAdapters,
@@ -875,6 +900,7 @@ export function createExecutorHookInheritance(
   return {
     resolveInheritedHook: createInheritedHookResolver(baseAdapters, resolve),
     executorHooks: { list },
+    listInheritedHooks: createInheritedHookLister(baseAdapters, resolve),
   };
 }
 

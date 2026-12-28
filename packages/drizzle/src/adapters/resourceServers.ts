@@ -20,7 +20,8 @@ import type { DrizzleDb } from "./types";
 
 // Fields resourceServers.list() accepts in `q`. Excludes `tenant_id` to prevent
 // arbitrary column injection like `q=tenant_id:other`.
-const ALLOWED_Q_FIELDS = ["name", "identifier"];
+const SEARCHABLE_COLUMNS = ["name", "identifier"];
+const ALLOWED_Q_FIELDS = ["id", ...SEARCHABLE_COLUMNS];
 
 function generateResourceServerId(): string {
   const generate = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 17);
@@ -240,7 +241,7 @@ export function createResourceServersAdapter(db: DrizzleDb) {
           const filter = buildLuceneFilter(
             resourceServers,
             sanitized,
-            ALLOWED_Q_FIELDS,
+            SEARCHABLE_COLUMNS,
             ["name", "identifier"],
           );
           if (filter) whereConditions.push(filter);

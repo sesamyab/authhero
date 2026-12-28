@@ -219,6 +219,7 @@ export async function userCanRegisterOnTenant(
     const allOrganizations = await fetchAll<Organization>(
       (params) => ctx.env.data.organizations.list(controlPlaneTenantId, params),
       "organizations",
+      { allowTruncated: true },
     );
     const targetOrg = allOrganizations.find((o) => o.name === targetTenantId);
     if (

@@ -38,9 +38,6 @@ export interface WithdrawnHooksOutcome {
   skipped?: string;
 }
 
-/** `fetchAll` stops here with only a warning, so the list may be cut off. */
-const FETCH_ALL_LIMIT = 10_000;
-
 /** How far the control plane's clock may be ahead of the tenant's. */
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -62,9 +59,9 @@ function codeIdOf(hook: Hook): string | undefined {
 
 /**
  * The manifest for what was read, or undefined when it can't be vouched for: a
- * list that may be cut off, a hook that changed while it was read, or a control
- * plane tenant that does not exist (a wrong id or an empty database would
- * otherwise withdraw every hook).
+ * hook that changed while it was read, or a control plane tenant that does not
+ * exist (a wrong id or an empty database would otherwise withdraw every hook).
+ * `hooks` must be the whole list; `fetchAll` throws when it can't return that.
  */
 export async function buildHookSetManifest(
   cp: DataAdapters,
@@ -73,7 +70,6 @@ export async function buildHookSetManifest(
   hooks: Hook[],
   code: Required<Pick<HookSetRows, "actions" | "hookCode">>,
 ): Promise<HookSetManifest | undefined> {
-  if (hooks.length >= FETCH_ALL_LIMIT) return undefined;
   if (!(await cp.tenants.get(cpId))) return undefined;
 
   const shared = hooks.filter(isInheritableHook);
@@ -186,7 +182,10 @@ export function createHookSetGuard(
   };
 }
 
-/** The control plane hooks stored in `target`, as they are before a sync. */
+/**
+ * The control plane hooks stored in `target`, as they are before a sync. Throws
+ * when there are too many to read, and the sync then removes nothing.
+ */
 export async function findStoredHookCopies(
   target: DataAdapters,
   cpId: string,

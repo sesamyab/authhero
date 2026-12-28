@@ -3,6 +3,7 @@ import { Kysely, Selectable, sql } from "kysely";
 import { Database } from "../db";
 import {
   ListParams,
+  splitRangeClauses,
   tokenizeLuceneQuery,
   unquoteLuceneValue,
 } from "@authhero/adapter-interfaces";
@@ -91,8 +92,14 @@ export function list(db: Kysely<Database>) {
       "owner_user_id",
       "registration_type",
     ]);
-    if (params?.q) {
-      const exactMatch = exactClause(params.q);
+    // The position of a cursor walk (`client_id:>…`) is a comparison, not
+    // something to search for.
+    const { ranges, rest: q } = splitRangeClauses(params?.q ?? "", "client_id");
+    for (const { operator, value } of ranges) {
+      query = query.where("client_id", operator, value);
+    }
+    if (q) {
+      const exactMatch = exactClause(q);
       if (exactMatch && exactMatchableFields.has(exactMatch.field)) {
         const fieldName = exactMatch.field as
           | "owner_user_id"
@@ -101,8 +108,8 @@ export function list(db: Kysely<Database>) {
       } else {
         query = query.where((eb) =>
           eb.or([
-            eb("name", "like", `%${params.q}%`),
-            eb("client_id", "like", `%${params.q}%`),
+            eb("name", "like", `%${q}%`),
+            eb("client_id", "like", `%${q}%`),
           ]),
         );
       }
@@ -158,8 +165,11 @@ export function list(db: Kysely<Database>) {
         .select(sql<number>`count(*)`.as("count"))
         .where("clients.tenant_id", "=", tenantId);
 
-      if (params?.q) {
-        const exactMatch = exactClause(params.q);
+      for (const { operator, value } of ranges) {
+        countQuery = countQuery.where("client_id", operator, value);
+      }
+      if (q) {
+        const exactMatch = exactClause(q);
         if (exactMatch && exactMatchableFields.has(exactMatch.field)) {
           const fieldName = exactMatch.field as
             | "owner_user_id"
@@ -168,8 +178,8 @@ export function list(db: Kysely<Database>) {
         } else {
           countQuery = countQuery.where((eb) =>
             eb.or([
-              eb("name", "like", `%${params.q}%`),
-              eb("client_id", "like", `%${params.q}%`),
+              eb("name", "like", `%${q}%`),
+              eb("client_id", "like", `%${q}%`),
             ]),
           );
         }

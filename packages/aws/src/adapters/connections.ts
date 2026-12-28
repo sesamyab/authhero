@@ -122,7 +122,7 @@ export function createConnectionsAdapter(
         ctx,
         connectionKeys.pk(tenantId),
         params,
-        { skPrefix: "CONNECTION#" },
+        { skPrefix: "CONNECTION#", cursorField: "id" },
       );
 
       return {
