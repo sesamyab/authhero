@@ -154,13 +154,18 @@ export function createDispatchSyncDefaults(
   };
 
   return async (tenantId: string): Promise<ControlPlaneDefaultsApplyResult> => {
-    const { result, sent } = await push(tenantId);
+    // The last push is the one to report: each applies everything again, and
+    // returns the rows it could not write instead of failing.
+    let latest = await push(tenantId);
     await resendChangedTier(
       controlPlaneAdapters,
       tenantId,
-      sent,
-      async () => (await push(tenantId)).sent,
+      latest.sent,
+      async () => {
+        latest = await push(tenantId);
+        return latest.sent;
+      },
     );
-    return result;
+    return latest.result;
   };
 }

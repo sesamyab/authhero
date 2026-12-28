@@ -1656,6 +1656,31 @@ describe("sync-defaults operation transport (createDispatchSyncConfig → /inter
       expect(await tierOf()).toBe("high");
     });
 
+    it("reports it when the newest one cannot be stored during the seed", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher } = changeTierDuringPush(async () => {});
+      const update = tenant.tenants.update;
+      tenant.tenants.update = async (id, changes) => {
+        if (changes[TIER] === "high") throw new Error("disk full");
+        return update(id, changes);
+      };
+
+      try {
+        const result = await createDispatchSyncDefaults({
+          dispatcher,
+          internalSecret: "push-secret",
+          controlPlaneTenantId: CP,
+          controlPlaneAdapters: cp,
+        })("acme");
+        expect(result.tenants.errors).toEqual([
+          expect.stringContaining("disk full"),
+        ]);
+      } finally {
+        tenant.tenants.update = update;
+      }
+      expect(await tierOf()).toBe("standard");
+    });
+
     it("sends once when nothing changed, and never resends a dry run", async () => {
       const calls: string[] = [];
       await syncFor(dispatcherToTenant(env, calls))("acme", {
