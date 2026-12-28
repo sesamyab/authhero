@@ -12,6 +12,7 @@ import {
   LoginSessionState,
   LogTypes,
   MfaPolicy,
+  credentialString,
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
 import { TENANT_SECRET_MASK } from "../../helpers/tenant-secrets";
@@ -62,7 +63,7 @@ const smsSelectedProviderSchema = z.object({
 // Schema for Twilio provider configuration
 const twilioProviderSchema = z.object({
   sid: z.string().optional(),
-  auth_token: z.string().optional(),
+  auth_token: credentialString().optional(),
   from: z.string().optional(),
   messaging_service_sid: z.string().optional(),
 });

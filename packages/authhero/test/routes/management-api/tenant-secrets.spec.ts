@@ -112,6 +112,7 @@ describe("tenant mfa.twilio.auth_token in the management API", () => {
   it.each([
     ["missing", {}],
     ["blank", { auth_token: "" }],
+    ["whitespace", { auth_token: " \n" }],
     ["masked", { auth_token: MASK }],
   ])("keeps the stored token when it is %s", async (_name, twilio) => {
     const response = await request("PATCH", "/tenants/settings", {
@@ -121,6 +122,26 @@ describe("tenant mfa.twilio.auth_token in the management API", () => {
     expect(response.status).toBe(200);
     expect(await storedTwilio()).toEqual({ ...TWILIO, from: "+1999" });
   });
+
+  it.each([
+    ["missing", {}],
+    ["blank", { auth_token: "" }],
+    ["whitespace", { auth_token: " \n" }],
+    ["masked", { auth_token: MASK }],
+  ])(
+    "keeps the stored token when the Guardian endpoint gets a %s one",
+    async (_name, twilio) => {
+      const response = await request(
+        "PUT",
+        "/guardian/factors/sms/providers/twilio",
+        { ...twilio, from: "+1999" },
+      );
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).auth_token).toBe(MASK);
+      expect(await storedTwilio()).toEqual({ ...TWILIO, from: "+1999" });
+    },
+  );
 
   it("never stores the mask when there is no token to keep", async () => {
     await server.env.data.tenants.update("tenantId", {
