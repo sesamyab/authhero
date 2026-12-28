@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { getTableColumns } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
+import { tenantInsertSchema } from "@authhero/adapter-interfaces";
 import { getTestServer } from "../helpers/test-server";
 import createAdapters from "../../src/adapters";
+import { tenants as tenantsTable } from "../../src/schema/sqlite";
 
 describe("tenants adapter", () => {
   let data: ReturnType<typeof getTestServer>["data"];
@@ -168,6 +171,43 @@ describe("tenants adapter", () => {
       reject_unknown_user_connections: false,
       enable_sso: true,
     });
+  });
+
+  it("round-trips attack_protection on create and update", async () => {
+    const created = {
+      suspicious_ip_throttling: {
+        enabled: true,
+        shields: ["block" as const],
+        allowlist: ["192.0.2.1"],
+        stage: { "pre-login": { max_attempts: 50, rate: 864000 } },
+      },
+    };
+    await data.tenants.create({
+      id: "t1",
+      friendly_name: "Attack protection",
+      attack_protection: created,
+    });
+    expect((await data.tenants.get("t1"))!.attack_protection).toEqual(created);
+
+    const updated = {
+      suspicious_ip_throttling: { enabled: false },
+      brute_force_protection: { enabled: true, max_attempts: 5 },
+    };
+    await data.tenants.update("t1", { attack_protection: updated });
+    expect((await data.tenants.get("t1"))!.attack_protection).toEqual(updated);
+
+    const { tenants } = await data.tenants.list();
+    expect(tenants[0]!.attack_protection).toEqual(updated);
+  });
+
+  it("has a column for every tenant setting", () => {
+    const columns = Object.keys(getTableColumns(tenantsTable));
+    const missing = Object.keys(tenantInsertSchema.shape).filter(
+      (key) => !columns.includes(key),
+    );
+    // drizzle ignores values without a column, so a missing one is lost
+    // silently on write. `mfa` is a known gap: remove it here once it has one.
+    expect(missing).toEqual(["mfa"]);
   });
 
   it("should handle transactions", async () => {

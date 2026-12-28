@@ -26,17 +26,19 @@ function apply(sqlite: Database.Database, file: string) {
   for (const statement of statements) sqlite.exec(statement);
 }
 
-/** A database on the release before the migration, with a tenant and a user. */
+/**
+ * A database without the migration, with a tenant and a user. Later migrations
+ * are applied, since the adapters need the columns they add.
+ */
 async function existingDatabase() {
   const files = fs
     .readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .sort();
-  const target = files.indexOf(MIGRATION);
-  expect(target).toBeGreaterThan(0);
+  expect(files).toContain(MIGRATION);
 
   const sqlite = new Database(":memory:");
-  for (const file of files.slice(0, target)) apply(sqlite, file);
+  for (const file of files) if (file !== MIGRATION) apply(sqlite, file);
   const db = drizzle(sqlite, { schema });
   const data = createAdapters(db);
   await data.tenants.create({ id: "t1", friendly_name: "Tenant 1" });
@@ -98,7 +100,7 @@ describe("0035_erasure_storage migration", () => {
   });
 
   it("is not needed by the existing adapters", async () => {
-    // New code against a database that has not been migrated yet.
+    // Against a database where this migration has not run.
     const { data } = await existingDatabase();
     expect(await data.users.get("t1", "auth2|u1")).not.toBeNull();
     expect(await data.users.remove("t1", "auth2|u1")).toBe(true);
