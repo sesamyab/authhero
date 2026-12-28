@@ -1339,3 +1339,179 @@ describe("tenants routes declared scopes", () => {
     expect(unscoped).toEqual(["GET /", "GET /deployment-options"]);
   });
 });
+
+describe("tenant responses: mfa.twilio.auth_token", () => {
+  const token = "clear-twilio-token";
+  const mask = "********";
+  const twilio = { sid: "AC123", auth_token: token, from: "+15550100" };
+  const config: MultiTenancyConfig = {
+    accessControl: { controlPlaneTenantId, requireOrganizationMatch: true },
+  };
+
+  let adapters: ReturnType<typeof createAdapters>;
+
+  beforeEach(async () => {
+    adapters = createAdapters(await createMigratedDb());
+    for (const id of [controlPlaneTenantId, "acme"]) {
+      await adapters.tenants.create({
+        id,
+        friendly_name: id,
+        audience: "https://example.com",
+        sender_email: "admin@example.com",
+        sender_name: id,
+      });
+      await adapters.tenants.update(id, { mfa: { policy: "always", twilio } });
+    }
+  });
+
+  function request(
+    path: string,
+    options: {
+      method?: string;
+      body?: unknown;
+      user?: Partial<TestUser>;
+      config?: MultiTenancyConfig;
+    } = {},
+  ) {
+    const app = createHostApp({
+      config: options.config ?? config,
+      hooks: {},
+      user: {
+        sub: "auth0|admin",
+        tenant_id: controlPlaneTenantId,
+        ...options.user,
+      },
+    });
+    return app.request(
+      `/management/tenants${path}`,
+      {
+        method: options.method ?? "GET",
+        headers: { "Content-Type": "application/json" },
+        ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      },
+      { data: adapters },
+    );
+  }
+
+  async function expectMaskedList(response: Response, length: number) {
+    expect(response.status).toBe(200);
+    const { tenants } = await response.json();
+    expect(tenants).toHaveLength(length);
+    for (const tenant of tenants) {
+      expect(tenant.mfa.twilio).toEqual({ ...twilio, auth_token: mask });
+    }
+  }
+
+  const storedTwilio = async (id: string) =>
+    (await adapters.tenants.get(id))?.mfa?.twilio;
+
+  it.each(["", "?include_totals=true"])(
+    "masks it in the full list (%s)",
+    async (query) => {
+      const user = { permissions: ["admin:organizations"] };
+      await expectMaskedList(await request(query, { user }), 2);
+    },
+  );
+
+  it.each(["", "?include_totals=true"])(
+    "masks it in the list without access control (%s)",
+    async (query) => {
+      await expectMaskedList(await request(query, { config: {} }), 2);
+    },
+  );
+
+  it.each([
+    "",
+    "?include_totals=true",
+    "?q=friendly_name:acme",
+    "?q=friendly_name:acme&include_totals=true",
+  ])("masks it in the list of a member's tenants (%s)", async (query) => {
+    const org = await adapters.organizations.create(controlPlaneTenantId, {
+      name: "acme",
+    });
+    await adapters.users.create(controlPlaneTenantId, {
+      user_id: "auth0|admin",
+      email: "admin@example.com",
+      provider: "auth0",
+      connection: "Username-Password-Authentication",
+      email_verified: true,
+      is_social: false,
+    });
+    await adapters.userOrganizations.create(controlPlaneTenantId, {
+      user_id: "auth0|admin",
+      organization_id: org.id,
+    });
+
+    await expectMaskedList(await request(query), 1);
+  });
+
+  it("masks it when a tenant is created with one", async () => {
+    const response = await request("", {
+      method: "POST",
+      body: { id: "new", friendly_name: "New", mfa: { twilio } },
+    });
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).mfa.twilio.auth_token).toBe(mask);
+    expect((await storedTwilio("new"))?.auth_token).toBe(token);
+  });
+
+  it("does not store the mask when a tenant is created from a response", async () => {
+    const response = await request("", {
+      method: "POST",
+      body: {
+        id: "copy",
+        friendly_name: "Copy",
+        mfa: { twilio: { ...twilio, auth_token: mask } },
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(await storedTwilio("copy")).toEqual({
+      sid: "AC123",
+      from: "+15550100",
+    });
+  });
+
+  it("masks it in the settings, and keeps it when they are saved back", async () => {
+    const response = await request("/settings");
+    expect(response.status).toBe(200);
+    const record = await response.json();
+    expect(record.mfa.twilio).toEqual({ ...twilio, auth_token: mask });
+
+    const saved = await request("/settings", {
+      method: "PATCH",
+      body: { ...record, friendly_name: "Renamed" },
+    });
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).mfa.twilio.auth_token).toBe(mask);
+
+    const stored = await adapters.tenants.get(controlPlaneTenantId);
+    expect(stored?.friendly_name).toBe("Renamed");
+    expect(stored?.mfa?.twilio).toEqual(twilio);
+  });
+
+  it("stores a new token without returning it", async () => {
+    const response = await request("/settings", {
+      method: "PATCH",
+      body: { mfa: { twilio: { auth_token: "rotated-token" } } },
+    });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).mfa.twilio.auth_token).toBe(mask);
+    expect((await storedTwilio(controlPlaneTenantId))?.auth_token).toBe(
+      "rotated-token",
+    );
+  });
+
+  it("masks it when a tenant is updated by id", async () => {
+    const response = await request("/acme", {
+      method: "PATCH",
+      body: { config_sync: "synced" },
+    });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).mfa.twilio.auth_token).toBe(mask);
+    expect(await storedTwilio("acme")).toEqual(twilio);
+  });
+});

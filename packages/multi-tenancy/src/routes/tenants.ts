@@ -8,6 +8,8 @@ import {
   CreateTenantParams,
   fetchAll,
   deepMergePatch,
+  dropMaskedTenantSecrets,
+  maskTenantSecrets,
   isInteractiveClient,
   DataAdapters,
   Tenant,
@@ -257,7 +259,7 @@ export function createTenantsOpenAPIRouter(
 
         if (include_totals) {
           return ctx.json({
-            tenants: result.tenants,
+            tenants: result.tenants.map(maskTenantSecrets),
             start: result.totals?.start ?? 0,
             limit: result.totals?.limit ?? per_page,
             length: result.tenants.length,
@@ -265,7 +267,7 @@ export function createTenantsOpenAPIRouter(
           });
         }
 
-        return ctx.json({ tenants: result.tenants });
+        return ctx.json({ tenants: result.tenants.map(maskTenantSecrets) });
       }
 
       // Get control plane tenant ID from config or from adapters' multiTenancyConfig
@@ -347,7 +349,9 @@ export function createTenantsOpenAPIRouter(
             }
             if (batch.tenants.length < SEARCH_BATCH_SIZE) break;
           }
-          const pageOfMatches = matches.slice(start, start + perPage);
+          const pageOfMatches = matches
+            .slice(start, start + perPage)
+            .map(maskTenantSecrets);
 
           if (include_totals) {
             return ctx.json({
@@ -392,7 +396,7 @@ export function createTenantsOpenAPIRouter(
 
         if (include_totals) {
           return ctx.json({
-            tenants: result.tenants,
+            tenants: result.tenants.map(maskTenantSecrets),
             start,
             limit: perPage,
             length: result.tenants.length,
@@ -400,7 +404,7 @@ export function createTenantsOpenAPIRouter(
           });
         }
 
-        return ctx.json({ tenants: result.tenants });
+        return ctx.json({ tenants: result.tenants.map(maskTenantSecrets) });
       }
 
       // If no access control, return all tenants (for backward compatibility)
@@ -413,7 +417,7 @@ export function createTenantsOpenAPIRouter(
 
       if (include_totals) {
         return ctx.json({
-          tenants: result.tenants,
+          tenants: result.tenants.map(maskTenantSecrets),
           start: result.totals?.start ?? 0,
           limit: result.totals?.limit ?? per_page,
           length: result.tenants.length,
@@ -421,7 +425,7 @@ export function createTenantsOpenAPIRouter(
         });
       }
 
-      return ctx.json({ tenants: result.tenants });
+      return ctx.json({ tenants: result.tenants.map(maskTenantSecrets) });
     },
   );
 
@@ -602,7 +606,7 @@ export function createTenantsOpenAPIRouter(
         });
       }
       let body: CreateTenantParams = {
-        ...validBody,
+        ...dropMaskedTenantSecrets(validBody),
         deployment_type: deploymentType,
         // A dispatch worker tenant gets its own D1 unless the caller names
         // another backend.
@@ -665,7 +669,7 @@ export function createTenantsOpenAPIRouter(
 
       config.onConfigSyncChange?.(tenant.id);
 
-      return ctx.json(tenant, 201);
+      return ctx.json(maskTenantSecrets(tenant), 201);
     },
   );
 
@@ -990,7 +994,10 @@ export function createTenantsOpenAPIRouter(
         });
       }
 
-      return ctx.json({ ...tenant, ...(await computedFields(ctx, tenant.id)) });
+      return ctx.json({
+        ...maskTenantSecrets(tenant),
+        ...(await computedFields(ctx, tenant.id)),
+      });
     },
   );
 
@@ -1124,7 +1131,10 @@ export function createTenantsOpenAPIRouter(
       }
 
       // Deep merge with updates to preserve nested object properties
-      const mergedTenant = deepMergePatch(existingTenant, sanitizedUpdates);
+      const mergedTenant = deepMergePatch(
+        existingTenant,
+        dropMaskedTenantSecrets(sanitizedUpdates),
+      );
 
       await getRequestData(ctx).tenants.update(ctx.var.tenant_id, mergedTenant);
 
@@ -1144,7 +1154,7 @@ export function createTenantsOpenAPIRouter(
       }
 
       return ctx.json({
-        ...updatedTenant,
+        ...maskTenantSecrets(updatedTenant),
         ...(await computedFields(ctx, updatedTenant.id)),
       });
     },
@@ -1247,7 +1257,7 @@ export function createTenantsOpenAPIRouter(
       }
 
       return ctx.json({
-        ...updatedTenant,
+        ...maskTenantSecrets(updatedTenant),
         ...(await computedFields(ctx, updatedTenant.id)),
       });
     },
