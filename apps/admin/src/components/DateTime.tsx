@@ -2,7 +2,6 @@ import { useFieldValue } from "ra-core";
 import {
   formatDate,
   formatDateTime,
-  formatExact,
   formatRelative,
   parseDate,
 } from "@/lib/dates";
@@ -25,7 +24,7 @@ export interface DateTimeProps {
 
 /**
  * A date in the viewer's locale and time zone, short enough for a table:
- * "15 Dec 2026, 10:32". Hovering shows the exact moment, including UTC.
+ * "15 Dec 2026, 10:32". Hovering shows the raw UTC value.
  * Use it for every date shown in the admin, so they all read the same way.
  */
 export function DateTime({
@@ -55,7 +54,7 @@ export function DateTime({
           {text}
         </time>
       </TooltipTrigger>
-      <TooltipContent>{formatExact(date)}</TooltipContent>
+      <TooltipContent>{date.toISOString()}</TooltipContent>
     </Tooltip>
   );
 }

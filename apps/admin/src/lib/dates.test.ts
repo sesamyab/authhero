@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  formatDate,
-  formatDateTime,
-  formatExact,
-  formatRelative,
-  parseDate,
-} from "./dates";
+import { formatDate, formatDateTime, formatRelative, parseDate } from "./dates";
 
 const at = new Date("2026-12-15T09:32:37.449Z");
 
@@ -31,10 +25,6 @@ describe("formatting", () => {
     expect(text).toMatch(/15 Dec 2026/);
     expect(text).not.toContain("T09:32");
     expect(formatDate(at, "en-GB")).toBe("15 Dec 2026");
-  });
-
-  it("gives the exact moment, including UTC, for the tooltip", () => {
-    expect(formatExact(at, "en-GB")).toContain("2026-12-15T09:32:37.449Z");
   });
 });
 

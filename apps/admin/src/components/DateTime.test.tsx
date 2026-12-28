@@ -8,13 +8,13 @@ installDomPolyfills();
 afterEach(cleanup);
 
 describe("DateTime", () => {
-  it("renders a <time> with the ISO value and an exact tooltip", async () => {
+  it("renders a <time> with the ISO value and the same in the tooltip", async () => {
     render(<DateTime value="2026-12-15T09:32:37.449Z" />);
     const time = document.querySelector("time")!;
     expect(time.getAttribute("dateTime")).toBe("2026-12-15T09:32:37.449Z");
     expect(time.textContent).not.toContain("T09:32");
     fireEvent.focus(time);
-    expect((await screen.findByRole("tooltip")).textContent).toContain(
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
       "2026-12-15T09:32:37.449Z",
     );
   });
