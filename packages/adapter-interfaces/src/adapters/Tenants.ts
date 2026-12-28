@@ -18,6 +18,9 @@ export interface CreateTenantParams {
   parent_tenant_id?: string | null;
   config_sync?: "inherit-on-read" | "synced" | "detached" | null;
 
+  // Rate limit tier of the tenant's management API calls.
+  management_api_rate_limit?: string | null;
+
   // Deployment / provisioning. See `Tenant` for field semantics; included here
   // so the adapter can write the initial row atomically when a wfp tenant is
   // created.

@@ -543,7 +543,7 @@ The two operations permissions are what lets the admin show the new user their p
 
 ### Default settings for new tenants
 
-`tenantDefaults` sets the tenant row's own settings when a tenant is created: MFA, attack protection, flags, sessions and the other fields on the tenant. It is a copy, not inheritance. The tenant owns the values from then on, so a later change to `tenantDefaults` does not reach existing tenants, and the tenant can change every one of them.
+`tenantDefaults` sets the tenant row's own settings when a tenant is created: MFA, attack protection, flags, sessions and the other fields on the tenant. It is a copy, not inheritance. The tenant owns the values from then on, so a later change to `tenantDefaults` does not reach existing tenants, and the tenant can change every one of them except `management_api_rate_limit`.
 
 ```typescript
 initMultiTenant({
@@ -556,7 +556,7 @@ initMultiTenant({
 });
 ```
 
-- **The request wins.** A value in the `POST /tenants` body replaces the default. Nested objects such as `flags` merge key by key, and arrays are replaced whole.
+- **The request wins.** A value in the `POST /tenants` body replaces the default. Nested objects such as `flags` merge key by key, and arrays are replaced whole. `management_api_rate_limit` is the exception: only an operator can put it in the request.
 - **A function works too.** `tenantDefaults: (params, ctx) => ({ ... })` is called per creation, so a plan can decide the values.
 - **Not for identity or sync fields.** `id`, `friendly_name`, `audience`, `parent_tenant_id` and the `config_sync` fields are not accepted.
 - **Login version.** Every tenant, new or existing, logs in through `/u`; there is no login-version flag to set. See [Login version](../login-version.md).

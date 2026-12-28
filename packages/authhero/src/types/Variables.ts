@@ -52,6 +52,11 @@ export type Variables = {
    * hidden from it. Code-hook execution reads this; see `getExecutorData`.
    */
   executorData?: DataAdapters;
+  /**
+   * Management API only: the request was refused by the tenant's rate limit.
+   * Such a request writes no failed-operation log.
+   */
+  managementRateLimited?: boolean;
   tenant_id: string;
   ip: string;
   client_id?: string;

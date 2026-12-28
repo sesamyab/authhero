@@ -24,6 +24,16 @@ export const tenantInsertSchema = z.object({
   config_sync_hash: z.string().nullish(),
   config_synced_at: z.string().nullish(),
 
+  // AuthHero extension: the rate limit tier of the tenant's management API
+  // calls. The name selects limits the deployment configured in its rate limit
+  // adapter (scope `management-api:{tier}:{group}`). Null/unset means no limit.
+  // Only an operator may change it.
+  management_api_rate_limit: z
+    .string()
+    .max(32)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/)
+    .nullish(),
+
   // Basic settings
   audience: z.string().optional(),
   friendly_name: z.string(), // Required - replaces the old 'name' field

@@ -25,6 +25,10 @@ export interface CloudflareRateLimitBinding {
  * thresholds (e.g. 100 attempts / day) see `FUTURE: Durable Object backend`
  * below.
  *
+ * The management API has one scope per tier and group, for example
+ * `management-api:standard:write`. The tier is a tenant's
+ * `management_api_rate_limit`, so each tier that is in use needs bindings.
+ *
  * Any scope omitted from this map results in a permissive ("allowed: true")
  * decision so callers can configure backends incrementally.
  */

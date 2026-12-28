@@ -75,4 +75,5 @@ export const tenants = sqliteTable("tenants", {
   d1_database_id: text("d1_database_id", { length: 64 }),
   attack_protection: text("attack_protection"),
   mfa: text("mfa"),
+  management_api_rate_limit: text("management_api_rate_limit", { length: 32 }),
 });

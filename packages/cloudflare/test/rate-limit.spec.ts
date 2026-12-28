@@ -72,6 +72,25 @@ describe("Cloudflare RateLimit adapter", () => {
     }
   });
 
+  it("routes management API tiers to their own bindings", async () => {
+    const standard = makeBinding([false]);
+    const adapter = createCloudflareRateLimitAdapter({
+      "management-api:standard:write": standard,
+    });
+
+    expect(
+      await adapter!.consume("management-api:standard:write", "acme"),
+    ).toEqual({ allowed: false });
+    // A group or tier without a binding is not limited.
+    for (const scope of [
+      "management-api:standard:read",
+      "management-api:high:write",
+    ] as const) {
+      expect(await adapter!.consume(scope, "acme")).toEqual({ allowed: true });
+    }
+    expect(standard.calls).toEqual([{ key: "acme" }]);
+  });
+
   it("routes different scopes to different bindings", async () => {
     const preLogin = makeBinding([true]);
     const bruteForce = makeBinding([false]);

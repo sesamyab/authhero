@@ -56,6 +56,7 @@ export function createTenantsAdapter(ctx: DynamoDBContext): TenantsDataAdapter {
         flags: params.flags,
         parent_tenant_id: params.parent_tenant_id,
         config_sync: params.config_sync,
+        management_api_rate_limit: params.management_api_rate_limit,
         created_at: now,
         updated_at: now,
       };

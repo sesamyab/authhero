@@ -4,12 +4,13 @@ import { Database } from "../db";
 import { tenantToSqlTenant } from "./utils";
 
 // Cleared with an explicit null, which the mapping would otherwise drop: a
-// detached tenant has no parent and no sync state.
+// detached tenant has no parent and no sync state, for example.
 const CLEARABLE_FIELDS = [
   "parent_tenant_id",
   "config_sync_hash",
   "config_synced_at",
   "sender_email",
+  "management_api_rate_limit",
 ] as const;
 
 export function update(db: Kysely<Database>) {

@@ -82,6 +82,7 @@ describe("planMigrations", () => {
       "2026-12-13T12:00:00_scim_saml_user_id_attribute",
       "2026-12-14T12:00:00_directory_provisionings",
       "2026-12-23T12:00:00_logs_column_lengths",
+      "2026-12-28T12:00:00_tenant_management_api_rate_limit",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);

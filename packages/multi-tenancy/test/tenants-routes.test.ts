@@ -705,6 +705,77 @@ describe("tenant settings: default_client_id validation", () => {
     ).toBeUndefined();
   });
 
+  describe("the rate limit tier", () => {
+    const stored = async (id = controlPlaneTenantId) =>
+      (await adapters.tenants.get(id))!.management_api_rate_limit;
+    const childAdmin: TestUser = {
+      sub: "auth0|child-admin",
+      tenant_id: "child",
+      scope: "update:tenants",
+    };
+
+    beforeEach(async () => {
+      await adapters.tenants.update(controlPlaneTenantId, {
+        management_api_rate_limit: "standard",
+      });
+    });
+
+    it("cannot be changed or cleared by another token", async () => {
+      const app = settingsAppAs(childAdmin);
+      for (const management_api_rate_limit of ["high", null]) {
+        const response = await patchSettings(app, {
+          management_api_rate_limit,
+        });
+        expect(response.status).toBe(403);
+      }
+      expect(await stored()).toBe("standard");
+
+      // Unchanged, as in the whole record the admin UI sends.
+      const response = await patchSettings(app, {
+        management_api_rate_limit: "standard",
+      });
+      expect(response.status).toBe(200);
+    });
+
+    it("can be changed by the control plane", async () => {
+      const response = await patchSettings(settingsApp(), {
+        management_api_rate_limit: "high",
+      });
+      expect(response.status).toBe(200);
+      expect(await stored()).toBe("high");
+    });
+
+    it("can be chosen on create by an operator only", async () => {
+      const create = (user: TestUser, id: string, tier: string | null) =>
+        settingsAppAs(user).request(
+          "/management/tenants",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id,
+              friendly_name: id,
+              management_api_rate_limit: tier,
+            }),
+          },
+          env,
+        );
+      // A self-service creator's token is from the control plane too.
+      const creator: TestUser = {
+        sub: "auth0|creator",
+        tenant_id: controlPlaneTenantId,
+        scope: "create:tenants",
+      };
+      expect((await create(creator, "own-tier", "high")).status).toBe(403);
+      expect((await create(creator, "no-tier", null)).status).toBe(403);
+      expect(await adapters.tenants.get("own-tier")).toBeNull();
+
+      const operator = { ...creator, scope: "create:tenants delete:tenants" };
+      expect((await create(operator, "by-operator", "high")).status).toBe(201);
+      expect(await stored("by-operator")).toBe("high");
+    });
+  });
+
   describe("choosing a parent", () => {
     const childAdmin: TestUser = {
       sub: "auth0|child-admin",
@@ -1170,6 +1241,25 @@ describe("PATCH /tenants/{id}", () => {
     expect(stored!.deployment_type).toBe("wfp");
     expect(stored!.provisioning_state).toBe("ready");
     expect(stored!.friendly_name).toBe("Acme Inc");
+  });
+
+  it("sets and clears another tenant's rate limit tier", async () => {
+    const app = appAs(controlPlaneUser);
+    const stored = async () =>
+      (await adapters.tenants.get("acme"))!.management_api_rate_limit;
+
+    const response = await patch(app, "acme", {
+      management_api_rate_limit: "standard",
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).management_api_rate_limit).toBe("standard");
+    expect(await stored()).toBe("standard");
+
+    await patch(app, "acme", { config_sync: "synced" });
+    expect(await stored()).toBe("standard");
+
+    await patch(app, "acme", { management_api_rate_limit: null });
+    expect(await stored()).toBeUndefined();
   });
 
   it("does not take the tenant's other settings through this route", async () => {

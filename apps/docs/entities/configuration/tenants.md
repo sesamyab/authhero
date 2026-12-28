@@ -63,6 +63,7 @@ Each tenant has configurable settings including:
 - **Branding**: Custom logos, colors, email templates
 - **Security**: CORS settings, allowed callback URLs
 - **Flags**: Feature toggles for experimental or enterprise features
+- **Rate limit**: `management_api_rate_limit`, the tier that limits the tenant's Management API calls. Unset means no limit, and only the control plane can change it. See [Management API limits](/customization/adapter-interfaces/rate-limit#management-api-limits)
 
 ## Multi-Tenancy Architecture
 

@@ -621,6 +621,18 @@ export function createTenantsOpenAPIRouter(
           message: "Only the control plane can set a tenant's parent",
         });
       }
+      // The value in the request wins over `tenantDefaults`, so a self-service
+      // creator could pick their own rate limit. Their token is from the control
+      // plane too, hence the check on what an operator may do.
+      if (
+        body.management_api_rate_limit !== undefined &&
+        !callerIsOperator(ctx.var.user, callerOrgScoped)
+      ) {
+        throw new HTTPException(403, {
+          message:
+            "Only an operator can set a tenant's management_api_rate_limit",
+        });
+      }
       // `config_sync` is an operator decision: only a control-plane caller may
       // create a tenant that is already in `synced` mode.
       if (requestedSync !== undefined && isControlPlaneCaller(ctx)) {
@@ -1076,6 +1088,20 @@ export function createTenantsOpenAPIRouter(
         });
       }
 
+      // The rate limit protects the deployment from the tenant, so the tenant
+      // may not lift it. An unchanged value is fine here too.
+      if (
+        "management_api_rate_limit" in sanitizedUpdates &&
+        (sanitizedUpdates.management_api_rate_limit ?? null) !==
+          (existingTenant.management_api_rate_limit ?? null) &&
+        !isControlPlaneCaller(ctx)
+      ) {
+        throw new HTTPException(403, {
+          message:
+            "Only the control plane can change a tenant's management_api_rate_limit",
+        });
+      }
+
       // A tenant can't be moved onto a deployment type this cluster can't host.
       // The admin UI sends the whole record, so an unchanged value is fine.
       if (
@@ -1182,6 +1208,7 @@ export function createTenantsOpenAPIRouter(
               schema: tenantPatchSchema.pick({
                 config_sync: true,
                 parent_tenant_id: true,
+                management_api_rate_limit: true,
               }),
             },
           },
@@ -1216,7 +1243,7 @@ export function createTenantsOpenAPIRouter(
       if (!isControlPlaneCaller(ctx)) {
         throw new HTTPException(403, {
           message:
-            "Only the control plane can change a tenant's config_sync mode or parent",
+            "Only the control plane can change a tenant's config_sync mode, parent or management_api_rate_limit",
         });
       }
 
@@ -1228,9 +1255,12 @@ export function createTenantsOpenAPIRouter(
 
       // Only what the body names is written; the rest of the record is left
       // as it is.
-      const changes: { config_sync?: typeof existingTenant.config_sync } & {
-        parent_tenant_id?: typeof existingTenant.parent_tenant_id;
-      } = {};
+      const changes: Partial<
+        Pick<
+          Tenant,
+          "config_sync" | "parent_tenant_id" | "management_api_rate_limit"
+        >
+      > = {};
       if ("config_sync" in updates) changes.config_sync = updates.config_sync;
       if ("parent_tenant_id" in updates) {
         await validateTenantParent({
@@ -1240,6 +1270,10 @@ export function createTenantsOpenAPIRouter(
           getChildren: createChildrenReader(tenants),
         });
         changes.parent_tenant_id = updates.parent_tenant_id;
+      }
+
+      if ("management_api_rate_limit" in updates) {
+        changes.management_api_rate_limit = updates.management_api_rate_limit;
       }
 
       if (Object.keys(changes).length > 0) {

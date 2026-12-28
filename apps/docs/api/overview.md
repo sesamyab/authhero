@@ -66,8 +66,8 @@ Limiter binding. If no adapter is configured, none of the adapter-backed scopes
 below run — brute-force protection is the one attack protection that survives
 without it, see [Attack protection](#attack-protection).
 
-Three logical scopes are defined. The numeric threshold and window for each are
-chosen by the backend at deploy time — they are not tenant-configurable, and the
+These logical scopes are defined. The numeric threshold and window for each are
+chosen by the backend at deploy time — a tenant cannot configure them, and the
 Cloudflare binding in particular only supports 10- or 60-second windows, so it
 is a burst guard rather than a daily cap:
 
@@ -76,11 +76,17 @@ is a burst guard rather than a daily cap:
 | `pre-login`             | Before a password grant is evaluated                                     | `<tenant_id>:<ip>`                      |
 | `brute-force`           | Before a passwordless OTP code is looked up, so failed guesses count too | `passwordless:<tenant_id>:<identifier>` |
 | `pre-user-registration` | Reserved; no call site in the core package yet                           | —                                       |
+| `management-api:{tier}:{group}` | On each authenticated Management API request of a tenant that has a rate limit tier | `<tenant_id>` |
 
 Any scope the backend has no configuration for returns `{ allowed: true }`, so
 you can enable them one at a time.
 
-When a limit is exceeded the request fails with `429 Too Many Requests` and the
+The Management API is limited per tenant, and only for tenants the control plane
+has given a `management_api_rate_limit` tier. A refused request gets a `429` with
+the `errorCode` `too_many_requests` and a `Retry-After` header. See
+[Management API limits](/customization/adapter-interfaces/rate-limit#management-api-limits).
+
+When a login limit is exceeded the request fails with `429 Too Many Requests` and the
 code `TOO_MANY_REQUESTS`; the passwordless path also sets a `Retry-After` header
 when the backend supplies one. If the adapter itself throws, AuthHero **fails
 open** — a misbehaving rate limiter must never lock users out.
