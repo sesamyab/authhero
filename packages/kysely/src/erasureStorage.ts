@@ -288,7 +288,11 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         });
         await raiseGeneration(row);
         const existing = await getGeneration(tenant_id);
-        if (existing) return existing;
+        // A lower one means that a competing call added the row just now. The
+        // insert then fails, and the generation is raised after all.
+        if (existing && existing.traffic_generation >= row.traffic_generation) {
+          return existing;
+        }
 
         const insert = db.insertInto("tenant_generations").values(row);
         if (!(await inserted(insert.execute()))) await raiseGeneration(row);
@@ -519,7 +523,8 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
 
         await finish();
         const existing = await read();
-        if (existing) return stepFromRow(existing);
+        // Not done means that the step was scheduled just now, as above.
+        if (existing?.done_at) return stepFromRow(existing);
 
         const insert = db
           .insertInto("erasure_steps")
