@@ -32,13 +32,14 @@ function renderCard(
     disabled = false,
   } = {},
 ) {
-  const row = { ...synced, ...tenant };
+  let row = { ...synced, ...tenant };
   const createTenantOperation = vi.fn(() => Promise.resolve(operation));
   const getList = vi.fn(() =>
     Promise.resolve({ data: [{ id: "acme-2" }, row], total: 2 }),
   );
   const onOperation = vi.fn();
-  render(
+  const onSavingChange = vi.fn();
+  const ui = (refreshToken: string) => (
     <TestMemoryRouter>
       <CoreAdminContext
         dataProvider={testDataProvider({
@@ -58,12 +59,26 @@ function renderCard(
           tenantId="acme"
           disabled={disabled}
           onOperation={onOperation}
+          onSavingChange={onSavingChange}
+          refreshToken={refreshToken}
         />
         <Notification />
       </CoreAdminContext>
-    </TestMemoryRouter>,
+    </TestMemoryRouter>
   );
-  return { setTenantRateLimit, createTenantOperation, getList, onOperation };
+  const { rerender } = render(ui("op_0:succeeded"));
+  return {
+    setTenantRateLimit,
+    createTenantOperation,
+    getList,
+    onOperation,
+    onSavingChange,
+    /** Changes the tenant on the server, unknown to the page. */
+    changeOnServer: (changes: Partial<typeof synced>) => {
+      row = { ...row, ...changes };
+    },
+    operationsChanged: () => rerender(ui("op_1:succeeded")),
+  };
 }
 
 async function choose(option: string) {
@@ -122,6 +137,23 @@ describe("RateLimitCard", () => {
     },
   );
 
+  it("notices when an operation detached the tenant", async () => {
+    const { changeOnServer, operationsChanged } = renderCard();
+    await screen.findByText(/Saving also syncs/);
+    changeOnServer({ config_sync: "detached" });
+    operationsChanged();
+    await screen.findByText(/Saving also redeploys the tenant/);
+  });
+
+  it("does not sync a tenant that was detached behind the page's back", async () => {
+    const { changeOnServer, createTenantOperation } = renderCard();
+    await choose("standard");
+    changeOnServer({ config_sync: "detached" });
+    fireEvent.click(save());
+    await screen.findByText(/Rate limit saved/);
+    expect(createTenantOperation).toHaveBeenCalledWith("acme", "upgrade");
+  });
+
   it("starts no operation for a tenant in the shared database", async () => {
     const { createTenantOperation } = renderCard({ deployment_type: "shared" });
     await choose("standard");
@@ -143,7 +175,7 @@ describe("RateLimitCard", () => {
   });
 
   it("delivers nothing when the tier could not be saved", async () => {
-    const { createTenantOperation } = renderCard(
+    const { createTenantOperation, onSavingChange } = renderCard(
       {},
       {
         setTenantRateLimit: vi.fn(() => Promise.reject(new Error("Forbidden"))),
@@ -153,6 +185,7 @@ describe("RateLimitCard", () => {
     fireEvent.click(save());
     await screen.findByText("Forbidden");
     expect(createTenantOperation).not.toHaveBeenCalled();
+    expect(onSavingChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it("waits for an operation that is in flight", async () => {

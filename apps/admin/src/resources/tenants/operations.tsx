@@ -136,6 +136,9 @@ export function TenantOperations() {
     Record<string, TenantOperationEventRecord[]>
   >({});
   const [enqueuing, setEnqueuing] = useState(false);
+  const [savingRateLimit, setSavingRateLimit] = useState(false);
+  // One operation at a time: saving a rate limit starts one too.
+  const busy = enqueuing || savingRateLimit;
   const [prune, setPrune] = useState(false);
   const [detachOpen, setDetachOpen] = useState(false);
   const [detachClean, setDetachClean] = useState(false);
@@ -180,10 +183,10 @@ export function TenantOperations() {
   // inherited config and a parent to leave: not the control plane, not a tenant
   // that inherits on read (it would lose what it inherits), not one that has
   // already left. Hidden until the status is known.
-  const { status: syncStatus } = useConfigSyncStatus(
-    tenantId,
-    operations.map((o) => `${o.id}:${o.status}`).join(","),
-  );
+  const operationsToken = operations
+    .map((o) => `${o.id}:${o.status}`)
+    .join(",");
+  const { status: syncStatus } = useConfigSyncStatus(tenantId, operationsToken);
   // A detached tenant is not synced from anywhere: a sync would be refused.
   const canSync = syncStatus?.config_sync !== "detached";
   const canDetach =
@@ -278,18 +281,17 @@ export function TenantOperations() {
         </Button>
       </div>
 
-      <SyncStatusCard
-        tenantId={tenantId}
-        refreshToken={operations.map((o) => `${o.id}:${o.status}`).join(",")}
-      />
+      <SyncStatusCard tenantId={tenantId} refreshToken={operationsToken} />
 
       <LatestSyncCard operations={operations} />
 
       {tenantId && (
         <RateLimitCard
           tenantId={tenantId}
-          disabled={enqueuing || hasActive}
+          disabled={busy || hasActive}
           onOperation={refresh}
+          onSavingChange={setSavingRateLimit}
+          refreshToken={operationsToken}
         />
       )}
 
@@ -326,7 +328,7 @@ export function TenantOperations() {
           );
         }}
         onClose={() => setDetachOpen(false)}
-        loading={enqueuing}
+        loading={busy}
       />
 
       <Card>
@@ -346,7 +348,7 @@ export function TenantOperations() {
                   onClick={() =>
                     enqueue("sync-defaults", { dry_run: true }, "Sync preview")
                   }
-                  disabled={enqueuing || hasActive}
+                  disabled={busy || hasActive}
                   title="Show what a sync would change, without writing anything"
                 >
                   <Eye className="h-4 w-4 mr-1" />
@@ -373,7 +375,7 @@ export function TenantOperations() {
                       "Sync",
                     )
                   }
-                  disabled={enqueuing || hasActive}
+                  disabled={busy || hasActive}
                   title="Copy the config this tenant inherits into its own database"
                 >
                   <RefreshCcw className="h-4 w-4 mr-1" />
@@ -399,7 +401,7 @@ export function TenantOperations() {
                   size="sm"
                   className="border-red-600/40 text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950"
                   onClick={() => setDetachOpen(true)}
-                  disabled={enqueuing || hasActive}
+                  disabled={busy || hasActive}
                   title="Make this tenant independent of its parent"
                 >
                   <Unlink className="h-4 w-4 mr-1" />
@@ -435,7 +437,7 @@ export function TenantOperations() {
                           "Detach preview",
                         )
                       }
-                      disabled={enqueuing || hasActive}
+                      disabled={busy || hasActive}
                     >
                       <Eye className="h-4 w-4" />
                       Preview detach
@@ -451,7 +453,7 @@ export function TenantOperations() {
                           "Forced sync",
                         )
                       }
-                      disabled={enqueuing || hasActive}
+                      disabled={busy || hasActive}
                     >
                       <RefreshCcw className="h-4 w-4" />
                       Force sync
@@ -462,7 +464,7 @@ export function TenantOperations() {
               <Button
                 size="sm"
                 onClick={enqueueUpgrade}
-                disabled={enqueuing || hasActive}
+                disabled={busy || hasActive}
                 title={
                   hasActive
                     ? "An operation is already in flight for this tenant"
