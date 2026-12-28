@@ -29,7 +29,7 @@ import { GroupRecord, allRows } from "../types";
 import { useConfirm } from "@/components/useConfirm";
 import { LoadingState } from "@/components/states/LoadingState";
 import { withErrorMessage } from "@/utils/errorMessage";
-import { IdValue } from "@/components/IdField";
+import { IdText } from "@/components/IdField";
 import { EmptyState } from "@/components/states/EmptyState";
 import { TabToolbar } from "@/components/TabToolbar";
 
@@ -331,7 +331,7 @@ export function RolesTab() {
             {roles.map((role) => (
               <TableRow key={role.id}>
                 <TableCell>
-                  <IdValue value={role.id} />
+                  <IdText value={role.id} />
                 </TableCell>
                 <TableCell>{role.name}</TableCell>
                 <TableCell>{role.description || "—"}</TableCell>

@@ -13,7 +13,7 @@ import { FramedTable } from "@/components/FramedTable";
 import { GROUP_TYPE_LABELS, GroupRecord, allRows } from "./types";
 import { LoadingState } from "@/components/states/LoadingState";
 import { DateTime } from "@/components/DateTime";
-import { IdValue } from "@/components/IdField";
+import { IdText } from "@/components/IdField";
 import { EmptyState } from "@/components/states/EmptyState";
 
 /**
@@ -72,7 +72,7 @@ export function GroupListTab({
             {groups.map((group) => (
               <TableRow key={group.id}>
                 <TableCell>
-                  <IdValue value={group.id} />
+                  <IdText value={group.id} />
                 </TableCell>
                 <TableCell>
                   <Link
