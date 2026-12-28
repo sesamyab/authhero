@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LogTypes,
   RateLimitAdapter,
@@ -24,21 +24,35 @@ function limiter(
 
 const blocked = () => ({ allowed: false });
 
+const MINUTE = 60_000;
+let clock = Date.now();
+
 async function setup({
   rateLimit = limiter(),
   tier,
   controlPlaneTenantId,
+  onTenantRead,
 }: {
   rateLimit?: ReturnType<typeof limiter>;
   tier?: string;
   controlPlaneTenantId?: string;
+  onTenantRead?: () => void;
 } = {}) {
   const { managementApp, env } = await getTestServer({
     rateLimit,
-    wrapDataAdapter: (data) =>
-      controlPlaneTenantId
-        ? { ...data, multiTenancyConfig: { controlPlaneTenantId } }
-        : data,
+    wrapDataAdapter: (data) => ({
+      ...data,
+      tenants: {
+        ...data.tenants,
+        get: (id) => {
+          onTenantRead?.();
+          return data.tenants.get(id);
+        },
+      },
+      ...(controlPlaneTenantId
+        ? { multiTenancyConfig: { controlPlaneTenantId } }
+        : {}),
+    }),
   });
   if (tier) {
     await env.data.tenants.update("tenantId", {
@@ -83,7 +97,15 @@ async function setup({
 }
 
 describe("management API rate limiting", () => {
+  beforeEach(() => {
+    // The `api_limit` log is written once a minute per tenant for the whole
+    // process, so each test starts well after the one before it.
+    clock += 10 * MINUTE;
+    vi.useFakeTimers({ toFake: ["Date"], now: clock });
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -197,6 +219,68 @@ describe("management API rate limiting", () => {
     // Other failures are still logged.
     expect((await request("/roles", { token: null })).status).toBe(401);
     expect(await failed()).toBe(1);
+  });
+
+  it("logs a reached limit at most once a minute", async () => {
+    const { data, request } = await setup({
+      rateLimit: limiter(blocked),
+      tier: "standard",
+    });
+    const reached = async () =>
+      (await data.logs.list("tenantId", { per_page: 50 })).logs.filter(
+        (log) => log.type === LogTypes.API_LIMIT,
+      );
+
+    await request("/roles");
+    await request("/roles");
+    expect(await reached()).toHaveLength(1);
+    expect((await reached())[0]!.description).toBe(
+      "Management API rate limit exceeded (read)",
+    );
+
+    vi.setSystemTime(clock + MINUTE + 1);
+    await request("/roles");
+    expect(await reached()).toHaveLength(2);
+  });
+
+  it("still answers 429 when the log cannot be written", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { data, request } = await setup({
+      rateLimit: limiter(blocked),
+      tier: "standard",
+    });
+    vi.spyOn(data.logs, "create").mockRejectedValue(new Error("logs offline"));
+
+    expect((await request("/roles")).status).toBe(429);
+  });
+
+  it("reads the tier once a minute, and then sees a change", async () => {
+    let reads = 0;
+    const { rateLimit, data, request } = await setup({
+      tier: "standard",
+      onTenantRead: () => reads++,
+    });
+
+    await request("/roles");
+    const first = reads;
+    await request("/roles");
+    await request("/roles");
+    expect(first).toBe(1);
+    expect(reads).toBe(1);
+
+    await data.tenants.update("tenantId", {
+      management_api_rate_limit: "high",
+    });
+    await request("/roles");
+    vi.setSystemTime(clock + MINUTE + 1);
+    await request("/roles");
+
+    expect(rateLimit.calls.map((call) => call.scope)).toEqual([
+      ...Array(4).fill("management-api:standard:read"),
+      "management-api:high:read",
+    ]);
+    expect(reads).toBe(2);
   });
 
   it("does not count requests that fail authentication", async () => {
