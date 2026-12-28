@@ -568,6 +568,8 @@ export interface TenantDeploymentOptions {
   default_deployment_type: TenantDeploymentType;
   /** The hostname a new tenant gets, with `{id}` for the tenant id. */
   tenant_host_template?: string;
+  /** The Management API rate limit tiers a tenant can be put on. */
+  management_api_rate_limit_tiers?: string[];
 }
 
 /** The caller's own tenant-creation limit. `limit: null` is unlimited. */
@@ -707,6 +709,13 @@ export interface AuthHeroDataProvider extends DataProvider {
    * when the server predates the endpoint (it then allows both).
    */
   getTenantDeploymentOptions: () => Promise<TenantDeploymentOptions | null>;
+
+  /**
+   * Puts a tenant on a Management API rate limit tier, or on none (`null`).
+   * Changes the control plane's record only: a tenant with its own Worker gets
+   * it with its next sync or upgrade.
+   */
+  setTenantRateLimit: (tenantId: string, tier: string | null) => Promise<void>;
 
   rotateSigningKeys: (options?: RotateSigningKeyOptions) => Promise<void>;
   revokeSigningKey: (kid: string, type?: SigningKeyType) => Promise<void>;
@@ -4007,6 +4016,17 @@ export default (
         if (httpStatusOf(error) === 404) return null;
         throw error;
       }
+    },
+
+    setTenantRateLimit: async (targetTenantId, tier) => {
+      await httpClient(
+        `${apiUrl}/api/v2/tenants/${encodeURIComponent(targetTenantId)}`,
+        {
+          method: "PATCH",
+          headers: createHeaders(tenantId),
+          body: JSON.stringify({ management_api_rate_limit: tier }),
+        },
+      );
     },
 
     getConfigSyncStatus: async (targetTenantId) => {

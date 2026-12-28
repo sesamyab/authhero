@@ -1113,6 +1113,21 @@ describe("createTenantOperation", () => {
   });
 });
 
+describe("setTenantRateLimit", () => {
+  it("patches the control plane's record, with null for no limit", async () => {
+    const { client, calls } = createHttpClient(() => ({ id: "acme" }));
+    const provider = auth0DataProvider(API_URL, client, TENANT_ID);
+
+    await provider.setTenantRateLimit("acme", "standard");
+    await provider.setTenantRateLimit("acme", null);
+
+    expect(calls[0]!.url).toBe(`${API_URL}/api/v2/tenants/acme`);
+    expect(calls[0]!.options?.method).toBe("PATCH");
+    expect(bodyOf(calls[0])).toEqual({ management_api_rate_limit: "standard" });
+    expect(bodyOf(calls[1])).toEqual({ management_api_rate_limit: null });
+  });
+});
+
 describe("config inheritance endpoints", () => {
   it("reads the sync status of a tenant", async () => {
     const status = { tenant_id: "acme", drifted: false, inherited: {} };

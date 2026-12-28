@@ -83,6 +83,8 @@ const deploymentOptionsSchema = z.object({
   default_deployment_type: deploymentTypeSchema,
   /** The hostname a new tenant gets, with `{id}` for the tenant id. */
   tenant_host_template: z.string().optional(),
+  /** What a tenant's `management_api_rate_limit` can be set to. */
+  management_api_rate_limit_tiers: z.array(z.string()).optional(),
 });
 
 /**
@@ -460,6 +462,9 @@ export function createTenantsOpenAPIRouter(
           default_deployment_type: deploymentTypes.default,
           ...(config.tenantHostTemplate && {
             tenant_host_template: config.tenantHostTemplate,
+          }),
+          ...(config.managementApiRateLimitTiers && {
+            management_api_rate_limit_tiers: config.managementApiRateLimitTiers,
           }),
         },
         200,
