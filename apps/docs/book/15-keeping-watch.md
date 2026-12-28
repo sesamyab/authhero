@@ -53,7 +53,7 @@ Assume that one day someone reads your database who should not: a stolen backup,
 
 **Passwords** are stored only as bcrypt hashes, so not those.
 
-**Secrets that have to be read back** are a harder problem. Google's client secret for your social connection cannot be hashed, because AuthHero has to present it to Google. For these there is **encryption at rest**. You supply a key through the environment, wrap the adapter, and the sensitive fields are encrypted before they reach the database: client secrets, connection secrets, email provider credentials, authenticator secrets and Action secrets.
+**Secrets that have to be read back** are a harder problem. Google's client secret for your social connection cannot be hashed, because AuthHero has to present it to Google. For these there is **encryption at rest**. You supply a key through the environment, wrap the adapter, and the sensitive fields are encrypted before they reach the database: client secrets, connection secrets, email provider credentials, the Twilio token used for MFA, authenticator secrets and Action secrets.
 
 ```ts
 const key = await loadEncryptionKey(process.env.ENCRYPTION_KEY);
