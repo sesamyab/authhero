@@ -7,7 +7,7 @@ import {
 } from "ra-core";
 import { useWatch, useFormContext } from "react-hook-form";
 import { Plus, Pencil, Trash2 } from "lucide-react";
-import { BooleanInput, SelectInput } from "@/components/admin";
+import { BooleanInput } from "@/components/admin";
 import { SimpleForm } from "@/components/SimpleForm";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
@@ -937,19 +937,10 @@ function SettingsTab() {
   return (
     <FormSections>
       <FormSection title="Universal Login">
-        <SelectInput
-          source="universal_login_experience"
-          label="Universal Login experience"
-          choices={[
-            { id: "new", name: "New Universal Login" },
-            { id: "classic", name: "Classic Universal Login" },
-          ]}
-          helperText="Choose between the new or classic Universal Login experience"
-        />
         <BooleanInput
           source="show_last_used_connection"
           label='Show "Last used" badge'
-          helperText="Highlight the social connection the user last logged in with on the login screen. The badge appears on the user's next visit after their first login with this enabled."
+          helperText="Highlight the login method the user last used on the login screen. The badge appears on the user's next visit after their first login with this enabled."
         />
       </FormSection>
       <FormSection
