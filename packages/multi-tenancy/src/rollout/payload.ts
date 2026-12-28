@@ -8,6 +8,7 @@ import {
   themeSchema,
   promptSettingSchema,
   listControlPlaneKeys,
+  tenantPatchSchema,
 } from "authhero";
 import {
   DefaultsProjectionEntities,
@@ -58,8 +59,8 @@ export type DefaultsPayloadEntities = DefaultsProjectionEntities & {
  *    `database_version`);
  *  - references to entities that live elsewhere (`default_client_id`,
  *    `default_audience`, `default_organization`, `default_directory`);
- *  - `management_api_rate_limit`, which is the operator's: a seed is written
- *    once, so a later change on the control plane would not reach the tenant;
+ *  - `management_api_rate_limit`, which is the operator's: these settings are
+ *    written once, so it travels in {@link OperatorTenantSettings} instead;
  *  - informational Auth0 compatibility fields (`sandbox_version*`).
  *
  * `mfa.twilio.auth_token` is a secret on the tenant row (encrypted at rest only
@@ -103,6 +104,20 @@ export type SeededTenantSettings = Partial<
 >;
 
 /**
+ * The tenant-row settings only an operator may change. Unlike
+ * {@link SeededTenantSettings}, which the tenant owns once copied, the control
+ * plane's value replaces the tenant database's on every sync. `null` clears it;
+ * a missing field (an older sender) leaves the tenant's row as it is.
+ */
+export type OperatorTenantSettings = Partial<
+  Pick<Tenant, "management_api_rate_limit">
+>;
+
+const operatorTenantSettingsSchema = tenantPatchSchema.pick({
+  management_api_rate_limit: true,
+});
+
+/**
  * A `tenants` row the payload carries so the tenant DB has the foreign key
  * targets every other write depends on. D1 enforces the
  * `tenant_id -> tenants(id)` FK, so a freshly provisioned tenant DB (which only
@@ -121,7 +136,8 @@ export type SeededTenantSettings = Partial<
  * where `tenantDefaults` were applied on create, so this is how they reach a
  * tenant with its own database. Rows are create-if-missing on apply, so a
  * re-sync never clobbers a row a tenant has since edited (the settings are
- * copied once, like `tenantDefaults` themselves).
+ * copied once, like `tenantDefaults` themselves). `operatorSettings` is the
+ * exception: it is written to an existing row too.
  */
 export interface ControlPlaneTenantSeed {
   id: string;
@@ -132,6 +148,8 @@ export interface ControlPlaneTenantSeed {
    * worker ignores it and a newer one accepts a seed without it.
    */
   settings?: SeededTenantSettings;
+  /** Never set on the control-plane tenant's seed. Older senders omit it. */
+  operatorSettings?: OperatorTenantSettings;
 }
 
 /**
@@ -292,12 +310,47 @@ function toSeedSettings(
     : undefined;
 }
 
+/** The operator's settings on the control plane's copy of a tenant's row. */
+export function operatorTenantSettings(
+  tenant: Pick<Tenant, "management_api_rate_limit">,
+): OperatorTenantSettings {
+  return {
+    management_api_rate_limit: tenant.management_api_rate_limit ?? null,
+  };
+}
+
+/**
+ * Writes the operator's settings to the tenant's own row, replacing what it
+ * holds. The settings are re-parsed here, as they come from a payload. Returns
+ * whether anything changed. Throws when the row a value belongs on is missing.
+ */
+export async function applyOperatorTenantSettings(
+  settings: OperatorTenantSettings,
+  target: DataAdapters,
+  tenantId: string,
+): Promise<boolean> {
+  const { management_api_rate_limit: tier } =
+    operatorTenantSettingsSchema.parse(settings);
+  if (tier === undefined) return false;
+
+  const tenant = await target.tenants.get(tenantId);
+  if ((tenant?.management_api_rate_limit ?? null) === tier) return false;
+  if (!tenant) {
+    throw new Error(
+      `Cannot set management_api_rate_limit: no tenants row for "${tenantId}"`,
+    );
+  }
+  await target.tenants.update(tenantId, { management_api_rate_limit: tier });
+  return true;
+}
+
 /**
  * Build the FK-target tenant seeds: always the control-plane tenant row, plus
  * the target tenant's own row when a (distinct) `targetTenantId` is given.
  * `friendly_name` is read off the control-plane DB (which holds every tenant's
  * row) and falls back to the id if the row can't be read. Only the target
- * tenant's seed carries `settings`; the control-plane seed stays minimal.
+ * tenant's seed carries `settings` and `operatorSettings`; the control-plane
+ * seed stays minimal.
  */
 async function buildTenantSeeds(
   controlPlaneAdapters: DataAdapters,
@@ -319,6 +372,8 @@ async function buildTenantSeeds(
       id: targetTenantId,
       friendly_name: row?.friendly_name || targetTenantId,
       ...(settings ? { settings } : {}),
+      // Without the row there is nothing to say, so the tenant keeps its own.
+      ...(row ? { operatorSettings: operatorTenantSettings(row) } : {}),
     });
   }
   return seeds;
@@ -367,7 +422,8 @@ export async function applyControlPlaneSigningKeys(
  * untouched, so a tenant's own later edits to its row are never clobbered. Only
  * `id`, `friendly_name` and the allowlisted `settings` are written (re-filtered
  * here), so a tampered payload can't smuggle other tenant fields into the DB.
- * The control-plane tenant's row never takes settings, even if a payload sends
+ * `operatorSettings` are not the tenant's to edit, and are written every time.
+ * The control-plane tenant's row never takes either, even if a payload sends
  * them.
  */
 async function applyControlPlaneTenantSeeds(
@@ -379,18 +435,28 @@ async function applyControlPlaneTenantSeeds(
   const outcome = emptyOutcome();
   for (const seed of seeds) {
     await attempt(outcome, `tenant ${seed.id}`, continueOnError, async () => {
+      const isControlPlane = seed.id === controlPlaneTenantId;
       const existing = await target.tenants.get(seed.id);
-      if (existing) return; // create-if-missing
-      const settings =
-        seed.id === controlPlaneTenantId
+      // Create-if-missing.
+      if (!existing) {
+        const settings = isControlPlane
           ? undefined
           : toSeedSettings(seed.settings as Record<string, unknown>);
-      await target.tenants.create({
-        ...settings,
-        id: seed.id,
-        friendly_name: seed.friendly_name,
-      } as CreateTenantParams);
-      outcome.upserted += 1;
+        await target.tenants.create({
+          ...settings,
+          id: seed.id,
+          friendly_name: seed.friendly_name,
+        } as CreateTenantParams);
+      }
+      const changed =
+        !isControlPlane && seed.operatorSettings
+          ? await applyOperatorTenantSettings(
+              seed.operatorSettings,
+              target,
+              seed.id,
+            )
+          : false;
+      if (!existing || changed) outcome.upserted += 1;
     });
   }
   return outcome;

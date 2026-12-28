@@ -4,6 +4,7 @@ import {
   type ScriptBinding,
 } from "./cf-api";
 import type { CloudflareWfpD1ProvisionerOptions } from "./types";
+import { managementRateLimitBindings } from "../rate-limit/management";
 
 const DEFAULT_SCRIPT_NAME_TEMPLATE = "{tenant_id}";
 const DEFAULT_D1_NAME_TEMPLATE = "tenant-{tenant_id}";
@@ -161,8 +162,9 @@ export interface TenantProvisionNames {
 export interface TenantProvisionerSteps {
   names(tenantId: string): TenantProvisionNames;
   /**
-   * Validate the version token persisted into `tenants.database_version`
-   * BEFORE any provider side effects. Returns the recorded versions.
+   * Validate the version token persisted into `tenants.database_version`, and
+   * the rate limits, BEFORE any provider side effects. Returns the recorded
+   * versions.
    */
   validate(): {
     databaseVersion?: string;
@@ -371,6 +373,7 @@ export function createWfpProvisionerSteps(
     },
 
     validate() {
+      managementRateLimitBindings(options.managementApiRateLimits);
       const lastMigration = options.migrations[options.migrations.length - 1];
       const databaseVersion = lastMigration?.name;
       if (
@@ -444,6 +447,7 @@ export function createWfpProvisionerSteps(
           name: "CONTROL_PLANE_BASE_URL",
           text: options.controlPlaneBaseUrl,
         },
+        ...managementRateLimitBindings(options.managementApiRateLimits),
         ...(options.extraBindings ?? []),
       ];
 

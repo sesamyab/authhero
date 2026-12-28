@@ -1,8 +1,10 @@
 import type { DataAdapters } from "@authhero/adapter-interfaces";
 import {
   buildControlPlaneDefaultsPayload,
+  operatorTenantSettings,
   type ControlPlaneDefaultsApplyResult,
   type DefaultsPayloadEntities,
+  type OperatorTenantSettings,
 } from "@authhero/multi-tenancy";
 import type { DispatchNamespace } from "../code-executor";
 
@@ -34,6 +36,41 @@ export function fillTemplate(template: string, tenantId: string): string {
   return template.replace(/\{tenant_id\}/g, tenantId);
 }
 
+const MAX_TIER_RESENDS = 3;
+
+/**
+ * Makes sure a push did not leave the tenant with an outdated rate limit tier.
+ * A push carries the tier that was read before it was sent, so when two overlap,
+ * the older one can land last. Whichever lands last also checks last: it sees
+ * that the tier has changed since, and sends the current one.
+ *
+ * `push` sends once and returns the settings it sent (`undefined`: none).
+ */
+export async function resendChangedTier(
+  controlPlaneAdapters: DataAdapters,
+  tenantId: string,
+  sent: OperatorTenantSettings | undefined,
+  push: () => Promise<OperatorTenantSettings | undefined>,
+): Promise<void> {
+  let last = sent;
+  for (let resends = 0; last; resends++) {
+    const tenant = await controlPlaneAdapters.tenants.get(tenantId);
+    if (
+      !tenant ||
+      operatorTenantSettings(tenant).management_api_rate_limit ===
+        last.management_api_rate_limit
+    ) {
+      return;
+    }
+    if (resends === MAX_TIER_RESENDS) {
+      throw new Error(
+        `The management_api_rate_limit of "${tenantId}" kept changing while it was synced: sync it again`,
+      );
+    }
+    last = await push();
+  }
+}
+
 /**
  * Builds a **push** function that projects the control plane's defaults into a
  * single tenant's database over a dispatch namespace.
@@ -62,7 +99,12 @@ export function createDispatchSyncDefaults(
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
 
-  return async (tenantId: string): Promise<ControlPlaneDefaultsApplyResult> => {
+  const push = async (
+    tenantId: string,
+  ): Promise<{
+    result: ControlPlaneDefaultsApplyResult;
+    sent?: OperatorTenantSettings;
+  }> => {
     const payload = await buildControlPlaneDefaultsPayload(
       controlPlaneAdapters,
       controlPlaneTenantId,
@@ -104,6 +146,26 @@ export function createDispatchSyncDefaults(
       );
     }
 
-    return (await response.json()) as ControlPlaneDefaultsApplyResult;
+    return {
+      result: (await response.json()) as ControlPlaneDefaultsApplyResult,
+      sent: payload.tenants.find((seed) => seed.id === tenantId)
+        ?.operatorSettings,
+    };
+  };
+
+  return async (tenantId: string): Promise<ControlPlaneDefaultsApplyResult> => {
+    // The last push is the one to report: each applies everything again, and
+    // returns the rows it could not write instead of failing.
+    let latest = await push(tenantId);
+    await resendChangedTier(
+      controlPlaneAdapters,
+      tenantId,
+      latest.sent,
+      async () => {
+        latest = await push(tenantId);
+        return latest.sent;
+      },
+    );
+    return latest.result;
   };
 }

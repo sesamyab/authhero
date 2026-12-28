@@ -63,7 +63,13 @@ export type ScriptBinding =
   | { type: "plain_text"; name: string; text: string }
   | { type: "secret_text"; name: string; text: string }
   | { type: "service"; name: string; service: string; environment?: string }
-  | { type: "analytics_engine"; name: string; dataset: string };
+  | { type: "analytics_engine"; name: string; dataset: string }
+  | {
+      type: "ratelimit";
+      name: string;
+      namespace_id: string;
+      simple: { limit: number; period: 10 | 60 };
+    };
 
 export interface ScriptUploadOptions {
   /** Script source (JavaScript ES module). */

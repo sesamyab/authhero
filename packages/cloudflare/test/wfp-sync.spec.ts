@@ -1555,6 +1555,172 @@ describe("sync-defaults operation transport (createDispatchSyncConfig → /inter
     });
   });
 
+  describe("the operator's rate limit tier", () => {
+    const TIER = "management_api_rate_limit";
+    const tierOf = async () =>
+      (await tenant.tenants.get("acme"))?.[TIER] ?? null;
+    const run = (dryRun = false) =>
+      syncFor(dispatcherToTenant())("acme", { dryRun, force: false });
+
+    it("is set, changed and cleared by a sync, also when the block is up to date", async () => {
+      const { hash } = await run();
+
+      for (const tier of ["standard", "high", null]) {
+        await cp.tenants.update("acme", { [TIER]: tier });
+        const result = await run();
+        expect(result.status).toBe("up-to-date");
+        expect(result.hash).toBe(hash);
+        expect(await tierOf()).toBe(tier);
+      }
+    });
+
+    it("replaces a tier that was set in the tenant's own database", async () => {
+      await tenant.tenants.update("acme", { [TIER]: "high" });
+      await run();
+      expect(await tierOf()).toBeNull();
+    });
+
+    it("is not written on a dry run", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      await run(true);
+      expect(await tierOf()).toBeNull();
+    });
+
+    it("fails the sync when it cannot be stored", async () => {
+      await run();
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const update = tenant.tenants.update;
+      tenant.tenants.update = async () => {
+        throw new Error("disk full");
+      };
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(run()).rejects.toThrow(/sync_config_apply_failed/);
+      } finally {
+        tenant.tenants.update = update;
+        spy.mockRestore();
+      }
+    });
+
+    /** Changes the tier, and runs `during`, while the first push is under way. */
+    const changeTierDuringPush = (during: () => Promise<unknown>) => {
+      const real = dispatcherToTenant();
+      let pushes = 0;
+      return {
+        pushes: () => pushes,
+        dispatcher: {
+          get: () => ({
+            async fetch(url: Request | string, init?: RequestInit) {
+              if (++pushes === 1) {
+                await cp.tenants.update("acme", { [TIER]: "high" });
+                await during();
+              }
+              return real.get().fetch(url, init);
+            },
+          }),
+        },
+      };
+    };
+
+    it("ends on the newest one when an older sync lands last", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher, pushes } = changeTierDuringPush(async () => {
+        await run();
+        expect(await tierOf()).toBe("high");
+      });
+
+      const result = await syncFor(dispatcher)("acme", {
+        dryRun: false,
+        force: false,
+      });
+
+      expect(pushes()).toBe(2);
+      expect(await tierOf()).toBe("high");
+      expect((await cp.tenants.get("acme"))?.config_sync_hash).toBe(
+        result.hash,
+      );
+    });
+
+    it("ends on the newest one when it changes during the provisioning seed", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher, pushes } = changeTierDuringPush(run);
+
+      await createDispatchSyncDefaults({
+        dispatcher,
+        internalSecret: "push-secret",
+        controlPlaneTenantId: CP,
+        controlPlaneAdapters: cp,
+      })("acme");
+
+      expect(pushes()).toBe(2);
+      expect(await tierOf()).toBe("high");
+    });
+
+    it("reports it when the newest one cannot be stored during the seed", async () => {
+      await cp.tenants.update("acme", { [TIER]: "standard" });
+      const { dispatcher } = changeTierDuringPush(async () => {});
+      const update = tenant.tenants.update;
+      tenant.tenants.update = async (id, changes) => {
+        if (changes[TIER] === "high") throw new Error("disk full");
+        return update(id, changes);
+      };
+
+      try {
+        const result = await createDispatchSyncDefaults({
+          dispatcher,
+          internalSecret: "push-secret",
+          controlPlaneTenantId: CP,
+          controlPlaneAdapters: cp,
+        })("acme");
+        expect(result.tenants.errors).toEqual([
+          expect.stringContaining("disk full"),
+        ]);
+      } finally {
+        tenant.tenants.update = update;
+      }
+      expect(await tierOf()).toBe("standard");
+    });
+
+    it("sends once when nothing changed, and never resends a dry run", async () => {
+      const calls: string[] = [];
+      await syncFor(dispatcherToTenant(env, calls))("acme", {
+        dryRun: false,
+        force: false,
+      });
+      expect(calls).toHaveLength(1);
+
+      const { dispatcher, pushes } = changeTierDuringPush(async () => {});
+      await syncFor(dispatcher)("acme", { dryRun: true, force: false });
+      expect(pushes()).toBe(1);
+    });
+
+    it("is left alone by a control plane that does not send it", async () => {
+      await tenant.tenants.update("acme", { [TIER]: "standard" });
+      const { buildResolvedConfigBlock } =
+        await import("@authhero/multi-tenancy");
+      const res = await app.fetch(
+        new Request("https://tenant.internal/internal/sync-config", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer push-secret",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            tenantId: "acme",
+            resolved: await buildResolvedConfigBlock(cp, "acme", {
+              legacyControlPlane: CP,
+            }),
+          }),
+        }),
+        env,
+        ctx,
+      );
+
+      expect(res.status).toBe(200);
+      expect(await tierOf()).toBe("standard");
+    });
+  });
+
   it("refuses the push before any write when the tenant cannot decrypt a key id", async () => {
     // A control-plane action whose secret is stored under the "cp" key id.
     const cpKey = await loadEncryptionKey(b64Key(2));

@@ -94,6 +94,19 @@ CONTROL_PLANE_ISSUER = "https://control.example.com/"
 # binding = "CONTROL_PLANE"
 # service = "authhero-control-plane"
 
+# ════════════════════════════════════════════════════════════════════════════
+# OPTIONAL: Management API rate limits
+# ════════════════════════════════════════════════════════════════════════════
+# Limits this tenant once the control plane gives it the "standard" tier
+# (`management_api_rate_limit`). One binding per tier and group (READ, WRITE,
+# HEAVY); the Worker finds them by name. Needs Wrangler 4.36 or later. See
+# https://authhero.net/customization/adapter-interfaces/rate-limit
+#
+# [[ratelimits]]
+# name = "RATE_LIMIT_MGMT_STANDARD_READ"
+# namespace_id = "1010"
+# simple = { limit = 600, period = 60 }
+
 # Optional: Enable observability
 # [observability]
 # enabled = true

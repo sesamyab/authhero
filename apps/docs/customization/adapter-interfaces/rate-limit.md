@@ -68,9 +68,9 @@ Each tier has three groups with a limit of their own:
 - **Only authenticated requests count.** A request without a valid token, or without the scope it needs, does not use up the quota. Limit those at your edge.
 - **MCP calls count too**, since the MCP endpoint calls the management API.
 
-A refused request gets a `429` with a `Retry-After` header (60 seconds when the backend gives no hint) and [Auth0's error shape](/api/error-codes#management-api). It writes no failed-operation (`fapi`) log entry, so watch your platform's request metrics for `429`s.
+A refused request gets a `429` with a `Retry-After` header (60 seconds when the backend gives no hint) and [Auth0's error shape](/api/error-codes#management-api). It writes no failed-operation (`fapi`) log entry. Instead the tenant gets an `api_limit` log entry, about once a minute while it is over the limit (each Worker isolate keeps its own count).
 
-With an adapter configured, each of these requests reads the tenant to find its tier.
+A tenant's tier is kept in memory for a minute, so a change can take that long to apply. The memory belongs to the app that `init` returns: call `init` once per isolate, as the WFP tenant template does. A deployment that calls it per request reads the tenant on every request.
 
 ### Giving a tenant a tier
 
@@ -85,8 +85,37 @@ Content-Type: application/json
 
 `null` removes the limit. To start every new tenant on a tier, set it in [`tenantDefaults`](/customization/multi-tenancy/control-plane#default-settings-for-new-tenants); only an operator can override it in the create request.
 
-::: warning Tenants with their own Worker
-Tenants with `deployment_type: "wfp"` are not limited yet. Their requests are answered by their own Worker, which does not get the tier.
+### Tenants with their own Worker
+
+A tenant with `deployment_type: "wfp"` is limited by its own Worker, which needs both the bindings and the tier.
+
+**The bindings** come from the provisioner:
+
+```typescript
+const provisioner = createCloudflareWfpD1Provisioner({
+  // ...
+  managementApiRateLimits: {
+    standard: {
+      read: { limit: 600, period: 60, namespaceId: "1010" },
+      write: { limit: 120, period: 60, namespaceId: "1011" },
+      heavy: { limit: 5, period: 60, namespaceId: "1012" },
+    },
+  },
+});
+```
+
+- Every tenant Worker gets every tier's bindings, and `createWfpTenantApp` uses them without more setup. A tenant without a tier is still not limited.
+- If the Worker's data adapter has a `rateLimit` of its own, that one is used and these bindings are ignored.
+- Cloudflare counts each `limit` per location and approximately, so a tenant whose traffic is spread over several locations can exceed it in total. Treat it as a guard against bursts, not as an exact quota.
+- Tier names cannot contain `_` here. The provisioner refuses them, and these bindings do not limit a tenant with such a tier. Use `-` instead.
+- Each `namespaceId` is a positive integer that no other rate limit in your Cloudflare account uses, or they share counters. All tenants can share it, as each has its own counter.
+- A Worker gets its bindings when its script is uploaded. After adding or changing a limit, upgrade the existing tenants.
+- A Worker you deploy with Wrangler needs the bindings in its own configuration, named `RATE_LIMIT_MGMT_<TIER>_<GROUP>` in capitals with `-` written as `_`.
+
+**The tier** reaches the tenant's own database when the tenant is provisioned, and with every [`sync-defaults` operation](/customization/multi-tenancy/tenant-operations#syncing-a-tenant-s-config-sync-defaults). `PATCH /tenants/{id}` does not start a sync, and a changed tier does not show as drift, so run one after changing it. Each sync replaces the tenant's copy with the control plane's value. A `detached` tenant is not synced and keeps the tier it has.
+
+::: warning Check it in a test environment first
+Cloudflare's API reference lists rate limit bindings for Workers in a dispatch namespace, but its Workers for Platforms documentation does not mention them. A binding that does not work limits nothing, so set a low limit on a test tenant and check that it gets a `429`.
 :::
 
 ## Not covered in-band

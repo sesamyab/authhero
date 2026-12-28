@@ -434,6 +434,60 @@ describe("createCloudflareWfpD1Provisioner", () => {
     });
   });
 
+  it("puts the rate limit bindings on the script, on create and on re-provision", async () => {
+    setupHappyPath();
+    const provisioner = createCloudflareWfpD1Provisioner({
+      accountId: ACCOUNT_ID,
+      apiToken: "token",
+      dispatchNamespace: NAMESPACE,
+      controlPlaneBaseUrl: "https://auth.example.com",
+      tenantWorkerScript: "export default {};",
+      migrations: [{ name: "0.sql", sql: "SELECT 1;" }],
+      secrets: async () => ({ X: "y" }),
+      managementApiRateLimits: {
+        standard: { read: { limit: 600, period: 60, namespaceId: "1010" } },
+      },
+    });
+
+    await provisioner.onProvision("acme");
+    await provisioner.onProvision("acme");
+
+    const uploads = captured.filter((c) => c.path === "/scripts/acme");
+    expect(uploads).toHaveLength(2);
+    for (const upload of uploads) {
+      const metadata = JSON.parse(
+        (upload.body as Record<string, string>)["metadata"],
+      );
+      expect(metadata.bindings).toContainEqual({
+        type: "ratelimit",
+        name: "RATE_LIMIT_MGMT_STANDARD_READ",
+        namespace_id: "1010",
+        simple: { limit: 600, period: 60 },
+      });
+    }
+  });
+
+  it("refuses invalid rate limits before it creates anything", async () => {
+    setupHappyPath();
+    const provisioner = createCloudflareWfpD1Provisioner({
+      accountId: ACCOUNT_ID,
+      apiToken: "token",
+      dispatchNamespace: NAMESPACE,
+      controlPlaneBaseUrl: "https://auth.example.com",
+      tenantWorkerScript: "export default {};",
+      migrations: [],
+      secrets: async () => ({}),
+      managementApiRateLimits: {
+        standard: { read: { limit: 0, period: 60, namespaceId: "1010" } },
+      },
+    });
+
+    await expect(provisioner.onProvision("acme")).rejects.toThrow(
+      /Invalid managementApiRateLimits/,
+    );
+    expect(captured).toEqual([]);
+  });
+
   it("forwards an analytics_engine extraBinding verbatim", async () => {
     setupHappyPath();
     const provisioner = createCloudflareWfpD1Provisioner({

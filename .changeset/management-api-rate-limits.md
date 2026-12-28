@@ -14,7 +14,6 @@ Add per-tenant rate limits for the Management API.
 - **Nothing changes until you set it.** A tenant without a tier, or a deployment without a `rateLimit` adapter, is not limited.
 - Only the control plane can set or change the tier, with `PATCH /tenants/{id}` or `tenantDefaults`. Control-plane callers are not limited.
 - A refused request gets a `429` with `Retry-After` and writes no `fapi` log entry.
-- Tenants that run in their own Worker (`deployment_type: "wfp"`) are not limited yet.
 - The Management API now exposes `Retry-After` to browsers through CORS.
 
 Apply the migration before deploying: `0037_tenant_management_api_rate_limit` for drizzle, `2026-12-28T12:00:00_tenant_management_api_rate_limit` for kysely.

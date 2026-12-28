@@ -46,6 +46,10 @@ export type { AnalyticsEngineActionExecutionsAdapterConfig };
 // Re-export rate-limit types so consumers can type their wrangler bindings
 export type { CloudflareRateLimitBinding, CloudflareRateLimitBindings };
 export { createCloudflareRateLimitAdapter } from "./rate-limit";
+export type {
+  ManagementApiRateLimit,
+  ManagementApiRateLimits,
+} from "./rate-limit/management";
 export { createCloudflareStorageAdapter } from "./storage";
 export type { CloudflareStorageAdapterConfig, R2BucketLike } from "./storage";
 // Standalone Cache API adapter, e.g. for @authhero/proxy's

@@ -408,6 +408,84 @@ describe("applyControlPlaneDefaultsPayload", () => {
     ).toBeFalsy();
   });
 
+  describe("the operator's rate limit tier", () => {
+    const TIER = "management_api_rate_limit";
+    const push = async () =>
+      applyControlPlaneDefaultsPayload(
+        await buildControlPlaneDefaultsPayload(ctx.cpData, CP, {}, "t1"),
+        ctx.tenantData,
+        CP,
+      );
+    const tierOf = async (id: string) =>
+      (await ctx.tenant.raw.tenants.get(id))?.[TIER] ?? null;
+
+    it("reaches a new tenant, and never the control plane's row", async () => {
+      await ctx.cp.raw.tenants.update("t1", { [TIER]: "standard" });
+      await ctx.cp.raw.tenants.update(CP, { [TIER]: "high" });
+
+      expect((await push()).tenants.upserted).toBe(2);
+
+      expect(await tierOf("t1")).toBe("standard");
+      expect(await tierOf(CP)).toBeNull();
+    });
+
+    it("replaces and clears the tier on an existing row, and nothing else", async () => {
+      await push();
+      await ctx.tenant.raw.tenants.update("t1", { friendly_name: "Renamed" });
+
+      for (const tier of ["standard", "high", null]) {
+        await ctx.cp.raw.tenants.update("t1", { [TIER]: tier });
+        expect((await push()).tenants.upserted).toBe(1);
+        expect(await tierOf("t1")).toBe(tier);
+      }
+      expect((await push()).tenants.upserted).toBe(0);
+      expect((await ctx.tenant.raw.tenants.get("t1"))?.friendly_name).toBe(
+        "Renamed",
+      );
+    });
+
+    it("is left alone by a payload that does not carry it", async () => {
+      await push();
+      await ctx.tenant.raw.tenants.update("t1", { [TIER]: "standard" });
+      const payload = await buildControlPlaneDefaultsPayload(ctx.cpData, CP);
+      payload.tenants = [{ id: "t1", friendly_name: "t1" }];
+
+      await applyControlPlaneDefaultsPayload(payload, ctx.tenantData, CP);
+
+      expect(await tierOf("t1")).toBe("standard");
+    });
+
+    it("re-checks a payload: no other fields, no invalid tier, not on the control plane's row", async () => {
+      await push();
+      const payload = await buildControlPlaneDefaultsPayload(ctx.cpData, CP);
+      payload.tenants = [
+        { id: CP, friendly_name: CP, operatorSettings: { [TIER]: "high" } },
+        {
+          id: "t1",
+          friendly_name: "t1",
+          operatorSettings: {
+            [TIER]: "standard",
+            audience: "https://evil.example.com",
+          } as never,
+        },
+      ];
+      await applyControlPlaneDefaultsPayload(payload, ctx.tenantData, CP);
+      expect(await tierOf("t1")).toBe("standard");
+      expect(await tierOf(CP)).toBeNull();
+      expect((await ctx.tenant.raw.tenants.get("t1"))?.audience).toBeFalsy();
+
+      payload.tenants[1]!.operatorSettings = { [TIER]: "Not:Valid" };
+      const result = await applyControlPlaneDefaultsPayload(
+        payload,
+        ctx.tenantData,
+        CP,
+        { continueOnError: true },
+      );
+      expect(result.tenants.errors).toHaveLength(1);
+      expect(await tierOf("t1")).toBe("standard");
+    });
+  });
+
   it("without tenant seeding the keyed defaults FK-fail (the #972 bug)", async () => {
     const payload = await buildControlPlaneDefaultsPayload(
       ctx.cpData,

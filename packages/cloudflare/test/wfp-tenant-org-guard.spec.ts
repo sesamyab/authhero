@@ -119,9 +119,13 @@ describe("createWfpTenantApp: a control plane token for one tenant's organizatio
       requestTenant?: string;
       path?: string;
       method?: string;
+      bindings?: Record<string, unknown>;
+      createDataAdapter?: () => DataAdapters;
     } = {},
   ) {
-    const app = createWfpTenantApp({ createDataAdapter: () => tenant });
+    const app = createWfpTenantApp({
+      createDataAdapter: options.createDataAdapter ?? (() => tenant),
+    });
     const token = await signToken(controlPlaneKey, {
       iss: CP_ISSUER,
       aud: MANAGEMENT,
@@ -146,7 +150,10 @@ describe("createWfpTenantApp: a control plane token for one tenant's organizatio
             ...(options.method === "POST" ? { body: "{}" } : {}),
           },
         ),
-        workerEnv("tenantIdVar" in options ? options.tenantIdVar : "bob"),
+        {
+          ...workerEnv("tenantIdVar" in options ? options.tenantIdVar : "bob"),
+          ...options.bindings,
+        },
         ctx,
       );
     } finally {
@@ -157,6 +164,54 @@ describe("createWfpTenantApp: a control plane token for one tenant's organizatio
   it("lets a member of this tenant in", async () => {
     const res = await callBob({ org_id: "org_bob", org_name: "bob" });
     expect(res.status).toBe(200);
+  });
+
+  describe("with rate limit bindings on the Worker", () => {
+    const member = { org_id: "org_bob", org_name: "bob" };
+    const setup = async (tier: string | null) => {
+      await tenant.tenants.update("bob", { management_api_rate_limit: tier });
+      const limit = vi.fn(async (_options: { key: string }) => ({
+        success: false,
+      }));
+      return { limit, bindings: { RATE_LIMIT_MGMT_STANDARD_READ: { limit } } };
+    };
+
+    it("limits a tenant that has the tier", async () => {
+      const { limit, bindings } = await setup("standard");
+      const res = await callBob(member, { bindings });
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("60");
+      expect(limit).toHaveBeenCalledWith({ key: "bob" });
+    });
+
+    it("does not limit a tenant without a tier, or with another one", async () => {
+      for (const tier of [null, "high"]) {
+        const { limit, bindings } = await setup(tier);
+        expect((await callBob(member, { bindings })).status).toBe(200);
+        expect(limit).not.toHaveBeenCalled();
+      }
+    });
+
+    it("does not limit an operator", async () => {
+      const { limit, bindings } = await setup("standard");
+      expect((await callBob({}, { bindings })).status).toBe(200);
+      expect(limit).not.toHaveBeenCalled();
+    });
+
+    it("keeps a rate limiter the host brings", async () => {
+      const { limit, bindings } = await setup("standard");
+      const consume = vi.fn(async () => ({ allowed: true }));
+      const res = await callBob(member, {
+        bindings,
+        createDataAdapter: () => ({ ...tenant, rateLimit: { consume } }),
+      });
+      expect(res.status).toBe(200);
+      expect(consume).toHaveBeenCalledWith(
+        "management-api:standard:read",
+        "bob",
+      );
+      expect(limit).not.toHaveBeenCalled();
+    });
   });
 
   it("refuses a member of another tenant", async () => {
