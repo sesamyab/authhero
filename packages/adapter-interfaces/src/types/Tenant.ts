@@ -300,7 +300,8 @@ export const tenantInsertSchema = z.object({
     .enum(["pending", "ready", "failed"])
     .default("ready")
     .optional(),
-  provisioning_error: z.string().max(2048).optional(),
+  // Null clears it: an update leaves an undefined field as it is.
+  provisioning_error: z.string().max(2048).nullish(),
   provisioning_state_changed_at: z.string().optional(),
   bundle_configuration: z.string().max(64).optional(),
   worker_version: z.string().max(64).optional(),

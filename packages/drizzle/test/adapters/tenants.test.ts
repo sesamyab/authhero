@@ -252,6 +252,25 @@ describe("tenants adapter", () => {
     expect(await stored()).toBeUndefined();
   });
 
+  it("clears provisioning_error with an explicit null only", async () => {
+    await data.tenants.create({ id: "t1", friendly_name: "Provisioned" });
+    await data.tenants.update("t1", {
+      provisioning_state: "failed",
+      provisioning_error: "upload failed",
+    });
+    const stored = async () =>
+      (await data.tenants.get("t1"))!.provisioning_error;
+
+    await data.tenants.update("t1", { provisioning_error: undefined });
+    expect(await stored()).toBe("upload failed");
+
+    await data.tenants.update("t1", {
+      provisioning_state: "ready",
+      provisioning_error: null,
+    });
+    expect(await stored()).toBeUndefined();
+  });
+
   it("has a column for every tenant setting", () => {
     const columns = Object.keys(getTableColumns(tenantsTable));
     const missing = Object.keys(tenantInsertSchema.shape).filter(

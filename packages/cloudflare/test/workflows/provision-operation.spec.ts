@@ -129,6 +129,31 @@ describe("runProvisionOperation", () => {
     });
   });
 
+  it("a successful run clears the error of an earlier failed one", async () => {
+    const deps = baseDeps({
+      syncDefaults: vi
+        .fn(async () => ({}))
+        .mockRejectedValueOnce(new Error("seed push failed")),
+    });
+    await seedOperation(deps.stores);
+    await expect(
+      runProvisionOperation(deps, PARAMS, fakeStepRunner()),
+    ).rejects.toThrow("seed push failed");
+    expect(deps.tenants.store.get("acme")).toMatchObject({
+      provisioning_state: "failed",
+      provisioning_error: "seed push failed",
+    });
+
+    await seedOperation(deps.stores);
+    await runProvisionOperation(deps, PARAMS, fakeStepRunner());
+
+    expect(deps.stores.operations.get("op_1")?.status).toBe("succeeded");
+    expect(deps.tenants.store.get("acme")).toMatchObject({
+      provisioning_state: "ready",
+      provisioning_error: null,
+    });
+  });
+
   it("incident regression: a failing seed can never yield a ready tenant", async () => {
     const deps = baseDeps({
       syncDefaults: vi.fn(async () => ({

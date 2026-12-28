@@ -11,6 +11,7 @@ const CLEARABLE_FIELDS = [
   "config_synced_at",
   "sender_email",
   "management_api_rate_limit",
+  "provisioning_error",
 ] as const;
 
 export function update(db: Kysely<Database>) {

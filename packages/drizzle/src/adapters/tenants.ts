@@ -189,6 +189,7 @@ export function createTenantsAdapter(db: DrizzleDb) {
         "config_synced_at",
         "sender_email",
         "management_api_rate_limit",
+        "provisioning_error",
       ] as const) {
         if (tenant[field] === null) sqlTenant[field] = null;
       }

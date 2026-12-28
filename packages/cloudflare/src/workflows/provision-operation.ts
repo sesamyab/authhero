@@ -260,7 +260,7 @@ export async function runProvisionOperation(
       await deps.tenants.update(tenantId, {
         ...resourceIds,
         provisioning_state: "ready",
-        provisioning_error: undefined,
+        provisioning_error: null,
         provisioning_state_changed_at: new Date().toISOString(),
       });
       await recorder.appendEvent(operationId, {

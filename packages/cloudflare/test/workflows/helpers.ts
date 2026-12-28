@@ -226,6 +226,22 @@ export function fakeStores(): TenantOperationStores & {
   };
 }
 
+/**
+ * Applies a patch the way the SQL adapters do: an undefined field is left as
+ * it is, only null clears it.
+ */
+export function applyTenantPatch(
+  current: Partial<Tenant>,
+  patch: Partial<Tenant>,
+): Partial<Tenant> {
+  return {
+    ...current,
+    ...Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined),
+    ),
+  };
+}
+
 export function fakeTenants(
   initial: Array<Partial<Tenant> & { id: string }>,
 ): TenantsDataAdapter & { store: Map<string, Partial<Tenant>> } {
@@ -243,7 +259,7 @@ export function fakeTenants(
     },
     async update(id: string, patch: Partial<Tenant>): Promise<void> {
       const cur = store.get(id);
-      if (cur) store.set(id, { ...cur, ...patch });
+      if (cur) store.set(id, applyTenantPatch(cur, patch));
     },
     async remove(id: string): Promise<boolean> {
       return store.delete(id);

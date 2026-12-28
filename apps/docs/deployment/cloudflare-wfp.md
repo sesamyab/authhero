@@ -921,7 +921,7 @@ Every tenant row carries metadata that describes _how_ the tenant runs and where
 | ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `deployment_type`               | `"shared" \| "wfp"` (default: `"shared"`)               | Whether the tenant runs on the single-Worker deploy or in a dispatch namespace                  |
 | `provisioning_state`            | `"pending" \| "ready" \| "failed"` (default: `"ready"`) | Lifecycle of the WFP setup. Shared tenants are always `ready`                                   |
-| `provisioning_error`            | `string?`                                               | Human-readable failure reason when state is `failed`                                            |
+| `provisioning_error`            | `string?`                                               | Human-readable failure reason when state is `failed`. Cleared by the next successful attempt    |
 | `provisioning_state_changed_at` | ISO timestamp                                           | When the state last changed — useful for ops dashboards                                         |
 | `bundle_configuration`          | e.g. `"authhero-drizzle-d1"`                            | Identifies which authhero build variant the tenant runs                                         |
 | `worker_version`                | e.g. `"v1.2.3"`                                         | Pins the release within that configuration                                                      |

@@ -26,7 +26,7 @@ export interface CreateTenantParams {
   // created.
   deployment_type?: "shared" | "wfp";
   provisioning_state?: "pending" | "ready" | "failed";
-  provisioning_error?: string;
+  provisioning_error?: string | null;
   provisioning_state_changed_at?: string;
   bundle_configuration?: string;
   worker_version?: string;

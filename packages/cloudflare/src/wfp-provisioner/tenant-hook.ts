@@ -247,7 +247,7 @@ export function createWfpTenantProvisioningHook(
       await tenants.update(tenantId, {
         ...resourceIds,
         provisioning_state: "ready",
-        provisioning_error: undefined,
+        provisioning_error: null,
         provisioning_state_changed_at: new Date().toISOString(),
       });
     } catch (err) {
@@ -302,7 +302,7 @@ export function createWfpTenantProvisioningHook(
           // Clear any error from a previous failed attempt so a retried
           // upgrade starts clean — otherwise a stale error lingers alongside
           // the in-flight `pending` state. Mirrors the success path.
-          provisioning_error: undefined,
+          provisioning_error: null,
           provisioning_state_changed_at: new Date().toISOString(),
         });
       } catch (writeErr) {
