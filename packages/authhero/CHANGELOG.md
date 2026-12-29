@@ -1,5 +1,15 @@
 # authhero
 
+## 10.9.1
+
+### Patch Changes
+
+- Updated dependencies [9d53586]
+  - @authhero/adapter-interfaces@4.50.1
+  - @authhero/proxy@0.11.38
+  - @authhero/saml@0.8.6
+  - @authhero/widget@0.45.15
+
 ## 10.9.0
 
 ### Minor Changes

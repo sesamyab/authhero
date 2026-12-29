@@ -1,5 +1,18 @@
 # @authhero/admin
 
+## 0.47.1
+
+### Patch Changes
+
+- 9d53586: Clear a tenant's `provisioning_error` when a later provision or upgrade succeeds. The error of the failed attempt used to stay on the tenant after it was `ready` again.
+  - `tenants.update` now clears `provisioning_error` when it is `null`. An `undefined` value still leaves it as it is.
+  - A tenant that already shows an old error keeps it until its next provision or upgrade: success clears it, a failure replaces it.
+  - Upgrade the packages together: an older database adapter ignores the `null`.
+
+- Updated dependencies [9d53586]
+  - @authhero/adapter-interfaces@4.50.1
+  - @authhero/widget@0.45.15
+
 ## 0.47.0
 
 ### Minor Changes

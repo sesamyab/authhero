@@ -1,5 +1,12 @@
 # @authhero/saml
 
+## 0.8.6
+
+### Patch Changes
+
+- Updated dependencies [9d53586]
+  - @authhero/adapter-interfaces@4.50.1
+
 ## 0.8.5
 
 ### Patch Changes
