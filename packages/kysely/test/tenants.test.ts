@@ -51,4 +51,24 @@ describe("tenants update", () => {
     const tenant = await data.tenants.get("acme");
     expect(tenant?.sender_email ?? null).toBeNull();
   });
+
+  it("clears provisioning_error with an explicit null only", async () => {
+    const { data } = await getTestServer();
+    await data.tenants.create({ id: "acme", friendly_name: "Acme" });
+    await data.tenants.update("acme", {
+      provisioning_state: "failed",
+      provisioning_error: "upload failed",
+    });
+    const stored = async () =>
+      (await data.tenants.get("acme"))!.provisioning_error;
+
+    await data.tenants.update("acme", { provisioning_error: undefined });
+    expect(await stored()).toBe("upload failed");
+
+    await data.tenants.update("acme", {
+      provisioning_state: "ready",
+      provisioning_error: null,
+    });
+    expect(await stored()).toBeUndefined();
+  });
 });

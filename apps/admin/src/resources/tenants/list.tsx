@@ -44,7 +44,7 @@ type TenantRecord = {
   config_sync?: string | null;
   deployment_type?: "shared" | "wfp";
   provisioning_state?: "pending" | "ready" | "failed";
-  provisioning_error?: string;
+  provisioning_error?: string | null;
 };
 
 const stateVariant: Record<
@@ -62,7 +62,10 @@ function ProvisioningStateField() {
   const errorId = useId();
   const error = record?.provisioning_error;
   return (
-    <span title={error} aria-describedby={error ? errorId : undefined}>
+    <span
+      title={error ?? undefined}
+      aria-describedby={error ? errorId : undefined}
+    >
       <BadgeField
         source="provisioning_state"
         defaultValue={state}

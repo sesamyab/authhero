@@ -22,6 +22,7 @@ import {
 } from "../src/wfp-provisioner/provisioner-steps";
 import type { CloudflareWfpD1Provisioner, ProvisionResult } from "../src";
 import type { Tenant, TenantsDataAdapter } from "@authhero/adapter-interfaces";
+import { applyTenantPatch } from "./workflows/helpers";
 
 const ACCOUNT_ID = "acc_test";
 const NAMESPACE = "authhero-tenants";
@@ -1138,7 +1139,7 @@ describe("createWfpTenantProvisioningHook", () => {
       async update(id: string, patch: Partial<Tenant>): Promise<void> {
         const cur = store.get(id);
         if (!cur) return;
-        store.set(id, { ...cur, ...patch });
+        store.set(id, applyTenantPatch(cur, patch));
       },
       async remove(id: string): Promise<boolean> {
         return store.delete(id);
@@ -1431,6 +1432,50 @@ describe("createWfpTenantProvisioningHook", () => {
     });
   });
 
+  it("a successful onUpgrade clears the error of an earlier failed one", async () => {
+    const provisioner = fakeProvisioner();
+    provisioner.nextProvisionError = new Error("upload failed");
+    const tenants = fakeTenantsAdapter({
+      id: "acme",
+      deployment_type: "wfp",
+      provisioning_state: "ready",
+    });
+    const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
+    await expect(hook.onUpgrade("acme")).rejects.toThrow(/upload failed/);
+    expect(tenants.store.get("acme")?.provisioning_error).toBe("upload failed");
+
+    provisioner.nextProvisionError = undefined;
+    // The error is gone as soon as the retry is in flight.
+    let errorDuringProvision: string | null | undefined;
+    const baseOnProvision = provisioner.onProvision.bind(provisioner);
+    provisioner.onProvision = async (id: string) => {
+      errorDuringProvision = tenants.store.get(id)?.provisioning_error;
+      return baseOnProvision(id);
+    };
+    await hook.onUpgrade("acme");
+    expect(errorDuringProvision).toBeNull();
+    expect(tenants.store.get("acme")).toMatchObject({
+      provisioning_state: "ready",
+      provisioning_error: null,
+    });
+  });
+
+  it("a successful onProvision clears the error of an earlier failed one", async () => {
+    const provisioner = fakeProvisioner();
+    const tenants = fakeTenantsAdapter({
+      id: "acme",
+      deployment_type: "wfp",
+      provisioning_state: "failed",
+      provisioning_error: "D1 quota exceeded",
+    });
+    const hook = createWfpTenantProvisioningHook({ provisioner, tenants });
+    await hook.onProvision("acme");
+    expect(tenants.store.get("acme")).toMatchObject({
+      provisioning_state: "ready",
+      provisioning_error: null,
+    });
+  });
+
   it("onUpgrade throws for a missing tenant", async () => {
     const provisioner = fakeProvisioner();
     const tenants = fakeTenantsAdapter({ id: "other", deployment_type: "wfp" });
@@ -1487,7 +1532,7 @@ describe("createWfpTenantProvisioningHook step reporter", () => {
       },
       async update(id: string, patch: Partial<Tenant>): Promise<void> {
         const cur = store.get(id);
-        if (cur) store.set(id, { ...cur, ...patch });
+        if (cur) store.set(id, applyTenantPatch(cur, patch));
       },
       async remove(id: string): Promise<boolean> {
         return store.delete(id);
