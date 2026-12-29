@@ -259,6 +259,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
               link: "/architecture/erasure-block-service",
             },
             {
+              text: "User Data Encryption (Pilot)",
+              link: "/architecture/user-data-encryption",
+            },
+            {
               text: "Hooks & Outbox Pipeline",
               link: "/architecture/hooks-pipeline",
             },

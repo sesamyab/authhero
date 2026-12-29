@@ -63,17 +63,26 @@ function toArrayBuffer(view: Uint8Array): ArrayBuffer {
 }
 
 /**
- * Imports a base64-encoded 32-byte key as an AES-256-GCM CryptoKey. Throws if
- * the decoded key is not exactly 32 bytes so a misconfigured secret fails loudly
- * at boot rather than silently weakening encryption.
+ * Decodes a base64-encoded 32-byte key. Throws if the decoded key is not exactly
+ * 32 bytes so a misconfigured secret fails loudly at boot rather than silently
+ * weakening encryption.
  */
-export async function loadEncryptionKey(b64: string): Promise<CryptoKey> {
+export function decodeEncryptionKey(b64: string): Uint8Array {
   const raw = decodeBase64(b64);
   if (raw.byteLength !== 32) {
     throw new Error(
       `ENCRYPTION_KEY must decode to 32 bytes (got ${raw.byteLength}). Generate one with: openssl rand -base64 32`,
     );
   }
+  return raw;
+}
+
+/**
+ * Imports a base64-encoded 32-byte key as an AES-256-GCM CryptoKey, with the
+ * checks of `decodeEncryptionKey`.
+ */
+export async function loadEncryptionKey(b64: string): Promise<CryptoKey> {
+  const raw = decodeEncryptionKey(b64);
   return crypto.subtle.importKey(
     "raw",
     toArrayBuffer(raw),

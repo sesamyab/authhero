@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import {
+  FIRST_USER_KEY_VERSION,
   erasureStepSchema,
   tenantGenerationSchema,
   tombstoneSchema,
@@ -36,8 +37,6 @@ import {
 import { removeNullProperties } from "../helpers/transform";
 import { queueDirectWrites, runAtomicWrites } from "./atomic";
 import type { DrizzleDb } from "./types";
-
-const FIRST_KEY_VERSION = 1;
 
 // Rows per insert: D1 allows at most 100 bound parameters per statement.
 const STEP_INSERT_CHUNK = 20;
@@ -248,7 +247,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
         key: UserKeyInsert,
         guard: SubjectGuard,
       ): Promise<UserKey | null> {
-        const { subject_id, purpose, wrapped_dek, kek_id } =
+        const { key_id, subject_id, purpose, wrapped_dek, kek_id } =
           userKeyInsertSchema.parse(key);
         const live = liveSubject(tenant_id, subject_id, guard);
         const sameTenant = eq(
@@ -270,7 +269,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
                     tenant_id: userSubjects.tenant_id,
                     subject_id: userSubjects.subject_id,
                     purpose: sql<string>`${purpose}`.as("purpose"),
-                    key_version: sql<number>`${FIRST_KEY_VERSION}`.as(
+                    key_version: sql<number>`${FIRST_USER_KEY_VERSION}`.as(
                       "key_version",
                     ),
                     wrapped_dek: sql<string>`${wrapped_dek}`.as("wrapped_dek"),
@@ -278,6 +277,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
                     created_at: sql<string>`${new Date().toISOString()}`.as(
                       "created_at",
                     ),
+                    key_id: sql<string>`${key_id}`.as("key_id"),
                   })
                   .from(userSubjects)
                   .innerJoin(tenantGenerations, sameTenant)
@@ -294,6 +294,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
             {
               rows: db
                 .select({
+                  key_id: userKeys.key_id,
                   subject_id: userKeys.subject_id,
                   purpose: userKeys.purpose,
                   key_version: userKeys.key_version,
@@ -323,7 +324,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
         return active ? userKeySchema.parse(active) : null;
       },
 
-      async get(tenant_id, subject_id, purpose, key_version) {
+      async get(tenant_id, subject_id, purpose, key_id) {
         const row = await db
           .select()
           .from(userKeys)
@@ -332,7 +333,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
               eq(userKeys.tenant_id, tenant_id),
               eq(userKeys.subject_id, subject_id),
               eq(userKeys.purpose, purpose),
-              eq(userKeys.key_version, key_version),
+              eq(userKeys.key_id, key_id),
               noUserTombstone(tenant_id, subject_id),
             ),
           )
