@@ -14,6 +14,7 @@ import {
   type SigningCertificateAuthority,
   type DataAdapters,
   type IssuerResolver,
+  type KeyRing,
 } from "authhero";
 import { createManagementRateLimitAdapter } from "../rate-limit/management";
 import { controlPlaneOrgGuard } from "./control-plane-org-guard";
@@ -26,6 +27,7 @@ import {
   applyResolvedConfigBlock,
   createShadowReporter,
   detachTenantRows,
+  findUndecryptableKeyIds,
   markTenantDetached,
   type ControlPlaneDefaultsApplyResult,
   type InheritanceShadowOptions,
@@ -37,6 +39,10 @@ import {
 const CONTROL_PLANE_KEY_ID = "cp";
 const SYNC_PATH = "/internal/sync-defaults";
 const SYNC_CONFIG_PATH = "/internal/sync-config";
+// The same two pushes with secrets encrypted for this tenant. A worker without
+// these paths answers 404, so it is never sent what it cannot check.
+const ENCRYPTED_SYNC_PATH = `${SYNC_PATH}/encrypted`;
+const ENCRYPTED_SYNC_CONFIG_PATH = `${SYNC_CONFIG_PATH}/encrypted`;
 const DETACH_PATH = "/internal/detach";
 const TENANT_MEMBER_REQUESTS_PATH = "/internal/tenant-member-requests";
 const RENEW_CERTIFICATES_PATH = "/internal/renew-signing-certificates";
@@ -103,6 +109,20 @@ export interface WfpTenantEnv {
   [key: string]: unknown;
 }
 
+export interface WfpTenantEncryptionKeys {
+  /**
+   * Keys of this tenant by id (base64, 32 bytes), next to `ENCRYPTION_KEY`. All
+   * of them can be read with. The id `cp` is taken.
+   */
+  keys: Record<string, string>;
+  /**
+   * The key that new secrets are encrypted with, also those of the inherited
+   * control-plane rows. Leave it out while a new key is only to be read with:
+   * writes then use `ENCRYPTION_KEY` and `CONTROL_PLANE_ENCRYPTION_KEY`.
+   */
+  writeKeyId?: string;
+}
+
 export interface WfpTenantAppOptions<Env extends WfpTenantEnv = WfpTenantEnv> {
   /**
    * Builds the tenant's **base** data adapters from its env (typically
@@ -110,6 +130,15 @@ export interface WfpTenantAppOptions<Env extends WfpTenantEnv = WfpTenantEnv> {
    * ORM dependency — the host owns the `@authhero/drizzle` (or other) import.
    */
   createDataAdapter: (env: Env) => DataAdapters;
+  /**
+   * This tenant's own keys by id. Needed to receive secrets that the control
+   * plane encrypted for this tenant (`recipientEncryption` on the dispatch
+   * functions), which name the key by its id. To replace a key, add the new one
+   * under an id of its own, then write with it, then encrypt the stored rows
+   * again, and only then remove the old one. Never put a new key in the place of
+   * one that stored rows still need.
+   */
+  encryptionKeys?: (env: Env) => WfpTenantEncryptionKeys | undefined;
   /**
    * Hook to extend or override the authhero config before `init` — add custom
    * hooks, code executors, `signingKeyMode`, extra issuers, etc. Receives the
@@ -208,6 +237,42 @@ function gatedControlPlaneIssuer<Env extends WfpTenantEnv>(
     tenant_id === env.CONTROL_PLANE_TENANT_ID ? [env.CONTROL_PLANE_ISSUER] : [];
 }
 
+/** The worker's key ring, and the key id a tenant's rows are encrypted under. */
+async function buildKeyRing(
+  env: WfpTenantEnv,
+  own: WfpTenantEncryptionKeys | undefined,
+): Promise<{
+  ring: KeyRing;
+  resolveEncryptKeyId: (tenantId: string) => string | undefined;
+}> {
+  const keys: Record<string, CryptoKey> = {};
+  if (env.CONTROL_PLANE_ENCRYPTION_KEY) {
+    keys[CONTROL_PLANE_KEY_ID] = await loadEncryptionKey(
+      env.CONTROL_PLANE_ENCRYPTION_KEY,
+    );
+  }
+  for (const [id, key] of Object.entries(own?.keys ?? {})) {
+    if (id === CONTROL_PLANE_KEY_ID) {
+      throw new Error(
+        `encryptionKeys: the key id "${CONTROL_PLANE_KEY_ID}" is reserved`,
+      );
+    }
+    keys[id] = await loadEncryptionKey(key);
+  }
+  const writeKeyId = own?.writeKeyId;
+  if (writeKeyId !== undefined && !Object.hasOwn(own?.keys ?? {}, writeKeyId)) {
+    throw new Error("encryptionKeys: writeKeyId is not one of the keys");
+  }
+  return {
+    ring: { default: await loadEncryptionKey(env.ENCRYPTION_KEY), keys },
+    resolveEncryptKeyId: (tenantId) =>
+      writeKeyId ??
+      (tenantId === env.CONTROL_PLANE_TENANT_ID
+        ? CONTROL_PLANE_KEY_ID
+        : undefined),
+  };
+}
+
 async function buildTenantApp<Env extends WfpTenantEnv>(
   env: Env,
   options: WfpTenantAppOptions<Env>,
@@ -216,22 +281,15 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
 
   // Encrypt this tenant's own rows under its key; inherited control-plane rows
   // under the "cp" key id (so a leaked D1 export can't reveal shared secrets).
-  const tenantKey = await loadEncryptionKey(env.ENCRYPTION_KEY);
-  const ring = env.CONTROL_PLANE_ENCRYPTION_KEY
-    ? {
-        default: tenantKey,
-        keys: {
-          [CONTROL_PLANE_KEY_ID]: await loadEncryptionKey(
-            env.CONTROL_PLANE_ENCRYPTION_KEY,
-          ),
-        },
-      }
-    : { default: tenantKey };
+  // With a `writeKeyId`, both go under that key of the tenant's own.
+  const { ring, resolveEncryptKeyId } = await buildKeyRing(
+    env,
+    options.encryptionKeys?.(env),
+  );
 
   const rawAdapter = options.createDataAdapter(env);
   const encrypted = createEncryptedDataAdapterWithKeyRing(rawAdapter, ring, {
-    resolveEncryptKeyId: (tenantId) =>
-      tenantId === controlPlaneTenantId ? CONTROL_PLANE_KEY_ID : undefined,
+    resolveEncryptKeyId,
   });
 
   // Runtime fallback resolves the projected control-plane rows from this same
@@ -305,7 +363,7 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
 
   // Receive control-plane default pushes (pure push — the only ingress for
   // defaults + verify keys). Registered before the authhero mount so it wins.
-  app.post(SYNC_PATH, async (c) => {
+  const receiveDefaults = async (c: Context, encryptedForTenant: boolean) => {
     const secret = env.WFP_INTERNAL_SYNC_SECRET;
     const authorization = c.req.header("authorization");
     if (!secret || authorization !== `Bearer ${secret}`) {
@@ -317,6 +375,19 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
       payload = await c.req.json<ControlPlaneDefaultsPayload>();
     } catch {
       return c.json({ error: "invalid JSON" }, 400);
+    }
+
+    // Rows are written one by one, so check before the first one.
+    if (encryptedForTenant) {
+      const missing = await findUndecryptableKeyIds(payload, ring);
+      if (missing.length > 0) {
+        const detail = `the key ring cannot decrypt key id(s) ${missing
+          .map((id) => `"${id}"`)
+          .join(", ")} carried by the payload. Nothing was written.`;
+        console.error("[wfp-tenant] sync_defaults_key_ring:", detail);
+        c.header("X-Authhero-Error", "sync_defaults_key_ring");
+        return c.json({ error: "sync_defaults_key_ring", detail }, 422);
+      }
     }
 
     let result: ControlPlaneDefaultsApplyResult;
@@ -407,13 +478,15 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
     // confirm provisioning wired a private key (dispatch workers aren't
     // tailable). Additive to the apply result the verify step reads from D1.
     return c.json({ ...result, signingKey });
-  });
+  };
+  app.post(SYNC_PATH, (c) => receiveDefaults(c, false));
+  app.post(ENCRYPTED_SYNC_PATH, (c) => receiveDefaults(c, true));
 
   // Receive a `sync-defaults` operation's resolved config block. Separate from
   // the provisioning seed above: it carries only the block and flags, applies
   // nothing else (no FK seeds, defaults or signing keys), and a dry run writes
   // nothing at all.
-  app.post(SYNC_CONFIG_PATH, async (c) => {
+  const receiveConfig = async (c: Context, encryptedForTenant: boolean) => {
     const secret = env.WFP_INTERNAL_SYNC_SECRET;
     const authorization = c.req.header("authorization");
     if (!secret || authorization !== `Bearer ${secret}`) {
@@ -461,6 +534,8 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
           force: body.force === true,
           prune: body.prune === true,
           keyRing: ring,
+          // Encrypted for this push alone, so the ciphertext always differs.
+          compareDecrypted: encryptedForTenant,
           continueOnError: options.continueOnError ?? true,
         },
       );
@@ -500,7 +575,9 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
       }
       return errorResponse(c, "sync_config_apply_failed", err);
     }
-  });
+  };
+  app.post(SYNC_CONFIG_PATH, (c) => receiveConfig(c, false));
+  app.post(ENCRYPTED_SYNC_CONFIG_PATH, (c) => receiveConfig(c, true));
 
   // Receive a `detach` operation: turn (or with `clean`, remove) the copies a
   // sync delivered into this tenant's own database. Only the rows are handled

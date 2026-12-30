@@ -12,7 +12,6 @@ import {
   Theme,
   actionInsertSchema,
   brandingSchema,
-  canDecrypt,
   connectionInsertSchema,
   emailProviderSchema,
   hookCodeInsertSchema,
@@ -29,6 +28,7 @@ import { resolveTenantChain } from "../inheritance/chain";
 import { mergeConfig } from "../inheritance/merge";
 import { readConfigRows } from "../inheritance/read";
 import { ConfigRows, emptyConfigRows } from "../inheritance/types";
+import { findUndecryptableKeyIds, withComparableSecrets } from "./ciphertext";
 
 /**
  * Sync of a tenant's resolved config (docs/design/tenant-config-inheritance.md,
@@ -92,6 +92,12 @@ export interface BuildResolvedBlockOptions {
   legacyControlPlane?: string;
   maxDepth?: number;
   deletes?: ResolvedConfigBlock["deletes"];
+  /**
+   * The id of the key the block's secrets will be encrypted with for this
+   * tenant, `null` when it has none. It goes into the hash, so a rotated key
+   * counts as a change. Leave it out when secrets are sent as stored.
+   */
+  recipientKeyId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,45 +245,13 @@ export async function buildResolvedConfigBlock(
       : {}),
     deletes: options.deletes ?? [],
   };
-  return { ...content, hash: await sha256Hex(canonicalJson(content)) };
-}
-
-// ---------------------------------------------------------------------------
-// Key ring verification
-// ---------------------------------------------------------------------------
-
-function collectCiphertext(value: unknown, out: Set<string>) {
-  if (typeof value === "string") {
-    if (value.startsWith("enc:v1:")) out.add(value);
-  } else if (Array.isArray(value)) {
-    for (const item of value) collectCiphertext(item, out);
-  } else if (value && typeof value === "object") {
-    for (const item of Object.values(value)) collectCiphertext(item, out);
-  }
-}
-
-/** Key id of a ciphertext (`enc:v1:<id>:<payload>`), `default` for untagged. */
-function keyIdOf(ciphertext: string): string {
-  const rest = ciphertext.slice("enc:v1:".length);
-  const idx = rest.indexOf(":");
-  return idx === -1 ? "default" : rest.slice(0, idx);
-}
-
-/**
- * Checks that `ring` can decrypt every ciphertext in the block. Returns the
- * key ids it cannot (never the values).
- */
-export async function findUndecryptableKeyIds(
-  block: ResolvedConfigBlock,
-  ring: KeyRing,
-): Promise<string[]> {
-  const ciphertexts = new Set<string>();
-  collectCiphertext(block, ciphertexts);
-  const missing = new Set<string>();
-  for (const value of ciphertexts) {
-    if (!(await canDecrypt(value, ring))) missing.add(keyIdOf(value));
-  }
-  return [...missing].sort();
+  // Over the stored values, which stay the same until someone saves the secret,
+  // and not over what they are encrypted to for a recipient.
+  const hashed =
+    options.recipientKeyId === undefined
+      ? content
+      : { ...content, recipientKeyId: options.recipientKeyId };
+  return { ...content, hash: await sha256Hex(canonicalJson(hashed)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +276,13 @@ export interface ApplyResolvedBlockOptions {
    * it cannot decrypt a key id the block carries.
    */
   keyRing?: KeyRing;
+  /**
+   * Compare secrets decrypted with `keyRing` instead of as ciphertext. For a
+   * block that was encrypted for this tenant: its ciphertext is new in every
+   * push. A secret stored under another key id still counts as changed.
+   * @default false
+   */
+  compareDecrypted?: boolean;
   /** Keep going after a failed row instead of throwing. @default true */
   continueOnError?: boolean;
 }
@@ -349,8 +330,6 @@ const emptyOutcome = (): SyncEntityOutcome => ({
   errors: [],
 });
 
-const fingerprint = (value: unknown) => canonicalJson(value);
-
 export async function applyResolvedConfigBlock(
   block: ResolvedConfigBlock,
   target: DataAdapters,
@@ -358,6 +337,11 @@ export async function applyResolvedConfigBlock(
   options: ApplyResolvedBlockOptions = {},
 ): Promise<ApplyResolvedBlockResult> {
   const { dryRun = false, continueOnError = true } = options;
+  const compareRing = options.compareDecrypted ? options.keyRing : undefined;
+  const fingerprint = async (value: unknown) =>
+    canonicalJson(
+      compareRing ? await withComparableSecrets(value, compareRing) : value,
+    );
 
   // Before any read or write: every synced copy would look stale.
   if (options.prune && block.chain.length === 0) {
@@ -478,8 +462,8 @@ export async function applyResolvedConfigBlock(
       return "added";
     }
     if (
-      fingerprint(params.view(params.existing)) ===
-      fingerprint(params.view(params.desired))
+      (await fingerprint(params.view(params.existing))) ===
+      (await fingerprint(params.view(params.desired)))
     ) {
       return "unchanged";
     }
@@ -695,11 +679,13 @@ export async function applyResolvedConfigBlock(
     row.override === "none" || row.enforce === true;
   // Compared both ways through the schema, so a field the parent dropped counts
   // as a change.
-  const sameAs = (
+  const sameAs = async (
     schema: { parse: (value: unknown) => unknown },
     existing: unknown,
     desired: unknown,
-  ) => fingerprint(schema.parse(existing)) === fingerprint(desired);
+  ) =>
+    (await fingerprint(schema.parse(existing))) ===
+    (await fingerprint(desired));
   // The adapters update only the fields they are given, so a field the parent
   // dropped is cleared by sending it as null.
   const clearAbsent = <T extends object>(existing: T, desired: T): T => {
@@ -718,7 +704,10 @@ export async function applyResolvedConfigBlock(
         if (!dryRun) await target.emailProviders.create(tenantId, desired);
         return "added";
       }
-      if (!locked(desired) || sameAs(emailProviderSchema, existing, desired)) {
+      if (
+        !locked(desired) ||
+        (await sameAs(emailProviderSchema, existing, desired))
+      ) {
         return "unchanged";
       }
       if (!dryRun) {
@@ -739,7 +728,10 @@ export async function applyResolvedConfigBlock(
         if (!dryRun) await target.branding.set(tenantId, desired);
         return "added";
       }
-      if (!locked(desired) || sameAs(brandingSchema, existing, desired)) {
+      if (
+        !locked(desired) ||
+        (await sameAs(brandingSchema, existing, desired))
+      ) {
         return "unchanged";
       }
       if (!dryRun) {
@@ -775,7 +767,7 @@ export async function applyResolvedConfigBlock(
         if (!dryRun) await target.themes.create(tenantId, theme, "default");
         return "added";
       }
-      if (!parentLocks || sameAs(themeSchema, existing, parsed)) {
+      if (!parentLocks || (await sameAs(themeSchema, existing, parsed))) {
         return "unchanged";
       }
       if (!dryRun) await target.themes.update(tenantId, "default", desired);
@@ -788,7 +780,9 @@ export async function applyResolvedConfigBlock(
     await attempt("promptSettings", "singleton", async () => {
       const desired = promptSettingSchema.parse(block.promptSettings);
       const existing = await target.promptSettings.get(tenantId);
-      if (sameAs(promptSettingSchema, existing, desired)) return "unchanged";
+      if (await sameAs(promptSettingSchema, existing, desired)) {
+        return "unchanged";
+      }
       if (!dryRun) await target.promptSettings.set(tenantId, desired);
       return "changed";
     });

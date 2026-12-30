@@ -1,16 +1,24 @@
 import type { DataAdapters } from "@authhero/adapter-interfaces";
 import {
   buildControlPlaneDefaultsPayload,
+  createRecipientEncryptor,
   operatorTenantSettings,
   type ControlPlaneDefaultsApplyResult,
   type DefaultsPayloadEntities,
   type OperatorTenantSettings,
+  type RecipientEncryption,
 } from "@authhero/multi-tenancy";
 import type { DispatchNamespace } from "../code-executor";
 
 export const DEFAULT_SCRIPT_NAME_TEMPLATE = "tenant-{tenant_id}-auth";
 export const DEFAULT_TIMEOUT_MS = 30_000;
 const SYNC_PATH = "/internal/sync-defaults";
+/**
+ * Where a payload with secrets encrypted for the recipient goes. A path of its
+ * own, so a tenant worker that does not know such payloads answers 404 instead
+ * of storing secrets it was never checked to be able to read.
+ */
+const ENCRYPTED_SYNC_PATH = "/internal/sync-defaults/encrypted";
 
 export interface DispatchSyncDefaultsOptions {
   /** The dispatch namespace binding the tenant workers live in. */
@@ -26,10 +34,25 @@ export interface DispatchSyncDefaultsOptions {
   controlPlaneTenantId: string;
   /** Adapters for reading the control plane's rows (secrets decrypted). */
   controlPlaneAdapters: DataAdapters;
+  /**
+   * Send every secret encrypted with the recipient tenant's own key. Without it
+   * they are sent as `controlPlaneAdapters` returns them. The adapters may then
+   * be either layer: values that are still encrypted are opened with
+   * `sourceKeyRing`. Needs tenant workers that support it, see
+   * `createWfpTenantApp`. Nothing is sent to a tenant without a key.
+   */
+  recipientEncryption?: RecipientEncryption;
   /** Which entities to include in the payload. Defaults to all. */
   entities?: DefaultsPayloadEntities;
   /** Per-push timeout. Defaults to 30s. */
   timeoutMs?: number;
+}
+
+/** Explains a 404 of an encrypted push, which an older tenant worker answers. */
+export function missingRouteHint(status: number, encrypted: boolean): string {
+  return encrypted && status === 404
+    ? " (this worker does not accept secrets encrypted for it: upgrade it first)"
+    : "";
 }
 
 export function fillTemplate(template: string, tenantId: string): string {
@@ -95,6 +118,7 @@ export function createDispatchSyncDefaults(
     internalSecret,
     controlPlaneTenantId,
     controlPlaneAdapters,
+    recipientEncryption,
     entities,
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
@@ -105,7 +129,11 @@ export function createDispatchSyncDefaults(
     result: ControlPlaneDefaultsApplyResult;
     sent?: OperatorTenantSettings;
   }> => {
-    const payload = await buildControlPlaneDefaultsPayload(
+    // Before anything is read: a tenant without a key is not sent anything.
+    const recipient =
+      recipientEncryption &&
+      (await createRecipientEncryptor(recipientEncryption, tenantId));
+    const defaults = await buildControlPlaneDefaultsPayload(
       controlPlaneAdapters,
       controlPlaneTenantId,
       entities,
@@ -113,6 +141,8 @@ export function createDispatchSyncDefaults(
       // control-plane row, so the tenant's own writes resolve their FK too.
       tenantId,
     );
+    const payload = recipient ? await recipient.encrypt(defaults) : defaults;
+    const path = recipient ? ENCRYPTED_SYNC_PATH : SYNC_PATH;
 
     const scriptName = fillTemplate(scriptNameTemplate, tenantId);
     const controller = new AbortController();
@@ -122,7 +152,7 @@ export function createDispatchSyncDefaults(
     try {
       response = await dispatcher
         .get(scriptName)
-        .fetch(`https://tenant.internal${SYNC_PATH}`, {
+        .fetch(`https://tenant.internal${path}`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -142,7 +172,7 @@ export function createDispatchSyncDefaults(
       const code = response.headers.get("x-authhero-error");
       throw new Error(
         `sync-defaults push to "${scriptName}" failed: ${response.status}` +
-          `${code ? ` (${code})` : ""} ${body.slice(0, 256)}`,
+          `${code ? ` (${code})` : ""}${missingRouteHint(response.status, !!recipient)} ${body.slice(0, 256)}`,
       );
     }
 

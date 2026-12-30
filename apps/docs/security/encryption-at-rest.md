@@ -62,6 +62,10 @@ Encrypted values are AES-256-GCM ciphertext with a random 96-bit IV, stored as `
 
 Reads are prefix-aware: a stored value without the `enc:v1:` prefix is treated as legacy plaintext and returned unchanged. This means **existing rows keep working** after you enable encryption — they migrate to ciphertext lazily, the next time the field is written. No migration script is required.
 
+## Tenants with their own Worker
+
+Config that is synced to a tenant Worker can be encrypted with that tenant's own key, so no Worker holds a key of the control plane. See [a key per tenant](../customization/multi-tenancy/control-plane-defaults.md#a-key-per-tenant-instead-of-a-shared-one).
+
 ## Key rotation
 
 V1 supports a single active key. Rotating to a new key requires re-encrypting existing rows; a dedicated `enc:v2:` format and re-encryption tooling are planned. Until then, treat the key as long-lived and store it in a secrets manager (Cloudflare Workers secret, AWS Secrets Manager, etc.). Losing the key makes encrypted fields unrecoverable.

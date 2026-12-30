@@ -440,6 +440,147 @@ During projection the secret crosses **decrypted in the rollout process's
 memory** (trusted — it runs on the control plane, which holds every key) and
 lands **re-encrypted under `cp`** in the tenant's D1.
 
+### A key per tenant instead of a shared one
+
+With the `cp` key every tenant Worker holds the same key, and that key opens the
+shared secrets in every tenant's database. With `recipientEncryption` the
+control plane instead encrypts each push with the **recipient tenant's own key**.
+A tenant Worker then holds only its own key, and what one tenant receives is
+unreadable to the others.
+
+```typescript
+import {
+  createDispatchSyncConfig,
+  createDispatchSyncDefaults,
+} from "@authhero/cloudflare-adapter/wfp";
+
+const recipientEncryption = {
+  // Opens the secrets as the control plane stores them. Never sent.
+  sourceKeyRing: { default: defaultKey, keys: { cp: controlPlaneKey } },
+  getRecipientKey: async (tenantId: string) => {
+    const { id, key } = await tenantKey(env.TENANT_KEYS_ROOT_SECRET, tenantId);
+    return { id, key: await loadEncryptionKey(key) };
+  },
+};
+
+// Set it on both: each of them sends secrets to tenant Workers.
+const syncConfig = createDispatchSyncConfig({
+  ...options,
+  recipientEncryption,
+});
+const seed = createDispatchSyncDefaults({ ...options, recipientEncryption });
+
+initMultiTenant({
+  ...config,
+  syncDefaults: syncConfig,
+  // The same id as above, so the sync status computes the hash a sync stores.
+  recipientKeyId: async (tenantId) =>
+    (await tenantKey(env.TENANT_KEYS_ROOT_SECRET, tenantId)).id,
+});
+```
+
+The tenant Worker gets its key from the provisioner's `secrets` resolver and
+names it by the same id:
+
+```typescript
+export default createWfpTenantApp<Env>({
+  createDataAdapter,
+  encryptionKeys: (env) => ({
+    keys: { [env.TENANT_KEY_ID]: env.TENANT_KEY },
+    writeKeyId: env.TENANT_KEY_ID,
+  }),
+});
+```
+
+**Where the keys come from** is up to the host. We recommend deriving them from a
+root secret that is used for nothing else, and that only the control plane holds:
+
+```typescript
+import { encodeBase64 } from "@authhero/adapter-interfaces";
+
+const VERSION = "v1"; // a new version gives every tenant a new key and id
+
+async function tenantKey(rootSecret: string, tenantId: string) {
+  const root = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(rootSecret), // openssl rand -base64 32
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode(
+        JSON.stringify(["tenant-encryption-key", VERSION, tenantId]),
+      ),
+    },
+    root,
+    256,
+  );
+  return { id: `t-${VERSION}`, key: encodeBase64(new Uint8Array(bits)) };
+}
+```
+
+Do not derive them from the control plane's `ENCRYPTION_KEY`. Replacing that key
+would then change every tenant's key as well, and lock the tenants out of the
+secrets they have stored.
+
+**What to expect:**
+
+- **Nothing is sent when something is missing.** If the tenant has no key, the
+  key is one of the control plane's own, or a stored secret cannot be opened, the
+  sync fails and sends nothing. There is no fallback to the shared key. Errors
+  name the tenant and the row, never a value.
+- **Secrets stored in the clear** on the control plane are encrypted before they
+  are sent. This covers the fields listed under
+  [encryption at rest](/security/encryption-at-rest#what-gets-encrypted). Fields
+  that are not encrypted at rest, such as a resource server's `signing_secret`,
+  are sent as they are stored.
+- **Unchanged config stays unchanged.** Each push is encrypted with fresh random
+  nonces, so its ciphertext always differs. The hash is therefore taken over the
+  values as the control plane stores them, and the Worker compares rows decrypted.
+- **A new key id is a change.** The id is part of the hash, so a tenant whose key
+  was rotated shows as drifted and the next sync writes its secrets under the new
+  key. Reusing an id for another key hides the rotation.
+- **Versions.** These pushes go to `/internal/sync-config/encrypted` and
+  `/internal/sync-defaults/encrypted`. A Worker that is too old to have them
+  answers `404` and nothing is written, so upgrade the Workers first. An upgraded
+  Worker still accepts pushes from an older control plane: config with secrets it
+  has the key for, and defaults.
+- **`WFP_INTERNAL_SYNC_SECRET` is a separate matter.** It decides who may push to
+  a Worker, not who can read a push. When all Workers share it, one that can reach
+  another's internal routes can write config there, whatever key the secrets use.
+
+#### Moving existing Workers to their own key
+
+Never put a new key in the place of one that stored rows still need: those rows
+become unreadable at once. Go one step at a time, for all Workers, and keep the
+old keys until the end.
+
+1. **Read.** Upgrade the Worker and add the new key to `encryptionKeys.keys`,
+   without `writeKeyId`. Keep `ENCRYPTION_KEY` and
+   `CONTROL_PLANE_ENCRYPTION_KEY`.
+2. **Write.** Set `writeKeyId`. Everything the Worker saves from now on uses the
+   new key.
+3. **Send.** Set `recipientEncryption` and `recipientKeyId` on the control plane,
+   then sync each tenant and push the defaults again. The synced copies and the
+   inherited rows are now under the new key.
+4. **Encrypt the rest again.** Everything the tenant saved before step 2 is still
+   under the old key: its own clients, connections, actions and action versions,
+   hook code, authenticator secrets, email provider and tenant MFA settings. So are
+   an email provider that a sync once created but no parent locks, and copies that
+   were not pruned. AuthHero has no tool for this step yet.
+5. **Remove.** Once no stored value uses the old keys, remove
+   `CONTROL_PLANE_ENCRYPTION_KEY` and set `ENCRYPTION_KEY`, which is required, to
+   the tenant's own key.
+
+Stopping after any step is safe, because the Worker can read both. To undo step 2
+or 3, go back no further than step 1: a Worker without the new key cannot read
+what was written with it. Keep the old key as long as a backup may be restored.
+
 ## Syncing a resolved parent chain
 
 The defaults above are written under the control plane's id. For tenants with a
@@ -494,7 +635,8 @@ const result = await applyResolvedConfigBlock(block, tenantAdapters, tenantId, {
   A tenant's own hook or token exchange profile that names a removed copy is
   kept, but has nothing to run: the hook counts as failed (`fail_closed` hooks
   refuse) and the exchange is refused.
-- **Secrets** are copied as stored. Pass the tenant's `keyRing`: if it cannot
+- **Secrets** are copied as stored, unless the transport
+  [encrypts them for the tenant](#a-key-per-tenant-instead-of-a-shared-one). Pass the tenant's `keyRing`: if it cannot
   decrypt a key id the block carries, the apply fails before writing and names
   the key ids (never the values). Action and hook code secrets are encrypted at
   rest like connection secrets (see [encryption at rest](/security/encryption-at-rest)).

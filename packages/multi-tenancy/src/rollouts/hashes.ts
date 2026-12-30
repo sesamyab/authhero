@@ -13,13 +13,18 @@ export async function resolveLegacyParent(
 
 /**
  * The hash a sync of `tenantId` would store right now. The hash depends on the
- * chain and its content, not on the tenant, so tenants that share a chain share
- * one computation (memoised for the life of the returned function).
+ * chain and its content, and on the recipient's key id when there is one, so
+ * tenants that share those share one computation (memoised for the life of the
+ * returned function).
  */
 export function createExpectedHash(
   deps: Pick<
     RolloutDeps,
-    "adapters" | "controlPlaneTenantId" | "resolveControlPlane" | "maxDepth"
+    | "adapters"
+    | "controlPlaneTenantId"
+    | "resolveControlPlane"
+    | "maxDepth"
+    | "recipientKeyId"
   >,
 ): (tenantId: string) => Promise<string> {
   const memo = new Map<string, Promise<string>>();
@@ -32,13 +37,21 @@ export function createExpectedHash(
       legacyControlPlane,
       maxDepth: deps.maxDepth,
     });
-    const key = chain.join(">");
+    // Only a tenant with its own worker is pushed to. The others share this
+    // database and are synced as stored.
+    const recipientKeyId =
+      deps.recipientKeyId &&
+      (await deps.adapters.tenants.get(tenantId))?.deployment_type === "wfp"
+        ? ((await deps.recipientKeyId(tenantId)) ?? null)
+        : undefined;
+    const key = JSON.stringify([chain, recipientKeyId]);
 
     let hash = memo.get(key);
     if (!hash) {
       hash = buildResolvedConfigBlock(deps.adapters, tenantId, {
         legacyControlPlane,
         maxDepth: deps.maxDepth,
+        recipientKeyId,
       }).then((block) => block.hash);
       memo.set(key, hash);
     }

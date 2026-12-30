@@ -42,6 +42,8 @@ export {
   applyResolvedConfigBlock,
   buildResolvedConfigBlock,
   findUndecryptableKeyIds,
+  createRecipientEncryptor,
+  RecipientEncryptionError,
   syncedRowId,
 } from "./rollout";
 export type {
@@ -63,6 +65,9 @@ export type {
   ResolvedConfigBlock,
   SyncEntity,
   SyncEntityOutcome,
+  RecipientEncryption,
+  RecipientEncryptor,
+  RecipientKey,
 } from "./rollout";
 
 // Durable tenant lifecycle operations (issue #1026) — record provisions as

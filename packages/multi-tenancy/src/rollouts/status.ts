@@ -8,7 +8,11 @@ import type { RolloutDeps } from "./types";
 
 export type ConfigSyncStatusDeps = Pick<
   RolloutDeps,
-  "adapters" | "controlPlaneTenantId" | "resolveControlPlane" | "maxDepth"
+  | "adapters"
+  | "controlPlaneTenantId"
+  | "resolveControlPlane"
+  | "maxDepth"
+  | "recipientKeyId"
 >;
 
 export interface ConfigSyncStatus {

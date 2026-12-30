@@ -213,6 +213,18 @@ async function mapTenantMfa<T extends { mfa?: Tenant["mfa"] }>(
   };
 }
 
+/**
+ * Applies a transform to the secret fields of a config row, the same fields the
+ * encrypted adapter covers. For code that moves rows between databases and has
+ * to encrypt them under another key on the way.
+ */
+export const mapSecretFields = {
+  connection: mapConnection,
+  emailProvider: mapEmailProvider,
+  action: mapActionSecrets,
+  hookCode: mapHookCodeSecrets,
+};
+
 function wrapClients(
   base: ClientsAdapter,
   codecFor: (tenantId: string) => FieldCodec,
