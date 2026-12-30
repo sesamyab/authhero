@@ -128,8 +128,8 @@ export interface ErasureStepStore {
 }
 
 /**
- * Storage for wrapped per-user data keys and permanent erasure, in the tenant's
- * own database.
+ * Storage for wrapped per-user data keys and permanent erasure, in the database
+ * that holds the tenant's users: its own, or one it shares with other tenants.
  *
  * Timestamps have the form of `Date.toISOString()`; others are refused.
  *
@@ -139,8 +139,9 @@ export interface ErasureStepStore {
  * rows. A host that wants the storage creates it explicitly; without it AuthHero
  * behaves as before.
  *
- * Implemented by `@authhero/drizzle` (`createErasureStorage`). The kysely and
- * DynamoDB adapters do not support it and have no tables for it.
+ * Implemented by `@authhero/drizzle` for D1 and by `@authhero/kysely-adapter` for
+ * MySQL, both as `createErasureStorage`. The DynamoDB adapter does not support it
+ * and has no tables for it.
  */
 export interface ErasureStorage {
   tenantGenerations: TenantGenerationStore;

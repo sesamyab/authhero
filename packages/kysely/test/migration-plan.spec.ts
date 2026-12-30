@@ -83,6 +83,7 @@ describe("planMigrations", () => {
       "2026-12-14T12:00:00_directory_provisionings",
       "2026-12-23T12:00:00_logs_column_lengths",
       "2026-12-28T12:00:00_tenant_management_api_rate_limit",
+      "2026-12-29T12:00:00_erasure_storage",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);

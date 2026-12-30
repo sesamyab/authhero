@@ -1,5 +1,12 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import SQLite from "better-sqlite3";
+import { Kysely, SqliteDialect } from "kysely";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createErasureStorage,
+  migrateToLatest,
+  type Database,
+} from "@authhero/kysely-adapter";
 import type {
   ErasureStorage,
   Tombstone,
@@ -10,6 +17,7 @@ import {
   importKeyEncryptionKey,
   type UserDataContext,
 } from "../../src/helpers/user-data-encryption";
+import { createTenantKeyEncryptionKeys } from "../../src/helpers/tenant-key-encryption-keys";
 
 const GUARD = { auth_generation: 1, traffic_generation: 1 };
 const NOW = "2026-01-01T00:00:00.000Z";
@@ -486,5 +494,53 @@ describe("user data encryption", () => {
     );
     const key = await importKeyEncryptionKey(new Uint8Array(32));
     expect(key.extractable).toBe(false);
+  });
+});
+
+describe("user data encryption with the kysely storage", () => {
+  it("seals, opens and stops at a tombstone", async () => {
+    const db = new Kysely<Database>({
+      dialect: new SqliteDialect({ database: new SQLite(":memory:") }),
+    });
+    await migrateToLatest(db);
+    const storage = createErasureStorage(db);
+    const encryption = createUserDataEncryption(
+      storage,
+      await createTenantKeyEncryptionKeys(randomBytes(32).toString("base64")),
+    );
+    await storage.tenantGenerations.install("tenantId", 1);
+    const { subject_id } = await storage.subjects.register(
+      "tenantId",
+      "email|userId",
+    );
+    const context = { tenant_id: "tenantId", subject_id, purpose: "audit" };
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        encryption.seal(context, bytes(SECRET), GUARD),
+      ),
+    );
+    for (const result of results) {
+      if (result.outcome !== "sealed") throw new Error(result.outcome);
+      const opened = await encryption.open(context, result.sealed);
+      if (opened.outcome !== "opened") throw new Error(opened.outcome);
+      expect(text(opened.plaintext)).toBe(SECRET);
+    }
+
+    await storage.tombstones.record("tenantId", {
+      kind: "user",
+      entity_id: subject_id,
+      operation_id: "op_1",
+      journal_seq: 1,
+      decided_at: NOW,
+    });
+    const [first] = results;
+    if (first?.outcome !== "sealed") throw new Error("not sealed");
+    expect(await encryption.open(context, first.sealed)).toEqual({
+      outcome: "erased",
+    });
+    expect(await encryption.seal(context, bytes(SECRET), GUARD)).toEqual({
+      outcome: "refused",
+    });
   });
 });

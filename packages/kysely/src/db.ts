@@ -856,4 +856,47 @@ export interface Database {
     updated_at: string;
     finished_at: string | null;
   };
+  // Keys and permanent erasure. Only createErasureStorage() reads these.
+  tenant_generations: {
+    tenant_id: string;
+    traffic_generation: number;
+    updated_at: string;
+  };
+  user_subjects: {
+    tenant_id: string;
+    subject_id: string;
+    user_id: string | null;
+    status: string;
+    auth_generation: number;
+    link_revision: number;
+    created_at: string;
+    updated_at: string;
+  };
+  user_keys: {
+    tenant_id: string;
+    key_id: string;
+    subject_id: string;
+    purpose: string;
+    key_version: number;
+    wrapped_dek: string;
+    kek_id: string;
+    created_at: string;
+  };
+  tombstones: {
+    tenant_id: string;
+    kind: string;
+    entity_id: string;
+    operation_id: string;
+    journal_seq: number;
+    decided_at: string;
+  };
+  erasure_steps: {
+    tenant_id: string;
+    operation_id: string;
+    step: string;
+    done_at: string | null;
+    attempts: number;
+    next_attempt_at: string | null;
+    last_error_code: string | null;
+  };
 }
