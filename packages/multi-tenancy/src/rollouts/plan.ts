@@ -5,6 +5,7 @@ import { listSyncedDescendants } from "./enumerate";
 import {
   RecipientKeyIdError,
   createExpectedHash,
+  lookUpKeyId,
   resolveLegacyParent,
 } from "./hashes";
 import type { RolloutDeps } from "./types";
@@ -42,7 +43,8 @@ export interface PlanResult {
  * Turns a rollout into per-tenant `sync-defaults` operations: lists the synced
  * descendants of the rollout's root (parents before children), leaves out the
  * ones whose stored hash already matches (unless `force`), splits the rest into
- * a canary and percentage waves, and creates one `pending` operation each. The
+ * a canary and percentage waves, and creates one `pending` operation each.
+ * Tenants whose key id cannot be looked up join the last wave. The
  * rollout's `config` records the result. A rollout with nothing to do ends
  * `done` (a write-triggered one, which exists only because something was
  * written, is removed instead of leaving noise).
@@ -70,24 +72,30 @@ export async function planRollout(
   }
 
   const expectedHash = createExpectedHash(deps);
-  const isUpToDate = async ({
-    tenantId,
-    appliedHash,
-  }: (typeof candidates)[0]) => {
-    try {
-      return appliedHash === (await expectedHash(tenantId));
-    } catch (error) {
-      // Planned, so that only this tenant's own sync fails.
-      if (error instanceof RecipientKeyIdError) return false;
-      throw error;
-    }
-  };
   const targets: typeof candidates = [];
+  const failedLookups: typeof candidates = [];
   for (const candidate of candidates) {
-    if (config.force || !(await isUpToDate(candidate))) {
+    const { tenantId, appliedHash } = candidate;
+    try {
+      if (config.force) {
+        await lookUpKeyId(deps, tenantId);
+      } else if (appliedHash === (await expectedHash(tenantId))) {
+        continue;
+      }
       targets.push(candidate);
+    } catch (error) {
+      if (!(error instanceof RecipientKeyIdError)) throw error;
+      failedLookups.push(candidate);
     }
   }
+  // Their syncs will most likely fail. In the last wave, and never in the canary,
+  // that cannot pause the rollout before the other tenants are synced. Going
+  // after their children is fine: those read the control plane's database, which
+  // the sync of a tenant with its own worker does not change.
+  const waves = assignWaves(targets.length, config.canary, config.waves);
+  const lastWave = Math.max(waves.at(-1) ?? 0, config.canary > 0 ? 1 : 0);
+  targets.push(...failedLookups);
+  waves.push(...failedLookups.map(() => lastWave));
   const upToDate = candidates.length - targets.length;
 
   if (targets.length === 0) {
@@ -108,7 +116,6 @@ export async function planRollout(
   const existing = new Set(
     (await listRolloutOperations(deps, rollout.id)).map((op) => op.tenant_id),
   );
-  const waves = assignWaves(targets.length, config.canary, config.waves);
   for (const [index, target] of targets.entries()) {
     if (existing.has(target.tenantId)) continue;
     await createOperationRow(

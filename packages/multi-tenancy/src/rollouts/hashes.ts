@@ -1,6 +1,6 @@
 import { resolveTenantChain } from "../inheritance/chain";
 import { buildResolvedConfigBlock } from "../rollout/resolved-sync";
-import type { RecipientKeyIdResolver, RolloutDeps } from "./types";
+import type { RolloutDeps } from "./types";
 
 /** The tenant the sync would treat as the implicit parent of `tenantId`. */
 export async function resolveLegacyParent(
@@ -22,12 +22,20 @@ export class RecipientKeyIdError extends Error {
   }
 }
 
-async function lookUpKeyId(
-  resolve: RecipientKeyIdResolver,
+/**
+ * The id of the key `tenantId` is sent secrets under, `null` when it has none.
+ * `undefined` when secrets are sent as stored: without `recipientKeyId`, and for
+ * a tenant without its own worker, which shares this database.
+ */
+export async function lookUpKeyId(
+  deps: Pick<RolloutDeps, "adapters" | "recipientKeyId">,
   tenantId: string,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
+  if (!deps.recipientKeyId) return undefined;
+  const tenant = await deps.adapters.tenants.get(tenantId);
+  if (tenant?.deployment_type !== "wfp") return undefined;
   try {
-    return (await resolve(tenantId)) ?? null;
+    return (await deps.recipientKeyId(tenantId)) ?? null;
   } catch {
     throw new RecipientKeyIdError(tenantId);
   }
@@ -60,13 +68,7 @@ export function createExpectedHash(
       legacyControlPlane,
       maxDepth: deps.maxDepth,
     });
-    // Only a tenant with its own worker is pushed to. The others share this
-    // database and are synced as stored.
-    const recipientKeyId =
-      deps.recipientKeyId &&
-      (await deps.adapters.tenants.get(tenantId))?.deployment_type === "wfp"
-        ? await lookUpKeyId(deps.recipientKeyId, tenantId)
-        : undefined;
+    const recipientKeyId = await lookUpKeyId(deps, tenantId);
     const key = JSON.stringify([chain, recipientKeyId]);
 
     let hash = memo.get(key);

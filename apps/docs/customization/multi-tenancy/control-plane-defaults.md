@@ -567,8 +567,13 @@ secrets they have stored.
   answers `404` and nothing is written, so upgrade the Workers first. An upgraded
   Worker still accepts pushes from an older control plane: config with secrets it
   has the key for, and defaults.
-- **A failed key id lookup** (`recipientKeyId` throws) concerns that tenant only.
-  It shows as drifted without an expected hash, and a rollout still plans it. Your
+- **A failed key id lookup** (`recipientKeyId` throws) does not hold up other
+  tenants. The tenant shows as drifted without an expected hash. A rollout puts it
+  in the last wave, never in the canary, so its failed sync cannot pause the
+  rollout. It does count towards that wave's `failure_threshold`: when too many
+  fail, the rollout ends `failed`, after the other tenants had their turn. The
+  drift reconcile counts such tenants as `failedLookups` and picks them up once the
+  lookup works again, at the earliest `retryAfterMs` after a failed sync. Your
   function's error is not passed on, so log it there if you need it.
 - **`WFP_INTERNAL_SYNC_SECRET` is a separate matter.** It controls who may push to
   a Worker, whatever key the secrets use. Protect it accordingly.
@@ -600,7 +605,8 @@ old keys until the end.
 5. **Scan.** Look for values that still use another key, in every tenant's
    database. Do not go on until there are none: one is enough to break every list
    that includes it, such as the connections on the login page. See
-   [the query below](#finding-values-under-an-old-key).
+   [the two queries below](#finding-values-under-an-old-key), which must both return
+   nothing.
 6. **Check for keys derived from `ENCRYPTION_KEY`.** A host that uses
    [user data encryption](/architecture/user-data-encryption#key-encryption-keys-from-encryption-key)
    with `createTenantKeyEncryptionKeys` derives keys from it, and the scan does not
@@ -618,8 +624,10 @@ may be restored.
 ##### Finding values under an old key
 
 Each value names its key: `enc:v1:<id>:…`, or `enc:v1:…` without an id for
-`ENCRYPTION_KEY`. This lists the tables with values under any key but `t-v1`.
-Replace that with the tenant's key id:
+`ENCRYPTION_KEY`. These queries list the tables with values under any key but
+`t-v1`. Replace that with the tenant's key id. There are two because D1 limits how
+many `SELECT`s one query can combine. **Run both: only when neither returns a row
+may the old key be removed.**
 
 ```sql
 SELECT source, count(*) AS remaining
@@ -629,7 +637,15 @@ FROM (
   UNION ALL SELECT 'email_providers', credentials FROM email_providers
   UNION ALL SELECT 'authentication_methods', totp_secret FROM authentication_methods
   UNION ALL SELECT 'migration_sources', credentials FROM migration_sources
-  UNION ALL SELECT 'actions', secrets FROM actions
+) AS secret_values
+WHERE replace(value, 'enc:v1:t-v1:', '') LIKE '%enc:v1:%'
+GROUP BY source;
+```
+
+```sql
+SELECT source, count(*) AS remaining
+FROM (
+  SELECT 'actions' AS source, secrets AS value FROM actions
   UNION ALL SELECT 'action_versions', secrets FROM action_versions
   UNION ALL SELECT 'hook_code', secrets FROM hook_code
   UNION ALL SELECT 'tenants', mfa FROM tenants

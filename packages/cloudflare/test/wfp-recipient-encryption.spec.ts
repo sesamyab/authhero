@@ -494,6 +494,17 @@ describe("secrets encrypted for the recipient tenant", () => {
       expect((await getConfigSyncStatus(deps, "acme"))?.drifted).toBe(false);
     });
 
+    it("shows no difference when the worker has an empty one", async () => {
+      await syncConfig("acme");
+      const [copy] = (await acme.raw.resourceServers.list("acme"))
+        .resource_servers;
+      await acme.raw.resourceServers.update("acme", copy!.id!, {
+        signing_secret: "",
+      });
+      expect(await signingSecrets(acme, "acme")).toEqual([""]);
+      expect((await syncConfig("acme", DRY_RUN)).changes).toEqual([]);
+    });
+
     it("survives an update of the rest of the row", async () => {
       acme.state.controlPlaneKey = b64Key(8);
       await createDispatchSyncConfig({ ...common, controlPlaneAdapters: cp })(

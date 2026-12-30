@@ -596,7 +596,7 @@ export async function applyResolvedConfigBlock(
       const desired = resourceServerInsertSchema.parse({
         ...row,
         id: rowId,
-        ...(options.ownKeyIds && existing?.signing_secret
+        ...(options.ownKeyIds && existing?.signing_secret !== undefined
           ? { signing_secret: existing.signing_secret }
           : {}),
       });
