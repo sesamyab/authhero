@@ -2,7 +2,11 @@ import type { Rollout, TenantOperation } from "authhero";
 import { createOperationRow } from "../operations";
 import { assignWaves, readRolloutConfig } from "./config";
 import { listSyncedDescendants } from "./enumerate";
-import { createExpectedHash, resolveLegacyParent } from "./hashes";
+import {
+  RecipientKeyIdError,
+  createExpectedHash,
+  resolveLegacyParent,
+} from "./hashes";
 import type { RolloutDeps } from "./types";
 
 export const OPEN_ROLLOUT_STATUSES = [
@@ -66,12 +70,21 @@ export async function planRollout(
   }
 
   const expectedHash = createExpectedHash(deps);
+  const isUpToDate = async ({
+    tenantId,
+    appliedHash,
+  }: (typeof candidates)[0]) => {
+    try {
+      return appliedHash === (await expectedHash(tenantId));
+    } catch (error) {
+      // Planned, so that only this tenant's own sync fails.
+      if (error instanceof RecipientKeyIdError) return false;
+      throw error;
+    }
+  };
   const targets: typeof candidates = [];
   for (const candidate of candidates) {
-    if (
-      config.force ||
-      candidate.appliedHash !== (await expectedHash(candidate.tenantId))
-    ) {
+    if (config.force || !(await isUpToDate(candidate))) {
       targets.push(candidate);
     }
   }

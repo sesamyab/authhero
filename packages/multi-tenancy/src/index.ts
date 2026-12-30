@@ -44,6 +44,8 @@ export {
   findUndecryptableKeyIds,
   createRecipientEncryptor,
   RecipientEncryptionError,
+  RecipientSecretsError,
+  assertEncryptedForRecipient,
   syncedRowId,
 } from "./rollout";
 export type {

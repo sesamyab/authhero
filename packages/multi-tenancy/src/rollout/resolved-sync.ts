@@ -29,6 +29,7 @@ import { mergeConfig } from "../inheritance/merge";
 import { readConfigRows } from "../inheritance/read";
 import { ConfigRows, emptyConfigRows } from "../inheritance/types";
 import { findUndecryptableKeyIds, withComparableSecrets } from "./ciphertext";
+import { assertEncryptedForRecipient } from "./recipient-encryption";
 
 /**
  * Sync of a tenant's resolved config (docs/design/tenant-config-inheritance.md,
@@ -277,12 +278,14 @@ export interface ApplyResolvedBlockOptions {
    */
   keyRing?: KeyRing;
   /**
-   * Compare secrets decrypted with `keyRing` instead of as ciphertext. For a
-   * block that was encrypted for this tenant: its ciphertext is new in every
-   * push. A secret stored under another key id still counts as changed.
-   * @default false
+   * For a block that was encrypted for this tenant: the ids of its own keys in
+   * `keyRing`. The apply is refused before anything else unless every secret in
+   * the block is encrypted under one of them. Secrets are compared decrypted,
+   * because their ciphertext is new in every push; one stored under another key
+   * id still counts as changed. A `signing_secret` is never part of such a block,
+   * so the stored one is kept.
    */
-  compareDecrypted?: boolean;
+  ownKeyIds?: string[];
   /** Keep going after a failed row instead of throwing. @default true */
   continueOnError?: boolean;
 }
@@ -337,7 +340,7 @@ export async function applyResolvedConfigBlock(
   options: ApplyResolvedBlockOptions = {},
 ): Promise<ApplyResolvedBlockResult> {
   const { dryRun = false, continueOnError = true } = options;
-  const compareRing = options.compareDecrypted ? options.keyRing : undefined;
+  const compareRing = options.ownKeyIds && options.keyRing;
   const fingerprint = async (value: unknown) =>
     canonicalJson(
       compareRing ? await withComparableSecrets(value, compareRing) : value,
@@ -347,6 +350,16 @@ export async function applyResolvedConfigBlock(
   if (options.prune && block.chain.length === 0) {
     throw new Error(
       `Cannot prune '${tenantId}': the block resolved no ancestors, so every synced copy would look stale. Nothing was written.`,
+    );
+  }
+
+  if (options.ownKeyIds) {
+    if (!options.keyRing) throw new Error("ownKeyIds needs a keyRing");
+    // Before the hash is compared: a tenant that lost its key is not up to date.
+    await assertEncryptedForRecipient(
+      block,
+      options.keyRing,
+      options.ownKeyIds,
     );
   }
 
@@ -383,7 +396,7 @@ export async function applyResolvedConfigBlock(
     return { ...result, status: "up-to-date" };
   }
 
-  if (options.keyRing) {
+  if (options.keyRing && !options.ownKeyIds) {
     const missing = await findUndecryptableKeyIds(block, options.keyRing);
     if (missing.length > 0) {
       throw new Error(
@@ -579,8 +592,14 @@ export async function applyResolvedConfigBlock(
     const rowId = await id("resourceServer", key);
     await attempt("resourceServer", key, async () => {
       if (collides("resourceServer", key)) return "unchanged";
-      const desired = resourceServerInsertSchema.parse({ ...row, id: rowId });
       const existing = await target.resourceServers.get(tenantId, rowId);
+      const desired = resourceServerInsertSchema.parse({
+        ...row,
+        id: rowId,
+        ...(options.ownKeyIds && existing?.signing_secret
+          ? { signing_secret: existing.signing_secret }
+          : {}),
+      });
       return upsert({
         existing: existing ? resourceServerInsertSchema.parse(existing) : null,
         desired,

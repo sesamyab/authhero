@@ -64,7 +64,7 @@ Reads are prefix-aware: a stored value without the `enc:v1:` prefix is treated a
 
 ## Tenants with their own Worker
 
-Config that is synced to a tenant Worker can be encrypted with that tenant's own key, so no Worker holds a key of the control plane. See [a key per tenant](../customization/multi-tenancy/control-plane-defaults.md#a-key-per-tenant-instead-of-a-shared-one).
+Config that is synced to a tenant Worker can be encrypted with that tenant's own key instead of a key of the control plane. That key also opens the secrets the tenant inherits, so the platform must keep it away from the tenant's operators. See [a key per tenant](../customization/multi-tenancy/control-plane-defaults.md#a-key-per-tenant-instead-of-a-shared-one).
 
 ## Key rotation
 

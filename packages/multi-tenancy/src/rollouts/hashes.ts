@@ -1,6 +1,6 @@
 import { resolveTenantChain } from "../inheritance/chain";
 import { buildResolvedConfigBlock } from "../rollout/resolved-sync";
-import type { RolloutDeps } from "./types";
+import type { RecipientKeyIdResolver, RolloutDeps } from "./types";
 
 /** The tenant the sync would treat as the implicit parent of `tenantId`. */
 export async function resolveLegacyParent(
@@ -12,10 +12,33 @@ export async function resolveLegacyParent(
 }
 
 /**
+ * The host's `recipientKeyId` failed for one tenant. The cause is left out: it
+ * comes from the host's key handling.
+ */
+export class RecipientKeyIdError extends Error {
+  constructor(tenantId: string) {
+    super(`Looking up the key id of tenant "${tenantId}" failed`);
+    this.name = "RecipientKeyIdError";
+  }
+}
+
+async function lookUpKeyId(
+  resolve: RecipientKeyIdResolver,
+  tenantId: string,
+): Promise<string | null> {
+  try {
+    return (await resolve(tenantId)) ?? null;
+  } catch {
+    throw new RecipientKeyIdError(tenantId);
+  }
+}
+
+/**
  * The hash a sync of `tenantId` would store right now. The hash depends on the
  * chain and its content, and on the recipient's key id when there is one, so
  * tenants that share those share one computation (memoised for the life of the
- * returned function).
+ * returned function). Rejects with `RecipientKeyIdError` when that key id cannot
+ * be looked up.
  */
 export function createExpectedHash(
   deps: Pick<
@@ -42,7 +65,7 @@ export function createExpectedHash(
     const recipientKeyId =
       deps.recipientKeyId &&
       (await deps.adapters.tenants.get(tenantId))?.deployment_type === "wfp"
-        ? ((await deps.recipientKeyId(tenantId)) ?? null)
+        ? await lookUpKeyId(deps.recipientKeyId, tenantId)
         : undefined;
     const key = JSON.stringify([chain, recipientKeyId]);
 

@@ -25,10 +25,11 @@ import {
   applyControlPlaneSigningKeys,
   applyOperatorTenantSettings,
   applyResolvedConfigBlock,
+  assertEncryptedForRecipient,
   createShadowReporter,
   detachTenantRows,
-  findUndecryptableKeyIds,
   markTenantDetached,
+  RecipientSecretsError,
   type ControlPlaneDefaultsApplyResult,
   type InheritanceShadowOptions,
   type ResolvedConfigBlock,
@@ -243,6 +244,7 @@ async function buildKeyRing(
   own: WfpTenantEncryptionKeys | undefined,
 ): Promise<{
   ring: KeyRing;
+  ownKeyIds: string[];
   resolveEncryptKeyId: (tenantId: string) => string | undefined;
 }> {
   const keys: Record<string, CryptoKey> = {};
@@ -265,6 +267,7 @@ async function buildKeyRing(
   }
   return {
     ring: { default: await loadEncryptionKey(env.ENCRYPTION_KEY), keys },
+    ownKeyIds: Object.keys(own?.keys ?? {}),
     resolveEncryptKeyId: (tenantId) =>
       writeKeyId ??
       (tenantId === env.CONTROL_PLANE_TENANT_ID
@@ -282,7 +285,7 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
   // Encrypt this tenant's own rows under its key; inherited control-plane rows
   // under the "cp" key id (so a leaked D1 export can't reveal shared secrets).
   // With a `writeKeyId`, both go under that key of the tenant's own.
-  const { ring, resolveEncryptKeyId } = await buildKeyRing(
+  const { ring, ownKeyIds, resolveEncryptKeyId } = await buildKeyRing(
     env,
     options.encryptionKeys?.(env),
   );
@@ -379,14 +382,18 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
 
     // Rows are written one by one, so check before the first one.
     if (encryptedForTenant) {
-      const missing = await findUndecryptableKeyIds(payload, ring);
-      if (missing.length > 0) {
-        const detail = `the key ring cannot decrypt key id(s) ${missing
-          .map((id) => `"${id}"`)
-          .join(", ")} carried by the payload. Nothing was written.`;
-        console.error("[wfp-tenant] sync_defaults_key_ring:", detail);
+      try {
+        await assertEncryptedForRecipient(payload, ring, ownKeyIds);
+      } catch (err) {
+        if (!(err instanceof RecipientSecretsError)) {
+          return errorResponse(c, "sync_defaults_apply_failed", err);
+        }
+        console.error("[wfp-tenant] sync_defaults_key_ring:", err.message);
         c.header("X-Authhero-Error", "sync_defaults_key_ring");
-        return c.json({ error: "sync_defaults_key_ring", detail }, 422);
+        return c.json(
+          { error: "sync_defaults_key_ring", detail: err.message },
+          422,
+        );
       }
     }
 
@@ -534,8 +541,7 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
           force: body.force === true,
           prune: body.prune === true,
           keyRing: ring,
-          // Encrypted for this push alone, so the ciphertext always differs.
-          compareDecrypted: encryptedForTenant,
+          ...(encryptedForTenant ? { ownKeyIds } : {}),
           continueOnError: options.continueOnError ?? true,
         },
       );
@@ -564,7 +570,8 @@ async function buildTenantApp<Env extends WfpTenantEnv>(
       // A key ring that cannot decrypt is a configuration problem the control
       // plane must fix; retrying will not help.
       const unreadable =
-        err instanceof Error && /key ring cannot decrypt/.test(err.message);
+        err instanceof RecipientSecretsError ||
+        (err instanceof Error && /key ring cannot decrypt/.test(err.message));
       if (unreadable) {
         console.error("[wfp-tenant] sync_config_key_ring:", err);
         c.header("X-Authhero-Error", "sync_config_key_ring");

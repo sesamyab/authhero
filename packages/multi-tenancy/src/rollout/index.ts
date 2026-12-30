@@ -52,6 +52,8 @@ export type {
 } from "./recipient-encryption";
 export {
   RecipientEncryptionError,
+  RecipientSecretsError,
+  assertEncryptedForRecipient,
   createRecipientEncryptor,
 } from "./recipient-encryption";
 

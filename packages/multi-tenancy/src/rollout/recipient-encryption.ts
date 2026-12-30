@@ -4,12 +4,15 @@ import {
   EmailProvider,
   HookCode,
   KeyRing,
+  ResourceServer,
   decryptField,
   decryptFieldWithRing,
   encryptFieldWithRing,
+  isEncrypted,
   mapSecretFields,
+  parseKeyId,
 } from "authhero";
-import { collectCiphertext } from "./ciphertext";
+import { collectCiphertext, findUndecryptableKeyIds } from "./ciphertext";
 
 /**
  * Re-encryption of the secrets in a push under the recipient tenant's own key,
@@ -43,6 +46,7 @@ export interface RecipientEncryption {
 /** The rows of a push that hold secrets. */
 interface SecretRows {
   connections: Connection[];
+  resourceServers: ResourceServer[];
   actions?: Action[];
   hookCode?: HookCode[];
   emailProvider: EmailProvider | null;
@@ -50,7 +54,10 @@ interface SecretRows {
 
 export interface RecipientEncryptor {
   keyId: string;
-  /** A copy of `rows` with every secret encrypted for the recipient. */
+  /**
+   * A copy of `rows` with every secret encrypted for the recipient, and without
+   * the `signing_secret` of resource servers.
+   */
   encrypt<T extends SecretRows>(rows: T): Promise<T>;
 }
 
@@ -61,6 +68,93 @@ export class RecipientEncryptionError extends Error {
       `Cannot encrypt config for tenant "${tenantId}": ${reason}. Nothing was sent.`,
     );
     this.name = "RecipientEncryptionError";
+  }
+}
+
+/**
+ * Resource servers as an encrypted push carries them. `signing_secret` is not
+ * encrypted at rest and nothing on the recipient's side reads it, so it stays
+ * behind.
+ */
+function withoutSigningSecrets(
+  resourceServers: ResourceServer[],
+): ResourceServer[] {
+  return resourceServers.map(({ signing_secret: _, ...rest }) => rest);
+}
+
+/** The recipient refused a push. The message never holds a secret or a key. */
+export class RecipientSecretsError extends Error {
+  constructor(reason: string) {
+    super(`Cannot accept the payload: ${reason}. Nothing was written.`);
+    this.name = "RecipientSecretsError";
+  }
+}
+
+/**
+ * The recipient's side of `createRecipientEncryptor`: throws unless every secret
+ * in `rows` is encrypted under one of the recipient's own keys and `ring` can
+ * open it.
+ */
+export async function assertEncryptedForRecipient(
+  rows: Partial<SecretRows>,
+  ring: KeyRing,
+  ownKeyIds: string[],
+): Promise<void> {
+  const quoted = (ids: string[]) => ids.map((id) => `"${id}"`).join(", ");
+
+  const missing = await findUndecryptableKeyIds(rows, ring);
+  if (missing.length > 0) {
+    throw new RecipientSecretsError(
+      `the key ring cannot decrypt key id(s) ${quoted(missing)}`,
+    );
+  }
+
+  const present = new Set<string>();
+  collectCiphertext(rows, present);
+  const foreign = new Set<string>();
+  for (const value of present) {
+    const keyId = parseKeyId(value);
+    if (!keyId || !ownKeyIds.includes(keyId)) foreign.add(keyId ?? "default");
+  }
+  if (foreign.size > 0) {
+    throw new RecipientSecretsError(
+      `key id(s) ${quoted([...foreign].sort())} are not this tenant's own`,
+    );
+  }
+
+  const mustBeEncrypted = (label: string) => async (value: string) => {
+    if (!isEncrypted(value)) {
+      throw new RecipientSecretsError(`a secret of ${label} is not encrypted`);
+    }
+    return value;
+  };
+  for (const row of rows.connections ?? []) {
+    await mapSecretFields.connection(
+      row,
+      mustBeEncrypted(`connection "${row.name}"`),
+    );
+  }
+  for (const row of rows.actions ?? []) {
+    await mapSecretFields.action(row, mustBeEncrypted(`action "${row.name}"`));
+  }
+  for (const row of rows.hookCode ?? []) {
+    await mapSecretFields.hookCode(
+      row,
+      mustBeEncrypted(`hook code "${row.id}"`),
+    );
+  }
+  if (rows.emailProvider) {
+    await mapSecretFields.emailProvider(
+      rows.emailProvider,
+      mustBeEncrypted("the email provider"),
+    );
+  }
+  for (const row of rows.resourceServers ?? []) {
+    if (row.signing_secret) {
+      throw new RecipientSecretsError(
+        `a secret of resource server "${row.identifier}" is not encrypted`,
+      );
+    }
   }
 }
 
@@ -154,6 +248,7 @@ export async function createRecipientEncryptor(
       const result = {
         ...rows,
         connections,
+        resourceServers: withoutSigningSecrets(rows.resourceServers),
         ...(actions ? { actions } : {}),
         ...(hookCode ? { hookCode } : {}),
         emailProvider,

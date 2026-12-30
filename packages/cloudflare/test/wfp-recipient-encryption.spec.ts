@@ -31,6 +31,7 @@ const SECRETS = {
   action: "action-secret-value",
   hook: "hook-secret-value",
   email: "email-api-key",
+  signing: "api-signing-secret",
 };
 const APPLY: SyncConfigOptions = { dryRun: false, force: false };
 const DRY_RUN: SyncConfigOptions = { dryRun: true, force: false };
@@ -190,6 +191,15 @@ describe("secrets encrypted for the recipient tenant", () => {
       credentials: { api_key: SECRETS.email },
       scope: "shared",
       override: "none",
+    });
+
+    await encryptedCp.resourceServers.create(CP, {
+      identifier: "https://api.example.com",
+      name: "API",
+      signing_alg: "HS256",
+      signing_secret: SECRETS.signing,
+      is_system: true,
+      scope: "shared",
     });
 
     acme = await createTenantWorker("acme");
@@ -434,6 +444,165 @@ describe("secrets encrypted for the recipient tenant", () => {
       );
       spy.mockRestore();
       expect(await acme.raw.tenants.get(CP)).toBeNull();
+    });
+  });
+
+  describe("a resource server's signing secret", () => {
+    const signingSecrets = async (worker: TenantWorker, tenantId: string) =>
+      (await worker.raw.resourceServers.list(tenantId)).resource_servers.map(
+        (rs) => rs.signing_secret,
+      );
+
+    it("is not sent, and one the worker already has is kept", async () => {
+      // What earlier pushes without the option left behind.
+      acme.state.controlPlaneKey = b64Key(8);
+      await createDispatchSyncConfig({ ...common, controlPlaneAdapters: cp })(
+        "acme",
+        APPLY,
+      );
+      await createDispatchSyncDefaults({
+        ...common,
+        controlPlaneAdapters: encryptedCp,
+      })("acme");
+      expect(await signingSecrets(acme, "acme")).toEqual([SECRETS.signing]);
+      expect(await signingSecrets(acme, CP)).toEqual([SECRETS.signing]);
+
+      const preview = await syncConfig("acme", DRY_RUN);
+      expect(preview.changes.join()).not.toContain("resourceServer");
+      await syncConfig("acme");
+      await syncDefaults("acme");
+      expect(acme.pushes.at(-1)?.body).toContain("https://api.example.com");
+      for (const { path, body } of acme.pushes) {
+        expect(body.includes("signing_secret")).toBe(
+          !path.endsWith("/encrypted"),
+        );
+      }
+      expect(await signingSecrets(acme, "acme")).toEqual([SECRETS.signing]);
+      expect(await signingSecrets(acme, CP)).toEqual([SECRETS.signing]);
+
+      const deps = {
+        adapters: cp,
+        controlPlaneTenantId: CP,
+        recipientKeyId: async (id: string) => recipientKeys[id]?.id,
+        syncConfig,
+      };
+      expect((await syncConfig("acme")).status).toBe("up-to-date");
+      expect(await verifyTenantConfig(deps, "acme")).toMatchObject({
+        ok: true,
+        differences: [],
+      });
+      expect((await getConfigSyncStatus(deps, "acme"))?.drifted).toBe(false);
+    });
+
+    it("survives an update of the rest of the row", async () => {
+      acme.state.controlPlaneKey = b64Key(8);
+      await createDispatchSyncConfig({ ...common, controlPlaneAdapters: cp })(
+        "acme",
+        APPLY,
+      );
+      await syncConfig("acme");
+      const [api] = (await cp.resourceServers.list(CP)).resource_servers;
+      await cp.resourceServers.update(CP, api!.id!, { name: "Renamed" });
+
+      expect((await syncConfig("acme")).changes).toEqual([
+        "resourceServer:https://api.example.com",
+      ]);
+      expect(await signingSecrets(acme, "acme")).toEqual([SECRETS.signing]);
+    });
+
+    it("is not created, and changing it changes no row", async () => {
+      await syncConfig("acme");
+      expect(await signingSecrets(acme, "acme")).toEqual([undefined]);
+      const [api] = (await cp.resourceServers.list(CP)).resource_servers;
+      await cp.resourceServers.update(CP, api!.id!, { signing_secret: "new" });
+      expect((await syncConfig("acme")).changes).toEqual([]);
+      expect(await signingSecrets(acme, "acme")).toEqual([undefined]);
+      expect((await syncConfig("acme")).status).toBe("up-to-date");
+    });
+  });
+
+  describe("the worker checks what it is sent", () => {
+    beforeEach(() => {
+      acme.state.controlPlaneKey = b64Key(8);
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      return () => spy.mockRestore();
+    });
+
+    /** Sends the last push again with each text in `from` replaced by `to`. */
+    async function resend(from: string[], to: string) {
+      const { path, body } = acme.pushes.at(-1)!;
+      return acme.fetch(`https://tenant.internal${path}`, {
+        method: "POST",
+        headers: { authorization: "Bearer push-secret" },
+        body: from.reduce((text, value) => text.replaceAll(value, to), body),
+      });
+    }
+
+    const routes = [
+      ["sync-config", () => syncConfig("acme", DRY_RUN)],
+      ["sync-defaults", () => syncDefaults("acme")],
+    ] as const;
+
+    it.each(routes)("%s: refuses a readable secret", async (_name, send) => {
+      await send();
+      for (const value of ciphertextsIn(JSON.parse(acme.pushes.at(-1)!.body))) {
+        const response = await resend([value], "readable");
+        expect(response.status).toBe(422);
+        const text = await response.text();
+        expect(text).toMatch(/a secret of .* is not encrypted/);
+        expect(text).not.toContain("readable");
+        acme.pushes.pop();
+      }
+    });
+
+    it.each(routes)(
+      "%s: refuses a secret under a key that is not its own",
+      async (_name, send) => {
+        await send();
+        const [first] = ciphertextsIn(JSON.parse(acme.pushes.at(-1)!.body));
+        const stored = await cp.connections.get(CP, "google");
+        const underCp = stored?.options?.client_secret;
+        const untagged = (
+          await createEncryptedDataAdapterWithKeyRing(cp, await acme.ring())
+            .connections.create("acme", {
+              name: "own",
+              strategy: "google-oauth2",
+              options: { client_secret: "x" },
+            })
+            .then(() => cp.connections.list("acme"))
+        ).connections[0]?.options?.client_secret;
+
+        for (const [value, keyId] of [
+          [underCp, "cp"],
+          [untagged, "default"],
+        ]) {
+          const response = await resend([first!], value!);
+          expect(response.status).toBe(422);
+          expect(await response.text()).toContain(
+            `key id(s) \\"${keyId}\\" are not this tenant's own`,
+          );
+          acme.pushes.pop();
+        }
+      },
+    );
+
+    it.each(routes)("%s: refuses a signing secret", async (_name, send) => {
+      await send();
+      const response = await resend(
+        ['"signing_alg":"HS256"'],
+        '"signing_alg":"HS256","signing_secret":"readable"',
+      );
+      expect(response.status).toBe(422);
+      expect(await response.text()).toMatch(/a secret of resource server/);
+    });
+
+    it("does not answer up-to-date after it lost its key", async () => {
+      await syncConfig("acme");
+      expect((await syncConfig("acme")).status).toBe("up-to-date");
+      acme.state.keys = {};
+      await expect(syncConfig("acme")).rejects.toThrow(
+        /422 \(sync_config_key_ring\).*a1/,
+      );
     });
   });
 

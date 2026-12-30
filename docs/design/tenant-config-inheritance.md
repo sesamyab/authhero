@@ -138,7 +138,8 @@ to the login path. It can be added per action later without changing this model.
   hold the key ring entry for any key id it receives.
 - With `recipientEncryption` on the dispatch transport the secrets are encrypted with
   the child's own key instead. The hash still covers the stored ciphertext, plus the id
-  of that key, and the child compares rows decrypted.
+  of that key, and the child compares rows decrypted. Whoever holds that key can read
+  the inherited secrets, so it stays with the platform.
 - `resolveEncryptKeyId(tenantId)` can use a different key id for `platform` secrets, so a
   tenant operator without that key cannot decrypt them through the admin API.
 - Secrets never appear in operation params, events or logs. Operation params already

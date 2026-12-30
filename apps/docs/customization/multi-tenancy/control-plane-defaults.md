@@ -405,6 +405,10 @@ exchange through the control plane. WFP's "platform uploads the script" model is
 what makes envelope-in-place safe.
 :::
 
+This section describes the `cp` key. With
+[a key per tenant](#a-key-per-tenant-instead-of-a-shared-one) inherited secrets
+are under the tenant's key, and the operator must not have that key either.
+
 ### Wiring the key ring
 
 The ciphertext format is backward compatible. Legacy values stay
@@ -438,15 +442,25 @@ database transparently mixes tenant-key and control-plane-key ciphertext. On
 
 During projection the secret crosses **decrypted in the rollout process's
 memory** (trusted — it runs on the control plane, which holds every key) and
-lands **re-encrypted under `cp`** in the tenant's D1.
+lands **re-encrypted under `cp`** in the tenant's D1. A host that projects
+in-process writes with the key ring of the adapter it passes for the tenant's
+database. `recipientEncryption` below applies only to the dispatch functions.
 
 ### A key per tenant instead of a shared one
 
-With the `cp` key every tenant Worker holds the same key, and that key opens the
-shared secrets in every tenant's database. With `recipientEncryption` the
-control plane instead encrypts each push with the **recipient tenant's own key**.
-A tenant Worker then holds only its own key, and what one tenant receives is
-unreadable to the others.
+With `recipientEncryption` the control plane encrypts each push with the
+**recipient tenant's own key**. A tenant Worker then only needs its own key, and
+what one tenant receives is unreadable to the others.
+
+::: warning Keep the tenant's key away from the tenant's operators
+This key opens everything the Worker stores under it, **including the inherited
+secrets**. Whoever has it and a copy of the tenant's database can read the shared
+Google `client_secret`. Treat it like the `cp` key: the platform creates it and
+sets it as a Worker secret, and never hands it to the tenant.
+
+If operators must hold a key to their own rows, do not use this option for them:
+`writeKeyId` puts the tenant's own rows and the inherited ones under one key.
+:::
 
 ```typescript
 import {
@@ -536,9 +550,12 @@ secrets they have stored.
   name the tenant and the row, never a value.
 - **Secrets stored in the clear** on the control plane are encrypted before they
   are sent. This covers the fields listed under
-  [encryption at rest](/security/encryption-at-rest#what-gets-encrypted). Fields
-  that are not encrypted at rest, such as a resource server's `signing_secret`,
-  are sent as they are stored.
+  [encryption at rest](/security/encryption-at-rest#what-gets-encrypted). A
+  resource server's `signing_secret` is left out of these pushes. AuthHero does
+  not use it, and a value the Worker already has is kept.
+- **The Worker checks each push.** It refuses one with a secret that is not
+  encrypted under one of its `encryptionKeys`, and writes nothing. The push fails
+  with `422` and the code `sync_config_key_ring` or `sync_defaults_key_ring`.
 - **Unchanged config stays unchanged.** Each push is encrypted with fresh random
   nonces, so its ciphertext always differs. The hash is therefore taken over the
   values as the control plane stores them, and the Worker compares rows decrypted.
@@ -550,9 +567,11 @@ secrets they have stored.
   answers `404` and nothing is written, so upgrade the Workers first. An upgraded
   Worker still accepts pushes from an older control plane: config with secrets it
   has the key for, and defaults.
-- **`WFP_INTERNAL_SYNC_SECRET` is a separate matter.** It decides who may push to
-  a Worker, not who can read a push. When all Workers share it, one that can reach
-  another's internal routes can write config there, whatever key the secrets use.
+- **A failed key id lookup** (`recipientKeyId` throws) concerns that tenant only.
+  It shows as drifted without an expected hash, and a rollout still plans it. Your
+  function's error is not passed on, so log it there if you need it.
+- **`WFP_INTERNAL_SYNC_SECRET` is a separate matter.** It controls who may push to
+  a Worker, whatever key the secrets use. Protect it accordingly.
 
 #### Moving existing Workers to their own key
 
@@ -566,20 +585,60 @@ old keys until the end.
 2. **Write.** Set `writeKeyId`. Everything the Worker saves from now on uses the
    new key.
 3. **Send.** Set `recipientEncryption` and `recipientKeyId` on the control plane,
-   then sync each tenant and push the defaults again. The synced copies and the
-   inherited rows are now under the new key.
-4. **Encrypt the rest again.** Everything the tenant saved before step 2 is still
-   under the old key: its own clients, connections, actions and action versions,
-   hook code, authenticator secrets, email provider and tenant MFA settings. So are
-   an email provider that a sync once created but no parent locks, and copies that
-   were not pruned. AuthHero has no tool for this step yet.
-5. **Remove.** Once no stored value uses the old keys, remove
-   `CONTROL_PLANE_ENCRYPTION_KEY` and set `ENCRYPTION_KEY`, which is required, to
-   the tenant's own key.
+   then sync each tenant and push the defaults again. The copies and inherited
+   rows that these pushes contain are now under the new key.
+4. **Encrypt the rest again.** AuthHero has no tool for this step yet. These are
+   still under an old key:
+   - what the tenant saved before step 2: clients, connections, actions and action
+     versions, hook code, authenticator secrets, the email provider, tenant MFA
+     settings and migration sources (`migration_sources`);
+   - inherited rows that were since deleted on the control plane, or are no longer
+     shared. A push does not remove a connection or an email provider, and does not
+     write it again either. Encrypt these again or delete them;
+   - synced copies that were not pruned, and an email provider that a sync once
+     created but no parent locks.
+5. **Scan.** Look for values that still use another key, in every tenant's
+   database. Do not go on until there are none: one is enough to break every list
+   that includes it, such as the connections on the login page. See
+   [the query below](#finding-values-under-an-old-key).
+6. **Check for keys derived from `ENCRYPTION_KEY`.** A host that uses
+   [user data encryption](/architecture/user-data-encryption#key-encryption-keys-from-encryption-key)
+   with `createTenantKeyEncryptionKeys` derives keys from it, and the scan does not
+   find those. Pass the old value in `previous`, and keep it: it cannot be retired
+   until the user keys are wrapped again, which is not built yet.
+7. **Remove.** Remove `CONTROL_PLANE_ENCRYPTION_KEY`, and set `ENCRYPTION_KEY`,
+   which is required, to a new key for this tenant. Like the tenant's other key, it
+   stays with the platform.
 
-Stopping after any step is safe, because the Worker can read both. To undo step 2
-or 3, go back no further than step 1: a Worker without the new key cannot read
-what was written with it. Keep the old key as long as a backup may be restored.
+Stopping after any step before the last is safe, because the Worker can read
+both. To undo step 2 or 3, go back no further than step 1: a Worker without the
+new key cannot read what was written with it. Keep the old key as long as a backup
+may be restored.
+
+##### Finding values under an old key
+
+Each value names its key: `enc:v1:<id>:…`, or `enc:v1:…` without an id for
+`ENCRYPTION_KEY`. This lists the tables with values under any key but `t-v1`.
+Replace that with the tenant's key id:
+
+```sql
+SELECT source, count(*) AS remaining
+FROM (
+  SELECT 'clients' AS source, client_secret AS value FROM clients
+  UNION ALL SELECT 'connections', options FROM connections
+  UNION ALL SELECT 'email_providers', credentials FROM email_providers
+  UNION ALL SELECT 'authentication_methods', totp_secret FROM authentication_methods
+  UNION ALL SELECT 'migration_sources', credentials FROM migration_sources
+  UNION ALL SELECT 'actions', secrets FROM actions
+  UNION ALL SELECT 'action_versions', secrets FROM action_versions
+  UNION ALL SELECT 'hook_code', secrets FROM hook_code
+  UNION ALL SELECT 'tenants', mfa FROM tenants
+) AS secret_values
+WHERE replace(value, 'enc:v1:t-v1:', '') LIKE '%enc:v1:%'
+GROUP BY source;
+```
+
+Add any column that your own code encrypts with the same key ring.
 
 ## Syncing a resolved parent chain
 

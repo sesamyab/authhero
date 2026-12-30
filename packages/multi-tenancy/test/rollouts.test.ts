@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Kysely } from "kysely";
 import createAdapters, { Database } from "@authhero/kysely-adapter";
 import {
   advanceRollout,
   advanceRollouts,
   assignWaves,
+  createExpectedHash,
   createInProcessSyncConfig,
   createInlineExecutor,
   createOperationRecorder,
@@ -395,6 +396,48 @@ describe("fleet rollouts", () => {
       expect(await operationsOf(forced.id)).toHaveLength(3);
     });
 
+    it("a failing key id lookup fails only that tenant's sync", async () => {
+      for (const id of await addFleet(3)) {
+        await adapters.tenants.update(id, { deployment_type: "wfp" });
+      }
+      const recorder = createOperationRecorder({
+        tenantOperations: adapters.tenantOperations,
+        tenantOperationEvents: adapters.tenantOperationEvents,
+      });
+      deps = {
+        ...deps,
+        recipientKeyId: async (id) => {
+          if (id === "t2") throw new Error("host detail");
+          return "k1";
+        },
+        // Stands in for the push, which needs the same key.
+        executor: {
+          engine: "inline",
+          start: async (operation) => {
+            if (operation.tenant_id === "t2") throw new Error("no key");
+            await recorder.markSucceeded(operation.id);
+          },
+        },
+      };
+
+      const rollout = await createRolloutController(deps).create({
+        canary: 0,
+        waves: [100],
+        failureThreshold: 0.5,
+      });
+      for (let i = 0; i < 4; i++) await tick(rollout.id);
+
+      expect((await adapters.rollouts!.get(rollout.id))?.status).toBe("done");
+      const outcome = Object.fromEntries(
+        (await operationsOf(rollout.id)).map((o) => [o.tenant_id, o.status]),
+      );
+      expect(outcome).toEqual({
+        t1: "succeeded",
+        t2: "failed",
+        t3: "succeeded",
+      });
+    });
+
     it("rolls a parent out before its children", async () => {
       await addTenant("mid");
       await addTenant("kid", {
@@ -585,6 +628,42 @@ describe("fleet rollouts", () => {
       const status = await getConfigSyncStatus(deps, "t1");
       expect(status).toMatchObject({ drifted: false });
       expect(status!.config_sync_hash).toBe(status!.expected_hash);
+    });
+  });
+
+  describe("a failing key id lookup", () => {
+    beforeEach(async () => {
+      await addTenant("t1", { config_sync: "synced", deployment_type: "wfp" });
+      deps = {
+        ...deps,
+        recipientKeyId: async () => {
+          throw new Error("host detail");
+        },
+      };
+    });
+
+    it("shows the tenant as drifted in the status", async () => {
+      expect(await getConfigSyncStatus(deps, "t1")).toMatchObject({
+        expected_hash: null,
+        drifted: true,
+      });
+    });
+
+    it("does not pass on the host's error", async () => {
+      const error = await createExpectedHash(deps)("t1").catch(
+        (e: unknown) => e,
+      );
+      expect(String(error)).toBe(
+        'RecipientKeyIdError: Looking up the key id of tenant "t1" failed',
+      );
+      expect(error).not.toHaveProperty("cause");
+
+      const warn = vi.fn();
+      await reconcileConfigDrift(deps, { logger: { warn } });
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls.flat().map(String).join()).not.toContain(
+        "host detail",
+      );
     });
   });
 
