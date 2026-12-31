@@ -27,6 +27,9 @@ pnpm authhero test           # Main package tests only
 pnpm admin test              # Admin UI tests only
 pnpm kysely test             # Kysely adapter tests only
 
+# Kysely tests that need a throwaway MySQL 8.4 (CI has one)
+MYSQL_TEST_URL=mysql://root@127.0.0.1:3306 pnpm kysely test:mysql
+
 # Run a single test file (from within a package)
 pnpm vitest run src/path/to/file.test.ts
 

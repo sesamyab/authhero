@@ -28,6 +28,7 @@
   "scripts": {
     "build": "vite build && tsc -p tsconfig.types.json && rollup -c rollup.dts.config.mjs",
     "test": "vitest run",
+    "test:mysql": "vitest run --config vitest.mysql.config.ts",
     "export-sql": "npx tsx scripts/export-sql.ts",
     "export-sql:d1": "npx tsx scripts/export-sql.ts --d1",
     "export-sql:combined": "npx tsx scripts/export-sql.ts --split",
@@ -40,6 +41,7 @@
     "hono": "^4.12.30",
     "kysely": "^0.29.2",
     "kysely-planetscale": "^1.5.0",
+    "mysql2": "^3.27.0",
     "rollup": "^4.54.0",
     "rollup-plugin-dts": "^6.4.1",
     "typescript": "^5.6.3",
