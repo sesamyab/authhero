@@ -407,6 +407,52 @@ describe("reencryptStoredSecrets", () => {
     expect(part.ok).toBe(false);
   });
 
+  it("doesn't take a cursor of a run with other options", async () => {
+    const limits = { batchSize: 2, maxCalls: 10 };
+    for (let i = 0; i < 20; i++) await saveClient(`c${i}`);
+    const dry = (await run(limits)).next!;
+    const check = (await run({ ...limits, write: true })).next!;
+    const written = (await run({ ...limits, maxCalls: 18, write: true })).next!;
+    expect([dry, check, written].map(({ phase }) => phase)).toEqual([
+      "rows",
+      "check",
+      "rows",
+    ]);
+    db.calls.length = 0;
+    const before = dump(db);
+
+    const refused: Partial<ReencryptStoredSecretsOptions>[] = [
+      { write: true, resumeFrom: dry },
+      { resumeFrom: check },
+      { resumeFrom: written },
+      { encryptPlaintext: true, resumeFrom: dry },
+      { tenantId: CONTROL_PLANE, inheritedFrom: [TENANT], resumeFrom: dry },
+      {
+        keyId: "other",
+        ring: {
+          ...ring,
+          keys: { ...ring.keys, other: (await makeRing(5)).keys![NEW_KEY]! },
+        },
+        resumeFrom: dry,
+      },
+      // Rows that were left out, hidden again.
+      { resumeFrom: { ...dry, problems: -1 } },
+      { resumeFrom: { ...dry, problems: NaN } },
+      { resumeFrom: { ...dry, phase: "check" } },
+      // From a version that didn't write down the run.
+      { resumeFrom: JSON.parse(JSON.stringify({ ...dry, run: undefined })) },
+    ];
+    for (const options of refused) {
+      await expect(run({ ...limits, ...options })).rejects.toThrow(
+        "resumeFrom is not from a run with the same options",
+      );
+    }
+    expect(updates()).toEqual([]);
+    expect(dump(db)).toEqual(before);
+    // Its own run takes it, also with other limits.
+    expect((await run({ resumeFrom: dry })).ok).toBe(true);
+  });
+
   it("takes an empty column for one without secrets, as the adapters do", async () => {
     const tables = [
       ["connections", "options"],
@@ -515,6 +561,7 @@ describe("reencryptStoredSecrets", () => {
     await expect(
       run({
         resumeFrom: {
+          run: "",
           phase: "rows",
           table: "x",
           column: "y",

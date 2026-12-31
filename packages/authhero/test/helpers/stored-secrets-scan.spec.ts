@@ -186,6 +186,62 @@ describe("scanStoredSecrets", () => {
     ]);
   });
 
+  it("says no when a table is rebuilt behind it", async () => {
+    // Rows 1001 to 4000. The rebuilt table has them as 1 to 3000.
+    db.sqlite.exec(`
+      CREATE TABLE "big" (note TEXT);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+        INSERT INTO big SELECT 'x' FROM n;
+      DELETE FROM big WHERE rowid <= 1000;
+      UPDATE big SET note = 'enc:v1:x' WHERE rowid = 3500;
+    `);
+    const definition = () =>
+      db.all(`SELECT sql FROM sqlite_master WHERE name = 'big'`);
+    const before = definition();
+    db.hooks.before = (statements) => {
+      // Before the second page.
+      if (
+        !statements.some(
+          ({ sql, params }) =>
+            sql.includes(`FROM "big"`) && params[0] === "3000",
+        )
+      ) {
+        return;
+      }
+      db.hooks.before = undefined;
+      db.sqlite.exec(`
+        CREATE TABLE "new" (note TEXT);
+        INSERT INTO new SELECT note FROM big;
+        DROP TABLE big;
+        ALTER TABLE new RENAME TO "big";
+      `);
+    };
+    const result = await scanStoredSecrets(options());
+    expect(db.hooks.before).toBeUndefined();
+    expect(definition()).toEqual(before);
+    // The value itself was missed.
+    expect(result.reasons).toEqual([
+      expect.stringContaining("the tables were changed during the scan"),
+    ]);
+    expect(result.canRemoveOldKeys).toBe(false);
+    expect((await scan()).reasons).toEqual([
+      "big.note: 1 row(s) with an encrypted value in a column that is not covered",
+    ]);
+  });
+
+  it("says no when a column is added behind it", async () => {
+    db.hooks.before = (statements) => {
+      if (!statements.some(({ sql }) => sql.includes(`FROM "user_keys"`)))
+        return;
+      db.hooks.before = undefined;
+      db.sqlite.exec(
+        `ALTER TABLE sessions ADD COLUMN token TEXT DEFAULT 'enc:v1:x'`,
+      );
+    };
+    const result = await scanStoredSecrets(options());
+    expect(result.canRemoveOldKeys).toBe(false);
+  });
+
   it("reads a table without a rowid", async () => {
     db.sqlite.exec(
       `CREATE TABLE odd (id TEXT PRIMARY KEY, note TEXT) WITHOUT ROWID`,

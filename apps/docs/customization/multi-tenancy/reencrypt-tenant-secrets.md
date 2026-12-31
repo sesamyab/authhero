@@ -120,6 +120,8 @@ It says yes only if all of this is true:
 - every table could be read;
 - there are no [user keys](/architecture/user-data-encryption). See below.
 
+**Migrations.** Don't run migrations during a scan. It gives a no when it notices that a table changed while it ran. Run it again afterwards.
+
 **Large databases.** The scan reads every row of every table, including logs, sessions and users. It never skips a table: one that can't be read gives a no. It reads 2,000 rows at a time, so D1's limit of 30 seconds per query applies to a page and not to a table. The columns with secrets are the exception. At the end, each of them is read in one query, so that no row can change behind it. The reads are billed and add load, so run the scan at a quiet time, and use the script for a large database: a Worker can run out of calls to D1 in one request.
 
 Text that happens to contain `enc:v1:`, such as in a name, also gives a no. Look at the column it names.
@@ -162,6 +164,6 @@ const result = await reencryptStoredSecrets({
 });
 ```
 
-A result with `next` isn't finished: pass it on unchanged in the next call. `ok` is `false` until the last part, and there it covers the whole run: it is only `true` if no part left out a row. `columns` and `problems` are about their own part, so keep those of each part. The first parts can come back without `columns`: they check the new key and write nothing.
+A result with `next` isn't finished: pass it on unchanged in the next call, with the same options and keys. A run refuses a `next` from another run, such as that of a dry run when it writes. Only `batchSize` and `maxCalls` may differ. `ok` is `false` until the last part, and there it covers the whole run: it is only `true` if no part left out a row. `columns` and `problems` are about their own part, so keep those of each part. The first parts can come back without `columns`: they check the new key and write nothing.
 
 How this code is started is up to you. If you add a route for it, keep it off by default, authenticate it strictly, and remove it afterwards.

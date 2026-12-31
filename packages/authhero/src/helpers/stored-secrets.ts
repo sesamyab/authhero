@@ -56,6 +56,11 @@ export interface StoredSecretsOptions {
 
 /** Where a run stopped, to pass on as it is. Holds row ids, no secrets. */
 export interface SecretsCursor {
+  /**
+   * The mode, tenant, key ids and columns of the run. Another run doesn't take
+   * the cursor: it would skip rows that were never handled its way.
+   */
+  run: string;
   /** `check`: it was still checking the new key, and has written nothing yet. */
   phase: "check" | "rows";
   table: string;
@@ -184,21 +189,43 @@ interface Table {
 interface Run {
   options: StoredSecretsOptions;
   batchSize: number;
+  /** As it was before anything else was read. */
+  schema: string;
   tables: Table[];
   columns: PreparedColumn[];
 }
 
-async function readTables(database: SecretsDatabase): Promise<Table[]> {
+/**
+ * What `sqlite_master` holds. Its rowid and the root page are different after a
+ * table was rebuilt, even if the definition is the same as before.
+ */
+async function readSchema(database: SecretsDatabase) {
   const [rows = []] = await database.batch([
     {
-      sql: `SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name`,
+      sql: `SELECT rowid AS id, type, name, rootpage, sql FROM sqlite_master ORDER BY rowid`,
       params: [],
     },
   ]);
-  const found = rows
-    .map((row) => ({ name: String(row.name), sql: String(row.sql) }))
+  const entries = rows
+    .map(({ id, type, name, rootpage, sql }) => ({
+      id,
+      type,
+      name: String(name),
+      rootpage,
+      sql: String(sql),
+    }))
     // D1's and SQLite's own tables. D1 refuses to read the first kind.
     .filter(({ name }) => !/^(_cf_|sqlite_)/.test(name));
+  return { entries, schema: JSON.stringify(entries) };
+}
+
+async function readTables(
+  database: SecretsDatabase,
+  entries: { type: unknown; name: string; sql: string }[],
+): Promise<Table[]> {
+  const found = entries
+    .filter(({ type }) => type === "table")
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
   if (found.length === 0) return [];
   const infos = await database.batch(
     found.map(({ name }) => ({
@@ -258,7 +285,8 @@ async function prepare(options: StoredSecretsOptions): Promise<Run> {
     }
   }
 
-  const tables = await readTables(database);
+  const { entries, schema } = await readSchema(database);
+  const tables = await readTables(database, entries);
   const find = (name: string) => tables.find((table) => table.name === name);
   const columns = SECRET_COLUMNS.map((column) => {
     const table = find(column.table);
@@ -302,7 +330,7 @@ async function prepare(options: StoredSecretsOptions): Promise<Run> {
       `Rows of other tenants in: ${mixed.join(", ")}. Only a tenant's own database can be handled`,
     );
   }
-  return { options, batchSize, tables, columns };
+  return { options, batchSize, schema, tables, columns };
 }
 
 const tagOf = (keyId: string) => `${ENCRYPTED_PREFIX}${keyId}:`;
@@ -485,7 +513,41 @@ interface WalkOptions {
   encryptPlaintext: boolean;
   /** Calls that are left. */
   maxCalls: number;
+  /** For the cursor, see `cursorRun`. */
+  run: string;
   resumeFrom?: SecretsCursor;
+}
+
+/** Everything that decides what a run does with a row, as text. */
+const cursorRun = (
+  { ring, keyId, tenantId }: StoredSecretsOptions,
+  write: boolean,
+  encryptPlaintext: boolean,
+) =>
+  JSON.stringify({
+    write,
+    encryptPlaintext,
+    tenantId,
+    keyId,
+    keys: Object.keys(ring.keys ?? {}).sort(),
+    columns: SECRET_COLUMNS.map(({ table, column }) => `${table}.${column}`),
+  });
+
+/** A cursor comes back from outside, so its type says nothing here. */
+function checkCursor(cursor: SecretsCursor, run: string, write: boolean) {
+  const { phase, problems, after } = cursor;
+  if (
+    cursor.run !== run ||
+    !(phase === "rows" || (phase === "check" && write)) ||
+    !Number.isSafeInteger(problems) ||
+    problems < 0 ||
+    !Array.isArray(after) ||
+    !after.every((key) => typeof key === "string")
+  ) {
+    throw new StoredSecretsError(
+      "resumeFrom is not from a run with the same options. Start again without it",
+    );
+  }
 }
 
 const countProblems = (reports: SecretColumnReport[]) =>
@@ -550,6 +612,7 @@ async function walk(run: Run, options: WalkOptions) {
       // A page takes one call to read and one to write.
       if (calls + (options.write ? 2 : 1) > options.maxCalls) {
         const next: SecretsCursor = {
+          run: options.run,
           phase,
           table: column.table,
           column: column.column,
@@ -638,6 +701,8 @@ export async function reencryptStoredSecrets(
   if (!(maxCalls >= 10)) {
     throw new StoredSecretsError("maxCalls has to be at least 10");
   }
+  const cursorOf = cursorRun(options, write, encryptPlaintext);
+  if (resumeFrom) checkCursor(resumeFrom, cursorOf, write);
   const run = await prepare(options);
   let callsLeft = maxCalls - CALLS_BEFORE_WALK;
   let rowsFrom = resumeFrom;
@@ -650,6 +715,7 @@ export async function reencryptStoredSecrets(
         write: false,
         encryptPlaintext: false,
         maxCalls: callsLeft,
+        run: cursorOf,
         resumeFrom,
       });
       if (check.next) {
@@ -667,6 +733,7 @@ export async function reencryptStoredSecrets(
     write,
     encryptPlaintext,
     maxCalls: callsLeft,
+    run: cursorOf,
     resumeFrom: rowsFrom,
   });
   const left = (rowsFrom?.problems ?? 0) + countProblems(reports);
@@ -796,6 +863,7 @@ export async function scanStoredSecrets(
     write: false,
     encryptPlaintext: false,
     maxCalls: Infinity,
+    run: "scan",
   });
 
   const reasons: string[] = [];
@@ -831,6 +899,14 @@ export async function scanStoredSecrets(
         `${USER_KEYS_TABLE}: ${typeof total === "number" ? total : "an unknown number of"} user key(s), which can depend on ENCRYPTION_KEY and can't be wrapped again yet`,
       );
     }
+  }
+
+  // Last of all. Rebuilding a table gives its rows new rowids, so one can move
+  // behind the page that is read, and a new table or column isn't read at all.
+  if ((await readSchema(options.database)).schema !== run.schema) {
+    reasons.push(
+      "the tables were changed during the scan: run it again when no migration is running",
+    );
   }
   return {
     canRemoveOldKeys: reasons.length === 0,
