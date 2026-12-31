@@ -331,6 +331,7 @@ export function defineErasureStorageConformance({
             );
           expect(failure).toBeInstanceOf(Error);
           expect(String(failure)).toContain("Must be a wrapped key");
+          expect(String(failure)).not.toContain(bare);
           expect(JSON.stringify(failure)).not.toContain(bare);
         }
         expect(await tables.keys()).toEqual([]);
