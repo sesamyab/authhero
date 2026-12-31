@@ -225,6 +225,105 @@ export const mapSecretFields = {
   hookCode: mapHookCodeSecrets,
 };
 
+/** A column that holds secrets, as the encrypted adapter stores them. */
+export interface SecretColumn {
+  /** The adapter that reads and writes the column. */
+  adapter: keyof DataAdapters;
+  table: string;
+  column: string;
+  /** Applies a transform to every secret in a stored value of the column. */
+  mapStored(stored: string, transform: Transform): Promise<string>;
+}
+
+function inJson<T>(map: (value: T, transform: Transform) => Promise<T>) {
+  return async (stored: string, transform: Transform) => {
+    const value: T = JSON.parse(stored);
+    return JSON.stringify(await map(value, transform));
+  };
+}
+
+const wholeColumn = (stored: string, transform: Transform) => transform(stored);
+
+const actionSecretsColumn = inJson<
+  Array<{ name: string; value?: string }> | undefined
+>(
+  async (secrets, transform) =>
+    (await mapActionSecrets({ secrets }, transform)).secrets,
+);
+
+/**
+ * Every column the wrappers below encrypt, for code that works on stored rows.
+ * The JSON columns use the wrappers' own mappers, so a new field in one of them
+ * is covered at once. A new column or wrapped adapter has to be added here:
+ * `secret-columns.spec.ts` fails without it.
+ */
+export const SECRET_COLUMNS: readonly SecretColumn[] = [
+  {
+    adapter: "clients",
+    table: "clients",
+    column: "client_secret",
+    mapStored: wholeColumn,
+  },
+  {
+    adapter: "connections",
+    table: "connections",
+    column: "options",
+    mapStored: inJson<Connection["options"] | undefined>(mapConnectionOptions),
+  },
+  {
+    adapter: "emailProviders",
+    table: "email_providers",
+    column: "credentials",
+    mapStored: inJson<Record<string, unknown> | undefined>(
+      mapCredentialsRecord,
+    ),
+  },
+  {
+    adapter: "authenticationMethods",
+    table: "authentication_methods",
+    column: "totp_secret",
+    mapStored: wholeColumn,
+  },
+  {
+    adapter: "migrationSources",
+    table: "migration_sources",
+    column: "credentials",
+    mapStored: inJson<{ client_secret?: string } | undefined>(
+      async (credentials, transform) =>
+        (await mapMigrationSource({ credentials }, transform)).credentials,
+    ),
+  },
+  {
+    adapter: "actions",
+    table: "actions",
+    column: "secrets",
+    mapStored: actionSecretsColumn,
+  },
+  {
+    adapter: "actionVersions",
+    table: "action_versions",
+    column: "secrets",
+    mapStored: actionSecretsColumn,
+  },
+  {
+    adapter: "hookCode",
+    table: "hook_code",
+    column: "secrets",
+    mapStored: inJson<Record<string, string> | undefined>(
+      async (secrets, transform) =>
+        (await mapHookCodeSecrets({ secrets }, transform)).secrets,
+    ),
+  },
+  {
+    adapter: "tenants",
+    table: "tenants",
+    column: "mfa",
+    mapStored: inJson<Tenant["mfa"]>(
+      async (mfa, transform) => (await mapTenantMfa({ mfa }, transform)).mfa,
+    ),
+  },
+];
+
 function wrapClients(
   base: ClientsAdapter,
   codecFor: (tenantId: string) => FieldCodec,

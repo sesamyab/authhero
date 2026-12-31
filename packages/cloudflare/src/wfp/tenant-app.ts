@@ -110,6 +110,12 @@ export interface WfpTenantEnv {
   [key: string]: unknown;
 }
 
+/** The variables that decide which keys a tenant worker has. */
+export type WfpTenantKeyVariables =
+  | "ENCRYPTION_KEY"
+  | "CONTROL_PLANE_ENCRYPTION_KEY"
+  | "CONTROL_PLANE_TENANT_ID";
+
 export interface WfpTenantEncryptionKeys {
   /**
    * Keys of this tenant by id (base64, 32 bytes), next to `ENCRYPTION_KEY`. All
@@ -239,8 +245,8 @@ function gatedControlPlaneIssuer<Env extends WfpTenantEnv>(
 }
 
 /** The worker's key ring, and the key id a tenant's rows are encrypted under. */
-async function buildKeyRing(
-  env: WfpTenantEnv,
+export async function buildKeyRing(
+  env: Pick<WfpTenantEnv, WfpTenantKeyVariables>,
   own: WfpTenantEncryptionKeys | undefined,
 ): Promise<{
   ring: KeyRing;

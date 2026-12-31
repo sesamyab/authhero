@@ -291,6 +291,22 @@ export {
   createUserDataEncryption,
   importKeyEncryptionKey,
 } from "./helpers/user-data-encryption";
+export {
+  reencryptStoredSecrets,
+  scanStoredSecrets,
+  StoredSecretsError,
+} from "./helpers/stored-secrets";
+export type {
+  ReencryptStoredSecretsOptions,
+  ReencryptStoredSecretsResult,
+  ScanStoredSecretsResult,
+  SecretColumnReport,
+  SecretRowProblem,
+  SecretsCursor,
+  SecretsDatabase,
+  SqlStatement,
+  StoredSecretsOptions,
+} from "./helpers/stored-secrets";
 export { createTenantKeyEncryptionKeys } from "./helpers/tenant-key-encryption-keys";
 export type {
   KeyEncryptionKeyProvider,

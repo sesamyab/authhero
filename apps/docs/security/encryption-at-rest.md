@@ -70,4 +70,6 @@ Config that is synced to a tenant Worker can be encrypted with that tenant's own
 
 V1 supports a single active key. Rotating to a new key requires re-encrypting existing rows; a dedicated `enc:v2:` format and re-encryption tooling are planned. Until then, treat the key as long-lived and store it in a secrets manager (Cloudflare Workers secret, AWS Secrets Manager, etc.). Losing the key makes encrypted fields unrecoverable.
 
+A tenant with its own Worker and database can already [move to a new key](../customization/multi-tenancy/reencrypt-tenant-secrets.md).
+
 The [user data encryption](/architecture/user-data-encryption) pilot, which nothing in AuthHero uses yet, derives its key-encryption keys from the same `ENCRYPTION_KEY`. A host that uses it also has to wrap the user keys again before it drops the old key.
