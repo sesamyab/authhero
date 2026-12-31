@@ -38,7 +38,7 @@ export async function findUndecryptableKeyIds(
 
 /**
  * A copy of `value` to compare rows by: two encryptions of the same secret under
- * the same key id become equal. A value `ring` cannot open stays as it is, so it
+ * the same key id become equal. A value `ring` cannot open is not changed, so it
  * differs from the one that replaces it. The result holds secrets in the clear:
  * only for a comparison in memory.
  */
@@ -47,14 +47,14 @@ export async function withComparableSecrets(
   ring: KeyRing,
 ): Promise<unknown> {
   if (typeof value === "string") {
-    if (!isEncrypted(value)) return value;
+    // Both stay strings, with a prefix each, so an opened secret never equals an
+    // object or a plain string that happens to look like it.
+    if (!isEncrypted(value)) return `stored:${value}`;
     try {
-      return {
-        keyId: parseKeyId(value) ?? null,
-        secret: await decryptFieldWithRing(value, ring),
-      };
+      const secret = await decryptFieldWithRing(value, ring);
+      return `opened:${JSON.stringify([parseKeyId(value) ?? null, secret])}`;
     } catch {
-      return value;
+      return `stored:${value}`;
     }
   }
   if (Array.isArray(value)) {

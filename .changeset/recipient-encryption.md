@@ -11,6 +11,7 @@ Config sync can encrypt secrets with the recipient tenant's own key. That key al
 - `createWfpTenantApp` takes `encryptionKeys`: the tenant's own keys by id, and which one to write with. A new key can be read with before it is used for writing. The worker refuses an encrypted push with a secret that is not under one of these keys.
 - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
 - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.
+- `@authhero/cloudflare-adapter` accepts `authhero` 10 as a peer, which `@authhero/multi-tenancy` requires.
 - `authhero` exports `mapSecretFields`, which applies a function to the secret fields of a config row.
 
 Nothing changes without these options. Upgrade the tenant workers before you set `recipientEncryption`: an older worker answers `404` and nothing is written.
