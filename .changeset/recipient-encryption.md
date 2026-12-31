@@ -12,6 +12,7 @@ Config sync can encrypt secrets with the recipient tenant's own key. That key al
 - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
 - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.
 - `@authhero/cloudflare-adapter` accepts `authhero` 10 as a peer, which `@authhero/multi-tenancy` requires.
+- Hosts on `authhero` 9 with `@authhero/multi-tenancy` 15.6 to 15.18 cannot install this version of `@authhero/cloudflare-adapter`, because its peer range now starts at `@authhero/multi-tenancy` 15.21, which needs `authhero` 10.10 or later. Upgrade `authhero` and `@authhero/multi-tenancy` together with it.
 - `authhero` exports `mapSecretFields`, which applies a function to the secret fields of a config row.
 
 Nothing changes without these options. Upgrade the tenant workers before you set `recipientEncryption`: an older worker answers `404` and nothing is written.
