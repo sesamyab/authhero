@@ -237,6 +237,8 @@ export interface SecretColumn {
 
 function inJson<T>(map: (value: T, transform: Transform) => Promise<T>) {
   return async (stored: string, transform: Transform) => {
+    // The adapters read an empty column as one without a value.
+    if (stored === "") return stored;
     const value: T = JSON.parse(stored);
     return JSON.stringify(await map(value, transform));
   };
@@ -288,10 +290,12 @@ export const SECRET_COLUMNS: readonly SecretColumn[] = [
     adapter: "migrationSources",
     table: "migration_sources",
     column: "credentials",
-    mapStored: inJson<{ client_secret?: string } | undefined>(
-      async (credentials, transform) =>
-        (await mapMigrationSource({ credentials }, transform)).credentials,
-    ),
+    mapStored: async (stored, transform) => {
+      // This adapter can't read an empty column, so it is broken JSON here.
+      const credentials: { client_secret?: string } = JSON.parse(stored);
+      const mapped = await mapMigrationSource({ credentials }, transform);
+      return JSON.stringify(mapped.credentials);
+    },
   },
   {
     adapter: "actions",

@@ -151,12 +151,48 @@ describe("scanStoredSecrets", () => {
 
   it("says no when a table can't be read", async () => {
     db.hooks.before = (statements) => {
-      if (statements.some(({ sql }) => sql.endsWith(`FROM "sessions"`))) {
+      if (statements.some(({ sql }) => sql.includes(`FROM "sessions"`))) {
         throw new Error("timeout");
       }
     };
     expect((await scan()).reasons).toEqual([
       "sessions: the table could not be read",
+    ]);
+  });
+
+  it("reads a large table in pages, and every row of it", async () => {
+    const value = await encryptFieldWithRing("SECRET", ring);
+    // A rowid beyond what a number holds, and gaps between the others.
+    db.sqlite.exec(`CREATE TABLE big (rowid TEXT, note TEXT)`);
+    const insert = db.sqlite.prepare(
+      `INSERT INTO big (_rowid_, note) VALUES (CAST(? AS INTEGER), ?)`,
+    );
+    db.sqlite.transaction(() => {
+      for (let i = 1; i < 4000; i++) insert.run(String(i * 3), "x");
+      insert.run("9007199254740993", value);
+      insert.run("9007199254740995", value);
+    })();
+    db.calls.length = 0;
+    const result = await scan();
+    expect(result.reasons).toEqual([
+      "big.note: 2 row(s) with an encrypted value in a column that is not covered",
+    ]);
+    const pages = db.calls.filter(([call]) => call?.sql.includes(`"big"`));
+    // Its columns, then 2000, 2000 and 1.
+    expect(pages.slice(-3).map(([call]) => call?.params)).toEqual([
+      [],
+      ["6000"],
+      ["9007199254740993"],
+    ]);
+  });
+
+  it("reads a table without a rowid", async () => {
+    db.sqlite.exec(
+      `CREATE TABLE odd (id TEXT PRIMARY KEY, note TEXT) WITHOUT ROWID`,
+    );
+    set(`INSERT INTO odd VALUES ('1', 'enc:v1:x')`);
+    expect((await scanStoredSecrets(options())).reasons).toEqual([
+      "odd.note: 1 row(s) with an encrypted value in a column that is not covered",
     ]);
   });
 

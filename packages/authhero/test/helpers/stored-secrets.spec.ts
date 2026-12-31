@@ -309,6 +309,142 @@ describe("reencryptStoredSecrets", () => {
     expect(updates()).toEqual([]);
   });
 
+  describe("with a value under a retired key that had the id of the new key", () => {
+    const retired = async () =>
+      encryptFieldWithRing("SECRET", await makeRing(9), NEW_KEY);
+    const setClient = (id: string, value: string) =>
+      db.sqlite
+        .prepare(`UPDATE clients SET client_secret = ? WHERE client_id = ?`)
+        .run(value, id);
+
+    // First, where a sample finds it, and behind more rows than a sample has.
+    it.each(["0-stray", "stray"])("refuses to write (%s)", async (id) => {
+      if (id === "0-stray") await saveClient(id, true);
+      for (let i = 0; i < 30; i++) await saveClient(`c${i}`, true);
+      if (id === "stray") await saveClient(id, true);
+      setClient(id, await retired());
+      const before = dump(db);
+
+      await expect(run({ write: true })).rejects.toThrow(
+        `in 1 row(s) of one page: ["${TENANT}","${id}"]`,
+      );
+      // Nor with the retired key, which opens the stray row.
+      await expect(
+        run({ write: true, ring: await makeRing(9), batchSize: 10 }),
+      ).rejects.toThrow(
+        id === "0-stray" ? "this key doesn't open" : "Nothing in this database",
+      );
+      expect(updates()).toEqual([]);
+      expect(dump(db)).toEqual(before);
+
+      const dry = await run();
+      expect(dry.problems).toMatchObject([
+        { row: [TENANT, id], problem: "unreadable" },
+      ]);
+    });
+
+    it("finds it in the last column too, before the first write", async () => {
+      db.sqlite
+        .prepare(`UPDATE hook_code SET secrets = ? WHERE tenant_id = ?`)
+        .run(JSON.stringify({ KEY: await retired() }), TENANT);
+      await expect(run({ write: true })).rejects.toThrow("hook_code.secrets");
+      expect(updates()).toEqual([]);
+    });
+
+    it("stops before the page where one turns up during the run", async () => {
+      const value = await retired();
+      const action = db.all(
+        `SELECT id FROM hook_code WHERE tenant_id = ?`,
+        TENANT,
+      );
+      db.hooks.before = (statements) => {
+        if (!statements.some(({ sql }) => sql.startsWith(`UPDATE "clients"`))) {
+          return;
+        }
+        db.hooks.before = undefined;
+        db.sqlite
+          .prepare(`UPDATE hook_code SET secrets = ? WHERE id = ?`)
+          .run(JSON.stringify({ KEY: value }), String(action[0]?.id));
+      };
+      await expect(run({ write: true })).rejects.toThrow("hook_code.secrets");
+      expect(
+        updates()
+          .flat()
+          .some(({ sql }) => sql.includes("hook_code")),
+      ).toBe(false);
+    });
+
+    it("checks all of them in a limited run before it writes", async () => {
+      for (let i = 0; i < 30; i++) await saveClient(`c${i}`, true);
+      await saveClient("stray", true);
+      setClient("stray", await retired());
+      const limits = { write: true, batchSize: 2, maxCalls: 10 };
+      const first = await run(limits);
+      expect(first).toMatchObject({ ok: false, next: { phase: "check" } });
+      const parts = async () => {
+        let next = first.next;
+        while (next) next = (await run({ ...limits, resumeFrom: next })).next;
+      };
+      await expect(parts()).rejects.toThrow("this key doesn't open");
+      expect(updates()).toEqual([]);
+    });
+  });
+
+  it("carries rows that were left out over to the last part", async () => {
+    await saveClient("0-broken");
+    db.sqlite.exec(
+      `UPDATE clients SET client_secret = 'enc:v1:lost:x' WHERE client_id = '0-broken'`,
+    );
+    const limits = { write: true, batchSize: 2, maxCalls: 10 };
+    let part = await run(limits);
+    let parts = 1;
+    for (; part.next; parts++) {
+      expect(part.ok).toBe(false);
+      part = await run({ ...limits, resumeFrom: part.next });
+    }
+    expect(parts).toBeGreaterThan(2);
+    expect(part.problems).toEqual([]);
+    expect(part.ok).toBe(false);
+  });
+
+  it("takes an empty column for one without secrets, as the adapters do", async () => {
+    const tables = [
+      ["connections", "options"],
+      ["email_providers", "credentials"],
+      ["actions", "secrets"],
+      ["action_versions", "secrets"],
+      ["hook_code", "secrets"],
+      ["tenants", "mfa"],
+    ];
+    for (const [table, column] of tables) {
+      const owner = table === "tenants" ? "id" : "tenant_id";
+      db.sqlite
+        .prepare(`UPDATE ${table} SET ${column} = '' WHERE ${owner} = ?`)
+        .run(TENANT);
+    }
+    const reader = worker(db.data, ring, true);
+    const { connections } = await reader.connections.list(TENANT);
+    expect(connections[0]?.options).toEqual({});
+    expect((await reader.actions.list(TENANT)).actions).toHaveLength(1);
+    expect(await reader.emailProviders.get(TENANT)).not.toBeNull();
+    expect(await reader.tenants.get(TENANT)).not.toBeNull();
+
+    const result = await run({ write: true, encryptPlaintext: true });
+    expect(result).toMatchObject({ ok: true, problems: [] });
+    expect((await scan()).canRemoveOldKeys).toBe(true);
+
+    // The adapter can't read this one.
+    db.sqlite
+      .prepare(
+        `UPDATE migration_sources SET credentials = '' WHERE tenant_id = ?`,
+      )
+      .run(TENANT);
+    await expect(reader.migrationSources!.list(TENANT)).rejects.toThrow();
+    expect((await run()).problems).toMatchObject([
+      { table: "migration_sources", problem: "unreadable" },
+    ]);
+  });
+
   it("leaves JSON that would not survive being written again", async () => {
     const secret = await encryptFieldWithRing("SECRET", ring);
     const values = {
@@ -377,7 +513,15 @@ describe("reencryptStoredSecrets", () => {
     await expect(run({ batchSize: 0 })).rejects.toThrow("batchSize");
     await expect(run({ maxCalls: 3 })).rejects.toThrow("maxCalls");
     await expect(
-      run({ resumeFrom: { table: "x", column: "y", after: [] } }),
+      run({
+        resumeFrom: {
+          phase: "rows",
+          table: "x",
+          column: "y",
+          after: [],
+          problems: 0,
+        },
+      }),
     ).rejects.toThrow("resumeFrom");
   });
 });

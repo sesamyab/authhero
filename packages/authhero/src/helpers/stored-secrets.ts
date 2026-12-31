@@ -54,11 +54,15 @@ export interface StoredSecretsOptions {
   batchSize?: number;
 }
 
-/** Where a run stopped. Holds row ids, no secrets. */
+/** Where a run stopped, to pass on as it is. Holds row ids, no secrets. */
 export interface SecretsCursor {
+  /** `check`: it was still checking the new key, and has written nothing yet. */
+  phase: "check" | "rows";
   table: string;
   column: string;
   after: string[];
+  /** Rows that the run has left out so far. */
+  problems: number;
 }
 
 export interface ReencryptStoredSecretsOptions extends StoredSecretsOptions {
@@ -104,9 +108,13 @@ export interface SecretColumnReport {
 }
 
 export interface ReencryptStoredSecretsResult {
-  /** Whether everything was read and no row was left out. */
+  /**
+   * Whether everything was read and no row was left out, also in the parts
+   * before this one. Always `false` while there is a `next`.
+   */
   ok: boolean;
   write: boolean;
+  /** Of this part only, when the run was resumed. */
   columns: SecretColumnReport[];
   /** The first 100. The columns have the full count. */
   problems: SecretRowProblem[];
@@ -114,7 +122,11 @@ export interface ReencryptStoredSecretsResult {
 }
 
 export interface ScanStoredSecretsResult {
-  /** Only `true` if nothing in this database needs a key other than `keyId`. */
+  /**
+   * Only `true` if nothing in this database needs a key other than `keyId` now.
+   * It can't tell which key the Worker writes with: make sure that is the new
+   * one, or the next row it saves needs an old key again.
+   */
   canRemoveOldKeys: boolean;
   /** Why not. */
   reasons: string[];
@@ -132,8 +144,10 @@ export class StoredSecretsError extends Error {
 
 const UNTAGGED = "(untagged)";
 const MAX_LISTED_PROBLEMS = 100;
-/** `prepare` takes three, `isKeyProven` one. */
+/** `prepare` takes three, `requireOpenedValue` one. */
 const CALLS_BEFORE_WALK = 4;
+/** Rows of a table that the scan reads per call. */
+const SWEEP_PAGE = 2000;
 const USER_KEYS_TABLE = "user_keys";
 /** Only a control plane has rows in it. */
 const TENANT_OPERATIONS_TABLE = "tenant_operations";
@@ -161,6 +175,8 @@ interface PreparedColumn extends SecretColumn {
 
 interface Table {
   name: string;
+  /** The name to read the rowid by. Not set for a table without one. */
+  rowid?: string;
   columns: string[];
   primaryKey: string[];
 }
@@ -175,26 +191,32 @@ interface Run {
 async function readTables(database: SecretsDatabase): Promise<Table[]> {
   const [rows = []] = await database.batch([
     {
-      sql: `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`,
+      sql: `SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name`,
       params: [],
     },
   ]);
-  const names = rows
-    .map((row) => String(row.name))
+  const found = rows
+    .map((row) => ({ name: String(row.name), sql: String(row.sql) }))
     // D1's and SQLite's own tables. D1 refuses to read the first kind.
-    .filter((name) => !/^(_cf_|sqlite_)/.test(name));
-  if (names.length === 0) return [];
+    .filter(({ name }) => !/^(_cf_|sqlite_)/.test(name));
+  if (found.length === 0) return [];
   const infos = await database.batch(
-    names.map((name) => ({
+    found.map(({ name }) => ({
       sql: `PRAGMA table_info(${quote(name)})`,
       params: [],
     })),
   );
-  return names.map((name, index) => {
+  return found.map(({ name, sql }, index) => {
     const info = infos[index] ?? [];
+    const columns = info.map((column) => String(column.name));
+    const taken = new Set(columns.map((column) => column.toLowerCase()));
     return {
       name,
-      columns: info.map((column) => String(column.name)),
+      columns,
+      // A false match only means that the table is read in one go.
+      rowid: /without\s+rowid/i.test(sql)
+        ? undefined
+        : ["rowid", "_rowid_", "oid"].find((alias) => !taken.has(alias)),
       primaryKey: info
         .filter((column) => Number(column.pk) > 0)
         .sort((a, b) => Number(a.pk) - Number(b.pk))
@@ -283,14 +305,17 @@ async function prepare(options: StoredSecretsOptions): Promise<Run> {
   return { options, batchSize, tables, columns };
 }
 
+const tagOf = (keyId: string) => `${ENCRYPTED_PREFIX}${keyId}:`;
+
 /**
- * Whether the Worker has stored at least one value that the new key opens. A
- * mistyped key would otherwise pass every check here, and leave rows behind
- * that the Worker can't read.
+ * Refuses a new key that opens nothing in the database. A mistyped key would
+ * otherwise pass every check here, and leave rows behind that the Worker can't
+ * read. That every other value under its id opens as well is checked per page,
+ * see `refuseOtherKey`.
  */
-async function isKeyProven({ options, columns }: Run): Promise<boolean> {
+async function requireOpenedValue({ options, columns }: Run): Promise<void> {
   const { database, ring, keyId } = options;
-  const tag = `${ENCRYPTED_PREFIX}${keyId}:`;
+  const tag = tagOf(keyId);
   const samples = await database.batch(
     columns.map(({ table, column }) => ({
       sql: `SELECT ${quote(column)} AS value FROM ${quote(table)} WHERE instr(${quote(column)}, ${literal(tag)}) > 0 LIMIT 20`,
@@ -303,23 +328,41 @@ async function isKeyProven({ options, columns }: Run): Promise<boolean> {
       let opened = false;
       try {
         await column.mapStored(value, async (secret) => {
-          if (secret.startsWith(tag) && (await canDecrypt(secret, ring))) {
-            opened = true;
-          }
+          opened ||= secret.startsWith(tag) && (await canDecrypt(secret, ring));
           return secret;
         });
       } catch {
         // Reported when the row is read.
       }
-      if (opened) return true;
+      if (opened) return;
     }
   }
-  return false;
+  throw new StoredSecretsError(
+    "Nothing in this database can be opened with the new key, so it can't be compared with the Worker's. Let the Worker write with it first, and save a client with a secret",
+  );
+}
+
+/**
+ * Two keys were used under the new id, and nothing here tells which one the
+ * Worker has. So one value that doesn't open is enough to stop.
+ */
+function refuseOtherKey(
+  { table, column }: PreparedColumn,
+  inspected: { row: string[]; otherKey: boolean }[],
+) {
+  const rows = inspected.filter(({ otherKey }) => otherKey);
+  if (rows.length === 0) return;
+  const ids = rows.slice(0, 10).map(({ row }) => JSON.stringify(row));
+  throw new StoredSecretsError(
+    `${table}.${column} has values under the id of the new key that this key doesn't open, in ${rows.length} row(s) of one page: ${ids.join(", ")}. Make sure that this is the key the Worker has, then enter those secrets again. This page and the ones after it were not written`,
+  );
 }
 
 interface Inspection {
   keys: string[];
   plaintext: number;
+  /** It has a value under the id of the new key that this key doesn't open. */
+  otherKey: boolean;
   problem?: SecretRowProblem["problem"];
   /** The value to store instead, checked. Not set when nothing has to change. */
   next?: string;
@@ -331,7 +374,7 @@ async function inspect(
   { ring, keyId }: StoredSecretsOptions,
   encryptPlaintext: boolean,
 ): Promise<Inspection> {
-  const found: Inspection = { keys: [], plaintext: 0 };
+  const found: Inspection = { keys: [], plaintext: 0, otherKey: false };
   if (typeof stored !== "string") return { ...found, problem: "unreadable" };
   const isTarget = (value: string) => parseKeyId(value) === keyId;
 
@@ -354,6 +397,7 @@ async function inspect(
         return secret;
       } catch {
         unreadable = true;
+        found.otherKey ||= isTarget(value);
         return "";
       }
     });
@@ -401,14 +445,19 @@ function pageStatement(
   { table, column, primaryKey }: PreparedColumn,
   after: string[] | undefined,
   batchSize: number,
+  /** Only rows with this text in the value. */
+  containing?: string,
 ): SqlStatement {
   const keys = primaryKey.map(quote).join(", ");
   const selected = primaryKey.map((key, index) => `${quote(key)} AS k${index}`);
   const start = after
     ? ` AND (${keys}) > (${after.map(() => "?").join(", ")})`
     : "";
+  const filter = containing
+    ? ` AND instr(${quote(column)}, ${literal(containing)}) > 0`
+    : "";
   return {
-    sql: `SELECT ${selected.join(", ")}, ${quote(column)} AS value FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL${start} ORDER BY ${keys} LIMIT ${batchSize}`,
+    sql: `SELECT ${selected.join(", ")}, ${quote(column)} AS value FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL${start}${filter} ORDER BY ${keys} LIMIT ${batchSize}`,
     params: after ?? [],
   };
 }
@@ -428,6 +477,10 @@ function updateStatement(
 }
 
 interface WalkOptions {
+  /** `check` only reads the rows with a value under the id of the new key. */
+  phase: SecretsCursor["phase"];
+  /** Whether a value under that id that doesn't open stops the run. */
+  refuseOtherKey: boolean;
   write: boolean;
   encryptPlaintext: boolean;
   /** Calls that are left. */
@@ -435,11 +488,15 @@ interface WalkOptions {
   resumeFrom?: SecretsCursor;
 }
 
+const countProblems = (reports: SecretColumnReport[]) =>
+  reports.reduce((sum, report) => sum + report.problems, 0);
+
 async function walk(run: Run, options: WalkOptions) {
   const { database } = run.options;
   const reports: SecretColumnReport[] = [];
   const problems: SecretRowProblem[] = [];
-  const { resumeFrom } = options;
+  const { phase, resumeFrom } = options;
+  const containing = phase === "check" ? tagOf(run.options.keyId) : undefined;
   let calls = 0;
 
   let first = 0;
@@ -493,15 +550,17 @@ async function walk(run: Run, options: WalkOptions) {
       // A page takes one call to read and one to write.
       if (calls + (options.write ? 2 : 1) > options.maxCalls) {
         const next: SecretsCursor = {
+          phase,
           table: column.table,
           column: column.column,
           after: after ?? [],
+          problems: (resumeFrom?.problems ?? 0) + countProblems(reports),
         };
-        return { reports, problems, next };
+        return { reports, problems, calls, next };
       }
       calls++;
       const [page = []] = await database.batch([
-        pageStatement(column, after, run.batchSize),
+        pageStatement(column, after, run.batchSize, containing),
       ]);
       const inspected = await Promise.all(
         page.map(async (values) => ({
@@ -515,6 +574,9 @@ async function walk(run: Run, options: WalkOptions) {
           )),
         })),
       );
+
+      // Before this page is written: one can turn up during the run.
+      if (options.refuseOtherKey) refuseOtherKey(column, inspected);
 
       const updates: { row: string[]; statement: SqlStatement }[] = [];
       for (const { row, stored, keys, plaintext, problem, next } of inspected) {
@@ -547,7 +609,7 @@ async function walk(run: Run, options: WalkOptions) {
       after = inspected.at(-1)?.row;
     }
   }
-  return { reports, problems, next: undefined };
+  return { reports, problems, calls, next: undefined };
 }
 
 /**
@@ -558,6 +620,9 @@ async function walk(run: Run, options: WalkOptions) {
  * that only applies if the stored value is still the one that was read. Rows
  * that are done are skipped. Nothing but the secret column changes, also not
  * `updated_at`, since the secrets stay the same.
+ *
+ * With `write`, every value under the id of the new key is opened first, and one
+ * that this key doesn't open refuses the run.
  *
  * A run says nothing about whether the old keys can go: use `scanStoredSecrets`.
  */
@@ -574,19 +639,39 @@ export async function reencryptStoredSecrets(
     throw new StoredSecretsError("maxCalls has to be at least 10");
   }
   const run = await prepare(options);
-  if (write && !(await isKeyProven(run))) {
-    throw new StoredSecretsError(
-      "Nothing in this database can be opened with the new key, so it can't be compared with the Worker's. Let the Worker write with it first, and save a client with a secret",
-    );
+  let callsLeft = maxCalls - CALLS_BEFORE_WALK;
+  let rowsFrom = resumeFrom;
+  if (write) {
+    await requireOpenedValue(run);
+    if (resumeFrom?.phase !== "rows") {
+      const check = await walk(run, {
+        phase: "check",
+        refuseOtherKey: true,
+        write: false,
+        encryptPlaintext: false,
+        maxCalls: callsLeft,
+        resumeFrom,
+      });
+      if (check.next) {
+        // Its problems are counted when the rows are read.
+        const next = { ...check.next, problems: 0 };
+        return { ok: false, write, columns: [], problems: [], next };
+      }
+      callsLeft -= check.calls;
+      rowsFrom = undefined;
+    }
   }
   const { reports, problems, next } = await walk(run, {
+    phase: "rows",
+    refuseOtherKey: write,
     write,
     encryptPlaintext,
-    maxCalls: maxCalls - CALLS_BEFORE_WALK,
-    resumeFrom,
+    maxCalls: callsLeft,
+    resumeFrom: rowsFrom,
   });
+  const left = (rowsFrom?.problems ?? 0) + countProblems(reports);
   return {
-    ok: !next && reports.every((report) => report.problems === 0),
+    ok: !next && left === 0,
     write,
     columns: reports,
     problems,
@@ -594,50 +679,100 @@ export async function reencryptStoredSecrets(
   };
 }
 
-/**
- * Looks for encrypted values in every column of every table. For the columns
- * with secrets, only those under another key count.
- */
-async function sweep({ options, tables }: Run): Promise<string[]> {
+const isCovered = (table: string, column: string) =>
+  SECRET_COLUMNS.some(
+    (secret) => secret.table === table && secret.column === column,
+  );
+
+/** Rows per column with an encrypted value, or null if a page can't be read. */
+async function countEncrypted(
+  database: SecretsDatabase,
+  { name, rowid }: Table,
+  columns: string[],
+): Promise<number[] | null> {
   const prefix = literal(ENCRYPTED_PREFIX);
-  const target = literal(`${ENCRYPTED_PREFIX}${options.keyId}:`);
-  const reasons: string[] = [];
-  for (const { name, columns } of tables) {
-    const covered = (column: string) =>
-      SECRET_COLUMNS.some(
-        (secret) => secret.table === name && secret.column === column,
-      );
-    const counts = columns.map((column, index) => {
-      const value = covered(column)
-        ? `replace(${quote(column)}, ${target}, '')`
-        : quote(column);
-      return `sum(instr(CAST(${value} AS TEXT), ${prefix}) > 0) AS c${index}`;
-    });
-    // One statement per table, so nothing can move past it while it reads.
+  const sums = columns.map(
+    (column, index) =>
+      `sum(instr(CAST(${quote(column)} AS TEXT), ${prefix}) > 0) AS c${index}`,
+  );
+  const totals = columns.map(() => 0);
+  let after: string | undefined;
+  for (;;) {
     let row: Record<string, unknown> | undefined;
     try {
-      const [rows = []] = await options.database.batch([
+      const page = rowid
+        ? `(SELECT ${rowid} AS "authhero rowid", ${columns.map(quote).join(", ")} FROM ${quote(name)}${after === undefined ? "" : ` WHERE ${rowid} > CAST(? AS INTEGER)`} ORDER BY ${rowid} LIMIT ${SWEEP_PAGE})`
+        : quote(name);
+      const last = rowid ? `max("authhero rowid")` : "NULL";
+      const [rows = []] = await database.batch([
         {
-          sql: `SELECT count(*) AS total, ${counts.join(", ")} FROM ${quote(name)}`,
-          params: [],
+          // The rowid as text: it can be larger than a number holds.
+          sql: `SELECT count(*) AS total, CAST(${last} AS TEXT) AS last, ${sums.join(", ")} FROM ${page}`,
+          params: after === undefined ? [] : [after],
         },
       ]);
       row = rows[0];
     } catch {
-      row = undefined;
+      return null;
     }
-    if (!row || typeof row.total !== "number") {
+    if (typeof row?.total !== "number") return null;
+    for (const index of totals.keys()) {
+      // `sum` is null without rows.
+      totals[index] = (totals[index] ?? 0) + Number(row[`c${index}`] ?? 0);
+    }
+    if (!rowid || row.total < SWEEP_PAGE) return totals;
+    if (typeof row.last !== "string" || row.last === after) return null;
+    after = row.last;
+  }
+}
+
+/**
+ * Looks for encrypted values in every column of every table. For the columns
+ * with secrets, only those under another key count.
+ */
+async function sweep({ options, tables, columns }: Run): Promise<string[]> {
+  const { database, keyId } = options;
+  const reasons: string[] = [];
+  for (const table of tables) {
+    const { name } = table;
+    const others = table.columns.filter((column) => !isCovered(name, column));
+    if (others.length === 0) continue;
+    const counts = await countEncrypted(database, table, others);
+    if (!counts) {
       reasons.push(`${name}: the table could not be read`);
       continue;
     }
-    for (const [index, column] of columns.entries()) {
-      // `sum` is null for an empty table.
-      const remaining = Number(row[`c${index}`] ?? 0);
-      if (remaining === 0) continue;
+    for (const [index, column] of others.entries()) {
+      const count = counts[index] ?? 0;
+      if (count > 0) {
+        reasons.push(
+          `${name}.${column}: ${count} row(s) with an encrypted value in a column that is not covered`,
+        );
+      }
+    }
+  }
+
+  // Last, and one statement per column, so nothing can move past it while it
+  // reads.
+  for (const { table, column } of columns) {
+    const value = `replace(${quote(column)}, ${literal(tagOf(keyId))}, '')`;
+    let total: unknown;
+    try {
+      const [rows = []] = await database.batch([
+        {
+          sql: `SELECT count(*) AS total FROM ${quote(table)} WHERE instr(CAST(${value} AS TEXT), ${literal(ENCRYPTED_PREFIX)}) > 0`,
+          params: [],
+        },
+      ]);
+      total = rows[0]?.total;
+    } catch {
+      total = undefined;
+    }
+    if (typeof total !== "number") {
+      reasons.push(`${table}.${column}: the column could not be read`);
+    } else if (total > 0) {
       reasons.push(
-        covered(column)
-          ? `${name}.${column}: ${remaining} row(s) with a value under another key`
-          : `${name}.${column}: ${remaining} row(s) with an encrypted value in a column that is not covered`,
+        `${table}.${column}: ${total} row(s) with a value under another key`,
       );
     }
   }
@@ -648,13 +783,16 @@ async function sweep({ options, tables }: Run): Promise<string[]> {
  * Says whether the keys other than `options.keyId` can be removed. Writes
  * nothing. Anything it doesn't know or can't read is a no, and so is a throw.
  *
- * It only knows this database: a backup of it can still need the old keys.
+ * It only knows what is stored in this database now. A backup of it can still
+ * need the old keys, and it can't see which key the Worker writes with.
  */
 export async function scanStoredSecrets(
   options: StoredSecretsOptions,
 ): Promise<ScanStoredSecretsResult> {
   const run = await prepare(options);
   const { reports, problems } = await walk(run, {
+    phase: "rows",
+    refuseOtherKey: false,
     write: false,
     encryptPlaintext: false,
     maxCalls: Infinity,

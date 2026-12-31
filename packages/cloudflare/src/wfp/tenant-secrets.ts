@@ -93,8 +93,8 @@ function printProblems(
 
 /**
  * The command line around both functions. Prints counts, key ids and row ids,
- * and returns the exit code: 0 when everything is done or the old keys can be
- * removed, 2 when rows were left out or they can't, 1 when it stopped.
+ * and returns the exit code: 0 when everything is done or no stored value
+ * needs the old keys, 2 when rows were left out or one does, 1 when it stopped.
  */
 export async function runTenantSecretsCommand({
   args,
@@ -128,11 +128,14 @@ export async function runTenantSecretsCommand({
         print,
       );
       for (const reason of result.reasons) print(`  - ${reason}`);
-      print(
-        result.canRemoveOldKeys
-          ? "YES: nothing in this database needs the old keys."
-          : "NO: the old keys can't be removed.",
-      );
+      if (result.canRemoveOldKeys) {
+        print("YES, on one condition: nothing stored here needs the old keys.");
+        print(
+          `The condition: the Worker itself already writes with ${options.keyId}. This scan can't see that. Save a client secret through the Worker, check that it is stored under ${options.keyId}, and scan again right before you remove an old key.`,
+        );
+      } else {
+        print("NO: the old keys can't be removed.");
+      }
       return result.canRemoveOldKeys ? 0 : 2;
     }
 

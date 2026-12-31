@@ -142,8 +142,9 @@ describe("runTenantSecretsCommand", () => {
     expect(storedKeys()).toEqual(["t-v1", "t-v1", "t-v1"]);
 
     expect(await run(["--scan"])).toBe(0);
-    expect(lines.at(-1)).toBe(
-      "YES: nothing in this database needs the old keys.",
+    expect(lines.at(-2)).toMatch(/^YES, on one condition/);
+    expect(lines.at(-1)).toContain(
+      "the Worker itself already writes with t-v1",
     );
     expect(lines.join("\n")).not.toMatch(/SECRET|enc:v1/);
   });

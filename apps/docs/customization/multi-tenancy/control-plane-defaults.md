@@ -606,7 +606,9 @@ old keys until the end.
 5. **Scan** with [the same tool](./reencrypt-tenant-secrets.md#scan), in every
    tenant's database. Do not go on until it says yes: one value under an old key is
    enough to break every list that includes it, such as the connections on the login
-   page.
+   page. A yes is about the stored rows only: also
+   [check that the Worker itself writes with the new key](./reencrypt-tenant-secrets.md#scan),
+   and scan again right before step 7.
 6. **Check for keys derived from `ENCRYPTION_KEY`.** A host that uses
    [user data encryption](/architecture/user-data-encryption#key-encryption-keys-from-encryption-key)
    with `createTenantKeyEncryptionKeys` derives keys from it. The scan says no while
