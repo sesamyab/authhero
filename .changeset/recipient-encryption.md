@@ -7,7 +7,7 @@
 Config sync can encrypt secrets with the recipient tenant's own key. That key also opens the secrets the tenant inherits, so keep it away from the tenant's operators.
 
 - `createDispatchSyncConfig` and `createDispatchSyncDefaults` take `recipientEncryption`, with a function that returns the tenant's key and the key ring that opens the stored secrets. A sync sends nothing when the tenant has no key or a secret cannot be opened, and never falls back to a shared key.
-- `initMultiTenant` takes `recipientKeyId`. Pass it together with `recipientEncryption`, so the sync status computes the same hash. If it fails for a tenant, a rollout syncs that tenant in its last wave, so it does not hold up the others, and `reconcileConfigDrift` counts it in `failedLookups`. A new key id makes the next sync write the secrets again.
+- `initMultiTenant` takes `recipientKeyId`. Pass it together with `recipientEncryption`, so the sync status computes the same hash. If it fails or returns no id for a tenant, a rollout syncs that tenant in its last wave, so it does not hold up the others, and `reconcileConfigDrift` counts it in `failedLookups`. A new key id makes the next sync write the secrets again.
 - `createWfpTenantApp` takes `encryptionKeys`: the tenant's own keys by id, and which one to write with. A new key can be read with before it is used for writing. The worker refuses an encrypted push with a secret that is not under one of these keys.
 - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
 - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.

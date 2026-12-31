@@ -567,13 +567,13 @@ secrets they have stored.
   answers `404` and nothing is written, so upgrade the Workers first. An upgraded
   Worker still accepts pushes from an older control plane: config with secrets it
   has the key for, and defaults.
-- **A failed key id lookup** (`recipientKeyId` throws) does not hold up other
-  tenants. The tenant shows as drifted without an expected hash. A rollout puts it
-  in the last wave, never in the canary, so its failed sync cannot pause the
+- **A missing key id** (`recipientKeyId` throws or returns none) does not hold up
+  other tenants. The tenant shows as drifted without an expected hash. A rollout
+  puts it in the last wave, never in the canary, so its failed sync cannot pause the
   rollout. It does count towards that wave's `failure_threshold`: when too many
   fail, the rollout ends `failed`, after the other tenants had their turn. The
   drift reconcile counts such tenants as `failedLookups` and picks them up once the
-  lookup works again, at the earliest `retryAfterMs` after a failed sync. Your
+  lookup returns an id, at the earliest `retryAfterMs` after a failed sync. Your
   function's error is not passed on, so log it there if you need it.
 - **`WFP_INTERNAL_SYNC_SECRET` is a separate matter.** It controls who may push to
   a Worker, whatever key the secrets use. Protect it accordingly.

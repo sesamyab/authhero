@@ -95,10 +95,10 @@ export interface BuildResolvedBlockOptions {
   deletes?: ResolvedConfigBlock["deletes"];
   /**
    * The id of the key the block's secrets will be encrypted with for this
-   * tenant, `null` when it has none. It goes into the hash, so a rotated key
-   * counts as a change. Leave it out when secrets are sent as stored.
+   * tenant. It goes into the hash, so a rotated key counts as a change. Leave it
+   * out when secrets are sent as stored.
    */
-  recipientKeyId?: string | null;
+  recipientKeyId?: string;
 }
 
 // ---------------------------------------------------------------------------

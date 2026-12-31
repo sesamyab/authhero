@@ -27,7 +27,7 @@ export interface ConfigSyncStatus {
   config_synced_at: string | null;
   /**
    * The hash a sync would store now; null for a tenant that is not synced, or
-   * whose key id cannot be looked up.
+   * whose key id is missing or cannot be looked up.
    */
   expected_hash: string | null;
   /** A synced tenant whose stored hash differs from `expected_hash`. */

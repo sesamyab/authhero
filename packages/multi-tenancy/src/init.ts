@@ -215,7 +215,9 @@ export interface MultiTenantConfig extends Omit<
    * is sent secrets under. Pass it exactly when the `syncDefaults` transport has
    * `recipientEncryption`, and return the same id as its `getRecipientKey`. The
    * id is part of the hash a sync stores, so without it every such tenant looks
-   * drifted, and with it a rotated key shows as drift until the next sync.
+   * drifted, and with it a rotated key shows as drift until the next sync. When
+   * it throws or returns no id, that tenant's sync fails without holding up the
+   * others in a rollout.
    */
   recipientKeyId?: RecipientKeyIdResolver;
 

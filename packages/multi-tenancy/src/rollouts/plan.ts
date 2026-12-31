@@ -44,7 +44,7 @@ export interface PlanResult {
  * descendants of the rollout's root (parents before children), leaves out the
  * ones whose stored hash already matches (unless `force`), splits the rest into
  * a canary and percentage waves, and creates one `pending` operation each.
- * Tenants whose key id cannot be looked up join the last wave. The
+ * Tenants whose key id is missing or cannot be looked up join the last wave. The
  * rollout's `config` records the result. A rollout with nothing to do ends
  * `done` (a write-triggered one, which exists only because something was
  * written, is removed instead of leaving noise).

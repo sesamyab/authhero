@@ -589,7 +589,15 @@ describe("fleet rollouts", () => {
     });
   });
 
-  describe("a failing key id lookup", () => {
+  describe.each([
+    ["fails", 'Looking up the key id of tenant "t1" failed'],
+    ["returns null", 'Tenant "t1" has no key to encrypt its secrets with'],
+    ["returns nothing", 'Tenant "t1" has no key to encrypt its secrets with'],
+    [
+      "returns an empty id",
+      'Tenant "t1" has no key to encrypt its secrets with',
+    ],
+  ])("a key id lookup that %s", (how, message) => {
     let broken: Set<string>;
 
     beforeEach(() => {
@@ -601,8 +609,10 @@ describe("fleet rollouts", () => {
       deps = {
         ...deps,
         recipientKeyId: async (id) => {
-          if (broken.has(id)) throw new Error("host detail");
-          return "k1";
+          if (!broken.has(id)) return "k1";
+          if (how === "fails") throw new Error("host detail");
+          if (how === "returns null") return null;
+          return how === "returns an empty id" ? "" : undefined;
         },
         // Stands in for the push, which needs the same key.
         executor: {
@@ -738,9 +748,7 @@ describe("fleet rollouts", () => {
       const error = await createExpectedHash(deps)("t1").catch(
         (e: unknown) => e,
       );
-      expect(String(error)).toBe(
-        'RecipientKeyIdError: Looking up the key id of tenant "t1" failed',
-      );
+      expect(String(error)).toBe(`RecipientKeyIdError: ${message}`);
       expect(error).not.toHaveProperty("cause");
 
       const warn = vi.fn();

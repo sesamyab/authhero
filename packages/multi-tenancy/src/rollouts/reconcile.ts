@@ -36,8 +36,8 @@ export interface ReconcileConfigDriftResult {
   /** Tenants whose applied hash differs from what their chain publishes. */
   drifted: number;
   /**
-   * Tenants whose key id could not be looked up, so nothing is known about their
-   * drift. Not part of `drifted`, and not rolled out, although their sync status
+   * Tenants whose key id is missing or could not be looked up, so nothing is
+   * known about their drift. Not part of `drifted`, and not rolled out, although their sync status
    * shows them as drifted. Tenants past the `limit` are not counted.
    */
   failedLookups: number;

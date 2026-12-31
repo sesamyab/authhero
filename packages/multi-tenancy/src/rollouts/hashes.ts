@@ -12,41 +12,50 @@ export async function resolveLegacyParent(
 }
 
 /**
- * The host's `recipientKeyId` failed for one tenant. The cause is left out: it
- * comes from the host's key handling.
+ * There is no key id for one tenant: the host's `recipientKeyId` failed or
+ * returned none. A sync of that tenant sends nothing. What the host threw is
+ * left out: it comes from the host's key handling.
  */
 export class RecipientKeyIdError extends Error {
-  constructor(tenantId: string) {
-    super(`Looking up the key id of tenant "${tenantId}" failed`);
+  constructor(tenantId: string, reason: "failed" | "missing") {
+    super(
+      reason === "failed"
+        ? `Looking up the key id of tenant "${tenantId}" failed`
+        : `Tenant "${tenantId}" has no key to encrypt its secrets with`,
+    );
     this.name = "RecipientKeyIdError";
   }
 }
 
 /**
- * The id of the key `tenantId` is sent secrets under, `null` when it has none.
- * `undefined` when secrets are sent as stored: without `recipientKeyId`, and for
- * a tenant without its own worker, which shares this database.
+ * The id of the key `tenantId` is sent secrets under. `undefined` when secrets
+ * are sent as stored: without `recipientKeyId`, and for a tenant without its own
+ * worker, which shares this database. Rejects with `RecipientKeyIdError` when the
+ * tenant should have a key id but none can be found.
  */
 export async function lookUpKeyId(
   deps: Pick<RolloutDeps, "adapters" | "recipientKeyId">,
   tenantId: string,
-): Promise<string | null | undefined> {
+): Promise<string | undefined> {
   if (!deps.recipientKeyId) return undefined;
   const tenant = await deps.adapters.tenants.get(tenantId);
   if (tenant?.deployment_type !== "wfp") return undefined;
+  let keyId: string | null | undefined;
   try {
-    return (await deps.recipientKeyId(tenantId)) ?? null;
+    keyId = await deps.recipientKeyId(tenantId);
   } catch {
-    throw new RecipientKeyIdError(tenantId);
+    throw new RecipientKeyIdError(tenantId, "failed");
   }
+  if (!keyId) throw new RecipientKeyIdError(tenantId, "missing");
+  return keyId;
 }
 
 /**
  * The hash a sync of `tenantId` would store right now. The hash depends on the
  * chain and its content, and on the recipient's key id when there is one, so
  * tenants that share those share one computation (memoised for the life of the
- * returned function). Rejects with `RecipientKeyIdError` when that key id cannot
- * be looked up.
+ * returned function). Rejects with `RecipientKeyIdError` when that key id is
+ * missing or cannot be looked up.
  */
 export function createExpectedHash(
   deps: Pick<
