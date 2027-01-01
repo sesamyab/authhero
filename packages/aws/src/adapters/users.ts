@@ -290,6 +290,8 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
 
       // Remove fields that shouldn't be updated
       delete updates.user_id;
+      delete updates.tenant_id;
+      delete updates.created_at;
       delete updates.identities;
 
       return updateItem(

@@ -17,13 +17,27 @@ export function update(db: Kysely<Database>) {
     // Partial<User>) would let non-column fields like `identities` leak into
     // flattenObject() and the .set() below.
     user: Partial<PostUsersBody> &
-      Partial<Pick<User, "last_login" | "last_ip" | "login_count">>,
+      Partial<
+        Pick<User, "last_login" | "last_ip" | "login_count" | "created_at">
+      > & { tenant_id?: string },
     options?: WriteOptions,
   ): Promise<boolean> => {
     // Activity counters live in user_activity (issue #1003). Split them off
     // so callers that still pass them (e.g. adapters without a userActivity
     // implementation went through this path historically) keep working.
-    const { last_login, last_ip, login_count, ...profileFields } = user;
+    //
+    // What identifies the row is ignored, as in the other adapters: passwords,
+    // roles and sessions refer to the user by tenant_id and user_id, and no
+    // foreign key may be there to stop a change.
+    const {
+      last_login,
+      last_ip,
+      login_count,
+      user_id: _user_id,
+      tenant_id: _tenant_id,
+      created_at: _created_at,
+      ...profileFields
+    } = user;
 
     const sqlUser = flattenObject({
       ...profileFields,

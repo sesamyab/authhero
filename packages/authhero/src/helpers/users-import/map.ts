@@ -1,8 +1,13 @@
-import type { PasswordInsert, UserInsert } from "@authhero/adapter-interfaces";
+import type {
+  PasswordInsert,
+  User,
+  UserInsert,
+} from "@authhero/adapter-interfaces";
 import {
   isSupportedBcryptHash,
   type UserImportEntry,
 } from "../../types/auth0/UserImport";
+import { normalizeEmail } from "../../utils/email";
 import { stripProviderPrefix, userIdGenerate } from "../../utils/user-id";
 
 /**
@@ -223,8 +228,99 @@ export interface MapEntryParams {
   fallbackUserId?: string;
 }
 
+/** The fields an entry may carry into the users row, without the identity. */
+type ImportedProfile = Partial<
+  Pick<
+    UserInsert,
+    | "email_verified"
+    | "username"
+    | "phone_number"
+    | "phone_verified"
+    | "name"
+    | "given_name"
+    | "family_name"
+    | "nickname"
+    | "picture"
+    | "app_metadata"
+    | "user_metadata"
+  >
+>;
+
+/** What the file says about the user. A field it leaves out has no key. */
+function mapProfile(entry: UserImportEntry): ImportedProfile {
+  const profile: ImportedProfile = {};
+  if (entry.email_verified !== undefined) {
+    profile.email_verified = entry.email_verified;
+  }
+  if (entry.username !== undefined) profile.username = entry.username;
+  if (entry.phone_number !== undefined) {
+    profile.phone_number = entry.phone_number;
+  }
+  if (entry.phone_verified !== undefined) {
+    profile.phone_verified = entry.phone_verified;
+  }
+  if (entry.name !== undefined) profile.name = entry.name;
+  if (entry.given_name !== undefined) profile.given_name = entry.given_name;
+  if (entry.family_name !== undefined) profile.family_name = entry.family_name;
+  if (entry.nickname !== undefined) profile.nickname = entry.nickname;
+  if (entry.picture !== undefined) profile.picture = entry.picture;
+
+  const appMetadata = stripForbiddenMetadata(entry.app_metadata);
+  if (appMetadata !== undefined) profile.app_metadata = appMetadata;
+  if (entry.user_metadata !== undefined) {
+    profile.user_metadata = entry.user_metadata;
+  }
+  return profile;
+}
+
 /**
- * Map one validated import entry onto the user and password rows to write.
+ * Map an entry onto the update of the user it matched.
+ *
+ * Only what the file contains is written. The defaults a new user gets would
+ * overwrite values the user already has, and the fields that identify the row
+ * (`user_id`, `provider`, `connection`, `is_social`) belong to the existing
+ * user: passwords, roles and sessions refer to them. Metadata is replaced and
+ * not merged, as in Auth0.
+ *
+ * A verified flag belongs to one address or number, so the two are only written
+ * together. When the value changes and the file doesn't vouch for the new one, it
+ * starts unverified. Auth0 documents this for the email, and the phone number
+ * follows the same rule. When it is unchanged and the file has no flag, neither is
+ * written: writing the value alone could put it next to the flag of another
+ * address that was saved since `current` was read.
+ */
+export function mapUpdate(
+  entry: UserImportEntry,
+  current: Pick<User, "email" | "phone_number">,
+): ImportedProfile & { email?: string } {
+  const update: ImportedProfile & { email?: string } = mapProfile(entry);
+
+  const email = normalizeEmail(entry.email);
+  if (update.email_verified !== undefined) {
+    update.email = email;
+  } else if (email !== normalizeEmail(current.email ?? "")) {
+    update.email = email;
+    update.email_verified = false;
+  }
+
+  if (
+    update.phone_number !== undefined &&
+    update.phone_verified === undefined
+  ) {
+    if (update.phone_number === current.phone_number) {
+      delete update.phone_number;
+    } else {
+      update.phone_verified = false;
+    }
+  }
+  return update;
+}
+
+/**
+ * Map one validated import entry onto the user and password rows of a NEW
+ * user, with defaults for what the file leaves out. An existing user is
+ * updated with {@link mapUpdate}.
+ *
  * Pure — performs no I/O and makes no existence checks, so it is safe to call
  * repeatedly when a chunk is retried.
  */
@@ -239,31 +335,17 @@ export function mapEntry({
     return { ok: false, error: password.error };
   }
 
+  const profile = mapProfile(entry);
   const user: MappedEntry["user"] = {
+    ...profile,
+    user_id: buildUserId(entry.user_id, provider, fallbackUserId),
     email: entry.email,
-    email_verified: entry.email_verified ?? false,
+    email_verified: profile.email_verified ?? false,
+    name: profile.name ?? entry.email,
     connection,
     provider,
     is_social: false,
   };
-
-  user.user_id = buildUserId(entry.user_id, provider, fallbackUserId);
-  if (entry.username !== undefined) user.username = entry.username;
-  if (entry.phone_number !== undefined) user.phone_number = entry.phone_number;
-  if (entry.phone_verified !== undefined) {
-    user.phone_verified = entry.phone_verified;
-  }
-  user.name = entry.name ?? entry.email;
-  if (entry.given_name !== undefined) user.given_name = entry.given_name;
-  if (entry.family_name !== undefined) user.family_name = entry.family_name;
-  if (entry.nickname !== undefined) user.nickname = entry.nickname;
-  if (entry.picture !== undefined) user.picture = entry.picture;
-
-  const appMetadata = stripForbiddenMetadata(entry.app_metadata);
-  if (appMetadata !== undefined) user.app_metadata = appMetadata;
-  if (entry.user_metadata !== undefined) {
-    user.user_metadata = entry.user_metadata;
-  }
 
   return {
     ok: true,

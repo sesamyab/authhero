@@ -15,6 +15,7 @@ import {
   deriveImportUserId,
   IMPORT_ERROR_CODES,
   mapEntry,
+  mapUpdate,
   identityKey,
   type IdentityField,
   type ImportRowError,
@@ -25,8 +26,8 @@ import {
  * How many staged rows one chunk processes.
  *
  * Sized against Cloudflare D1's per-invocation query cap (order of a
- * thousand): a row costs up to four existence probes plus a user and a
- * password write, so 50 rows leaves comfortable headroom for the
+ * thousand): a row costs up to four existence probes, a read of the matched
+ * user and the user and password writes, so 50 rows leaves comfortable headroom for the
  * surrounding reads and the outcome commit. Chunks are cheap — a smaller
  * one only means more of them, while an oversized one fails the whole
  * invocation.
@@ -584,8 +585,16 @@ async function writeRow(
     }
 
     if (existingId) {
-      const { connection: _connection, ...updatable } = mapped.value.user;
-      await data.users.update(tenantId, existingId, updatable);
+      const user = await data.users.get(tenantId, existingId);
+      if (!user) {
+        // Deleted since the lookup. Without this the row would be reported as
+        // updated, and its password stored for a user who doesn't exist.
+        return errorOutcome(row.seq, {
+          code: IMPORT_ERROR_CODES.INTERNAL_ERROR,
+          message: "The matched user no longer exists",
+        });
+      }
+      await data.users.update(tenantId, existingId, mapUpdate(entry, user));
 
       // Auth0 only sets a password on initial import, never on an upsert of
       // a user who already has one — so an existing credential is left alone.
