@@ -37,14 +37,14 @@ If you change the port, change `ISSUER` to match. The issuer is used verbatim as
 
 ## 2. What the first run created
 
-| Thing       | Value                                                                                                                                     |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Tenant      | `control_plane` under Docker; named from the setup wizard otherwise                                                                       |
-| Admin user  | `ADMIN_USERNAME` / `ADMIN_PASSWORD` under Docker (`admin` / `admin` by default), or the identifier and password you typed into the wizard |
-| Connection  | `Username-Password-Authentication`, a database connection                                                                                 |
-| Application | `Default Application`, client ID `default`                                                                                                |
-| API         | `urn:authhero:management`, the Management API                                                                                             |
-| Role        | `Tenant Admin`, holding every management permission, assigned to the admin user                                                           |
+| Thing | Value |
+| --- | --- |
+| Tenant | `control_plane` under Docker; named from the setup wizard otherwise |
+| Admin user | `ADMIN_USERNAME` / `ADMIN_PASSWORD` under Docker (`admin` / `admin` by default), or the identifier and password you typed into the wizard |
+| Connection | `Username-Password-Authentication`, a database connection |
+| Application | `Default Application`, client ID `default` |
+| API | `urn:authhero:management`, the Management API |
+| Role | `Tenant Admin`, holding every management permission, assigned to the admin user |
 
 The `default` client already allows a handful of localhost callback URLs, including `http://localhost:3000/auth-callback` and `http://localhost:3000/admin/auth-callback`. That is what makes the rest of this page copy-pasteable.
 
@@ -78,13 +78,13 @@ Open this in a browser — it is a single line, and the parameters are described
 http://localhost:3000/authorize?client_id=default&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth-callback&scope=openid%20profile%20email&state=first-login-demo&code_challenge=9j9EiB3lkZbI7S-wVNmqwlUkUKZu6yG0GnbJUU7sotk&code_challenge_method=S256
 ```
 
-| Parameter                                  | Why                                                                                               |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `client_id=default`                        | The application created on first run.                                                             |
-| `response_type=code`                       | Authorization code flow.                                                                          |
-| `redirect_uri`                             | Must be one of the application's allowed callback URLs.                                           |
-| `scope=openid profile email`               | `openid` is what makes AuthHero return an ID token.                                               |
-| `state`                                    | Echoed back to you; a real client uses it for CSRF protection.                                    |
+| Parameter | Why |
+| --- | --- |
+| `client_id=default` | The application created on first run. |
+| `response_type=code` | Authorization code flow. |
+| `redirect_uri` | Must be one of the application's allowed callback URLs. |
+| `scope=openid profile email` | `openid` is what makes AuthHero return an ID token. |
+| `state` | Echoed back to you; a real client uses it for CSRF protection. |
 | `code_challenge` / `code_challenge_method` | PKCE. The challenge is the SHA-256 of the verifier used in step 5, so no client secret is needed. |
 
 To select the login language, append `&ui_locales=sv` for Swedish, or
@@ -173,13 +173,13 @@ Callback URLs are matched exactly, so `http://localhost:5173/callback` and `http
 
 ## When something goes wrong
 
-| Symptom                                          | Cause                                                                                                      |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `Invalid redirect URI - …` at `/authorize`       | The `redirect_uri` is not in the application's allowed callback URLs.                                      |
-| `401 client_secret or code_verifier is required` | The token request carried neither PKCE nor client authentication.                                          |
-| `invalid_grant` / `Invalid authorization code`   | The code was already used, or it expired. Start a fresh authorize request.                                 |
-| The login screen rejects your email address      | The admin user is identified by whatever the first run created. Under Docker that is the username `admin`. |
-| `/setup` redirects instead of showing the wizard | A tenant already exists, so setup is closed. Use the admin dashboard.                                      |
+| Symptom | Cause |
+| --- | --- |
+| `Invalid redirect URI - …` at `/authorize` | The `redirect_uri` is not in the application's allowed callback URLs. |
+| `401 client_secret or code_verifier is required` | The token request carried neither PKCE nor client authentication. |
+| `invalid_grant` / `Invalid authorization code` | The code was already used, or it expired. Start a fresh authorize request. |
+| The login screen rejects your email address | The admin user is identified by whatever the first run created. Under Docker that is the username `admin`. |
+| `/setup` redirects instead of showing the wizard | A tenant already exists, so setup is closed. Use the admin dashboard. |
 
 ## What's next
 
