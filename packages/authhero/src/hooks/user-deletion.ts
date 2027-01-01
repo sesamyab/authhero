@@ -93,6 +93,8 @@ export async function prepareUserDeletion(
       logMessage(ctx, tenant_id, {
         type: LogTypes.FAILED_HOOK,
         description: `Pre user deletion hook failed: ${err instanceof Error ? err.message : String(err)}`,
+        targetType: "user",
+        targetId: user_id,
       });
       throw new JSONHTTPException(400, {
         message: "Pre user deletion hook failed",
@@ -114,6 +116,8 @@ export async function prepareUserDeletion(
     logMessage(ctx, tenant_id, {
       type: LogTypes.FAILED_HOOK,
       description: `Pre user deletion webhook failed: ${err instanceof Error ? err.message : String(err)}`,
+      targetType: "user",
+      targetId: user_id,
     });
     throw new JSONHTTPException(400, {
       message: "Pre user deletion webhook failed",
@@ -161,6 +165,8 @@ export async function prepareUserDeletion(
         type: LogTypes.SUCCESS_USER_DELETION,
         description: `Deleted user: ${userToDelete.email || user_id}`,
         userId: user_id,
+        targetType: "user",
+        targetId: user_id,
         strategy: userToDelete.provider || "auth0",
         strategy_type: userToDelete.is_social
           ? StrategyType.SOCIAL
@@ -215,6 +221,8 @@ export async function prepareUserDeletion(
             type: LogTypes.FAILED_HOOK,
             description: `Post user deletion hook failed for ${userToDelete.email || userToDelete.phone_number || user_id}: ${message}`,
             userId: user_id,
+            targetType: "user",
+            targetId: user_id,
             connection: userToDelete.connection,
             details: {
               error: message,

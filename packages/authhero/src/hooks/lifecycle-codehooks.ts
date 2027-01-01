@@ -104,10 +104,14 @@ export async function runBlockingActions(
     outcomes.push(outcome);
     if (outcome.denied || outcome.result.error) {
       await persist();
+      const userId =
+        typeof event.user_id === "string" ? event.user_id : undefined;
       await logMessage(ctx, tenantId, {
         type: LogTypes.FAILED_HOOK,
         description: `${triggerId} Action ${outcome.denied ? "denied the operation" : "failed"}`,
-        userId: typeof event.user_id === "string" ? event.user_id : undefined,
+        userId,
+        targetType: userId ? "user" : undefined,
+        targetId: userId,
       });
       return {
         allowed: false,

@@ -100,6 +100,8 @@ export async function revokeGrant(
     type: LogTypes.SUCCESS_REVOCATION,
     description: `Revoked the grant for ${grant.clientID} and ${revokedRefreshTokens} refresh token(s)`,
     userId: grant.user_id,
+    targetType: "user",
+    targetId: grant.user_id,
   });
 
   return true;

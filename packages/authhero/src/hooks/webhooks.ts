@@ -19,6 +19,11 @@ export interface WebHookResult {
   error?: string;
 }
 
+/** Names the user a hook ran for as the log's target, when there is one. */
+function userTarget(userId: string | undefined) {
+  return userId ? { targetType: "user", targetId: userId } : {};
+}
+
 /**
  * Waits for the log entry of a failed hook, but doesn't let a failed log write
  * reach the request: the hook result is what the caller needs.
@@ -92,6 +97,7 @@ export async function invokeWebHook(
         type: LogTypes.FAILED_HOOK,
         description: failDescription,
         userId: data.user?.user_id,
+        ...userTarget(data.user?.user_id),
         details: {
           trigger_id: data.trigger_id,
           hook_id: hook.hook_id,
@@ -116,6 +122,7 @@ export async function invokeWebHook(
         type: LogTypes.SUCCESS_HOOK,
         description: `Invoked hook ${hook.hook_id} - ${response.status}`,
         userId: data.user?.user_id,
+        ...userTarget(data.user?.user_id),
         details: {
           trigger_id: data.trigger_id,
           hook_id: hook.hook_id,
@@ -140,6 +147,7 @@ export async function invokeWebHook(
       type: LogTypes.FAILED_HOOK,
       description: errorDescription,
       userId: data.user?.user_id,
+      ...userTarget(data.user?.user_id),
       details: {
         trigger_id: data.trigger_id,
         hook_id: hook.hook_id,
