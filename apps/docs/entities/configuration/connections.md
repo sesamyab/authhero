@@ -44,7 +44,7 @@ Auth0 doesn't document how the values are matched. AuthHero does it like this:
 - The whole value and each word in it count. `Jane Example` refuses `Jane.Example1` and `MyJane2024!`.
 - A value or word of four or more characters is refused anywhere in the password.
 - One of three characters is refused only when no other letter is next to it: `Ann` refuses `Ann2024!`, but not `Channel24!`.
-- Anything shorter, such as `Li` or an initial, is ignored. So are words that are only digits, such as `123` in `jane.123`.
+- Anything shorter, such as `Li` or an initial, is ignored. So are words that are only digits, such as `123` in `jane.123`. A whole value that is only digits, such as a member number used as the username, still counts.
 - When a name or username is an email address, only the part before the `@` counts.
 
 The rule applies when a user sets a password: signup (the universal-login screens and `/dbconnections/signup`), password reset, password-change tickets and accepted invitations. At signup only the submitted data is compared. With the kysely adapter, the profile of the primary account is also compared for a linked password account. Login never checks the policy, so existing passwords keep working. The Management API, [bulk imports](/auth0-comparison/bulk-user-import) and [lazy migration](/auth0-comparison/lazy-migration) store passwords without checking the connection's password policy.

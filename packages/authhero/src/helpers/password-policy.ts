@@ -136,9 +136,11 @@ function containsPersonalInfo(
 ): boolean {
   const folded = toPlainLatin(password);
   for (const term of getPersonalTerms(userData)) {
-    if (term.length < MIN_PERSONAL_TERM_LENGTH) continue;
+    // Characters, not UTF-16 units: some letters take two of those.
+    const length = [...term].length;
+    if (length < MIN_PERSONAL_TERM_LENGTH) continue;
     if (
-      term.length < MIN_PERSONAL_SUBSTRING_LENGTH
+      length < MIN_PERSONAL_SUBSTRING_LENGTH
         ? containsWord(folded, term)
         : folded.includes(term)
     ) {

@@ -118,6 +118,8 @@ describe("password-policy helper", () => {
         // Short words, but the whole value is long enough.
         ["Bo Li 2024!", { name: "Bo Li" }],
         ["+46701234567Aa", { username: "+46701234567" }],
+        // A whole value counts, also when it is only digits.
+        ["Secure10042!", { username: "10042" }],
       ])("refuses %s for %j", async (password, userData) => {
         await expect(check(password, userData)).rejects.toMatchObject({
           code: "password_contains_personal_info",
@@ -130,6 +132,8 @@ describe("password-policy helper", () => {
         ["Li2024!aaa", { given_name: "Li" }],
         ["Banana2024!", { name: "A", nickname: "a" }],
         ["Banana2024!", { name: "J. A" }],
+        // Two characters that take two UTF-16 units each.
+        ["\u{20000}\u{20001}Secure1!", { name: "\u{20000}\u{20001}" }],
         // Three letters inside another word.
         ["Super24!", { name: "Per" }],
         ["Wonderful24!", { name: "Jan van der Example" }],
