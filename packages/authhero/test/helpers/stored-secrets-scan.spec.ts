@@ -242,6 +242,41 @@ describe("scanStoredSecrets", () => {
     expect(result.canRemoveOldKeys).toBe(false);
   });
 
+  it("reads generated columns", async () => {
+    db.sqlite.exec(`
+      CREATE TABLE made (
+        part TEXT,
+        kept TEXT GENERATED ALWAYS AS ('enc:v1:cp:' || part) STORED,
+        made TEXT GENERATED ALWAYS AS ('enc:v1:' || part) VIRTUAL
+      );
+      INSERT INTO made (part) VALUES ('x');
+    `);
+    expect((await scanStoredSecrets(options())).reasons).toEqual([
+      "made.kept: 1 row(s) with an encrypted value in a column that is not covered",
+      "made.made: 1 row(s) with an encrypted value in a column that is not covered",
+    ]);
+  });
+
+  it("reads columns with the names that its own query uses", async () => {
+    db.sqlite.exec(`
+      CREATE TABLE names (v1 TEXT, id TEXT, c0 TEXT, total TEXT, "authhero rowid" TEXT);
+      INSERT INTO names VALUES ('x', 'enc:v1:x', 'x', 'x', 'enc:v1:x');
+    `);
+    expect((await scanStoredSecrets(options())).reasons).toEqual([
+      "names.id: 1 row(s) with an encrypted value in a column that is not covered",
+      "names.authhero rowid: 1 row(s) with an encrypted value in a column that is not covered",
+    ]);
+  });
+
+  it("reads a full-text table, which has hidden columns", async () => {
+    db.sqlite.exec(`CREATE VIRTUAL TABLE search USING fts5(note)`);
+    expect((await scan()).canRemoveOldKeys).toBe(true);
+    db.sqlite.exec(`INSERT INTO search VALUES ('enc:v1:x')`);
+    expect((await scanStoredSecrets(options())).reasons).toContain(
+      "search.note: 1 row(s) with an encrypted value in a column that is not covered",
+    );
+  });
+
   it("reads a table without a rowid", async () => {
     db.sqlite.exec(
       `CREATE TABLE odd (id TEXT PRIMARY KEY, note TEXT) WITHOUT ROWID`,

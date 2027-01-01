@@ -8,6 +8,7 @@ import createAdapters, {
 import type { DataAdapters } from "@authhero/adapter-interfaces";
 import {
   createEncryptedDataAdapterWithKeyRing,
+  ensureSigningKey,
   loadEncryptionKey,
   parseKeyId,
   type SecretsDatabase,
@@ -151,33 +152,35 @@ describe("runTenantSecretsCommand", () => {
 
   it("leaves a database that the Worker reads without the old keys", async () => {
     await run(["--write"]);
+    await ensureSigningKey(data.keys);
     const app = createWfpTenantApp({
       createDataAdapter: () => data,
       encryptionKeys: () => encryptionKeys,
     });
-    const token = await app.fetch(
-      new Request("https://acme.example.com/oauth/token", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          grant_type: "client_credentials",
-          client_id: "old",
-          client_secret: "wrong",
-          audience: "https://example.com",
+    const login = (secret: string) =>
+      app.fetch(
+        new Request("https://acme.example.com/oauth/token", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            grant_type: "client_credentials",
+            client_id: "old",
+            client_secret: secret,
+            audience: "https://example.com",
+          }),
         }),
-      }),
-      {
-        AUTH_DB: {},
-        ENCRYPTION_KEY: b64Key(4),
-        ISSUER: "https://acme.example.com/",
-        CONTROL_PLANE_TENANT_ID: CP,
-        CONTROL_PLANE_ISSUER: "https://controlplane.example.com/",
-      },
-      { waitUntil() {}, passThroughOnException() {}, props: {} },
-    );
-    // Refused for the secret, so the stored one could be opened.
-    expect(token.status).toBeGreaterThanOrEqual(400);
-    expect(token.status).toBeLessThan(500);
+        {
+          AUTH_DB: {},
+          ENCRYPTION_KEY: b64Key(4),
+          ISSUER: "https://acme.example.com/",
+          CONTROL_PLANE_TENANT_ID: CP,
+          CONTROL_PLANE_ISSUER: "https://controlplane.example.com/",
+        },
+        { waitUntil() {}, passThroughOnException() {}, props: {} },
+      );
+    // Only the secret that was saved logs in, so the stored one was opened.
+    expect((await login("SECRET-old")).status).toBe(200);
+    expect((await login("wrong")).status).toBe(403);
   });
 
   it("stops on arguments and keys that don't fit", async () => {

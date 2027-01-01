@@ -283,6 +283,15 @@ describe("reencryptStoredSecrets", () => {
     expect(storedClient("bom")).toBe("\uFEFFSECRET");
   });
 
+  it.each(["constructor", "__proto__"])("counts a key named %s", async (id) => {
+    const value = await encryptFieldWithRing("SECRET", ring);
+    db.sqlite
+      .prepare(`UPDATE clients SET client_secret = ? WHERE client_id = 'new'`)
+      .run(value.replace("enc:v1:", `enc:v1:${id}:`));
+    const counts = (await run()).columns[0]?.secretsByKey ?? {};
+    expect(Object.entries(counts)).toContainEqual([id, 1]);
+  });
+
   it("leaves rows that the old key doesn't open, and handles the others", async () => {
     const wrongOld = { ...ring, default: (await makeRing(9)).keys![NEW_KEY]! };
     const before = storedClient(`${TENANT}-client`);
@@ -347,6 +356,15 @@ describe("reencryptStoredSecrets", () => {
       db.sqlite
         .prepare(`UPDATE hook_code SET secrets = ? WHERE tenant_id = ?`)
         .run(JSON.stringify({ KEY: await retired() }), TENANT);
+      await expect(run({ write: true })).rejects.toThrow("hook_code.secrets");
+      expect(updates()).toEqual([]);
+    });
+
+    it("finds it when JSON spells the key id with an escape", async () => {
+      const value = (await retired()).replace("t-v1", "t\\u002dv1");
+      db.sqlite
+        .prepare(`UPDATE hook_code SET secrets = ? WHERE tenant_id = ?`)
+        .run(`{"KEY":"${value}"}`, TENANT);
       await expect(run({ write: true })).rejects.toThrow("hook_code.secrets");
       expect(updates()).toEqual([]);
     });
@@ -540,6 +558,16 @@ describe("reencryptStoredSecrets", () => {
     );
     const controlPlane = openDatabase(true);
     await createTenants(controlPlane.data);
+    for (const id of [CONTROL_PLANE, TENANT]) {
+      await saveSecrets(worker(controlPlane.data, ring, false), id);
+    }
+    // Without operations, as nothing in it is under the tenant's key.
+    const before = dump(controlPlane);
+    await expect(
+      run({ database: controlPlane.database, write: true }),
+    ).rejects.toThrow("Nothing in this database can be opened");
+    expect(dump(controlPlane)).toEqual(before);
+
     const now = new Date().toISOString();
     controlPlane.sqlite
       .prepare(

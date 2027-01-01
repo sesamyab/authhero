@@ -229,7 +229,8 @@ async function readTables(
   if (found.length === 0) return [];
   const infos = await database.batch(
     found.map(({ name }) => ({
-      sql: `PRAGMA table_info(${quote(name)})`,
+      // Unlike table_info, it also lists generated columns.
+      sql: `PRAGMA table_xinfo(${quote(name)})`,
       params: [],
     })),
   );
@@ -321,6 +322,8 @@ async function prepare(options: StoredSecretsOptions): Promise<Run> {
   if (own.length === 0) {
     throw new StoredSecretsError("The tenant is not in this database");
   }
+  // One without operations passes here. A write still refuses it, because
+  // nothing in it is under the tenant's own key, see `requireOpenedValue`.
   if (operations.length > 0) {
     throw new StoredSecretsError("This is the database of a control plane");
   }
@@ -473,7 +476,7 @@ function pageStatement(
   { table, column, primaryKey }: PreparedColumn,
   after: string[] | undefined,
   batchSize: number,
-  /** Only rows with this text in the value. */
+  /** Only rows that can have this text in the value. */
   containing?: string,
 ): SqlStatement {
   const keys = primaryKey.map(quote).join(", ");
@@ -481,8 +484,9 @@ function pageStatement(
   const start = after
     ? ` AND (${keys}) > (${after.map(() => "?").join(", ")})`
     : "";
+  // JSON can spell the text with escapes, so every value with one is read too.
   const filter = containing
-    ? ` AND instr(${quote(column)}, ${literal(containing)}) > 0`
+    ? ` AND (instr(${quote(column)}, ${literal(containing)}) > 0 OR instr(${quote(column)}, '\\') > 0)`
     : "";
   return {
     sql: `SELECT ${selected.join(", ")}, ${quote(column)} AS value FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL${start}${filter} ORDER BY ${keys} LIMIT ${batchSize}`,
@@ -505,7 +509,7 @@ function updateStatement(
 }
 
 interface WalkOptions {
-  /** `check` only reads the rows with a value under the id of the new key. */
+  /** `check` only reads the rows that can have a value under the new key's id. */
   phase: SecretsCursor["phase"];
   /** Whether a value under that id that doesn't open stops the run. */
   refuseOtherKey: boolean;
@@ -582,7 +586,8 @@ async function walk(run: Run, options: WalkOptions) {
       table: column.table,
       column: column.column,
       rows: 0,
-      secretsByKey: {},
+      // A key id can be `constructor`, which `{}` already has.
+      secretsByKey: Object.create(null),
       plaintextSecrets: 0,
       rowsToWrite: 0,
       rowsWritten: 0,
@@ -758,9 +763,13 @@ async function countEncrypted(
   columns: string[],
 ): Promise<number[] | null> {
   const prefix = literal(ENCRYPTED_PREFIX);
+  // Names of our own, so no column can have the same name as the rowid.
+  const selected = columns.map(
+    (column, index) => `${quote(column)} AS v${index}`,
+  );
   const sums = columns.map(
-    (column, index) =>
-      `sum(instr(CAST(${quote(column)} AS TEXT), ${prefix}) > 0) AS c${index}`,
+    (_, index) =>
+      `sum(instr(CAST(v${index} AS TEXT), ${prefix}) > 0) AS c${index}`,
   );
   const totals = columns.map(() => 0);
   let after: string | undefined;
@@ -768,9 +777,9 @@ async function countEncrypted(
     let row: Record<string, unknown> | undefined;
     try {
       const page = rowid
-        ? `(SELECT ${rowid} AS "authhero rowid", ${columns.map(quote).join(", ")} FROM ${quote(name)}${after === undefined ? "" : ` WHERE ${rowid} > CAST(? AS INTEGER)`} ORDER BY ${rowid} LIMIT ${SWEEP_PAGE})`
-        : quote(name);
-      const last = rowid ? `max("authhero rowid")` : "NULL";
+        ? `(SELECT ${rowid} AS id, ${selected.join(", ")} FROM ${quote(name)}${after === undefined ? "" : ` WHERE ${rowid} > CAST(? AS INTEGER)`} ORDER BY ${rowid} LIMIT ${SWEEP_PAGE})`
+        : `(SELECT ${selected.join(", ")} FROM ${quote(name)})`;
+      const last = rowid ? "max(id)" : "NULL";
       const [rows = []] = await database.batch([
         {
           // The rowid as text: it can be larger than a number holds.
