@@ -311,6 +311,39 @@ describe("erasure storage on MySQL", () => {
     expect(statements).toHaveLength(1);
   });
 
+  it.each([
+    [
+      "mysql2",
+      Object.assign(new Error("Lock wait timeout exceeded"), {
+        code: "ER_LOCK_WAIT_TIMEOUT",
+        errno: 1205,
+      }),
+    ],
+    [
+      "PlanetScale",
+      new Error(
+        "target: db.-.primary: vttablet: rpc error: code = Unavailable desc = Lock wait timeout exceeded; try restarting transaction (errno 1205) (sqlstate HY000)",
+      ),
+    ],
+  ])("repeats after a short lock wait timeout on %s", async (_l, e) => {
+    let inserts = 0;
+    const { db, statements } = mysql((query) => {
+      if (query.sql.startsWith("insert") && ++inserts === 1) throw e;
+      return emptySubject(query);
+    });
+    const storage = createErasureStorage(db);
+    expect(await storage.keys.insertFirst("t1", KEY, GUARD)).toMatchObject(KEY);
+    // One read, and then the whole transaction twice.
+    expect(statements).toHaveLength(11);
+
+    inserts = 0;
+    expect(await storage.tombstones.record("t1", DECISION)).toEqual({
+      outcome: "recorded",
+      tombstone: DECISION,
+    });
+    expect(inserts).toBe(2);
+  });
+
   it("doesn't repeat a lock wait that already took long", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

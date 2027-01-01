@@ -17,6 +17,8 @@ import { createMysqlDatabase } from "./database";
 
 const GUARD = { auth_generation: 1, traffic_generation: 1 };
 const DECIDED_AT = "2026-01-01T00:00:00.000Z";
+// Of 180 erasures, each against three first keys.
+const MAX_CONFLICTS = 20;
 const TABLES = [
   "erasure_steps",
   "tombstones",
@@ -25,7 +27,7 @@ const TABLES = [
   "tenant_generations",
 ] as const;
 
-const { db, version, drop } = await createMysqlDatabase();
+const { db, version, lockConflicts, drop } = await createMysqlDatabase();
 const storage = createErasureStorage(db);
 
 beforeAll(() => migrateToLatest(db));
@@ -145,8 +147,9 @@ describe("erasure storage under competition on MySQL", () => {
     ],
     // Not how it should be done, but the tombstone alone stops it too.
     ["a tombstone without the lock on the subject", { lockSubject: false }],
-  ])("leaves no key behind when a first key meets %s", async (_label, how) => {
+  ])("leaves no key behind when a first key meets %s", async (label, how) => {
     await clear();
+    const conflictsBefore = lockConflicts();
     await storage.tenantGenerations.install("t1", 1);
     let stored = 0;
     let refused = 0;
@@ -181,6 +184,12 @@ describe("erasure storage under competition on MySQL", () => {
     // Both orders happened, or this has shown nothing.
     expect(stored).toBeGreaterThan(0);
     expect(refused).toBeGreaterThan(0);
+
+    // The retries hide deadlocks, so report them. A few are normal, also in the
+    // right locking order. A wrong order costs far more than this bound.
+    const conflicts = lockConflicts() - conflictsBefore;
+    console.info(`${conflicts} lock conflicts in 180 erasures: ${label}`);
+    if (how.lockSubject) expect(conflicts).toBeLessThan(MAX_CONFLICTS);
   });
 
   it.each([

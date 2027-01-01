@@ -282,8 +282,9 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         });
         const { updated_at } = row;
         const insert = db.insertInto("tenant_generations").values(row);
-        // One statement, so competing calls queue for the row. An insert that
-        // fails and then an update would deadlock among many of them.
+        // An upsert, because a plain insert takes a shared lock on a row that
+        // was just deleted, and competing calls deadlock when each then needs
+        // it for itself. An upsert locks it exclusively, so they queue.
         const upsert = mysql
           ? insert.onDuplicateKeyUpdate({
               // MySQL assigns from left to right: this compares the old value.

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Kysely, MysqlDialect, sql } from "kysely";
 import { createConnection, createPool } from "mysql2";
 import type { Database } from "../../src";
+import { isLockConflict } from "../../src/helpers/retry-lock-conflicts";
 
 /**
  * An empty database with a name of its own on the server in `MYSQL_TEST_URL`,
@@ -52,10 +53,20 @@ export async function createMysqlDatabase() {
     // On by default since 8.4, and the oldest migrations have such keys.
     connection.query("set session restrict_fk_on_non_standard_key = off");
   });
-  const db = new Kysely<Database>({ dialect: new MysqlDialect({ pool }) });
+  let lockConflicts = 0;
+  const db = new Kysely<Database>({
+    dialect: new MysqlDialect({ pool }),
+    log: (event) => {
+      if (event.level === "error" && isLockConflict(event.error)) {
+        lockConflicts++;
+      }
+    },
+  });
 
   return {
     db,
+    /** Statements that lost a lock conflict so far, also if a retry hid it. */
+    lockConflicts: () => lockConflicts,
     version: async () => {
       const { rows } = await sql<{ version: string }>`
         select version() as version
