@@ -311,7 +311,7 @@ describe("erasure storage under competition on MySQL", () => {
     let refused = 0;
 
     for (let round = 0; round < 40; round++) {
-      await Promise.all(
+      await settleAll(
         [0, 1, 2, 3, 4].map(async (i) => {
           const one = await register(`auth2|${round}_${i}_one`);
           const two = await register(`auth2|${round}_${i}_two`);
@@ -325,7 +325,9 @@ describe("erasure storage under competition on MySQL", () => {
             const { subject_id } = target;
             return storage.subjects.raiseGenerations("t1", subject_id, 2);
           };
-          const [done, raised] = await Promise.all([link(), raise()]);
+          const calls = [link(), raise()] as const;
+          await Promise.allSettled(calls);
+          const [done, raised] = await Promise.all(calls);
           if (done) linked++;
           else refused++;
           // What was there after the raise is what is there now, so no link came

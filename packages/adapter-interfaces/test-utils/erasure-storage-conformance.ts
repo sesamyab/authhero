@@ -201,6 +201,24 @@ export function defineErasureStorageConformance({
         await expect(raise(0)).rejects.toThrow();
       });
 
+      it("refuses a generation that leaves no room for later raises", async () => {
+        const { storage } = await setup();
+        const subject = await openSubject(storage);
+        const raise = (at_least: number) =>
+          storage.subjects.raiseGenerations("t1", subject, at_least);
+        for (const at_least of [2 ** 52 + 1, Number.MAX_SAFE_INTEGER]) {
+          await expect(raise(at_least)).rejects.toThrow();
+        }
+        expect(await storage.subjects.get("t1", subject)).toMatchObject({
+          auth_generation: 1,
+          link_revision: 0,
+        });
+        await raise(2 ** 52);
+        expect(await raise(2 ** 52)).toMatchObject({
+          auth_generation: 2 ** 52 + 1,
+        });
+      });
+
       it("loses none when calls compete", async () => {
         const { storage } = await setup();
         const subject = await openSubject(storage);

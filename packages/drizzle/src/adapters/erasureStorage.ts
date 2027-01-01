@@ -17,6 +17,7 @@ import {
   tombstoneSchema,
   userKeyInsertSchema,
   userKeySchema,
+  raiseFloorSchema,
   userSubjectSchema,
   type ErasureStep,
   type ErasureStorage,
@@ -242,7 +243,7 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
       getByUserId: getSubjectByUserId,
 
       async raiseGenerations(tenant_id, subject_id, at_least) {
-        const floor = userSubjectSchema.shape.auth_generation.parse(at_least);
+        const floor = raiseFloorSchema.parse(at_least);
         const [row] = await db
           .update(userSubjects)
           .set({

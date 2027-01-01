@@ -78,6 +78,12 @@ export const userSubjectSchema = z.object({
 });
 export type UserSubject = z.infer<typeof userSubjectSchema>;
 
+/**
+ * What `raiseGenerations` takes as `at_least`. Half of the largest safe number,
+ * so that no later raise by one can get past it: the row couldn't be read then.
+ */
+export const raiseFloorSchema = generationSchema.max(2 ** 52);
+
 /** The version that the first key of a subject and purpose gets. */
 export const FIRST_USER_KEY_VERSION = 1;
 

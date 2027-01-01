@@ -8,6 +8,7 @@ import {
   tombstoneSchema,
   userKeyInsertSchema,
   userKeySchema,
+  raiseFloorSchema,
   userSubjectSchema,
   type ErasureStep,
   type ErasureStorage,
@@ -341,7 +342,7 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         getSubject(tenant_id, "user_id", user_id),
 
       async raiseGenerations(tenant_id, subject_id, at_least) {
-        const floor = userSubjectSchema.shape.auth_generation.parse(at_least);
+        const floor = raiseFloorSchema.parse(at_least);
         // Waits for whoever holds the subject's row, so a write that was
         // approved earlier is either committed by now or refused.
         const update = db

@@ -43,7 +43,8 @@ export interface UserSubjectStore {
    * link revision by one. Resolves with the subject as it is afterwards, or null
    * if there is none. From then on a protected write that was approved under a
    * lower generation changes nothing, however late it comes. Calling it again
-   * only raises them further, so a lost answer is no problem.
+   * only raises them further, so a lost answer is no problem. Throws, and changes
+   * nothing, if `at_least` is above 2^52.
    */
   raiseGenerations(
     tenant_id: string,

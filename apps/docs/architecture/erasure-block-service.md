@@ -70,7 +70,9 @@ So a permit without a claim holds nothing back. A claim from before the intent d
 
 ```ts
 const subject = await erasure.subjects.get(tenant_id, subject_id); // 1. read
+if (!subject) return;
 const permit = block.openPermit([subject]); // 2. ask, with what was read
+if (permit.outcome !== "granted") return;
 // 3. write, comparing subject.auth_generation, subject.link_revision
 //    and permit.traffic_generation in the SQL
 const claim_id = crypto.randomUUID();
