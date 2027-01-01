@@ -42,7 +42,7 @@ When the `client_id` is an HTTPS URL on a CIMD-enabled tenant, AuthHero:
 | `client_id` | Must exactly match the URL the document was fetched from. |
 | `client_name` | Required, non-empty. |
 | `grant_types` | Must include at least one of `authorization_code` or `refresh_token`; other grants are filtered out. |
-| `redirect_uris` | Required for the authorization code flow; must be HTTPS URIs. |
+| `redirect_uris` | Required for the authorization code flow. A `native` client can list an `http` loopback URI without a port, such as `http://127.0.0.1/callback`, and then [use any port](/auth0-comparison/redirect-urls#native-apps-on-a-loopback-address). |
 | `application_type` | Optional — `native` or `web`. |
 | `token_endpoint_auth_method` | Optional — `none` (public) or `private_key_jwt`. |
 | `jwks_uri` | Required when `token_endpoint_auth_method` is `private_key_jwt`; inline `jwks` is not accepted. |

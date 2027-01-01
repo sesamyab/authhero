@@ -18,6 +18,7 @@ Almost every failure is recorded per tenant. Before you start guessing, open the
 The `redirect_uri` did not match any of the application's **Allowed Callback URLs**. Matching is strict by design (OAuth 2.0 [RFC 6749](/standards/rfc-6749) §3.1.2.3):
 
 - The scheme must match exactly — `http://localhost:3000/cb` does not match a registered `https://localhost:3000/cb`.
+- The port must match — `http://localhost:9999/cb` does not match a registered `http://localhost:3000/cb`, and `https://app.example.com:8443/cb` does not match `https://app.example.com/cb`. Leaving out the port means the scheme's default, so `https://app.example.com` and `https://app.example.com:443` are the same. This also applies to wildcard entries. See [Ports](/auth0-comparison/redirect-urls#ports) for the one exception, loopback callbacks of native apps.
 - The path must match exactly, unless the registered entry contains a `*` wildcard.
 - The host must match exactly, unless the registered entry starts with `*.` (subdomain wildcards need at least three labels and an `http`/`https` scheme).
 - For an exact (non-wildcard) registration, the query string must match too: every registered parameter must be present with the same values, and the request may not add parameters the registration does not pin. A URL that is otherwise correct but carries an extra `?foo=bar` is rejected.

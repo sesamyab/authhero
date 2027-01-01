@@ -136,6 +136,7 @@ export async function seed(
   // defaults below stay, and explicit `callbacks` / `allowedLogoutUrls` win.
   const issuerOrigin = options.issuer ? originOf(options.issuer) : undefined;
   const callbacks = options.callbacks ?? [
+    "http://localhost:5173/auth-callback",
     "https://localhost:5173/auth-callback",
     "http://localhost:3000/auth-callback",
     "http://localhost:3000/admin/auth-callback",

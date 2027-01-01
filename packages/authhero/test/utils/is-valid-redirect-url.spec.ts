@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { isValidRedirectUrl } from "../../src/utils/is-valid-redirect-url";
+import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
+import {
+  allowsAnyLoopbackPort,
+  isValidRedirectUrl,
+} from "../../src/utils/is-valid-redirect-url";
 
 describe("isValidRedirectUrl", () => {
   describe("valid redirect URLs", () => {
@@ -246,6 +250,125 @@ describe("isValidRedirectUrl", () => {
           }),
         ).toBe(false);
       });
+    });
+  });
+
+  describe("port matching", () => {
+    const wildcards = {
+      allowPathWildcards: true,
+      allowSubDomainWildcards: true,
+    };
+
+    it.each([
+      // [url, registered, expected]
+      ["http://localhost:3000/cb", "http://localhost:3000/cb", true],
+      ["http://localhost:9999/cb", "http://localhost:3000/cb", false],
+      ["http://localhost/cb", "http://localhost:3000/cb", false],
+      ["http://localhost:3000/cb", "http://localhost/cb", false],
+      ["https://host.example/cb", "https://host.example:443/cb", true],
+      ["https://host.example:443/cb", "https://host.example/cb", true],
+      ["http://host.example:80/cb", "http://host.example/cb", true],
+      ["https://host.example:8443/cb", "https://host.example/cb", false],
+      ["https://host.example:80/cb", "https://host.example/cb", false],
+      ["http://host.example:443/cb", "http://host.example/cb", false],
+      // Path wildcard
+      ["https://host.example:8443/a/b", "https://host.example:8443/*", true],
+      ["https://host.example:443/a/b", "https://host.example/*", true],
+      ["https://host.example:8443/a/b", "https://host.example/*", false],
+      ["https://host.example/a/b", "https://host.example:8443/*", false],
+      // Subdomain wildcard, including the apex it also covers
+      [
+        "https://a.host.example:8443/cb",
+        "https://*.host.example:8443/cb",
+        true,
+      ],
+      ["https://a.host.example:443/cb", "https://*.host.example/cb", true],
+      ["https://a.host.example:8443/cb", "https://*.host.example/cb", false],
+      ["https://host.example:8443/cb", "https://*.host.example/cb", false],
+      ["https://a.host.example/cb", "https://*.host.example:8443/cb", false],
+      // Both wildcards
+      ["https://a.host.example:8443/x", "https://*.host.example:8443/*", true],
+      ["https://a.host.example:8443/x", "https://*.host.example/*", false],
+      // Custom schemes have no default port
+      ["com.example.app://callback", "com.example.app://callback", true],
+      ["com.example.app://callback:1", "com.example.app://callback", false],
+      // A port can't be a wildcard
+      ["http://localhost:3000/cb", "http://localhost:*/cb", false],
+    ])("%s against %s: %s", (url, registered, expected) => {
+      expect(isValidRedirectUrl(url, [registered], wildcards)).toBe(expected);
+    });
+
+    it("accepts a URL when any registered entry has its port", () => {
+      expect(
+        isValidRedirectUrl("http://localhost:5173/cb", [
+          "http://localhost:3000/cb",
+          "http://localhost:5173/cb",
+        ]),
+      ).toBe(true);
+    });
+  });
+
+  describe("any port on a loopback callback", () => {
+    const options = {
+      allowPathWildcards: true,
+      allowSubDomainWildcards: true,
+      allowAnyLoopbackPort: true,
+    };
+
+    it.each([
+      ["http://127.0.0.1:51004/cb", "http://127.0.0.1/cb", true],
+      ["http://[::1]:51004/cb", "http://[::1]/cb", true],
+      ["http://localhost:51004/cb", "http://localhost/cb", true],
+      // A registered port is still pinned
+      ["http://127.0.0.1:51004/cb", "http://127.0.0.1:3000/cb", false],
+      // Everything but the port must match
+      ["http://localhost:51004/cb", "http://127.0.0.1/cb", false],
+      ["http://127.0.0.1:51004/other", "http://127.0.0.1/cb", false],
+      ["http://127.0.0.1:51004/cb?a=1", "http://127.0.0.1/cb", false],
+      ["https://127.0.0.1:51004/cb", "http://127.0.0.1/cb", false],
+      // Only http on a loopback host, without a wildcard
+      ["https://127.0.0.1:51004/cb", "https://127.0.0.1/cb", false],
+      ["http://127.0.0.1:51004/cb", "http://127.0.0.1/*", false],
+      ["http://host.example:51004/cb", "http://host.example/cb", false],
+      [
+        "http://localhost.example:51004/cb",
+        "http://localhost.example/cb",
+        false,
+      ],
+      ["http://a.localhost:51004/cb", "http://a.localhost/cb", false],
+      ["http://127.0.0.1@host.example:51004/cb", "http://127.0.0.1/cb", false],
+    ])("%s against %s: %s", (url, registered, expected) => {
+      expect(isValidRedirectUrl(url, [registered], options)).toBe(expected);
+    });
+
+    it("is off by default", () => {
+      expect(
+        isValidRedirectUrl("http://127.0.0.1:51004/cb", [
+          "http://127.0.0.1/cb",
+        ]),
+      ).toBe(false);
+    });
+
+    it("is for native apps that request a code with PKCE", () => {
+      const code = {
+        response_type: AuthorizationResponseType.CODE,
+        code_challenge: "challenge",
+      };
+      expect(allowsAnyLoopbackPort({ app_type: "native" }, code)).toBe(true);
+      expect(allowsAnyLoopbackPort({ app_type: "spa" }, code)).toBe(false);
+      expect(allowsAnyLoopbackPort({}, code)).toBe(false);
+      expect(
+        allowsAnyLoopbackPort(
+          { app_type: "native" },
+          { ...code, code_challenge: undefined },
+        ),
+      ).toBe(false);
+      expect(
+        allowsAnyLoopbackPort(
+          { app_type: "native" },
+          { ...code, response_type: AuthorizationResponseType.TOKEN },
+        ),
+      ).toBe(false);
     });
   });
 });

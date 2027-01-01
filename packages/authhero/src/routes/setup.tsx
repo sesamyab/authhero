@@ -251,6 +251,7 @@ export default function createSetupApp(config: AuthHeroConfig) {
       const callbacks = [
         `${origin}/auth-callback`,
         `${origin}/admin/auth-callback`,
+        "http://localhost:5173/auth-callback",
         "https://localhost:5173/auth-callback",
         "http://localhost:3000/auth-callback",
         "http://localhost:3000/admin/auth-callback",

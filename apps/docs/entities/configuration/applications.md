@@ -63,8 +63,8 @@ Key configuration options for applications:
 
 - **Client ID**: Unique identifier for the application
 - **Client Secret**: Secret key for server-side applications (optional)
-- **Callback URLs**: Allowed redirect URLs after authentication
-- **Logout URLs**: Allowed redirect URLs after logout
+- **Callback URLs**: Allowed redirect URLs after authentication, including the [port](/auth0-comparison/redirect-urls#ports)
+- **Logout URLs**: Allowed redirect URLs after logout, including the port
 - **Grant Types**: OAuth grant types the application can use
 - **Token Endpoint Auth Method**: How the application authenticates to the token endpoint
 - **CORS**: Cross-origin resource sharing settings for web applications

@@ -158,6 +158,9 @@ describe("local template", () => {
     const seed = readFile(projectPath, "src/seed.ts");
     expect(seed).toContain(`tenantId: "main"`);
     expect(seed).toContain("isControlPlane: false");
+    // Ports are matched, so the seed registers the port the server runs on.
+    expect(seed).toContain("process.env.PORT || 3000");
+    expect(seed).toContain("`${serverOrigin}/auth-callback`");
   });
 });
 
