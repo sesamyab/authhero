@@ -35,5 +35,20 @@ export {
   type WfpTenantEnv,
   type WfpTenantAppOptions,
   type WfpTenantEncryptionKeys,
+  type WfpTenantKeyVariables,
   type WfpSigningCertificateAuthority,
 } from "./tenant-app";
+
+export {
+  createD1HttpSecretsDatabase,
+  createD1SecretsDatabase,
+  type D1HttpSecretsDatabaseOptions,
+  type D1SecretsBinding,
+} from "./secrets-database";
+
+export {
+  runTenantSecretsCommand,
+  tenantSecretsOptions,
+  type TenantSecretsCommandOptions,
+  type TenantSecretsSource,
+} from "./tenant-secrets";

@@ -7,7 +7,8 @@ import {
 // Version-tagged prefix for encrypted field values. Stored values that do not
 // start with this prefix are treated as legacy plaintext and returned as-is,
 // which lets existing rows migrate lazily as they are rewritten.
-const PREFIX = "enc:v1:";
+export const ENCRYPTED_PREFIX = "enc:v1:";
+const PREFIX = ENCRYPTED_PREFIX;
 const IV_BYTES = 12; // AES-GCM standard nonce size
 
 // A key id may be embedded between the version prefix and the payload to select

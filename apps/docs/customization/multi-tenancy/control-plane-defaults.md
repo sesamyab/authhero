@@ -592,25 +592,27 @@ old keys until the end.
 3. **Send.** Set `recipientEncryption` and `recipientKeyId` on the control plane,
    then sync each tenant and push the defaults again. The copies and inherited
    rows that these pushes contain are now under the new key.
-4. **Encrypt the rest again.** AuthHero has no tool for this step yet. These are
-   still under an old key:
+4. **Encrypt the rest again** with
+   [the tool for this](./reencrypt-tenant-secrets.md). These are still under an old
+   key:
    - what the tenant saved before step 2: clients, connections, actions and action
      versions, hook code, authenticator secrets, the email provider, tenant MFA
      settings and migration sources (`migration_sources`);
    - inherited rows that were since deleted on the control plane, or are no longer
      shared. A push does not remove a connection or an email provider, and does not
-     write it again either. Encrypt these again or delete them;
+     write it again either;
    - synced copies that were not pruned, and an email provider that a sync once
      created but no parent locks.
-5. **Scan.** Look for values that still use another key, in every tenant's
-   database. Do not go on until there are none: one is enough to break every list
-   that includes it, such as the connections on the login page. See
-   [the two queries below](#finding-values-under-an-old-key), which must both return
-   nothing.
+5. **Scan** with [the same tool](./reencrypt-tenant-secrets.md#scan), in every
+   tenant's database. Do not go on until it says yes: one value under an old key is
+   enough to break every list that includes it, such as the connections on the login
+   page. A yes is about the stored rows only: also
+   [check that the Worker itself writes with the new key](./reencrypt-tenant-secrets.md#scan),
+   and scan again right before step 7.
 6. **Check for keys derived from `ENCRYPTION_KEY`.** A host that uses
    [user data encryption](/architecture/user-data-encryption#key-encryption-keys-from-encryption-key)
-   with `createTenantKeyEncryptionKeys` derives keys from it, and the scan does not
-   find those. Pass the old value in `previous`, and keep it: it cannot be retired
+   with `createTenantKeyEncryptionKeys` derives keys from it. The scan says no while
+   there are any. Pass the old value in `previous`, and keep it: it cannot be retired
    until the user keys are wrapped again, which is not built yet.
 7. **Remove.** Remove `CONTROL_PLANE_ENCRYPTION_KEY`, and set `ENCRYPTION_KEY`,
    which is required, to a new key for this tenant. Like the tenant's other key, it
@@ -620,41 +622,6 @@ Stopping after any step before the last is safe, because the Worker can read
 both. To undo step 2 or 3, go back no further than step 1: a Worker without the
 new key cannot read what was written with it. Keep the old key as long as a backup
 may be restored.
-
-##### Finding values under an old key
-
-Each value names its key: `enc:v1:<id>:…`, or `enc:v1:…` without an id for
-`ENCRYPTION_KEY`. These queries list the tables with values under any key but
-`t-v1`. Replace that with the tenant's key id. There are two because D1 limits how
-many `SELECT`s one query can combine. **Run both: only when neither returns a row
-may the old key be removed.**
-
-```sql
-SELECT source, count(*) AS remaining
-FROM (
-  SELECT 'clients' AS source, client_secret AS value FROM clients
-  UNION ALL SELECT 'connections', options FROM connections
-  UNION ALL SELECT 'email_providers', credentials FROM email_providers
-  UNION ALL SELECT 'authentication_methods', totp_secret FROM authentication_methods
-  UNION ALL SELECT 'migration_sources', credentials FROM migration_sources
-) AS secret_values
-WHERE replace(value, 'enc:v1:t-v1:', '') LIKE '%enc:v1:%'
-GROUP BY source;
-```
-
-```sql
-SELECT source, count(*) AS remaining
-FROM (
-  SELECT 'actions' AS source, secrets AS value FROM actions
-  UNION ALL SELECT 'action_versions', secrets FROM action_versions
-  UNION ALL SELECT 'hook_code', secrets FROM hook_code
-  UNION ALL SELECT 'tenants', mfa FROM tenants
-) AS secret_values
-WHERE replace(value, 'enc:v1:t-v1:', '') LIKE '%enc:v1:%'
-GROUP BY source;
-```
-
-Add any column that your own code encrypts with the same key ring.
 
 ## Syncing a resolved parent chain
 

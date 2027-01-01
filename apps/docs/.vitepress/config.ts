@@ -770,6 +770,10 @@ gtag('config', 'G-DNZWG3PF2L');`,
                   link: "/customization/multi-tenancy/control-plane-defaults",
                 },
                 {
+                  text: "Re-encrypting Tenant Secrets",
+                  link: "/customization/multi-tenancy/reencrypt-tenant-secrets",
+                },
+                {
                   text: "Migrating to Synced Config",
                   link: "/customization/multi-tenancy/config-sync-migration",
                 },
