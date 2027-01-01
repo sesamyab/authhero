@@ -71,6 +71,15 @@ Poll `GET /api/v2/jobs/{id}` until `status` is `completed` or `failed`. `percent
 
 A bare `user_id` is prefixed with the tenant's database provider, exactly as Auth0 prefixes with `auth0|`. Supplying `abc123` stores `auth0|abc123`; supplying `auth0|abc123` is not double-prefixed. Omit it and one is generated.
 
+## What an upsert changes
+
+With `upsert=true`, a matched user is updated with what the file contains. A field the file leaves out keeps its value.
+
+- The exception is a new `email` without `email_verified`: the new address starts as unverified, as in Auth0. `phone_number` and `phone_verified` follow the same rule.
+- `app_metadata` and `user_metadata` are replaced, not merged, as in Auth0.
+- A password is stored only if the user has none.
+- `user_id`, the provider, the connection and the creation time never change. A file entry with another `user_id` that matches by `email`, `username` or `phone_number` updates the user it matched, under the id the user already has.
+
 ## Passwords: bcrypt only
 
 ::: warning

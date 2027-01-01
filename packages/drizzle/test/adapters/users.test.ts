@@ -279,4 +279,31 @@ describe("users adapter", () => {
     });
     expect(users.map((it) => it.user_id).sort()).toEqual([...ids].sort());
   });
+
+  it("never changes what identifies the user on update", async () => {
+    await data.users.create("tenant1", {
+      user_id: "auth0|v",
+      email: "v@example.com",
+      email_verified: true,
+      is_social: false,
+      provider: "auth0",
+      connection: "Username-Password-Authentication",
+    });
+    const before = await data.users.get("tenant1", "auth0|v");
+
+    const changes = {
+      user_id: "auth0|other",
+      tenant_id: "other",
+      created_at: "2030-01-01T00:00:00.000Z",
+      name: "New Name",
+    };
+    expect(await data.users.update("tenant1", "auth0|v", changes)).toBe(true);
+
+    expect(await data.users.get("tenant1", "auth0|other")).toBeNull();
+    expect(await data.users.get("tenant1", "auth0|v")).toEqual({
+      ...before,
+      name: "New Name",
+      updated_at: expect.any(String),
+    });
+  });
 });

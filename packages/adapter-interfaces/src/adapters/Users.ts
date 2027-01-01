@@ -90,6 +90,13 @@ export interface UserDataAdapter {
     options?: WriteOptions,
   ): Promise<boolean>;
   list(tenantId: string, params?: ListParams): Promise<ListUsersResponse>;
+  /**
+   * Update a user. Fields that are left out keep their value.
+   *
+   * `user_id`, `tenant_id` and `created_at` never change, and an implementation
+   * MUST ignore them when they are passed. Passwords, roles and sessions refer
+   * to the user by these ids.
+   */
   update(
     tenantId: string,
     id: string,
