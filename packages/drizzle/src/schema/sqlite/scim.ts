@@ -81,5 +81,9 @@ export const scimExternalIds = sqliteTable(
       table.connection_id,
       table.external_id,
     ),
+    index("scim_external_ids_tenant_user_idx").on(
+      table.tenant_id,
+      table.user_id,
+    ),
   ],
 );

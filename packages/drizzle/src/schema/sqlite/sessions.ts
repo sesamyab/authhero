@@ -170,6 +170,7 @@ export const codes = sqliteTable(
       name: "PK_codes_code_id_code_type",
     }),
     index("codes_expires_at_index").on(table.expires_at),
+    index("codes_tenant_user_idx").on(table.tenant_id, table.user_id),
   ],
 );
 

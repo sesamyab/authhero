@@ -274,6 +274,13 @@
       "when": 1798479375449,
       "tag": "0038_user_key_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798817802941,
+      "tag": "0039_user_deletion_indexes",
+      "breakpoints": true
     }
   ]
 }

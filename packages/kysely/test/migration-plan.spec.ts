@@ -84,6 +84,7 @@ describe("planMigrations", () => {
       "2026-12-23T12:00:00_logs_column_lengths",
       "2026-12-28T12:00:00_tenant_management_api_rate_limit",
       "2026-12-29T12:00:00_erasure_storage",
+      "2026-12-30T12:00:00_scim_external_ids_user_index",
     ] as const;
     for (const name of [...pending].reverse()) {
       await migrations[name].down(db);
@@ -369,6 +370,32 @@ describe("2026-12-10T12:00:00_branding_powered_by_logo_link", () => {
     expect(await columnNames(db, "branding")).toContain(
       "powered_by_logo_link_url",
     );
+    await db.destroy();
+  });
+});
+
+describe("2026-12-30T12:00:00_scim_external_ids_user_index", () => {
+  const name = "2026-12-30T12:00:00_scim_external_ids_user_index";
+  const indexNames = async (db: Kysely<Database>) =>
+    (
+      await sql<{
+        name: string;
+      }>`SELECT name FROM pragma_index_list('scim_external_ids')`.execute(db)
+    ).rows.map((row) => row.name);
+
+  it("adds the index, and can be rolled back and re-run", async () => {
+    const db = createDb();
+    await migrateToLatest(db, false);
+    expect(await indexNames(db)).toContain("scim_external_ids_tenant_user_idx");
+
+    await migrations[name].down(db);
+    expect(await indexNames(db)).not.toContain(
+      "scim_external_ids_tenant_user_idx",
+    );
+
+    await migrations[name].up(db);
+    await expect(migrations[name].up(db)).resolves.toBeUndefined();
+    expect(await indexNames(db)).toContain("scim_external_ids_tenant_user_idx");
     await db.destroy();
   });
 });
