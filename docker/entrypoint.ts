@@ -114,11 +114,7 @@ if (shouldSeed) {
 // Build allowed origins list
 const allowedOrigins = allowedOriginsEnv
   ? allowedOriginsEnv.split(",").map((o) => o.trim())
-  : [
-      "https://manage.authhero.net",
-      "https://local.authhero.net",
-      "http://localhost:5173",
-    ];
+  : ["http://localhost:5173"];
 
 const widgetPath = path.join(
   resolvePackageDir("@authhero/widget"),

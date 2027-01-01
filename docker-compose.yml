@@ -13,7 +13,7 @@ services:
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin
       # HTTPS_ENABLED: "true"
-      # ALLOWED_ORIGINS: "http://localhost:5173,https://manage.authhero.net"
+      # ALLOWED_ORIGINS: "http://localhost:5173,https://admin.example.com"
 
 volumes:
   authhero-data:

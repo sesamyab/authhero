@@ -92,8 +92,6 @@ export default {
       allowedOrigins: [
         "http://localhost:5173",
         "http://localhost:3000",
-        "https://manage.authhero.net",
-        "https://local.authhero.net",
         origin,
       ].filter(Boolean),
     };

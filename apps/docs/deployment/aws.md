@@ -134,11 +134,7 @@ export async function handler(event, context) {
 
   const app = createApp({
     dataAdapter,
-    allowedOrigins: [
-      "http://localhost:5173",
-      "https://manage.authhero.net",
-      origin,
-    ].filter(Boolean),
+    allowedOrigins: ["http://localhost:5173", origin].filter(Boolean),
     widgetUrl: process.env.WIDGET_URL || "",
   });
 
@@ -319,7 +315,7 @@ const dataAdapter = createAdapters(docClient, {
 
 const { app } = init({
   dataAdapter,
-  allowedOrigins: ["http://localhost:5173", "https://manage.authhero.net"],
+  allowedOrigins: ["http://localhost:5173"],
 });
 
 // Redirect widget requests to S3
@@ -406,7 +402,7 @@ const dataAdapter = createAdapters(docClient, {
 
 const { app } = init({
   dataAdapter,
-  allowedOrigins: ["http://localhost:5173", "https://manage.authhero.net"],
+  allowedOrigins: ["http://localhost:5173"],
 });
 
 // Serve widget from node_modules (available in container)

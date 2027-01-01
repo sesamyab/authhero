@@ -113,12 +113,7 @@ if (process.env.ENCRYPTION_KEY) {
 // Create the AuthHero app
 const app = createApp({
   dataAdapter,
-  allowedOrigins: [
-    "https://manage.authhero.net",
-    "https://local.authhero.net",
-    "http://localhost:5173",
-    "https://localhost:5173",
-  ],
+  allowedOrigins: ["http://localhost:5173", "https://localhost:5173"],
 });
 
 // Start the server
@@ -129,7 +124,7 @@ const issuer = process.env.ISSUER || `https://localhost:${port}/`;
 const { key, cert } = ensureCertificates();
 
 // Point at the locally installed admin UI when the @authhero/admin package is
-// present (same check as app.ts); fall back to the hosted portal otherwise.
+// present (same check as app.ts); link to the admin UI docs otherwise.
 const hasLocalAdminUi = fs.existsSync(
   path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -142,7 +137,7 @@ console.log(`📚 API documentation available at https://localhost:${port}/docs`
 if (hasLocalAdminUi) {
   console.log(`🛠️  Admin UI available at https://localhost:${port}/admin`);
 } else {
-  console.log(`🌐 Portal available at https://local.authhero.net`);
+  console.log(`🛠️  Add an admin UI: https://docs.authhero.net/apps/admin/`);
 }
 
 serve({

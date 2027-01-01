@@ -82,6 +82,25 @@ describe("scaffolding succeeds for every template", () => {
   );
 });
 
+describe("allowed origins and callbacks", () => {
+  it.each(Object.keys(cases) as CaseName[])(
+    "%s does not trust an authhero.net host",
+    (name) => {
+      const { projectPath } = projects[name];
+      const files = fs
+        .readdirSync(path.join(projectPath, "src"), { recursive: true })
+        .map(String)
+        .filter((file) => file.endsWith(".ts"));
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        expect(readFile(projectPath, `src/${file}`), file).not.toMatch(
+          /https:\/\/(manage|local)\.authhero\.net/,
+        );
+      }
+    },
+  );
+});
+
 describe("local template", () => {
   it("creates the expected files", () => {
     const { projectPath } = projects.local;

@@ -91,7 +91,7 @@ export default function createSetupApp(config: AuthHeroConfig) {
     hasAdminUi: boolean,
   ) {
     return {
-      action: hasAdminUi ? "/admin" : "https://local.authhero.net",
+      action: hasAdminUi ? "/admin" : "https://docs.authhero.net/apps/admin/",
       method: "GET",
       title: "Setup Complete",
       description: `Your ${isMultiTenant ? "control plane" : "tenant"} is ready.`,
@@ -251,8 +251,6 @@ export default function createSetupApp(config: AuthHeroConfig) {
       const callbacks = [
         `${origin}/auth-callback`,
         `${origin}/admin/auth-callback`,
-        "https://manage.authhero.net/auth-callback",
-        "https://local.authhero.net/auth-callback",
         "https://localhost:5173/auth-callback",
         "http://localhost:3000/auth-callback",
         "http://localhost:3000/admin/auth-callback",
@@ -260,8 +258,6 @@ export default function createSetupApp(config: AuthHeroConfig) {
       const allowedLogoutUrls = [
         origin,
         `${origin}/admin`,
-        "https://manage.authhero.net",
-        "https://local.authhero.net",
         "http://localhost:5173",
         "http://localhost:3000",
       ];

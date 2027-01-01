@@ -425,8 +425,6 @@ function generateLocalSeedFileContent(
 
   // Build callbacks array
   const defaultCallbacks = [
-    "https://manage.authhero.net/auth-callback",
-    "https://local.authhero.net/auth-callback",
     "http://localhost:5173/auth-callback",
     "http://localhost:3000/auth-callback",
     "https://localhost:3000/auth-callback",
@@ -446,8 +444,6 @@ function generateLocalSeedFileContent(
   const callbacks = [...defaultCallbacks, ...conformanceCallbacks];
 
   const defaultLogoutUrls = [
-    "https://manage.authhero.net",
-    "https://local.authhero.net",
     "http://localhost:5173",
     "http://localhost:3000",
     "https://localhost:3000",
@@ -1242,7 +1238,7 @@ function printAwsSstSuccessMessage(): void {
   console.log("🔐 AuthHero deployed to AWS!");
   console.log("📚 Check SST output for your API URL");
   console.log("🚀 Open your server URL /setup to complete initial setup");
-  console.log("🌐 Portal available at https://local.authhero.net");
+  console.log("🛠️  Add an admin UI: https://docs.authhero.net/apps/admin/");
   console.log("─".repeat(50) + "\\n");
 }
 
@@ -1510,7 +1506,7 @@ function printLocalSuccessMessage(adminUi?: boolean): void {
   if (adminUi) {
     console.log("🛠️  Admin UI available at https://localhost:3000/admin");
   } else {
-    console.log("🌐 Portal available at https://local.authhero.net");
+    console.log("🛠️  Add an admin UI: https://docs.authhero.net/apps/admin/");
   }
   console.log("─".repeat(50) + "\n");
 }
