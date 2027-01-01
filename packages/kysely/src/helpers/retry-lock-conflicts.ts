@@ -44,17 +44,16 @@ export async function retryLockConflicts<T>(
     try {
       return await work();
     } catch (error) {
+      const limit = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** attempt);
+      const delay = Math.random() * limit;
       if (
         attempt >= MAX_ATTEMPTS ||
         !isLockConflict(error) ||
-        Date.now() - startedAt > NO_RETRY_AFTER_MS
+        Date.now() - startedAt + delay > NO_RETRY_AFTER_MS
       ) {
         throw error;
       }
-      const limit = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** attempt);
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.random() * limit),
-      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }

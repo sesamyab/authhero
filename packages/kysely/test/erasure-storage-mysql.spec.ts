@@ -344,11 +344,13 @@ describe("erasure storage on MySQL", () => {
     expect(inserts).toBe(2);
   });
 
-  it("doesn't repeat a lock wait that already took long", async () => {
+  // The second one is within the limit, but not with the delay added.
+  it.each([50_000, 4_995])("doesn't repeat after %i ms", async (waited) => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.9);
     try {
       const { db, statements } = mysql(() => {
-        vi.setSystemTime(Date.now() + 50_000);
+        vi.setSystemTime(Date.now() + waited);
         throw Object.assign(new Error("Lock wait timeout exceeded"), {
           errno: 1205,
         });
@@ -358,6 +360,7 @@ describe("erasure storage on MySQL", () => {
       ).rejects.toMatchObject({ errno: 1205 });
       expect(statements).toHaveLength(1);
     } finally {
+      random.mockRestore();
       vi.useRealTimers();
     }
   });
