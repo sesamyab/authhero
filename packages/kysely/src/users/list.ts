@@ -68,6 +68,9 @@ const FIELD_MAP: Record<string, FieldMapping> = Object.fromEntries(
 // Keep narrow — every column here is publicly searchable via `q`.
 const SEARCHABLE_COLUMNS = ["email", "name", "phone_number", "user_id"];
 
+// A query that starts with the clause that leaves out linked users.
+const PRIMARIES_ONLY = /^\s*-_exists_:linked_to(?=\s|$)/;
+
 // Row shape shared by the offset and keyset branches: every users column plus
 // the activity counters selected from the 1:1 left-joined user_activity table.
 type UserRow = Selectable<Database["users"]> & {
@@ -136,11 +139,20 @@ export function list(db: Kysely<Database>) {
           .onRef("user_activity.user_id", "=", "users.user_id"),
       )
       .where("users.tenant_id", "=", tenantId);
-    if (q) {
+    // A leading `-_exists_:linked_to` is taken out of the query and applied
+    // here, because it holds for the whole query, also when the rest of it
+    // contains `OR`. Same rule as the drizzle adapter.
+    const primariesOnly = q !== undefined && PRIMARIES_ONLY.test(q);
+    const filterQuery = primariesOnly ? q.replace(PRIMARIES_ONLY, "") : q;
+    if (primariesOnly) {
+      query = query.where("users.linked_to", "is", null);
+    }
+
+    if (filterQuery) {
       // Sanitize first so only whitelisted fields reach luceneFilter;
       // otherwise a clause like `q=tenant_id:other` would emit SQL against
       // arbitrary columns and could cross tenant boundaries.
-      const sanitized = sanitizeLuceneQuery(q, ALLOWED_Q_FIELDS);
+      const sanitized = sanitizeLuceneQuery(filterQuery, ALLOWED_Q_FIELDS);
       if (sanitized) {
         query = luceneFilter(
           db,

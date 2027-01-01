@@ -32,6 +32,28 @@ describe("management-api grants", () => {
   }
 
   describe("GET /api/v2/grants", () => {
+    it("reads a filter value with query syntax as one value", async () => {
+      const { env, managementClient, token } = await setup();
+
+      await env.data.grants.create("tenantId", {
+        user_id: "email|userId",
+        clientID: "clientId",
+        audience: "https://example.com",
+        scope: ["openid"],
+      });
+
+      const response = await managementClient.grants.$get(
+        {
+          query: { user_id: 'nobody" OR user_id:"email|userId' },
+          header: { "tenant-id": "tenantId" },
+        },
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([]);
+    });
+
     it("lists the grants of a tenant as a plain array", async () => {
       const { env, managementClient, token } = await setup();
 

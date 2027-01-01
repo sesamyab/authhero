@@ -567,6 +567,32 @@ describe("Analytics Engine Logs Adapter", () => {
       expect(sql).toContain("blob4 LIKE '%foo@example.com%'");
     });
 
+    it.each([
+      ["-type:s", "blob3 != 's'"],
+      ["NOT type:s", "blob3 != 's'"],
+      ["-success:true", "blob3 NOT LIKE 's%'"],
+    ])("excludes what %s names", async (q, condition) => {
+      let query = "";
+      server.use(
+        http.post(
+          "https://api.cloudflare.com/client/v4/accounts/test-account/analytics_engine/sql",
+          async ({ request }) => {
+            query = await request.text();
+            return HttpResponse.json({ success: true, data: [] });
+          },
+        ),
+      );
+      const adapter = createAnalyticsEngineLogsAdapter({
+        analyticsEngineBinding: createMockBinding(),
+        accountId: "test-account",
+        apiToken: "test-token",
+      });
+
+      await adapter.list("tenant-1", { q });
+
+      expect(query).toContain(condition);
+    });
+
     it("should translate success:false to a failure type prefix match", async () => {
       const capturedQueries: string[] = [];
       server.use(

@@ -394,7 +394,7 @@ function totalFrom(result: { users: User[]; length?: number }): number {
  * makes the connection look larger than the scan covered.
  */
 function connectionQuery(s: ScimContext): string {
-  return `connection:${s.connection.name} -_exists_:linked_to`;
+  return `connection:${escapeLuceneValue(s.connection.name)} -_exists_:linked_to`;
 }
 
 interface ConnectionUsers {

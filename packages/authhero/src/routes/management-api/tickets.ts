@@ -18,7 +18,7 @@ import {
   notFound,
 } from "../../errors/management-api-error";
 import { nanoid } from "nanoid";
-import { LogTypes } from "@authhero/adapter-interfaces";
+import { LogTypes, escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
@@ -186,8 +186,8 @@ const postPasswordChange = defineRoute({
       }
       const normalizedEmail = normalizeEmail(body.email);
       const q = connectionName
-        ? `email:${normalizedEmail} connection:${connectionName}`
-        : `email:${normalizedEmail}`;
+        ? `email:${escapeLuceneValue(normalizedEmail)} connection:${escapeLuceneValue(connectionName)}`
+        : `email:${escapeLuceneValue(normalizedEmail)}`;
       const { users } = await ctx.env.data.users.list(tenantId, {
         q,
         per_page: 1,

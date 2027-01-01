@@ -19,6 +19,17 @@ export function tokenizeLuceneQuery(query: string): string[] {
   let current = "";
   let inQuotes = false;
 
+  // Trim the token, but keep whitespace that a backslash escapes.
+  const push = () => {
+    const untrimmed = current.trimStart();
+    const trimmed = untrimmed.trimEnd();
+    const backslashes = trimmed.length - trimmed.replace(/\\+$/, "").length;
+    const token =
+      backslashes % 2 === 1 ? untrimmed.slice(0, trimmed.length + 1) : trimmed;
+    if (token) tokens.push(token);
+    current = "";
+  };
+
   for (let i = 0; i < query.length; i++) {
     const char = query[i];
 
@@ -31,14 +42,13 @@ export function tokenizeLuceneQuery(query: string): string[] {
       inQuotes = !inQuotes;
       current += char;
     } else if (char === " " && !inQuotes) {
-      if (current.trim()) tokens.push(current.trim());
-      current = "";
+      push();
     } else {
       current += char;
     }
   }
 
-  if (current.trim()) tokens.push(current.trim());
+  push();
 
   return tokens;
 }
@@ -79,6 +89,40 @@ export function unquoteLuceneValue(value: string): string {
   return unescapeLuceneValue(inner);
 }
 
+// Syntax the filters do not support: grouping (`(a OR b)`, `field:(a OR b)`),
+// a negated bare term (`-jane`, `-"jane doe"`) and a `NOT` with no field clause
+// to negate (`splitLuceneOrGroups` folds the
+// others into `-field:value`). The database adapters answer 400 for these.
+export function isUnsupportedLuceneToken(token: string): boolean {
+  return (
+    token === "NOT" ||
+    /^-(?:"|[^:=]+$)/.test(token) ||
+    /^(?:-|NOT)?\(/.test(token) ||
+    /^-?[\w.-]+[:=][<>]?=?\(/.test(token)
+  );
+}
+
+// `NOT field:value` means the same as `-field:value`, and two negations cancel.
+function foldNot(tokens: string[]): string[] {
+  const folded: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const clause = tokens[i + 1];
+    if (token === "NOT" && clause && /^-?[\w.-]+[:=]/.test(clause)) {
+      folded.push(clause.startsWith("-") ? clause.slice(1) : `-${clause}`);
+      i++;
+    } else {
+      folded.push(token);
+    }
+  }
+  return folded;
+}
+
+// A token that is a quoted phrase, negated or not: free text, never a field.
+export function isQuotedLuceneToken(token: string): boolean {
+  return /^-?"/.test(token);
+}
+
 // Tokenize and then split on the OR operator, returning one token group per
 // disjunct (tokens within a group are conjoined, Lucene's implicit AND).
 //
@@ -107,7 +151,7 @@ export function splitLuceneOrGroups(query: string): string[][] {
   }
   groups.push(current);
 
-  return groups.filter((group) => group.length > 0);
+  return groups.filter((group) => group.length > 0).map(foldNot);
 }
 
 export interface RangeClause {
@@ -141,6 +185,8 @@ export function splitRangeClauses(
     const operand = token.startsWith(prefix) ? token.slice(prefix.length) : "";
     const operator = operand[0];
     if ((operator !== ">" && operator !== "<") || operand[1] === "=") return;
+    // A negated range is not a position; the filter applies it.
+    if (tokens[i - 1] === "NOT") return;
     ranges.push({ operator, value: unquoteLuceneValue(operand.slice(1)) });
     cut.add(i);
     if (tokens[i - 1] === "AND" && !cut.has(i - 1)) cut.add(i - 1);
@@ -181,6 +227,11 @@ export function sanitizeLuceneQuery(
   const allowed = new Set(allowedFields);
 
   const isAllowedToken = (token: string): boolean => {
+    // Kept so the filter can reject it, and a quoted phrase is free text even
+    // when it contains a colon.
+    if (isUnsupportedLuceneToken(token) || isQuotedLuceneToken(token))
+      return true;
+
     const normalized = token.replace(/^([^:]+)=/, "$1:");
     const stripped = normalized.startsWith("-")
       ? normalized.slice(1)

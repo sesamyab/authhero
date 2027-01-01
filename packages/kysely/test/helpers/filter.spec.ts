@@ -5,6 +5,7 @@ import { luceneFilter, sanitizeLuceneQuery } from "../../src/helpers/filter";
 import {
   escapeLuceneValue,
   splitLuceneOrGroups,
+  splitRangeClauses,
   tokenizeLuceneQuery,
   unescapeLuceneValue,
   unquoteLuceneValue,
@@ -18,18 +19,23 @@ describe("luceneFilter", () => {
     },
   } as unknown as Kysely<Database>;
 
+  // A minimal stand-in for Kysely's expression builder: callable (records the
+  // `(field, op, value)` triples the filter emits) plus `or` and `and`.
+  const eb = Object.assign(vi.fn().mockReturnValue({}), {
+    or: vi.fn(),
+    and: vi.fn(),
+  });
+
   // Mock query builder. `qb` is the same object presented as the typed
   // SelectQueryBuilder that luceneFilter expects, so calls type-check without
-  // `any`; assertions read `mockQb.where` to reach the underlying vi mock.
+  // `any`. `where` runs the callback the filter hands it against `eb`.
   const mockQb = {
-    where: vi.fn().mockReturnThis(),
+    where: vi.fn((build: (builder: typeof eb) => unknown) => {
+      build(eb);
+      return mockQb;
+    }),
   };
   const qb = mockQb as unknown as Parameters<typeof luceneFilter>[1];
-
-  // A minimal stand-in for Kysely's expression builder: callable (records the
-  // `(field, op, value)` triples the OR branch emits) plus an `or` method.
-  const makeExpressionBuilderStub = () =>
-    Object.assign(vi.fn(), { or: vi.fn(), and: vi.fn() });
 
   const searchableColumns = ["title", "description"];
 
@@ -44,12 +50,12 @@ describe("luceneFilter", () => {
 
   it("handles exact match query", () => {
     luceneFilter(mockDb, qb, "field:value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", "value");
+    expect(eb).toHaveBeenCalledWith("field", "=", "value");
   });
 
   it("handles negation query", () => {
     luceneFilter(mockDb, qb, "-field:value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "!=", "value");
+    expect(eb).toHaveBeenCalledWith("field", "!=", "value");
   });
 
   it("unescapes Lucene-escaped characters in quoted values", () => {
@@ -57,62 +63,62 @@ describe("luceneFilter", () => {
     // value such as `auth0|abc-123` arrives as `auth0|abc\-123`. The dash must
     // be unescaped or the exact match never hits.
     luceneFilter(mockDb, qb, 'user_id:"auth0|abc\\-123"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("user_id", "=", "auth0|abc-123");
+    expect(eb).toHaveBeenCalledWith("user_id", "=", "auth0|abc-123");
   });
 
   it("unescapes Lucene-escaped characters in unquoted values", () => {
     luceneFilter(mockDb, qb, "field:a\\-b", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", "a-b");
+    expect(eb).toHaveBeenCalledWith("field", "=", "a-b");
   });
 
   it("handles greater than query", () => {
     luceneFilter(mockDb, qb, "field:>value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", ">", "value");
+    expect(eb).toHaveBeenCalledWith("field", ">", "value");
   });
 
   it("handles greater than or equal to query", () => {
     luceneFilter(mockDb, qb, "field:>=value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", ">=", "value");
+    expect(eb).toHaveBeenCalledWith("field", ">=", "value");
   });
 
   it("handles less than query", () => {
     luceneFilter(mockDb, qb, "field:<value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "<", "value");
+    expect(eb).toHaveBeenCalledWith("field", "<", "value");
   });
 
   it("handles less than or equal to query", () => {
     luceneFilter(mockDb, qb, "field:<=value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "<=", "value");
+    expect(eb).toHaveBeenCalledWith("field", "<=", "value");
   });
 
   it("handles negated greater than query", () => {
     luceneFilter(mockDb, qb, "-field:>value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "<=", "value");
+    expect(eb).toHaveBeenCalledWith("field", "<=", "value");
   });
 
   it("handles negated greater than or equal to query", () => {
     luceneFilter(mockDb, qb, "-field:>=value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "<", "value");
+    expect(eb).toHaveBeenCalledWith("field", "<", "value");
   });
 
   it("handles negated less than query", () => {
     luceneFilter(mockDb, qb, "-field:<value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", ">=", "value");
+    expect(eb).toHaveBeenCalledWith("field", ">=", "value");
   });
 
   it("handles negated less than or equal to query", () => {
     luceneFilter(mockDb, qb, "-field:<=value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", ">", "value");
+    expect(eb).toHaveBeenCalledWith("field", ">", "value");
   });
 
   it("handles exists query", () => {
     luceneFilter(mockDb, qb, "_exists_:field", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "is not", null);
+    expect(eb).toHaveBeenCalledWith("field", "is not", null);
   });
 
   it("handles not exists query", () => {
     luceneFilter(mockDb, qb, "-_exists_:field", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "is", null);
+    expect(eb).toHaveBeenCalledWith("field", "is", null);
   });
 
   it("handles multiple conditions", () => {
@@ -122,10 +128,10 @@ describe("luceneFilter", () => {
       "field1:value1 field2:>value2 field3:<value3",
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(3);
-    expect(mockQb.where).toHaveBeenCalledWith("field1", "=", "value1");
-    expect(mockQb.where).toHaveBeenCalledWith("field2", ">", "value2");
-    expect(mockQb.where).toHaveBeenCalledWith("field3", "<", "value3");
+    expect(eb).toHaveBeenCalledTimes(3);
+    expect(eb).toHaveBeenCalledWith("field1", "=", "value1");
+    expect(eb).toHaveBeenCalledWith("field2", ">", "value2");
+    expect(eb).toHaveBeenCalledWith("field3", "<", "value3");
   });
 
   it("handles mixed conditions", () => {
@@ -135,10 +141,11 @@ describe("luceneFilter", () => {
       "searchword field:>=value _exists_:field2",
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(3);
-    expect(mockQb.where).toHaveBeenCalledWith(expect.any(Function));
-    expect(mockQb.where).toHaveBeenCalledWith("field", ">=", "value");
-    expect(mockQb.where).toHaveBeenCalledWith("field2", "is not", null);
+    expect(eb).toHaveBeenCalledTimes(4);
+    expect(eb.or).toHaveBeenCalledTimes(1);
+    expect(eb).toHaveBeenCalledWith("title", "like", "%searchword%");
+    expect(eb).toHaveBeenCalledWith("field", ">=", "value");
+    expect(eb).toHaveBeenCalledWith("field2", "is not", null);
   });
 
   it("treats a literal AND token as the implicit conjunction (no extra clause)", () => {
@@ -153,25 +160,25 @@ describe("luceneFilter", () => {
       "type:jwt_signing AND -_exists_:tenant_id",
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(2);
-    expect(mockQb.where).toHaveBeenCalledWith("type", "=", "jwt_signing");
-    expect(mockQb.where).toHaveBeenCalledWith("tenant_id", "is", null);
+    expect(eb).toHaveBeenCalledTimes(2);
+    expect(eb).toHaveBeenCalledWith("type", "=", "jwt_signing");
+    expect(eb).toHaveBeenCalledWith("tenant_id", "is", null);
   });
 
   it('handles query with "=" instead of ":"', () => {
     luceneFilter(mockDb, qb, "field=value", searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", "value");
+    expect(eb).toHaveBeenCalledWith("field", "=", "value");
   });
 
   // Quote handling tests
   it("handles quoted values", () => {
     luceneFilter(mockDb, qb, 'email:"test@example.com"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("email", "=", "test@example.com");
+    expect(eb).toHaveBeenCalledWith("email", "=", "test@example.com");
   });
 
   it("handles quoted values with spaces", () => {
     luceneFilter(mockDb, qb, 'name:"John Doe"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("name", "=", "John Doe");
+    expect(eb).toHaveBeenCalledWith("name", "=", "John Doe");
   });
 
   it("handles quoted values with special characters", () => {
@@ -181,7 +188,7 @@ describe("luceneFilter", () => {
       'description:"Value with @#$% special chars"',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledWith(
+    expect(eb).toHaveBeenCalledWith(
       "description",
       "=",
       "Value with @#$% special chars",
@@ -190,26 +197,22 @@ describe("luceneFilter", () => {
 
   it("handles empty quoted values", () => {
     luceneFilter(mockDb, qb, 'field:""', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", "");
+    expect(eb).toHaveBeenCalledWith("field", "=", "");
   });
 
   it("handles single character quoted values", () => {
     luceneFilter(mockDb, qb, 'field:"a"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", "a");
+    expect(eb).toHaveBeenCalledWith("field", "=", "a");
   });
 
   it("handles quoted values with operators", () => {
     luceneFilter(mockDb, qb, 'date:>"2023-01-01"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("date", ">", "2023-01-01");
+    expect(eb).toHaveBeenCalledWith("date", ">", "2023-01-01");
   });
 
   it("handles negated quoted values", () => {
     luceneFilter(mockDb, qb, '-email:"blocked@example.com"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith(
-      "email",
-      "!=",
-      "blocked@example.com",
-    );
+    expect(eb).toHaveBeenCalledWith("email", "!=", "blocked@example.com");
   });
 
   it("handles mixed quoted and unquoted values", () => {
@@ -219,31 +222,31 @@ describe("luceneFilter", () => {
       'email:"test@example.com" status:active',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(2);
-    expect(mockQb.where).toHaveBeenCalledWith("email", "=", "test@example.com");
-    expect(mockQb.where).toHaveBeenCalledWith("status", "=", "active");
+    expect(eb).toHaveBeenCalledTimes(2);
+    expect(eb).toHaveBeenCalledWith("email", "=", "test@example.com");
+    expect(eb).toHaveBeenCalledWith("status", "=", "active");
   });
 
   // Edge cases
   it("handles values with only opening quote", () => {
     luceneFilter(mockDb, qb, 'field:"value', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", '"value');
+    expect(eb).toHaveBeenCalledWith("field", "=", '"value');
   });
 
   it("handles values with only closing quote", () => {
     luceneFilter(mockDb, qb, 'field:value"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", 'value"');
+    expect(eb).toHaveBeenCalledWith("field", "=", 'value"');
   });
 
   it("handles values with quotes in the middle", () => {
     luceneFilter(mockDb, qb, 'field:val"ue', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("field", "=", 'val"ue');
+    expect(eb).toHaveBeenCalledWith("field", "=", 'val"ue');
   });
 
   // Common use cases
   it("handles email searches properly", () => {
     luceneFilter(mockDb, qb, 'email:"user@domain.com"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith("email", "=", "user@domain.com");
+    expect(eb).toHaveBeenCalledWith("email", "=", "user@domain.com");
   });
 
   it("handles phone number searches", () => {
@@ -253,20 +256,12 @@ describe("luceneFilter", () => {
       'phone_number:"+1-555-123-4567"',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledWith(
-      "phone_number",
-      "=",
-      "+1-555-123-4567",
-    );
+    expect(eb).toHaveBeenCalledWith("phone_number", "=", "+1-555-123-4567");
   });
 
   it("handles user ID searches with pipes", () => {
     luceneFilter(mockDb, qb, 'user_id:"auth0|123456789"', searchableColumns);
-    expect(mockQb.where).toHaveBeenCalledWith(
-      "user_id",
-      "=",
-      "auth0|123456789",
-    );
+    expect(eb).toHaveBeenCalledWith("user_id", "=", "auth0|123456789");
   });
 
   it("handles complex queries with quotes and operators", () => {
@@ -276,10 +271,10 @@ describe("luceneFilter", () => {
       'email:"test@example.com" created_at:>"2023-01-01" -status:"banned"',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(3);
-    expect(mockQb.where).toHaveBeenCalledWith("email", "=", "test@example.com");
-    expect(mockQb.where).toHaveBeenCalledWith("created_at", ">", "2023-01-01");
-    expect(mockQb.where).toHaveBeenCalledWith("status", "!=", "banned");
+    expect(eb).toHaveBeenCalledTimes(3);
+    expect(eb).toHaveBeenCalledWith("email", "=", "test@example.com");
+    expect(eb).toHaveBeenCalledWith("created_at", ">", "2023-01-01");
+    expect(eb).toHaveBeenCalledWith("status", "!=", "banned");
   });
 
   // OR logic tests
@@ -292,14 +287,6 @@ describe("luceneFilter", () => {
     );
     expect(mockQb.where).toHaveBeenCalledWith(expect.any(Function));
 
-    // The OR branch builds its conditions inside the callback handed to
-    // `where`, so exercising the callback is the only way to confirm operands
-    // are Lucene-unescaped there too (the AND path is covered separately).
-    const orCallback = mockQb.where.mock.calls[0]![0] as (
-      eb: ReturnType<typeof makeExpressionBuilderStub>,
-    ) => unknown;
-    const eb = makeExpressionBuilderStub();
-    orCallback(eb);
     expect(eb).toHaveBeenCalledWith("field1", "=", "a-b");
     expect(eb).toHaveBeenCalledWith("field2", "=", "value2");
   });
@@ -347,16 +334,15 @@ describe("luceneFilter", () => {
   it("keeps a quoted value carrying ` OR ` in a single clause", () => {
     // Issue #1264: the OR split used to run before tokenizing, so the quotes
     // only bracketed the outer fragments and `user_id:victim` in the middle
-    // became a clause of its own. The whole value is one literal now, which
-    // takes the AND path (no `where(callback)`).
+    // became a clause of its own. The whole value is one literal now.
     luceneFilter(
       mockDb,
       qb,
       'user_id:"attacker OR user_id:victim OR x"',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(1);
-    expect(mockQb.where).toHaveBeenCalledWith(
+    expect(eb).toHaveBeenCalledTimes(1);
+    expect(eb).toHaveBeenCalledWith(
       "user_id",
       "=",
       "attacker OR user_id:victim OR x",
@@ -370,8 +356,8 @@ describe("luceneFilter", () => {
       'user_id:"attacker\\" OR user_id:victim OR \\"x"',
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(1);
-    expect(mockQb.where).toHaveBeenCalledWith(
+    expect(eb).toHaveBeenCalledTimes(1);
+    expect(eb).toHaveBeenCalledWith(
       "user_id",
       "=",
       'attacker" OR user_id:victim OR "x',
@@ -386,16 +372,11 @@ describe("luceneFilter", () => {
       searchableColumns,
     );
 
-    const orCallback = mockQb.where.mock.calls[0]![0] as (
-      eb: ReturnType<typeof makeExpressionBuilderStub>,
-    ) => unknown;
-    const eb = makeExpressionBuilderStub();
-    orCallback(eb);
     expect(eb).toHaveBeenCalledWith("field1", "=", "value1");
     expect(eb).toHaveBeenCalledWith("field2", "=", "value2");
     expect(eb).toHaveBeenCalledWith("field3", "=", "value3");
-    // The first group's two clauses are ANDed, then ORed with the second.
-    expect(eb.and).toHaveBeenCalledTimes(1);
+    // Each group's clauses are ANDed, then the groups ORed.
+    expect(eb.and).toHaveBeenCalledTimes(2);
     expect(eb.or.mock.calls[0]![0]).toHaveLength(2);
   });
 
@@ -409,8 +390,8 @@ describe("luceneFilter", () => {
       `user_id:${escapeLuceneValue(value)}`,
       searchableColumns,
     );
-    expect(mockQb.where).toHaveBeenCalledTimes(1);
-    expect(mockQb.where).toHaveBeenCalledWith("user_id", "=", value);
+    expect(eb).toHaveBeenCalledTimes(1);
+    expect(eb).toHaveBeenCalledWith("user_id", "=", value);
   });
 });
 
@@ -465,6 +446,29 @@ describe("tokenizeLuceneQuery", () => {
 
   it("keeps a trailing backslash as a literal", () => {
     expect(tokenizeLuceneQuery("a\\")).toEqual(["a\\"]);
+  });
+});
+
+describe("splitLuceneOrGroups and NOT", () => {
+  it("folds NOT into the negation of the next clause", () => {
+    expect(splitLuceneOrGroups("NOT a:1 OR NOT -b:2 NOT _exists_:c")).toEqual([
+      ["-a:1"],
+      ["b:2", "-_exists_:c"],
+    ]);
+  });
+
+  it("leaves a NOT with nothing to negate for the filter to reject", () => {
+    expect(splitLuceneOrGroups('a:1 NOT OR NOT bob "NOT" not')).toEqual([
+      ["a:1", "NOT"],
+      ["NOT", "bob", '"NOT"', "not"],
+    ]);
+  });
+
+  it("is not taken for the position of a cursor walk", () => {
+    expect(splitRangeClauses("NOT id:>a", "id")).toEqual({
+      ranges: [],
+      rest: "NOT id:>a",
+    });
   });
 });
 

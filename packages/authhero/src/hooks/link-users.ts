@@ -2,6 +2,7 @@ import {
   DataAdapters,
   OutboxEventInsert,
   User,
+  escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { getPrimaryUserByEmail, resolveClusterRootId } from "../helpers/users";
 import { JSONHTTPException } from "../errors/json-http-exception";
@@ -168,11 +169,11 @@ async function findExistingUser(
   user: User,
 ): Promise<User | null> {
   const q = user.email
-    ? `email:${normalizeEmail(user.email)}`
+    ? `email:${escapeLuceneValue(normalizeEmail(user.email))}`
     : user.phone_number
-      ? `phone_number:${user.phone_number}`
+      ? `phone_number:${escapeLuceneValue(user.phone_number)}`
       : user.username
-        ? `username:${user.username.toLowerCase()}`
+        ? `username:${escapeLuceneValue(user.username.toLowerCase())}`
         : null;
 
   if (!q) return null;

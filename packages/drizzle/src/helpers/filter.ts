@@ -17,6 +17,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
+import { HTTPException } from "hono/http-exception";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
@@ -53,8 +54,11 @@ export function coalescedExpr(mapping: CoalescedNumericColumn): SQL {
 export { sanitizeLuceneQuery } from "@authhero/adapter-interfaces";
 import {
   isEmailSearchTerm,
+  isQuotedLuceneToken,
+  isUnsupportedLuceneToken,
   splitLuceneOrGroups,
   unescapeLuceneValue,
+  unquoteLuceneValue,
 } from "@authhero/adapter-interfaces";
 
 /**
@@ -93,116 +97,76 @@ export function buildLuceneFilter(
     return Number.isFinite(num) ? num : value;
   };
 
-  // Tokenize (quote-aware) and split on the OR operator. The split runs on
-  // tokens rather than on the raw string so a quoted value containing ` OR `
-  // stays one literal instead of breaking out into extra clauses.
-  const orGroups = splitLuceneOrGroups(query);
-
-  if (orGroups.length > 1) {
-    const conditions = orGroups
-      .map((groupTokens) => {
-        // Clauses within a group are conjoined (Lucene's implicit AND).
-        const groupConditions = groupTokens
-          .map((token) => {
-            const match = token.match(/^([^:]+):(.+)$/);
-            if (!match) return null;
-            const [, field, value] = match;
-            if (!field || !value) return null;
-            const fieldName = field.trim();
-            const cleanValue = unescapeLuceneValue(
-              value.replace(/^"(.*)"$/, "$1").trim(),
-            );
-            const col = columns[fieldName];
-            if (isCoalescedNumericColumn(col)) {
-              return eq(coalescedExpr(col), toNumericOperand(cleanValue));
-            }
-            if (!is(col, Column)) return null;
-            return likeSet.has(fieldName)
-              ? like(col, `%${cleanValue}%`)
-              : eq(col, cleanValue);
-          })
-          .filter((condition): condition is SQL => condition !== null);
-
-        if (groupConditions.length === 0) return null;
-        if (groupConditions.length === 1) return groupConditions[0]!;
-        return and(...groupConditions) ?? null;
-      })
-      .filter((condition): condition is SQL => condition !== null);
-
-    if (conditions.length === 0) return undefined;
-    return or(...conditions);
-  }
-
-  // Single token group — the plain conjunction path.
-  const tokens = orGroups[0] ?? [];
-
-  const filters = tokens
+  // One clause as a condition, or null for a token that adds none. Used for
+  // every OR group alike, so a clause means the same with and without `OR`.
+  const toCondition = (token: string): SQL | null => {
     // `AND` is the implicit conjunction in Lucene (operators are uppercase),
-    // so a literal `AND` between clauses is a no-op marker. Without this
-    // drop the token would fall through to the bare-value branch below and
-    // be turned into a `LIKE '%AND%'` free-text search across every
-    // searchable column, silently matching zero rows for queries like
-    // `type:jwt_signing AND -_exists_:tenant_id`.
-    .filter((q) => q !== "AND")
-    .map((q) => q.replace(/^([^:]+)=/g, "$1:"))
-    .map((filter) => {
-      let isNegation = filter.startsWith("-");
-      let key: string | null = null;
-      let value = "";
-      let isExistsQuery = false;
-      let operator: string | undefined;
+    // so a literal `AND` between clauses is a no-op marker. Read as a bare
+    // value it would be a `LIKE '%AND%'` search that silently matches nothing.
+    if (token === "AND") return null;
+    if (isUnsupportedLuceneToken(token)) {
+      throw new HTTPException(400, {
+        message:
+          "Invalid q: parentheses and negating a bare term are not supported",
+      });
+    }
 
-      if (filter.startsWith("-_exists_:")) {
-        key = filter.substring(10);
-        isExistsQuery = true;
-        isNegation = true;
-      } else if (filter.startsWith("_exists_:")) {
-        key = filter.substring(9);
-        isExistsQuery = true;
-        isNegation = false;
-      } else if (filter.includes(":")) {
-        const raw = isNegation ? filter.substring(1) : filter;
-        const idx = raw.indexOf(":");
-        key = raw.substring(0, idx);
-        value = raw.substring(idx + 1);
-        isExistsQuery = false;
+    // A quoted phrase is one bare value, whatever it contains.
+    const filter = isQuotedLuceneToken(token)
+      ? token
+      : token.replace(/^([^:]+)=/g, "$1:");
 
-        if (value.startsWith(">=")) {
-          operator = ">=";
-          value = value.substring(2);
-        } else if (value.startsWith(">")) {
-          operator = ">";
-          value = value.substring(1);
-        } else if (value.startsWith("<=")) {
-          operator = "<=";
-          value = value.substring(2);
-        } else if (value.startsWith("<")) {
-          operator = "<";
-          value = value.substring(1);
-        } else {
-          operator = "=";
-        }
+    let isNegation = filter.startsWith("-");
+    let key: string | null = null;
+    let value = "";
+    let isExistsQuery = false;
+    let operator: string | undefined;
 
-        if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
-          value = value.slice(1, -1);
-        }
+    if (filter.startsWith("-_exists_:")) {
+      key = filter.substring(10);
+      isExistsQuery = true;
+      isNegation = true;
+    } else if (filter.startsWith("_exists_:")) {
+      key = filter.substring(9);
+      isExistsQuery = true;
+      isNegation = false;
+    } else if (!isQuotedLuceneToken(filter) && filter.includes(":")) {
+      const raw = isNegation ? filter.substring(1) : filter;
+      const idx = raw.indexOf(":");
+      key = raw.substring(0, idx);
+      value = raw.substring(idx + 1);
+      isExistsQuery = false;
 
-        // Reverse client-side Lucene escaping (e.g. `\-` -> `-`) so the operand
-        // matches the stored value rather than a backslash-prefixed literal,
-        // matching the kysely adapter.
-        value = unescapeLuceneValue(value);
+      if (value.startsWith(">=")) {
+        operator = ">=";
+        value = value.substring(2);
+      } else if (value.startsWith(">")) {
+        operator = ">";
+        value = value.substring(1);
+      } else if (value.startsWith("<=")) {
+        operator = "<=";
+        value = value.substring(2);
+      } else if (value.startsWith("<")) {
+        operator = "<";
+        value = value.substring(1);
       } else {
-        key = null;
-        value = unescapeLuceneValue(filter);
-        isExistsQuery = false;
+        operator = "=";
       }
 
-      return { key, value, isNegation, isExistsQuery, operator };
-    });
+      if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
+        value = value.slice(1, -1);
+      }
 
-  const conditions: SQL[] = [];
+      // Reverse client-side Lucene escaping (e.g. `\-` -> `-`) so the operand
+      // matches the stored value rather than a backslash-prefixed literal,
+      // matching the kysely adapter.
+      value = unescapeLuceneValue(value);
+    } else {
+      key = null;
+      value = unquoteLuceneValue(filter);
+      isExistsQuery = false;
+    }
 
-  for (const { key, value, isNegation, isExistsQuery, operator } of filters) {
     if (key) {
       const mapped = columns[key];
       // `_exists_` still checks the raw column — "no activity row" is the
@@ -217,17 +181,12 @@ export function buildLuceneFilter(
       if (!col) {
         // Use raw SQL for unknown columns
         if (isExistsQuery) {
-          conditions.push(
-            isNegation
-              ? sql`${sql.identifier(key)} IS NULL`
-              : sql`${sql.identifier(key)} IS NOT NULL`,
-          );
+          return isNegation
+            ? sql`${sql.identifier(key)} IS NULL`
+            : sql`${sql.identifier(key)} IS NOT NULL`;
         } else {
-          conditions.push(
-            sql`${sql.identifier(key)} ${sql.raw(isNegation ? "!=" : (operator ?? "="))} ${value}`,
-          );
+          return sql`${sql.identifier(key)} ${sql.raw(isNegation ? "!=" : (operator ?? "="))} ${value}`;
         }
-        continue;
       }
 
       // Interpolating a Column into `sql` renders its qualified name, so both
@@ -235,46 +194,38 @@ export function buildLuceneFilter(
       const lhs: SQL = isCoalesced ? coalescedExpr(mapped) : sql`${col}`;
 
       if (isExistsQuery) {
-        conditions.push(isNegation ? isNull(col) : isNotNull(col));
+        return isNegation ? isNull(col) : isNotNull(col);
       } else if (likeSet.has(key) && operator === "=") {
         // Substring match for free-text fields (e.g. log descriptions),
         // where exact-match is rarely useful.
-        conditions.push(
-          isNegation ? notLike(col, `%${value}%`) : like(col, `%${value}%`),
-        );
+        return isNegation
+          ? notLike(col, `%${value}%`)
+          : like(col, `%${value}%`);
       } else if (isNegation) {
         switch (operator) {
           case ">":
-            conditions.push(lte(lhs, operand));
-            break;
+            return lte(lhs, operand);
           case ">=":
-            conditions.push(lt(lhs, operand));
-            break;
+            return lt(lhs, operand);
           case "<":
-            conditions.push(gte(lhs, operand));
-            break;
+            return gte(lhs, operand);
           case "<=":
-            conditions.push(gt(lhs, operand));
-            break;
+            return gt(lhs, operand);
           default:
-            conditions.push(ne(lhs, operand));
+            return ne(lhs, operand);
         }
       } else {
         switch (operator) {
           case ">":
-            conditions.push(gt(lhs, operand));
-            break;
+            return gt(lhs, operand);
           case ">=":
-            conditions.push(gte(lhs, operand));
-            break;
+            return gte(lhs, operand);
           case "<":
-            conditions.push(lt(lhs, operand));
-            break;
+            return lt(lhs, operand);
           case "<=":
-            conditions.push(lte(lhs, operand));
-            break;
+            return lte(lhs, operand);
           default:
-            conditions.push(eq(lhs, operand));
+            return eq(lhs, operand);
         }
       }
     } else if (value) {
@@ -287,8 +238,7 @@ export function buildLuceneFilter(
         ? columns.email
         : undefined;
       if (isEmailSearchTerm(value) && is(emailColumn, Column)) {
-        conditions.push(eq(emailColumn, value.toLowerCase()));
-        continue;
+        return eq(emailColumn, value.toLowerCase());
       }
 
       // Generic search across searchable columns
@@ -307,12 +257,24 @@ export function buildLuceneFilter(
         .filter((condition): condition is SQL => condition !== null);
 
       if (searchConditions.length > 0) {
-        conditions.push(or(...searchConditions)!);
+        return or(...searchConditions)!;
       }
     }
-  }
+    return null;
+  };
 
-  if (conditions.length === 0) return undefined;
-  if (conditions.length === 1) return conditions[0];
-  return and(...conditions);
+  // Tokenize (quote-aware) and split on the OR operator. The split runs on
+  // tokens rather than on the raw string so a quoted value containing ` OR `
+  // stays one literal instead of breaking out into extra clauses.
+  const groups = splitLuceneOrGroups(query)
+    .map((tokens) =>
+      and(
+        ...tokens
+          .map(toCondition)
+          .filter((condition): condition is SQL => condition !== null),
+      ),
+    )
+    .filter((condition): condition is SQL => condition !== undefined);
+
+  return or(...groups);
 }

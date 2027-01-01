@@ -1,3 +1,4 @@
+import { escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -388,7 +389,9 @@ export function createTenantsOpenAPIRouter(
 
         // Fetch only the tenants for this page by ID
         // Construct a query to filter by the paginated IDs
-        const idFilter = paginatedIds.map((id) => `id:${id}`).join(" OR ");
+        const idFilter = paginatedIds
+          .map((id) => `id:${escapeLuceneValue(id)}`)
+          .join(" OR ");
 
         const result = await getRequestData(ctx).tenants.list({
           q: idFilter,
