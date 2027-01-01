@@ -142,6 +142,8 @@ export function createUserUpdateHooks(
           type: LogTypes.ACTIONS_EXECUTION_FAILED,
           description: `Pre user update hook failed: ${err instanceof Error ? err.message : "Unknown error"}`,
           userId: user_id,
+          targetType: "user",
+          targetId: user_id,
         });
         throw new JSONHTTPException(400, {
           message: "Pre user update hook failed",
@@ -370,6 +372,8 @@ export function createUserUpdateHooks(
                 type: LogTypes.ACTIONS_EXECUTION_FAILED,
                 description: `Post user update template hook ${hook.template_id} failed: ${message}`,
                 userId: user_id,
+                targetType: "user",
+                targetId: user_id,
                 details: {
                   template_id: hook.template_id,
                   trigger_id: "post-user-update",
@@ -389,6 +393,8 @@ export function createUserUpdateHooks(
         type: LogTypes.SUCCESS_CHANGE_EMAIL,
         description: `Email updated from ${user.email ?? "(none)"} to ${updates.email}`,
         userId: user_id,
+        targetType: "user",
+        targetId: user_id,
       });
     }
 
@@ -420,6 +426,8 @@ export function createUserUpdateHooks(
           type: LogTypes.ACTIONS_EXECUTION_FAILED,
           description: `Post user update hook failed: ${err instanceof Error ? err.message : "Unknown error"}`,
           userId: user_id,
+          targetType: "user",
+          targetId: user_id,
         });
       }
     }

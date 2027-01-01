@@ -184,6 +184,8 @@ async function revokeLinkedIdentitySignIns(
       type: LogTypes.SUCCESS_REVOCATION,
       description: `Revoked ${matchingSessions.length} session(s) and ${revokedRefreshTokens} refresh token(s) of ${primary.user_id} made through the linked identity ${identity.user_id}`,
       userId: primary.user_id,
+      targetType: "user",
+      targetId: primary.user_id,
       connection,
     });
   }
@@ -223,6 +225,8 @@ export async function revokeUserSessions(
       type: LogTypes.SUCCESS_REVOCATION,
       description: `Revoked ${allSessions.length} session(s) and ${revokedRefreshTokens} refresh token(s) of the user`,
       userId: user_id,
+      targetType: "user",
+      targetId: user_id,
     });
   }
 
