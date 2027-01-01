@@ -92,31 +92,43 @@ describe("the port of a redirect URL", () => {
     expect((await web.authorize({ redirect_uri, ...PKCE })).status).toBe(400);
   });
 
-  it("may be any port for a native client described by a metadata document", async () => {
-    const { authorize, env } = await setup();
-    await env.data.tenants.update("tenantId", {
-      flags: { client_id_metadata_document_registration: true },
-    });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json({
-        client_id: CIMD_URL,
-        client_name: "Example MCP Client",
-        grant_types: ["authorization_code", "refresh_token"],
-        redirect_uris: ["http://localhost/callback"],
-        application_type: "native",
-      }),
-    );
+  it.each([
+    ["is native", { application_type: "native" }, 302],
+    ["has no application_type", {}, 302],
+    ["is web", { application_type: "web" }, 400],
+    [
+      "has no application_type and registers a port",
+      { redirect_uris: ["http://localhost:3000/callback"] },
+      400,
+    ],
+  ])(
+    "may be any port for a metadata document client only if it is a native app: %s",
+    async (_, document, status) => {
+      const { authorize, env } = await setup();
+      await env.data.tenants.update("tenantId", {
+        flags: { client_id_metadata_document_registration: true },
+      });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        Response.json({
+          client_id: CIMD_URL,
+          client_name: "Example MCP Client",
+          grant_types: ["authorization_code", "refresh_token"],
+          redirect_uris: ["http://localhost/callback"],
+          ...document,
+        }),
+      );
 
-    const response = await authorize(
-      {
-        client_id: CIMD_URL,
-        redirect_uri: "http://localhost:51004/callback",
-        ...PKCE,
-      },
-      { "tenant-id": "tenantId" },
-    );
-    expect(response.status).toBe(302);
-  });
+      const response = await authorize(
+        {
+          client_id: CIMD_URL,
+          redirect_uri: "http://localhost:51004/callback",
+          ...PKCE,
+        },
+        { "tenant-id": "tenantId" },
+      );
+      expect(response.status).toBe(status);
+    },
+  );
 
   it("is part of the auth server's own callbacks", async () => {
     const { authorize, env } = await setup({

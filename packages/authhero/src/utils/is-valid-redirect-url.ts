@@ -17,6 +17,15 @@ interface RedirectUrlOptions {
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
+/** An `http` loopback URL without a port, as a native app registers it. */
+export function isLoopbackUrlWithoutPort(url: URL): boolean {
+  return (
+    url.protocol === "http:" &&
+    url.port === "" &&
+    LOOPBACK_HOSTS.includes(url.hostname)
+  );
+}
+
 export function isValidRedirectUrl(
   url: string,
   allowedUrls: string[] = [],
@@ -66,9 +75,7 @@ function matchUrl(
   if (url.port !== allowedUrl.port) {
     const anyPortAllowed =
       !!options.allowAnyLoopbackPort &&
-      allowedUrl.protocol === "http:" &&
-      allowedUrl.port === "" &&
-      LOOPBACK_HOSTS.includes(allowedUrl.hostname) &&
+      isLoopbackUrlWithoutPort(allowedUrl) &&
       !usesPathWildcard;
     if (!anyPortAllowed) {
       return false;
