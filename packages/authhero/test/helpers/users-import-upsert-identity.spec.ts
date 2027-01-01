@@ -270,6 +270,34 @@ describe.each(ADAPTERS)("users import upsert on %s", (_name, connect) => {
     });
   });
 
+  it("doesn't put its address next to the flag of a concurrent change", async () => {
+    const data = await setup({ email_verified: false, phone_verified: false });
+    const theirs = {
+      email: "other@example.com",
+      email_verified: true,
+      phone_number: "+12125550009",
+      phone_verified: true,
+    };
+    const get = data.users.get;
+    vi.spyOn(data.users, "get").mockImplementation(async (tenant, id) => {
+      const user = await get(tenant, id);
+      await data.users.update(tenant, "auth0|v", theirs);
+      return user;
+    });
+
+    await upsert(data, {
+      email: "v@example.com",
+      phone_number: "+12125550001",
+      name: "New Name",
+    });
+
+    vi.restoreAllMocks();
+    expect(await data.users.get(TENANT, "auth0|v")).toMatchObject({
+      ...theirs,
+      name: "New Name",
+    });
+  });
+
   it("repeats an interrupted update without changing more", async () => {
     const data = await setup();
     const operationId = await stage(data, {

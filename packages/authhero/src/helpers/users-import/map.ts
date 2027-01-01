@@ -282,28 +282,36 @@ function mapProfile(entry: UserImportEntry): ImportedProfile {
  * user: passwords, roles and sessions refer to them. Metadata is replaced and
  * not merged, as in Auth0.
  *
- * A verified flag belongs to one address or number. When that changes and the
- * file doesn't vouch for the new one, it starts unverified. Auth0 documents
- * this for the email, and the phone number follows the same rule.
+ * A verified flag belongs to one address or number, so the two are only written
+ * together. When the value changes and the file doesn't vouch for the new one, it
+ * starts unverified. Auth0 documents this for the email, and the phone number
+ * follows the same rule. When it is unchanged and the file has no flag, neither is
+ * written: writing the value alone could put it next to the flag of another
+ * address that was saved since `current` was read.
  */
 export function mapUpdate(
   entry: UserImportEntry,
   current: Pick<User, "email" | "phone_number">,
-): ImportedProfile & { email: string } {
+): ImportedProfile & { email?: string } {
+  const update: ImportedProfile & { email?: string } = mapProfile(entry);
+
   const email = normalizeEmail(entry.email);
-  const update = { ...mapProfile(entry), email };
-  if (
-    update.email_verified === undefined &&
-    email !== normalizeEmail(current.email ?? "")
-  ) {
+  if (update.email_verified !== undefined) {
+    update.email = email;
+  } else if (email !== normalizeEmail(current.email ?? "")) {
+    update.email = email;
     update.email_verified = false;
   }
+
   if (
-    update.phone_verified === undefined &&
     update.phone_number !== undefined &&
-    update.phone_number !== current.phone_number
+    update.phone_verified === undefined
   ) {
-    update.phone_verified = false;
+    if (update.phone_number === current.phone_number) {
+      delete update.phone_number;
+    } else {
+      update.phone_verified = false;
+    }
   }
   return update;
 }
