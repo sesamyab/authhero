@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { AuthorizationResponseType } from "@authhero/adapter-interfaces";
+import {
+  AuthorizationResponseType,
+  CodeChallengeMethod,
+} from "@authhero/adapter-interfaces";
 import {
   allowsAnyLoopbackPort,
   isValidRedirectUrl,
@@ -349,10 +352,11 @@ describe("isValidRedirectUrl", () => {
       ).toBe(false);
     });
 
-    it("is for native apps that request a code with PKCE", () => {
+    it("is for native apps that request a code with PKCE and S256", () => {
       const code = {
         response_type: AuthorizationResponseType.CODE,
         code_challenge: "challenge",
+        code_challenge_method: CodeChallengeMethod.S256,
       };
       expect(allowsAnyLoopbackPort({ app_type: "native" }, code)).toBe(true);
       expect(allowsAnyLoopbackPort({ app_type: "spa" }, code)).toBe(false);
@@ -363,6 +367,17 @@ describe("isValidRedirectUrl", () => {
           { ...code, code_challenge: undefined },
         ),
       ).toBe(false);
+      for (const code_challenge_method of [
+        CodeChallengeMethod.Plain,
+        undefined, // means plain
+      ]) {
+        expect(
+          allowsAnyLoopbackPort(
+            { app_type: "native" },
+            { ...code, code_challenge_method },
+          ),
+        ).toBe(false);
+      }
       expect(
         allowsAnyLoopbackPort(
           { app_type: "native" },

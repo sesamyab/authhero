@@ -84,6 +84,10 @@ describe("the port of a redirect URL", () => {
       302,
     );
     expect((await native.authorize({ redirect_uri })).status).toBe(400);
+    const plain = { ...PKCE, code_challenge_method: "plain" };
+    expect((await native.authorize({ redirect_uri, ...plain })).status).toBe(
+      400,
+    );
 
     const web = await setup({
       app_type: "regular_web",

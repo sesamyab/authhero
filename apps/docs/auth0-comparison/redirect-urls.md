@@ -59,9 +59,9 @@ A command line tool or desktop app often listens on a port the operating system 
 
 - The application type is `native`.
 - The callback is registered **without a port** and without a wildcard: `http://127.0.0.1/callback`, `http://[::1]/callback` or `http://localhost/callback`. A registered port is always matched.
-- The request to `/authorize` uses `response_type=code` with PKCE.
+- The request to `/authorize` uses `response_type=code` with PKCE and `code_challenge_method=S256`.
 
-The scheme, host, path and query must still match. Logout URLs have no such exception.
+The scheme, host, path and query must still match. The exception is only for `/authorize`. `/account`, passwordless links, SAML assertion consumer service URLs and logout have none: there, the port must be registered.
 
 ## Configuration
 
