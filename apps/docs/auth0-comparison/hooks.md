@@ -228,7 +228,7 @@ Ensures every user has a username, regardless of how they signed up (email, soci
 
 1. After login, checks whether the user already has a username (directly or via a linked identity).
 2. If not, extracts candidate usernames from the user's profile fields (in order: `nickname`, `name`, local part of `email`, `phone_number`).
-3. Slugifies each candidate (lowercased, diacritics stripped, non-alphanumeric characters replaced with hyphens).
+3. Slugifies each candidate (lowercased, diacritics stripped, letters such as `ø`, `æ`, `ß` and `ł` written as `o`, `ae`, `ss` and `l`, other non-alphanumeric characters replaced with hyphens). `Bjørn Strauß` becomes `bjorn-strauss`.
 4. Checks uniqueness against existing users and appends numeric suffixes if needed (e.g. `john`, `john2`, `john3`).
 5. For username-type accounts (username-password provider), updates the username field directly.
 6. For other providers, creates a new linked username account attached to the current user.
