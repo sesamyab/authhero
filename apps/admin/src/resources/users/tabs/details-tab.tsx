@@ -316,7 +316,7 @@ function IdentitiesTable() {
 }
 
 // Only a complete address gets the field-scoped exact lookup; partial input
-// ("harald", "@gmail.com") still needs the substring search.
+// ("jane", "@example.com") still needs the substring search.
 function isEmailAddress(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

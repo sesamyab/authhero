@@ -3862,7 +3862,7 @@ revoked_at)`, implemented for kysely, drizzle and DynamoDB. Custom adapters must
 
 ### Minor Changes
 
-- 429f88a: Proxy control-plane now accepts bearer tokens whose `iss` is either the canonical `env.ISSUER` or the host the request actually arrived on (`x-forwarded-host`, falling back to the request URL host). This fixes 401s when the `@authhero/proxy` data plane calls the control plane on a tenant subdomain (e.g. `sesamy.token.sesamy.com`) or a registered custom domain (e.g. `login.parcferme.no`), where the minted token's `iss` matches the calling host rather than the canonical issuer.
+- 429f88a: Proxy control-plane now accepts bearer tokens whose `iss` is either the canonical `env.ISSUER` or the host the request actually arrived on (`x-forwarded-host`, falling back to the request URL host). This fixes 401s when the `@authhero/proxy` data plane calls the control plane on a tenant subdomain (e.g. `sesamy.token.sesamy.com`) or a registered custom domain (e.g. `login.example.com`), where the minted token's `iss` matches the calling host rather than the canonical issuer.
 
   JWKS is now fetched per-issuer from `<iss>/.well-known/jwks.json`, after the `iss` is allow-listed — this prevents a forged `iss` from steering the verifier to an attacker-controlled JWKS.
 

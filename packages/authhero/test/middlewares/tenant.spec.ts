@@ -65,7 +65,7 @@ describe("tenantMiddleware", () => {
 
   it("should set tenant_id from host header when it matches a registered custom domain", async () => {
     // Arrange
-    const host = "login.fokus.se";
+    const host = "login.custom-domain.test";
     const tenant_id = "tenant123";
 
     mockHeaderFn.mockImplementation((header) => {
@@ -91,7 +91,7 @@ describe("tenantMiddleware", () => {
   it("should lowercase host for custom-domain lookup but preserve original casing in custom_domain", async () => {
     // Arrange — RFC 3986 §3.2.2: host is case-insensitive, but we keep
     // the request's original casing in ctx.var.custom_domain.
-    const host = "Login.Fokus.Se";
+    const host = "Login.Custom-Domain.Test";
     const tenant_id = "tenant123";
 
     mockHeaderFn.mockImplementation((header) => {
@@ -106,7 +106,7 @@ describe("tenantMiddleware", () => {
     await tenantMiddleware(mockCtx, mockNext);
 
     // Assert
-    expect(mockGetByDomain).toHaveBeenCalledWith("login.fokus.se");
+    expect(mockGetByDomain).toHaveBeenCalledWith("login.custom-domain.test");
     expect(mockSet).toHaveBeenCalledWith("tenant_id", tenant_id);
     expect(mockSet).toHaveBeenCalledWith("custom_domain", host);
     expect(mockNext).toHaveBeenCalled();

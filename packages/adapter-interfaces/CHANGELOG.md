@@ -832,7 +832,7 @@ revoked_at)`, implemented for kysely, drizzle and DynamoDB. Custom adapters must
   twice when `include_totals=true`. A token that is a complete email address now
   resolves to an equality comparison against the email column alone, which the
   `(email, provider, tenant_id)` unique index serves as a seek. Partial terms
-  ("@example.com", "harald") keep the substring behaviour.
+  ("@example.com", "jane") keep the substring behaviour.
 
   The totals count also runs alongside the page query instead of after it.
 
