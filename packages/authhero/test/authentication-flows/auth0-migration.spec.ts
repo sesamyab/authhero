@@ -673,17 +673,16 @@ describe("auth0 migration: password fallback", () => {
     ).toBe(true);
   });
 
-  // Faithful repro of the reported prod case: a user imported with
-  // provider "auth0", connection "Username-Password-Authentication" (the
-  // DEFAULT name, matching the import_mode connection), and NO password row.
-  // Connection name matches user.connection here, so this isolates whether
+  // A user with provider "auth0", connection "Username-Password-Authentication"
+  // (the default name, matching the import_mode connection) and no password row.
+  // The connection name matches user.connection here, so this isolates whether
   // provider "auth0" alone breaks the Stage 2 fallback.
-  it("repro: imported auth0-provider passwordless user hits upstream fallback (default connection name)", async () => {
+  it("imported auth0-provider passwordless user hits upstream fallback (default connection name)", async () => {
     const { oauthApp, env } = await makeMigrationServer();
 
     await env.data.users.create(TENANT_ID, {
-      user_id: "auth0|Eo4KYjjnM-Sze2wQVyXye",
-      email: "marcuslowe2000@gmail.com",
+      user_id: "auth0|imported-passwordless-user",
+      email: "imported-user@example.com",
       email_verified: false,
       provider: "auth0",
       connection: "Username-Password-Authentication",
@@ -704,7 +703,7 @@ describe("auth0 migration: password fallback", () => {
         client_id: CLIENT_ID,
         credential_type: "http://auth0.com/oauth/grant-type/password-realm",
         realm: REALM,
-        username: "marcuslowe2000@gmail.com",
+        username: "imported-user@example.com",
         password: "UpstreamPassword!",
       },
     });
@@ -714,7 +713,7 @@ describe("auth0 migration: password fallback", () => {
 
     const passwordRow = await env.data.passwords.get(
       TENANT_ID,
-      "auth0|Eo4KYjjnM-Sze2wQVyXye",
+      "auth0|imported-passwordless-user",
     );
     expect(passwordRow).toBeDefined();
   });
