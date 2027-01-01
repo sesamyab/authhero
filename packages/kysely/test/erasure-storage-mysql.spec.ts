@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CompiledQuery,
   DatabaseConnection,
@@ -189,6 +189,144 @@ describe("erasure storage on MySQL", () => {
     expect(failure.cause).toBeUndefined();
     expect(failure.stack).not.toContain("secretmarker");
     expect(JSON.stringify(Object.entries(failure))).toBe("[]");
+  });
+
+  const deadlock = () =>
+    Object.assign(new Error("Deadlock found when trying to get lock"), {
+      code: "ER_LOCK_DEADLOCK",
+      errno: 1213,
+    });
+  const DECISION = {
+    kind: "user" as const,
+    entity_id: "sub_a",
+    operation_id: "op_1",
+    journal_seq: 1,
+    decided_at: "2026-01-01T00:00:00.000Z",
+  };
+
+  it.each([
+    ["mysql2", deadlock()],
+    [
+      "PlanetScale",
+      new Error(
+        "target: db.-.primary: vttablet: rpc error: code = Aborted desc = Deadlock found when trying to get lock; try restarting transaction (errno 1213) (sqlstate 40001)",
+      ),
+    ],
+  ])("repeats the whole transaction after a deadlock on %s", async (_l, e) => {
+    let inserts = 0;
+    const { db, statements } = mysql((query) => {
+      if (query.sql.startsWith("insert") && ++inserts === 1) throw e;
+      return emptySubject(query);
+    });
+    const stored = await createErasureStorage(db).keys.insertFirst(
+      "t1",
+      KEY,
+      GUARD,
+    );
+    expect(stored).toMatchObject(KEY);
+    const [, ...writes] = statements;
+    expect(writes).toHaveLength(10);
+    expect(writes.slice(5)).toEqual(writes.slice(0, 5));
+    expect(writes[0]).toMatch(/for update$/);
+  });
+
+  it("refuses the key when the subject was erased before the repeat", async () => {
+    let inserts = 0;
+    const { db } = mysql((query) => {
+      if (query.sql.startsWith("insert")) {
+        inserts++;
+        throw deadlock();
+      }
+      if (inserts > 0 && query.sql.includes("from `user_subjects`")) {
+        return [{ status: "erased", auth_generation: "1" }];
+      }
+      return emptySubject(query);
+    });
+    const stored = await createErasureStorage(db).keys.insertFirst(
+      "t1",
+      KEY,
+      GUARD,
+    );
+    expect(stored).toBeNull();
+    expect(inserts).toBe(1);
+  });
+
+  it("returns the key of whoever won the deadlock", async () => {
+    const winner = { ...KEY, key_id: "key_b", key_version: "1" };
+    let inserts = 0;
+    const { db } = mysql((query) => {
+      if (query.sql.startsWith("insert")) {
+        inserts++;
+        throw deadlock();
+      }
+      if (inserts > 0 && query.sql.includes("from `user_keys`")) {
+        return [{ ...winner, created_at: "2026-01-01T00:00:00.000Z" }];
+      }
+      return emptySubject(query);
+    });
+    const stored = await createErasureStorage(db).keys.insertFirst(
+      "t1",
+      KEY,
+      GUARD,
+    );
+    expect(stored?.key_id).toBe("key_b");
+    expect(inserts).toBe(1);
+  });
+
+  it("doesn't take a decision that lost a deadlock for a recorded one", async () => {
+    const errors = [
+      deadlock(),
+      Object.assign(new Error("Duplicate entry"), { errno: 1062 }),
+    ];
+    const { db } = mysql((query) => {
+      const error = query.sql.startsWith("insert") ? errors.shift() : undefined;
+      if (error) throw error;
+      return [{ ...DECISION, operation_id: "op_2", journal_seq: "2" }];
+    });
+    expect(
+      await createErasureStorage(db).tombstones.record("t1", DECISION),
+    ).toEqual({ outcome: "conflict" });
+    expect(errors).toEqual([]);
+  });
+
+  it("gives up after a bounded number of deadlocks", async () => {
+    const { db, statements } = mysql(() => {
+      throw deadlock();
+    });
+    await expect(
+      createErasureStorage(db).tombstones.record("t1", DECISION),
+    ).rejects.toMatchObject({ errno: 1213 });
+    expect(statements).toHaveLength(8);
+  });
+
+  it("doesn't repeat after another error, which may have been stored", async () => {
+    const { db, statements } = mysql(() => {
+      throw Object.assign(new Error("Connection lost"), {
+        code: "PROTOCOL_CONNECTION_LOST",
+      });
+    });
+    await expect(
+      createErasureStorage(db).tombstones.record("t1", DECISION),
+    ).rejects.toThrow("Connection lost");
+    expect(statements).toHaveLength(1);
+  });
+
+  it("doesn't repeat a lock wait that already took long", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { db, statements } = mysql(() => {
+        vi.setSystemTime(Date.now() + 50_000);
+        throw Object.assign(new Error("Lock wait timeout exceeded"), {
+          errno: 1205,
+        });
+      });
+      await expect(
+        createErasureStorage(db).tombstones.record("t1", DECISION),
+      ).rejects.toMatchObject({ errno: 1205 });
+      expect(statements).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("has the tenant in every statement", async () => {

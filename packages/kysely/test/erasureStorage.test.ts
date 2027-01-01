@@ -36,9 +36,9 @@ function interruptedStorage(
   );
 }
 
-// These take an update and an insert here, and one upsert in the drizzle
-// adapter. So a competing call can add the row in between.
-describe("erasure storage when a competing call adds the row first", () => {
+// Each of these is one upsert and then a read, so a competing call can only come
+// between the two. Whatever was stored first has to stay.
+describe("erasure storage when a competing call comes in between", () => {
   it.each([
     { wanted: 5, competing: 3 },
     { wanted: 3, competing: 5 },
@@ -78,17 +78,15 @@ describe("erasure storage when a competing call adds the row first", () => {
   it("keeps the first receipt of a step", async () => {
     const { db } = await getTestServer();
     const other = createErasureStorage(db);
-    const first = "2026-01-01T00:00:00.000Z";
-    const storage = interruptedStorage(db, () =>
-      other.steps.complete("t1", "op_1", "keys", first),
-    );
-    expect(
-      await storage.steps.complete(
-        "t1",
-        "op_1",
-        "keys",
-        "2026-01-02T00:00:00.000Z",
-      ),
-    ).toMatchObject({ done_at: first });
+    const first = "2026-01-02T00:00:00.000Z";
+    const late = "2026-01-01T00:00:00.000Z";
+    let competing: unknown;
+    const storage = interruptedStorage(db, async () => {
+      competing = await other.steps.complete("t1", "op_1", "keys", late);
+    });
+    const receipt = await storage.steps.complete("t1", "op_1", "keys", first);
+    expect(receipt).toMatchObject({ done_at: first });
+    expect(competing).toEqual(receipt);
+    expect(await other.steps.list("t1", "op_1")).toEqual([receipt]);
   });
 });

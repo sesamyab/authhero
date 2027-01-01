@@ -1,4 +1,4 @@
-import { Kysely, MysqlAdapter } from "kysely";
+import { Kysely, MysqlAdapter, sql } from "kysely";
 import { nanoid } from "nanoid";
 import {
   FIRST_USER_KEY_VERSION,
@@ -19,6 +19,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import { Database } from "./db";
 import { removeNullProperties } from "./helpers/remove-nulls";
+import { retryLockConflicts } from "./helpers/retry-lock-conflicts";
 
 const STEP_INSERT_CHUNK = 100;
 
@@ -65,9 +66,9 @@ function keyWriteError(error: unknown): Error {
 }
 
 /** Run an insert and resolve false if a unique key already has the row. */
-async function inserted(insert: Promise<unknown>): Promise<boolean> {
+async function inserted(insert: () => Promise<unknown>): Promise<boolean> {
   try {
-    await insert;
+    await retryLockConflicts(insert);
     return true;
   } catch (error) {
     if (isUniqueViolation(error)) return false;
@@ -82,7 +83,12 @@ async function inserted(insert: Promise<unknown>): Promise<boolean> {
  * Every write that changes a subject, or removes or adds one of its keys, has to
  * lock the subject's row in `user_subjects` first, before it writes a tombstone
  * or touches `user_keys`. `insertFirst` does the same, so the two run one after
- * the other and can't deadlock.
+ * the other and don't deadlock on the same subject.
+ *
+ * InnoDB also locks the gaps between rows, which neighbouring rows share, so a
+ * write can still lose a deadlock against one for another subject. Every write
+ * here is therefore repeated after a lock conflict, always as a whole: see
+ * `retryLockConflicts`. Other transactions on these tables need the same.
  *
  * Ids compare by bytes, also where `users` ignores case. So register a subject
  * with the `user_id` as it is stored in `users`, not as a request spelled it.
@@ -264,18 +270,6 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
     return !tombstone;
   }
 
-  async function raiseGeneration(row: TenantGeneration): Promise<void> {
-    await db
-      .updateTable("tenant_generations")
-      .set({
-        traffic_generation: row.traffic_generation,
-        updated_at: row.updated_at,
-      })
-      .where("tenant_id", "=", row.tenant_id)
-      .where("traffic_generation", "<", row.traffic_generation)
-      .execute();
-  }
-
   return {
     tenantGenerations: {
       get: getGeneration,
@@ -286,16 +280,27 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
           traffic_generation,
           updated_at: new Date().toISOString(),
         });
-        await raiseGeneration(row);
-        const existing = await getGeneration(tenant_id);
-        // A lower one means that a competing call added the row just now. The
-        // insert then fails, and the generation is raised after all.
-        if (existing && existing.traffic_generation >= row.traffic_generation) {
-          return existing;
-        }
-
+        const { updated_at } = row;
         const insert = db.insertInto("tenant_generations").values(row);
-        if (!(await inserted(insert.execute()))) await raiseGeneration(row);
+        // One statement, so competing calls queue for the row. An insert that
+        // fails and then an update would deadlock among many of them.
+        const upsert = mysql
+          ? insert.onDuplicateKeyUpdate({
+              // MySQL assigns from left to right: this compares the old value.
+              updated_at: sql<string>`if(traffic_generation < ${traffic_generation}, ${updated_at}, updated_at)`,
+              traffic_generation: sql<number>`greatest(traffic_generation, ${traffic_generation})`,
+            })
+          : insert.onConflict((oc) =>
+              oc
+                .column("tenant_id")
+                .doUpdateSet({ traffic_generation, updated_at })
+                .where(
+                  "tenant_generations.traffic_generation",
+                  "<",
+                  traffic_generation,
+                ),
+            );
+        await retryLockConflicts(() => upsert.execute());
         const stored = await getGeneration(tenant_id);
         if (!stored) throw new Error("The tenant generation was not stored");
         return stored;
@@ -308,7 +313,7 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         if (existing) return existing;
 
         const now = new Date().toISOString();
-        await inserted(
+        await inserted(() =>
           db
             .insertInto("user_subjects")
             .values({
@@ -350,7 +355,7 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         if (active) return active;
 
         try {
-          return await db.transaction().execute(async (trx) => {
+          const store = async (trx: Kysely<Database>) => {
             if (!(await lockLiveSubject(trx, tenant_id, subject_id, guard))) {
               return null;
             }
@@ -374,7 +379,12 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
               .values({ tenant_id, ...row })
               .execute();
             return row;
-          });
+          };
+          // The whole transaction again, so that it checks everything again:
+          // the subject may have been erased since.
+          return await retryLockConflicts(() =>
+            db.transaction().execute(store),
+          );
         } catch (error) {
           throw keyWriteError(error);
         }
@@ -395,7 +405,7 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
         const insert = db
           .insertInto("tombstones")
           .values({ tenant_id, ...decision });
-        if (await inserted(insert.execute())) {
+        if (await inserted(() => insert.execute())) {
           return { outcome: "recorded", tombstone: decision };
         }
 
@@ -432,13 +442,12 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
             .insertInto("erasure_steps")
             .values(rows.slice(i, i + STEP_INSERT_CHUNK));
           // Not INSERT IGNORE on MySQL: that would hide other errors as well.
-          await (
-            mysql
-              ? insert.onDuplicateKeyUpdate((eb) => ({
-                  step: eb.ref("erasure_steps.step"),
-                }))
-              : insert.onConflict((oc) => oc.doNothing())
-          ).execute();
+          const upsert = mysql
+            ? insert.onDuplicateKeyUpdate((eb) => ({
+                step: eb.ref("erasure_steps.step"),
+              }))
+            : insert.onConflict((oc) => oc.doNothing());
+          await retryLockConflicts(() => upsert.execute());
         }
       },
 
@@ -477,7 +486,7 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
             last_error_code: failure.error_code,
             next_attempt_at: failure.next_attempt_at,
           });
-        const result = await db
+        const update = db
           .updateTable("erasure_steps")
           .set((eb) => ({
             attempts: eb("attempts", "+", 1),
@@ -487,8 +496,10 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
           .where("tenant_id", "=", tenant_id)
           .where("operation_id", "=", operation_id)
           .where("step", "=", step)
-          .where("done_at", "is", null)
-          .executeTakeFirst();
+          .where("done_at", "is", null);
+        const result = await retryLockConflicts(() =>
+          update.executeTakeFirst(),
+        );
         return result.numUpdatedRows > 0n;
       },
 
@@ -499,38 +510,30 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
           attempts: 0,
           done_at,
         });
-        const finish = () =>
-          db
-            .updateTable("erasure_steps")
-            .set({
-              done_at: receipt.done_at,
-              next_attempt_at: null,
-              last_error_code: null,
-            })
-            .where("tenant_id", "=", tenant_id)
-            .where("operation_id", "=", operation_id)
-            .where("step", "=", step)
-            .where("done_at", "is", null)
-            .execute();
-        const read = () =>
-          db
-            .selectFrom("erasure_steps")
-            .selectAll()
-            .where("tenant_id", "=", tenant_id)
-            .where("operation_id", "=", operation_id)
-            .where("step", "=", step)
-            .executeTakeFirst();
-
-        await finish();
-        const existing = await read();
-        // Not done means that the step was scheduled just now, as above.
-        if (existing?.done_at) return stepFromRow(existing);
-
+        const finished = { next_attempt_at: null, last_error_code: null };
         const insert = db
           .insertInto("erasure_steps")
           .values({ tenant_id, ...receipt });
-        if (!(await inserted(insert.execute()))) await finish();
-        const stored = await read();
+        // One statement, as in `install`. A step that is done keeps its receipt.
+        const upsert = mysql
+          ? insert.onDuplicateKeyUpdate({
+              done_at: sql<string>`coalesce(done_at, ${done_at})`,
+              ...finished,
+            })
+          : insert.onConflict((oc) =>
+              oc
+                .columns(["tenant_id", "operation_id", "step"])
+                .doUpdateSet({ done_at, ...finished })
+                .where("erasure_steps.done_at", "is", null),
+            );
+        await retryLockConflicts(() => upsert.execute());
+        const stored = await db
+          .selectFrom("erasure_steps")
+          .selectAll()
+          .where("tenant_id", "=", tenant_id)
+          .where("operation_id", "=", operation_id)
+          .where("step", "=", step)
+          .executeTakeFirst();
         if (!stored) throw new Error("The erasure step was not stored");
         return stepFromRow(stored);
       },

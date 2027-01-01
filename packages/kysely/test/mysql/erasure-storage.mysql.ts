@@ -7,6 +7,7 @@ import {
 } from "../../../adapter-interfaces/test-utils/erasure-storage-conformance";
 import { up } from "../../migrate/migrations/2026-12-29T12:00:00_erasure_storage";
 import { createErasureStorage, migrateToLatest } from "../../src";
+import { retryLockConflicts } from "../../src/helpers/retry-lock-conflicts";
 import { erasureTables } from "../helpers/erasure-tables";
 import { createMysqlDatabase } from "./database";
 
@@ -75,16 +76,28 @@ interface Erasure {
   isolation?: IsolationLevel;
 }
 
-/** What the erasure batch will do for the keys. It isn't built yet. */
+/**
+ * Wait for every call, also after one failed. What is still running would
+ * otherwise write into the next test.
+ */
+async function settleAll<T>(calls: Promise<T>[]): Promise<T[]> {
+  await Promise.allSettled(calls);
+  return Promise.all(calls);
+}
+
+/**
+ * What the erasure batch will do for the keys. It isn't built yet. Erasures of
+ * neighbouring subjects can deadlock on the gap they both insert a tombstone
+ * into, so it repeats the whole transaction, as the storage does.
+ */
 async function erase(
   subject_id: string,
   n: number,
   { lockSubject, isolation = "repeatable read" }: Erasure,
 ) {
-  await db
-    .transaction()
-    .setIsolationLevel(isolation)
-    .execute(async (trx) => {
+  const transaction = db.transaction().setIsolationLevel(isolation);
+  await retryLockConflicts(() =>
+    transaction.execute(async (trx) => {
       if (lockSubject) {
         await trx
           .selectFrom("user_subjects")
@@ -119,7 +132,8 @@ async function erase(
         .where("tenant_id", "=", "t1")
         .where("subject_id", "=", subject_id)
         .execute();
-    });
+    }),
+  );
 }
 
 describe("erasure storage under competition on MySQL", () => {
@@ -139,7 +153,7 @@ describe("erasure storage under competition on MySQL", () => {
 
     for (let round = 0; round < 30; round++) {
       const subjects = Array.from({ length: 6 }, (_, i) => round * 6 + i + 1);
-      await Promise.all(
+      await settleAll(
         subjects.map(async (n) => {
           const subject = `sub_${n}`;
           await erasureTables(db).addSubject("t1", subject, `auth2|u${n}`);
@@ -157,8 +171,8 @@ describe("erasure storage under competition on MySQL", () => {
             await sleep(Math.random() * 6);
             await erase(subject, n, how);
           };
-          // A deadlock would reject here and fail the test.
-          await Promise.all([insert(1), insert(2), insert(3), eraser()]);
+          // An error that the retries don't absorb would fail the test here.
+          await settleAll([insert(1), insert(2), insert(3), eraser()]);
         }),
       );
     }
@@ -195,6 +209,87 @@ describe("erasure storage under competition on MySQL", () => {
     });
     expect(await pending.insert).toBeNull();
     expect(await db.selectFrom("user_keys").selectAll().execute()).toEqual([]);
+  });
+
+  // Rows that were just deleted keep their locks until MySQL purges them, which
+  // makes competing inserts of the same row deadlock.
+  it("has one result when many writes compete for rows just deleted", async () => {
+    const many = <T>(call: (i: number) => Promise<T>) =>
+      settleAll(Array.from({ length: 24 }, (_, i) => call(i)));
+    const steps = Array.from({ length: 12 }, (_, i) => `step_${i}`);
+
+    for (let round = 0; round < 15; round++) {
+      await clear();
+      await many((i) => storage.tenantGenerations.install("t1", i + 1));
+      expect(await storage.tenantGenerations.get("t1")).toMatchObject({
+        traffic_generation: 24,
+      });
+
+      const subjects = await many((i) =>
+        storage.subjects.register("t1", `auth2|u${i % 6}`),
+      );
+      expect(new Set(subjects.map((s) => s.subject_id)).size).toBe(6);
+
+      // Six subjects, three operations and two positions: most of them clash.
+      const decisions = await many((i) =>
+        storage.tombstones.record("t1", {
+          kind: "user",
+          entity_id: `sub_${i % 6}`,
+          operation_id: `op_${i % 3}`,
+          journal_seq: 1 + (i % 2),
+          decided_at: DECIDED_AT,
+        }),
+      );
+      expect(
+        decisions.filter(({ outcome }) => outcome === "recorded"),
+      ).toHaveLength(await erasureTables(db).tombstoneCount());
+
+      await many(async (i) => {
+        const step = `step_${i % 12}`;
+        if (i % 3 === 0) {
+          const order = i % 2 ? steps : [...steps].reverse();
+          await storage.steps.schedule("t1", "op_1", order, DECIDED_AT);
+        } else if (i % 3 === 1) {
+          await storage.steps.complete("t1", "op_1", step, DECIDED_AT);
+        } else {
+          await storage.steps.recordFailure("t1", "op_1", step, {
+            error_code: "late",
+            next_attempt_at: DECIDED_AT,
+          });
+        }
+      });
+      const stored = await storage.steps.list("t1", "op_1");
+      expect(stored).toHaveLength(12);
+      expect(stored.filter((s) => s.done_at).map((s) => s.step)).toEqual([
+        "step_1",
+        "step_10",
+        "step_4",
+        "step_7",
+      ]);
+    }
+  });
+
+  it("keeps the first receipt and the time of the highest generation", async () => {
+    await clear();
+    const receipts = await settleAll(
+      Array.from({ length: 24 }, (_, i) =>
+        storage.steps.complete(
+          "t1",
+          "op_1",
+          "purge",
+          `2026-01-01T00:00:00.0${i + 10}Z`,
+        ),
+      ),
+    );
+    expect(new Set(receipts.map((receipt) => receipt.done_at)).size).toBe(1);
+
+    const highest = await storage.tenantGenerations.install("t1", 5);
+    await sleep(5);
+    expect(await storage.tenantGenerations.install("t1", 4)).toEqual(highest);
+    expect(await storage.tenantGenerations.install("t1", 5)).toEqual(highest);
+    const raised = await storage.tenantGenerations.install("t1", 6);
+    expect(raised.traffic_generation).toBe(6);
+    expect(raised.updated_at > highest.updated_at).toBe(true);
   });
 
   it("creates first keys for many subjects at once", async () => {
