@@ -739,7 +739,10 @@ export async function changePassword(
     tenantId: client.tenant.id,
     userId,
     newPassword,
-    userData: user,
+    userData: [
+      user,
+      await resolvePrimaryUser(data.users, client.tenant.id, user),
+    ],
     data,
   });
 

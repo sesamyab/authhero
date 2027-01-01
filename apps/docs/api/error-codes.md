@@ -278,12 +278,17 @@ reports the **first** unmet requirement, using the tenant's configured policy:
 | `password_missing_number`          | No digit                                                        |
 | `password_missing_special`         | No special character                                            |
 | `password_reused`                  | Matches one of the recently used passwords (`password_history`) |
-| `password_contains_personal_info`  | Contains the user's name or email                               |
+| `password_contains_personal_info`  | Contains the user's name, username or email (see below)         |
 | `password_contains_forbidden_word` | Matches an entry in the tenant's password dictionary            |
 
 On the hosted login screens the code is used to pick a localized message. On
 `/dbconnections/signup` the failure surfaces as a `400` whose `message` is the
 human-readable policy text.
+
+`password_contains_personal_info` is only reported when the connection has
+`password_no_personal_info` turned on. See
+[Personal data in passwords](/entities/configuration/connections#personal-data-in-passwords)
+for the exact rule.
 
 ::: tip Signup does not reveal existing accounts
 Signing up with an email that already exists returns

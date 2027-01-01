@@ -40,6 +40,7 @@ import {
 import { userIdGenerate } from "../../../utils/user-id";
 import { loginWithPassword } from "../../../authentication-flows/password";
 import { logMessage } from "../../../helpers/logging";
+import { resolvePrimaryUser } from "../../../helpers/users";
 import { localizePasswordPolicyError } from "./signup";
 
 interface InvitationStateData {
@@ -319,6 +320,8 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
           tenantId: client.tenant.id,
           userId: "",
           newPassword: password,
+          // The profile a new account gets from the invitation.
+          userData: { email, user_metadata: invite.user_metadata },
           data: ctx.env.data,
         });
       } catch (policyError: unknown) {
@@ -419,8 +422,8 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
         // auto-login below succeeds, and mark the email verified since the
         // invite proves ownership.
         try {
-          // Re-run the password policy with the real user_id so user-bound
-          // checks (notably password history) are enforced before we rotate
+          // Re-run the password policy with the real user so user-bound
+          // checks (history and personal info) are enforced before we rotate
           // password rows. The first validation above runs with an empty
           // user_id because we don't yet know whether the user exists.
           try {
@@ -428,6 +431,14 @@ export const acceptInvitationScreenDefinition: ScreenDefinition = {
               tenantId: client.tenant.id,
               userId: user.user_id,
               newPassword: password,
+              userData: [
+                user,
+                await resolvePrimaryUser(
+                  ctx.env.data.users,
+                  client.tenant.id,
+                  user,
+                ),
+              ],
               data: ctx.env.data,
             });
           } catch (policyError: unknown) {

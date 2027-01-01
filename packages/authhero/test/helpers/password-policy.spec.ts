@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   validatePasswordPolicy,
   getPasswordPolicy,
+  type PasswordUserData,
 } from "../../src/helpers/password-policy";
 import { Bindings } from "../../src/types";
 
@@ -72,6 +73,87 @@ describe("password-policy helper", () => {
           data: mockData,
         }),
       ).rejects.toThrow("Password cannot contain personal information");
+    });
+
+    describe("password_no_personal_info", () => {
+      const check = (
+        newPassword: string,
+        userData: PasswordUserData,
+        enable = true,
+      ) =>
+        validatePasswordPolicy(
+          { password_no_personal_info: { enable } },
+          {
+            newPassword,
+            tenantId: "tenant1",
+            userId: "user1",
+            userData,
+            data: mockData,
+          },
+        );
+
+      it.each<[string, PasswordUserData]>([
+        ["Jane.Example1", { name: "Jane Example" }],
+        ["MyJANE2024!", { name: "Jane Example" }],
+        ["Jane.Example1", { email: "jane@example.com" }],
+        ["Xx.jane.doe!1", { email: "jane.doe@example.com" }],
+        ["1Janey-rocks!", { nickname: "Janey" }],
+        ["jdoe42!Aaaaa", { username: "jdoe42" }],
+        ["Jane2024!", { given_name: "Jane" }],
+        ["Example2024!", { family_name: "Example" }],
+        ["Jane2024!", { user_metadata: { name: "Jane Example" } }],
+        ["Jane2024!", { user_metadata: { first: "Jane" } }],
+        ["Example2024!", { user_metadata: { last: "Example" } }],
+        ["Example2024!", { user_metadata: { last_name: "Example" } }],
+        ["Jose2024!", { name: "José" }],
+        ["José2024!", { name: "Jose\u0301" }],
+        ["Bjorn2024!", { name: "Bjørn Strauß" }],
+        ["Strauss2024!", { name: "Bjørn Strauß" }],
+        ["Bjørn2024!", { name: "Bjorn" }],
+        ["OBrien2024!", { family_name: "O'Brien" }],
+        // Three letters: refused as a word of its own.
+        ["Ann2024!", { name: "Ann" }],
+        ["my-ann-1A", { name: "Ann Li" }],
+        ["x!a.b!1A", { username: "a.b" }],
+        // Short words, but the whole value is long enough.
+        ["Bo Li 2024!", { name: "Bo Li" }],
+        ["+46701234567Aa", { username: "+46701234567" }],
+      ])("refuses %s for %j", async (password, userData) => {
+        await expect(check(password, userData)).rejects.toMatchObject({
+          code: "password_contains_personal_info",
+        });
+      });
+
+      it.each<[string, PasswordUserData]>([
+        // Too short to say anything about the user.
+        ["Library-Boat1!", { name: "Bo Li" }],
+        ["Li2024!aaa", { given_name: "Li" }],
+        ["Banana2024!", { name: "A", nickname: "a" }],
+        ["Banana2024!", { name: "J. A" }],
+        // Three letters inside another word.
+        ["Super24!", { name: "Per" }],
+        ["Wonderful24!", { name: "Jan van der Example" }],
+        // Only the part of an email before the @, also in name and username.
+        ["Example.com1", { email: "jane@example.com" }],
+        ["Welcome.com1", { name: "jane@example.com" }],
+        ["Example.com1", { username: "jane@example.com" }],
+        // A number on its own.
+        ["Sunshine!123", { email: "jane.123@example.com" }],
+        // The password is part of the name, not the other way around.
+        ["ample1", { name: "Example1" }],
+        // Empty and unexpected values.
+        ["Banana2024!", { name: "", email: null, user_metadata: null }],
+        ["Banana2024!", { name: " ", user_metadata: { name: 2024 } }],
+        ["Banana2024!", { user_metadata: { city: "Banana" } }],
+      ])("accepts %s for %j", async (password, userData) => {
+        await expect(check(password, userData)).resolves.toBeUndefined();
+      });
+
+      it("is off unless enabled", async () => {
+        await expect(
+          check("Jane.Example1", { name: "Jane Example" }, false),
+        ).resolves.toBeUndefined();
+      });
     });
 
     it("should throw on dictionary word", async () => {

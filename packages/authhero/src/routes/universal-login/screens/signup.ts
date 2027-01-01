@@ -770,6 +770,8 @@ export const signupScreenDefinition: ScreenDefinition = {
           tenantId: client.tenant.id,
           userId: "", // No user yet for signup
           newPassword: password,
+          // Only what was submitted: the profile the account is created with.
+          userData: { email, ...applyPartialMappings(partialFields, data) },
           data: ctx.env.data,
         });
       } catch (policyError: unknown) {
