@@ -83,15 +83,15 @@ isValidRedirectUrl(redirectUrl, allowedUrls, {
 
 ## Key Differences Summarized
 
-| Feature                 | Auth0                  | AuthHero                                            |
-| ----------------------- | ---------------------- | --------------------------------------------------- |
-| **Subdomain Wildcards** | Limited support        | Full `*.domain.com` support                         |
-| **Path Wildcards**      | Not supported          | Full `/*` and `/path/*` support                     |
-| **Loopback ports**      | Must be registered     | Any port for native apps, if registered without one |
-| **Combined Wildcards**  | Not supported          | `*.domain.com/*` patterns supported                 |
-| **Configuration**       | Global tenant setting  | Per-validation configuration                        |
-| **Security Model**      | Restrictive by default | Flexible with opt-in wildcard features              |
-| **Use Cases**           | Static redirect URLs   | Dynamic deployments, multi-tenant apps              |
+| Feature                 | Auth0                  | AuthHero                                                                    |
+| ----------------------- | ---------------------- | --------------------------------------------------------------------------- |
+| **Subdomain Wildcards** | Limited support        | Full `*.domain.com` support                                                 |
+| **Path Wildcards**      | Not supported          | Full `/*` and `/path/*` support                                             |
+| **Loopback ports**      | Must be registered     | Any port for [some native app requests](#native-apps-on-a-loopback-address) |
+| **Combined Wildcards**  | Not supported          | `*.domain.com/*` patterns supported                                         |
+| **Configuration**       | Global tenant setting  | Per-validation configuration                                                |
+| **Security Model**      | Restrictive by default | Flexible with opt-in wildcard features                                      |
+| **Use Cases**           | Static redirect URLs   | Dynamic deployments, multi-tenant apps                                      |
 
 ## Common Use Cases
 

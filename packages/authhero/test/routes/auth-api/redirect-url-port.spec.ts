@@ -203,6 +203,7 @@ describe("the port of a redirect URL", () => {
         "tenantId",
         location.searchParams.get("state") ?? "",
       );
+      expect(session, redirect_uri).not.toBeNull();
       expect(session?.authParams.redirect_uri ?? undefined).toBe(kept);
     }
   });
