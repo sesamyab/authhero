@@ -112,6 +112,7 @@ const postSignup = defineRoute({
         tenantId: client.tenant.id,
         userId: "", // No user yet for signup
         newPassword: password,
+        userData: { email },
         data: ctx.env.data,
       });
     } catch (policyError: any) {

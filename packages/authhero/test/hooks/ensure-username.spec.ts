@@ -22,6 +22,24 @@ describe("slugify", () => {
     expect(slugify("José García")).toBe("jose-garcia");
   });
 
+  it.each([
+    ["Bjørn Strauß", "bjorn-strauss"],
+    ["Łukasz Đorđević", "lukasz-dordevic"],
+    ["Þórður Guðmundsson", "thordur-gudmundsson"],
+    ["Æsa Lœvenskiold", "aesa-loevenskiold"],
+    ["Yıldız İnan", "yildiz-inan"],
+    ["STRAẞE", "strasse"],
+    ["Ǿrsted Ǽgir", "orsted-aegir"],
+    ["Åsa Öberg", "asa-oberg"],
+  ])("spells out letters without a decomposition: %s", (input, expected) => {
+    expect(slugify(input)).toBe(expected);
+  });
+
+  it("still replaces letters of other scripts", () => {
+    expect(slugify("Anna Иванова")).toBe("anna");
+    expect(slugify("Иванова")).toBeUndefined();
+  });
+
   it("collapses consecutive hyphens", () => {
     expect(slugify("hello---world")).toBe("hello-world");
   });
@@ -602,7 +620,8 @@ describe("ensureUsername", () => {
     expect(adapter.create).toHaveBeenLastCalledWith(
       "test-tenant",
       expect.objectContaining({
-        username: "jane",
+        // Not the refused name again, also when the lookup calls it free.
+        username: "jane2",
         linked_to: "email|123",
       }),
     );

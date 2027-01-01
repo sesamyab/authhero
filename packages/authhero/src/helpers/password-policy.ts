@@ -1,5 +1,6 @@
 import bcryptjs from "bcryptjs";
 import { Bindings } from "../types";
+import { toPlainLatin } from "../utils/plain-latin";
 
 // Error codes that can be used with i18next translations
 export const PASSWORD_ERROR_CODES = {
@@ -43,12 +44,110 @@ export interface PasswordPolicy {
   password_dictionary?: { enable?: boolean; dictionary?: string[] };
 }
 
+/** The profile fields `password_no_personal_info` looks at. */
+export interface PasswordUserData {
+  email?: string | null;
+  username?: string | null;
+  name?: string | null;
+  given_name?: string | null;
+  family_name?: string | null;
+  nickname?: string | null;
+  user_metadata?: unknown;
+}
+
 export interface PasswordValidationOptions {
   tenantId: string;
   userId: string;
   newPassword: string;
-  userData?: any;
+  /**
+   * Profile data the password is compared with (`password_no_personal_info`):
+   * the account's and, when it is linked, also its primary account's.
+   */
+  userData?: PasswordUserData | PasswordUserData[];
   data: Bindings["data"];
+}
+
+// `name`, `first` and `last` are the keys Auth0 documents; the others are
+// common spellings of the same fields.
+const NAME_METADATA_KEYS = [
+  "name",
+  "first",
+  "last",
+  "given_name",
+  "family_name",
+  "first_name",
+  "last_name",
+];
+
+// Shorter values ("Li", "Bo", an initial) are part of too many passwords.
+const MIN_PERSONAL_TERM_LENGTH = 3;
+// Terms from this length are refused anywhere in the password. Shorter ones
+// only as a word of their own, so "Per" refuses "Per2024!" but not "Super24!".
+const MIN_PERSONAL_SUBSTRING_LENGTH = 4;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The values, and the words in them, that a password may not contain. Of an
+ * email address, also one stored as the name or username, only the part
+ * before the `@` counts.
+ */
+function getPersonalTerms(userData: PasswordUserData): Set<string> {
+  const metadata = isRecord(userData.user_metadata)
+    ? userData.user_metadata
+    : {};
+  const values: unknown[] = [
+    userData.email,
+    userData.username,
+    userData.name,
+    userData.given_name,
+    userData.family_name,
+    userData.nickname,
+    ...NAME_METADATA_KEYS.map((key) => metadata[key]),
+  ];
+
+  const terms = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const text = toPlainLatin(value.split("@")[0] ?? "").trim();
+    terms.add(text);
+    for (const word of text.split(/[^\p{L}\p{M}\p{N}]+/u)) {
+      // A number on its own ("jane.123") says too little about the user.
+      if (/\p{L}/u.test(word)) terms.add(word);
+    }
+  }
+  return terms;
+}
+
+/** Whether `term` is in `text` with no other letter next to it. */
+function containsWord(text: string, term: string): boolean {
+  const escaped = term.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  return new RegExp(
+    `(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`,
+    "u",
+  ).test(text);
+}
+
+function containsPersonalInfo(
+  password: string,
+  userData: PasswordUserData,
+): boolean {
+  const folded = toPlainLatin(password);
+  for (const term of getPersonalTerms(userData)) {
+    // Characters, not UTF-16 units: some letters take two of those.
+    const length = [...term].length;
+    if (length < MIN_PERSONAL_TERM_LENGTH) continue;
+    if (
+      length < MIN_PERSONAL_SUBSTRING_LENGTH
+        ? containsWord(folded, term)
+        : folded.includes(term)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function validatePasswordPolicy(
@@ -129,11 +228,10 @@ export async function validatePasswordPolicy(
 
   // Personal info
   if (policy.password_no_personal_info?.enable && userData) {
-    const info = [userData.email, userData.name]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    if (info.includes(newPassword.toLowerCase())) {
+    const profiles = Array.isArray(userData) ? userData : [userData];
+    if (
+      profiles.some((profile) => containsPersonalInfo(newPassword, profile))
+    ) {
       throw new PasswordPolicyError(
         PASSWORD_ERROR_CODES.CONTAINS_PERSONAL_INFO,
         "Password cannot contain personal information like your name or email",

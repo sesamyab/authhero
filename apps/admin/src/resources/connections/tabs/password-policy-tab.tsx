@@ -74,7 +74,7 @@ export function PasswordPolicyTab() {
         <BooleanInput
           source="options.password_no_personal_info.enable"
           label="No personal info in passwords"
-          helperText="Refuse a password that is part of the user's email or name."
+          helperText="Refuse a password that contains the user's name, username or the part of the email before the @."
         />
         <BooleanInput
           source="options.password_dictionary.enable"

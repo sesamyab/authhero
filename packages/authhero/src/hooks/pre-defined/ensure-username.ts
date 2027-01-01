@@ -1,10 +1,14 @@
 import { OnExecutePostLogin } from "../../types/Hooks";
+import { toPlainLatin } from "../../utils/plain-latin";
 import { userIdGenerate } from "../../utils/user-id";
 import { USERNAME_PASSWORD_PROVIDER } from "../../constants";
 import {
   LogTypes,
   Strategy,
+  type User,
+  type UserDataAdapter,
   escapeLuceneValue,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
 import { isUniqueConstraintError } from "../../errors/is-unique-constraint-error";
@@ -27,7 +31,8 @@ export interface EnsureUsernameOptions {
   provider?: string;
 
   /**
-   * Maximum number of attempts to find a unique username before giving up.
+   * How many numbered variants (`john2`, `john3`, ...) are tried for each
+   * candidate name.
    * @default 10
    */
   maxRetries?: number;
@@ -37,16 +42,14 @@ export interface EnsureUsernameOptions {
  * Slugify a string into a valid username.
  *
  * - Lowercases and normalizes unicode (NFD + strip diacritics)
+ * - Spells out Latin letters without a decomposition (`ø` → `o`, `ß` → `ss`)
  * - Replaces non-alphanumeric characters with hyphens
  * - Collapses consecutive hyphens
  * - Trims leading/trailing hyphens
  * - Returns undefined if the result is empty
  */
 export function slugify(input: string): string | undefined {
-  const slug = input
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "") // strip diacritics
+  const slug = toPlainLatin(input)
     .replace(/[^a-z0-9]+/g, "-") // non-alphanum → hyphen
     .replace(/-+/g, "-") // collapse consecutive hyphens
     .replace(/^-|-$/g, ""); // trim leading/trailing hyphens
@@ -138,57 +141,36 @@ async function isUsernameTaken(
 
 const RANDOM_SUFFIX_ATTEMPTS = 5;
 const RANDOM_SUFFIX_LENGTH = 6;
+// After this many names based on one candidate were free in the lookup but
+// refused at the write, the next candidate is tried. Bounds the writes when
+// the lookup doesn't find the accounts that hold the names.
+const MAX_REFUSED_PER_CANDIDATE = 3;
 
 /**
- * Find a unique username by appending numeric suffixes if needed.
+ * The usernames to try, grouped by what they are based on.
  *
- * Given candidates `["john", "john-doe"]` it will try:
+ * Given candidates `["john", "john-doe"]`:
  * - john → john2 → john3 → ...
  * - john-doe → john-doe2 → john-doe3 → ...
- *
- * If every numbered variant is taken (common for shared mailbox names such
- * as `info`), it falls back to the first candidate with a random suffix
- * (`john-3fa9c1`).
- *
- * Returns the first available username, or undefined if none could be found.
+ * - the first candidate with a random suffix (`john-3fa9c1`), for when every
+ *   numbered variant is taken (common for shared mailbox names such as `info`).
  */
-async function findUniqueUsername(
-  userAdapter: { list: (tenant_id: string, params?: any) => Promise<any> },
-  tenantId: string,
+function getUsernameGroups(
   candidates: string[],
-  providers: readonly string[],
   maxRetries: number,
-): Promise<string | undefined> {
-  for (const base of candidates) {
-    // Try the base candidate first
-    if (!(await isUsernameTaken(userAdapter, tenantId, base, providers))) {
-      return base;
-    }
-
-    // Try numbered suffixes
-    for (let i = 2; i <= maxRetries + 1; i++) {
-      const candidate = `${base}${i}`;
-      if (
-        !(await isUsernameTaken(userAdapter, tenantId, candidate, providers))
-      ) {
-        return candidate;
-      }
-    }
-  }
-
-  const fallbackBase = candidates[0];
-  if (fallbackBase) {
-    for (let i = 0; i < RANDOM_SUFFIX_ATTEMPTS; i++) {
-      const candidate = `${fallbackBase}-${userIdGenerate().slice(0, RANDOM_SUFFIX_LENGTH)}`;
-      if (
-        !(await isUsernameTaken(userAdapter, tenantId, candidate, providers))
-      ) {
-        return candidate;
-      }
-    }
-  }
-
-  return undefined;
+): string[][] {
+  const groups = candidates.map((base) => [
+    base,
+    ...Array.from({ length: maxRetries }, (_, i) => `${base}${i + 2}`),
+  ]);
+  groups.push(
+    Array.from(
+      { length: RANDOM_SUFFIX_ATTEMPTS },
+      () =>
+        `${candidates[0]}-${userIdGenerate().slice(0, RANDOM_SUFFIX_LENGTH)}`,
+    ),
+  );
+  return groups;
 }
 
 /**
@@ -219,6 +201,26 @@ function userHasUsername(
     );
   }
 
+  return false;
+}
+
+/**
+ * Check whether one of the accounts linked to a user has a username, by
+ * reading those accounts.
+ */
+async function hasLinkedUsername(
+  userAdapter: Pick<UserDataAdapter, "get">,
+  tenantId: string,
+  user: Pick<User, "user_id" | "identities">,
+  matchesProvider: (provider?: string) => boolean,
+): Promise<boolean> {
+  for (const identity of user.identities ?? []) {
+    if (!matchesProvider(identity.provider)) continue;
+    const linkedUserId = `${identity.provider}|${identity.user_id}`;
+    if (linkedUserId === user.user_id) continue;
+    const linkedUser = await userAdapter.get(tenantId, linkedUserId);
+    if (linkedUser?.username) return true;
+  }
   return false;
 }
 
@@ -334,6 +336,14 @@ export function ensureUsername(
       }
     }
 
+    // Some adapters leave linked users out of `list`, and stored identities
+    // don't carry the username, so the linked accounts are read by id as well.
+    // Without this a user whose name gives another slug than before would get
+    // a second username account.
+    if (await hasLinkedUsername(data.users, tenantId, user, matchesProvider)) {
+      return;
+    }
+
     // Extract candidate usernames from profile
     const candidates = extractCandidateUsernames(user);
     if (candidates.length === 0) {
@@ -346,60 +356,72 @@ export function ensureUsername(
       return;
     }
 
-    // Retry loop: find a unique username then attempt the write.
-    // If a concurrent request claims the same username between our check
-    // and write, the unique constraint fires a 409 and we retry.
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      // Find a unique username
-      const username = await findUniqueUsername(
-        data.users,
-        tenantId,
-        candidates,
-        lookupProviders,
-        maxRetries,
-      );
-
-      if (!username) {
-        await reportFailure(
-          event,
-          tenantId,
-          user.user_id,
-          `[ensureUsername] Could not find a unique username for user ${user.user_id} after ${maxRetries} retries`,
-        );
+    const writeUsername = async (username: string) => {
+      if (matchesProvider(user.provider)) {
+        // This IS a username-type account — just set the username field
+        await data.users.update(tenantId, user.user_id, { username });
         return;
       }
+      // Different provider — create a linked username account
+      await data.users.create(tenantId, {
+        user_id: `${writeProvider}|${userIdGenerate()}`,
+        username,
+        name: username,
+        provider: writeProvider,
+        connection,
+        email_verified: false,
+        is_social: false,
+        linked_to: user.user_id,
+      });
+    };
 
-      try {
-        if (matchesProvider(user.provider)) {
-          // This IS a username-type account — just set the username field
-          await data.users.update(tenantId, user.user_id, { username });
-        } else {
-          // Different provider — create a linked username account
-          const usernameUserId = `${writeProvider}|${userIdGenerate()}`;
+    // Whether this user has got a username since the login started, from
+    // another login at the same time.
+    const hasUsernameNow = async () => {
+      const current = await data.users.get(tenantId, user.user_id);
+      return (
+        !!current &&
+        (userHasUsername(current, matchesProvider) ||
+          (await hasLinkedUsername(
+            data.users,
+            tenantId,
+            current,
+            matchesProvider,
+          )))
+      );
+    };
 
-          await data.users.create(tenantId, {
-            user_id: usernameUserId,
-            username,
-            name: username,
-            provider: writeProvider,
-            connection,
-            email_verified: false,
-            is_social: false,
-            linked_to: user.user_id,
-          });
+    // Each name is tried once. A name can be refused although the lookup calls
+    // it free: another request claimed it in between, or the lookup leaves out
+    // the linked account that holds it.
+    let recheckUser = false;
+    for (const usernames of getUsernameGroups(candidates, maxRetries)) {
+      let refused = 0;
+      for (const username of usernames) {
+        if (
+          await isUsernameTaken(data.users, tenantId, username, lookupProviders)
+        ) {
+          recheckUser = true;
+          continue;
         }
+        // The names before this one may be taken by this same user.
+        if (recheckUser && (await hasUsernameNow())) return;
+        recheckUser = false;
 
-        // Write succeeded — done
-        return;
-      } catch (err) {
-        if (!isUniqueConstraintError(err)) {
-          throw err;
+        try {
+          await writeUsername(username);
+          return;
+        } catch (err) {
+          if (!isUniqueConstraintError(err) && !isUniqueViolation(err)) {
+            throw err;
+          }
+          console.info(
+            `[ensureUsername] Username "${username}" is already taken, trying the next one`,
+          );
+          recheckUser = true;
+          refused += 1;
+          if (refused >= MAX_REFUSED_PER_CANDIDATE) break;
         }
-        // Unique constraint conflict — another request claimed this username.
-        // Loop back and pick a new candidate.
-        console.info(
-          `[ensureUsername] Username "${username}" was claimed concurrently, retrying (attempt ${attempt + 1}/${maxRetries})`,
-        );
       }
     }
 
@@ -407,7 +429,7 @@ export function ensureUsername(
       event,
       tenantId,
       user.user_id,
-      `[ensureUsername] Could not allocate a username for user ${user.user_id} after ${maxRetries} conflict retries`,
+      `[ensureUsername] Could not find a unique username for user ${user.user_id}`,
     );
   };
 }

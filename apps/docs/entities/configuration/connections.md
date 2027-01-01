@@ -29,6 +29,26 @@ These options control the self-service parts of a database connection:
 | `disable_self_service_change_password` | As in Auth0: the login screens show no "Forgot password" link, the forgot-password screen sends no email, and `/dbconnections/change_password` answers `400 invalid_request`.                                                                                                              |
 | `non_interactive`                      | AuthHero option. The connection's users are created only by server-side flows (Custom Token Exchange and the Management API) and sign in through [session transfer](../../features/session-transfer). See below.                                                                           |
 
+#### Personal data in passwords
+
+With `options.password_no_personal_info: { "enable": true }`, users of a database connection can't choose a password that contains their own name, username or email. It is off by default, as in Auth0. A refused password gives the error `password_contains_personal_info` (see [Error codes](/api/error-codes#password-policy-error-codes)).
+
+These fields are compared:
+
+- `name`, `username`, `nickname`, `user_metadata.name`, `user_metadata.first`, `user_metadata.last` and the part of the email before the `@`. This is the list [Auth0 documents](https://auth0.com/docs/authenticate/database-connections/password-options).
+- also `given_name`, `family_name`, and `given_name`, `family_name`, `first_name` and `last_name` in `user_metadata`.
+
+Auth0 doesn't document how the values are matched. AuthHero does it like this:
+
+- Upper and lower case, and accents, make no difference: `José` also refuses `jose`. Letters such as `ø`, `æ` and `ß` are the same as `o`, `ae` and `ss`: `Bjørn` also refuses `bjorn`.
+- The whole value and each word in it count. `Jane Example` refuses `Jane.Example1` and `MyJane2024!`.
+- A value or word of four or more characters is refused anywhere in the password.
+- One of three characters is refused only when no other letter is next to it: `Ann` refuses `Ann2024!`, but not `Channel24!`.
+- Anything shorter, such as `Li` or an initial, is ignored. So are words that are only digits, such as `123` in `jane.123`. A whole value that is only digits, such as a member number used as the username, still counts.
+- When a name or username is an email address, only the part before the `@` counts.
+
+The rule applies when a user sets a password: signup (the universal-login screens and `/dbconnections/signup`), password reset, password-change tickets and accepted invitations. At signup only the submitted data is compared. With the kysely adapter, the profile of the primary account is also compared for a linked password account. Login never checks the policy, so existing passwords keep working. The Management API, [bulk imports](/auth0-comparison/bulk-user-import) and [lazy migration](/auth0-comparison/lazy-migration) store passwords without checking the connection's password policy.
+
 #### Non-interactive database connections
 
 With `options.non_interactive: true`, a database connection is never offered for any interactive login or account flow, even when it is enabled on an application:

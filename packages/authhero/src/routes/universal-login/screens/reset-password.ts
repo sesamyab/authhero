@@ -35,6 +35,7 @@ import {
   validatePasswordPolicy,
 } from "../../../helpers/password-policy";
 import { createTranslation } from "../../../i18n";
+import { resolvePrimaryUser } from "../../../helpers/users";
 import { localizePasswordPolicyError } from "./signup";
 import type { Context } from "hono";
 import type { Bindings, Variables } from "../../../types";
@@ -106,25 +107,6 @@ export async function executePasswordReset(params: {
       loginSession.authParams.connection,
     );
 
-  // Validate password against connection policy
-  const policy = await getPasswordPolicy(
-    env.data,
-    client.tenant.id,
-    connectionName,
-  );
-
-  try {
-    await validatePasswordPolicy(policy, {
-      tenantId: client.tenant.id,
-      userId: user.user_id,
-      newPassword: password,
-      userData: user,
-      data: env.data,
-    });
-  } catch (policyError: unknown) {
-    return { error: "password_policy", field: "password", policyError };
-  }
-
   // Users of a non-interactive connection never get a password.
   if (
     await isUserInNonInteractiveConnection(
@@ -154,6 +136,29 @@ export async function executePasswordReset(params: {
     Date.parse(foundCode.expires_at) <= Date.now()
   ) {
     return { error: "code_expired", field: "code" };
+  }
+
+  // Validate password against connection policy. The code is checked first and
+  // stays usable after a policy error.
+  const policy = await getPasswordPolicy(
+    env.data,
+    client.tenant.id,
+    connectionName,
+  );
+
+  try {
+    await validatePasswordPolicy(policy, {
+      tenantId: client.tenant.id,
+      userId: user.user_id,
+      newPassword: password,
+      userData: [
+        user,
+        await resolvePrimaryUser(env.data.users, client.tenant.id, user),
+      ],
+      data: env.data,
+    });
+  } catch (policyError: unknown) {
+    return { error: "password_policy", field: "password", policyError };
   }
 
   // Atomically claim the code so no concurrent request can reuse it
