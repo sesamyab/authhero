@@ -123,7 +123,7 @@ See [apps/conformance-runner/README.md](apps/conformance-runner/README.md) for e
 
 ### Creating a Changeset
 
-AuthHero uses [Changesets](https://github.com/changesets/changesets) for version management. When you make changes that should be included in the changelog, create a changeset:
+AuthHero uses [Changesets](https://github.com/changesets/changesets) for version management. Every PR that modifies a versioned package needs a changeset:
 
 ```bash
 pnpm changeset

@@ -13,7 +13,7 @@ It handles sign-in for millions of users at [Linkfire](https://www.linkfire.com)
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org/) 22 or later.
+You need [Node.js](https://nodejs.org/) 22 or later, and `openssl` or [`mkcert`](https://github.com/FiloSottile/mkcert) for the local HTTPS certificate.
 
 ```bash
 npx create-authhero my-auth --template local --admin-ui --yes

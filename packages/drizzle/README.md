@@ -7,7 +7,7 @@ For MySQL on PlanetScale, use [`@authhero/kysely-adapter`](https://www.npmjs.com
 ## Installation
 
 ```bash
-npm install @authhero/drizzle drizzle-orm
+npm install authhero @authhero/drizzle drizzle-orm
 npm install better-sqlite3   # for SQLite on Node.js
 ```
 
