@@ -23,7 +23,10 @@
  * Worker module:
  * ```ts
  * import { DurableObject } from "cloudflare:workers";
- * import { ErasureBlockService } from "@authhero/cloudflare-adapter/erasure";
+ * import {
+ *   ErasureBlockService,
+ *   type PermitSubject,
+ * } from "@authhero/cloudflare-adapter/erasure";
  *
  * export class ErasureBlock extends DurableObject<Env> {
  *   private readonly service: ErasureBlockService;
@@ -46,11 +49,17 @@
  *   }
  *
  *   // One RPC method per operation the caller may use, for example:
- *   // Work that links or unlinks identities passes changes_links: true, with
- *   // a permit for every subject involved.
- *   openPermit(subject_id: string, options: { changes_links: boolean }) {
- *     return this.service.openPermit(subject_id, options);
+ *   openPermit(subjects: [PermitSubject, ...PermitSubject[]]) {
+ *     return this.service.openPermit(subjects);
  *   }
+ *   claimPermit(permit_id: string, claim_id: string) {
+ *     return this.service.claimPermit(permit_id, claim_id);
+ *   }
+ *   closePermit(permit_id: string, claim_id?: string) {
+ *     return this.service.closePermit(permit_id, claim_id);
+ *   }
+ *   // settleClaim() and claims() are for an operator only. Don't offer them to
+ *   // the Worker that serves traffic.
  * }
  * ```
  *

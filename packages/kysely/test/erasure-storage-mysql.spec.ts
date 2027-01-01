@@ -230,6 +230,34 @@ describe("erasure storage on MySQL", () => {
     expect(writes[0]).toMatch(/for update$/);
   });
 
+  it("repeats a raise of the generations after a deadlock", async () => {
+    let updates = 0;
+    const { db, statements } = mysql((query) => {
+      if (query.sql.startsWith("update") && ++updates === 1) throw deadlock();
+      return query.sql.startsWith("select")
+        ? [
+            {
+              subject_id: `sub_${"a".repeat(21)}`,
+              user_id: "auth2|u1",
+              status: "active",
+              auth_generation: "2",
+              link_revision: "1",
+              created_at: DECISION.decided_at,
+              updated_at: DECISION.decided_at,
+            },
+          ]
+        : [];
+    });
+    const raised = await createErasureStorage(db).subjects.raiseGenerations(
+      "t1",
+      "sub_a",
+      2,
+    );
+    expect(raised).toMatchObject({ auth_generation: 2, link_revision: 1 });
+    expect(statements).toHaveLength(3);
+    expect(statements[1]).toBe(statements[0]);
+  });
+
   it("refuses the key when the subject was erased before the repeat", async () => {
     let inserts = 0;
     const { db } = mysql((query) => {
