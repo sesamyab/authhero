@@ -42,9 +42,20 @@ export type {
 export {
   applyResolvedConfigBlock,
   buildResolvedConfigBlock,
-  findUndecryptableKeyIds,
   syncedRowId,
 } from "./resolved-sync";
+export { findUndecryptableKeyIds } from "./ciphertext";
+export type {
+  RecipientEncryption,
+  RecipientEncryptor,
+  RecipientKey,
+} from "./recipient-encryption";
+export {
+  RecipientEncryptionError,
+  RecipientSecretsError,
+  assertEncryptedForRecipient,
+  createRecipientEncryptor,
+} from "./recipient-encryption";
 
 /**
  * A control plane rollout applies the control plane's state to one or more

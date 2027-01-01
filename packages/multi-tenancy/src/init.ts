@@ -40,6 +40,7 @@ import {
   createRolloutWriteHooks,
   getConfigSyncStatus,
   verifyTenantConfig,
+  type RecipientKeyIdResolver,
   type RolloutDeps,
 } from "./rollouts";
 import { createTenantsOpenAPIRouter } from "./routes";
@@ -208,6 +209,17 @@ export interface MultiTenantConfig extends Omit<
    * @default `dataAdapter`
    */
   storedDataAdapter?: DataAdapters;
+
+  /**
+   * The id of the key each tenant with its own worker (`deployment_type: "wfp"`)
+   * is sent secrets under. Pass it exactly when the `syncDefaults` transport has
+   * `recipientEncryption`, and return the same id as its `getRecipientKey`. The
+   * id is part of the hash a sync stores, so without it every such tenant looks
+   * drifted, and with it a rotated key shows as drift until the next sync. When
+   * it throws or returns no id, that tenant's sync fails without holding up the
+   * others in a rollout.
+   */
+  recipientKeyId?: RecipientKeyIdResolver;
 
   /**
    * How the `detach` tenant operation reaches a tenant's database. The default
@@ -448,6 +460,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
     inheritanceShadow,
     syncDefaults,
     storedDataAdapter,
+    recipientKeyId,
     detachTenant,
     tenantMemberRequests,
     rolloutExecutor,
@@ -683,6 +696,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
           executor: rolloutRunner,
           controlPlaneTenantId,
           resolveControlPlane,
+          recipientKeyId,
         }
       : undefined;
   const rolloutController = rolloutDeps
@@ -825,6 +839,7 @@ export function initMultiTenant(config: MultiTenantConfig): MultiTenantResult {
             adapters: storedAdapter,
             controlPlaneTenantId,
             resolveControlPlane,
+            recipientKeyId,
           },
           tenantId,
         ),

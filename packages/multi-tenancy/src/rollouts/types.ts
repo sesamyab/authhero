@@ -2,6 +2,10 @@ import type { DataAdapters } from "authhero";
 import type { ControlPlaneResolver } from "../middleware";
 import type { TenantOperationExecutor } from "../operations";
 
+export type RecipientKeyIdResolver = (
+  tenantId: string,
+) => Promise<string | null | undefined>;
+
 /** Everything the rollout functions need, wired once by the host. */
 export interface RolloutDeps {
   /**
@@ -20,6 +24,11 @@ export interface RolloutDeps {
   resolveControlPlane?: ControlPlaneResolver;
   /** Longest parent chain, see `resolveTenantChain`. */
   maxDepth?: number;
+  /**
+   * The id of the key a tenant with its own worker is sent secrets under, see
+   * `MultiTenantConfig.recipientKeyId`.
+   */
+  recipientKeyId?: RecipientKeyIdResolver;
   /** Clock override for tests. */
   now?: () => number;
 }

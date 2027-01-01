@@ -34,5 +34,6 @@ export {
   createWfpTenantApp,
   type WfpTenantEnv,
   type WfpTenantAppOptions,
+  type WfpTenantEncryptionKeys,
   type WfpSigningCertificateAuthority,
 } from "./tenant-app";

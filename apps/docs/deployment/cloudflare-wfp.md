@@ -1004,6 +1004,8 @@ It also carries the tenant's **rate limit tier** (`management_api_rate_limit`), 
 
 The control plane side is `createDispatchSyncConfig({ dispatcher, internalSecret, controlPlaneTenantId, controlPlaneAdapters })` from `@authhero/cloudflare-adapter/wfp`, used as the transport of the [`sync-defaults` operation](../customization/multi-tenancy/tenant-operations.md#syncing-a-tenant-s-config-sync-defaults).
 
+To give each tenant Worker a key of its own instead of the shared `CONTROL_PLANE_ENCRYPTION_KEY`, pass `recipientEncryption` here and to `createDispatchSyncDefaults`. See [a key per tenant](../customization/multi-tenancy/control-plane-defaults.md#a-key-per-tenant-instead-of-a-shared-one), which also covers moving Workers that already have data.
+
 ### Durable provisioning with Cloudflare Workflows
 
 For provisioning that survives engine crashes and records every step, wire the tenant-operations executor: each operation is journaled in the `tenant_operations` / `tenant_operation_events` tables, executed as a [Cloudflare Workflow](https://developers.cloudflare.com/workflows/) with durable steps (create-database → apply-migrations → upload-script → upload-secrets → seed-defaults → verify), and exposed via `GET /api/v2/tenants/{id}/operations`. See [Tenant Operations](/customization/multi-tenancy/tenant-operations) for the data model, executor wiring, and reconciliation pattern, and [Tenant Lifecycle](/customization/multi-tenancy/tenant-lifecycle) for the surrounding create/update/delete hooks.

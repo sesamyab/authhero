@@ -2,8 +2,10 @@ import type { DataAdapters } from "@authhero/adapter-interfaces";
 import {
   buildControlPlaneSigningKeys,
   buildResolvedConfigBlock,
+  createRecipientEncryptor,
   operatorTenantSettings,
   type ApplyResolvedBlockResult,
+  type RecipientEncryption,
   syncErrors,
   type SyncConfigFn,
   type SyncConfigOptions,
@@ -13,10 +15,13 @@ import {
   DEFAULT_SCRIPT_NAME_TEMPLATE,
   DEFAULT_TIMEOUT_MS,
   fillTemplate,
+  missingRouteHint,
   resendChangedTier,
 } from "./dispatch-sync-defaults";
 
 const SYNC_CONFIG_PATH = "/internal/sync-config";
+/** For a block encrypted for the recipient, see `ENCRYPTED_SYNC_PATH`. */
+const ENCRYPTED_SYNC_CONFIG_PATH = "/internal/sync-config/encrypted";
 
 export interface DispatchSyncConfigOptions {
   /** The dispatch namespace binding the tenant workers live in. */
@@ -38,6 +43,16 @@ export interface DispatchSyncConfigOptions {
    * stored (ciphertext): they are copied without being decrypted.
    */
   controlPlaneAdapters: DataAdapters;
+  /**
+   * Re-encrypt every secret with the recipient tenant's own key instead of
+   * copying it as stored, so the tenant worker needs no key of the control
+   * plane. `controlPlaneAdapters` stays the layer that returns secrets as
+   * stored: the block's hash covers those, plus the id of the recipient's key.
+   * Pass the same ids to `initMultiTenant` as `recipientKeyId`. Needs tenant
+   * workers that support it, see `createWfpTenantApp`. When a secret cannot be
+   * opened or the tenant has no key, the sync fails and nothing is sent.
+   */
+  recipientEncryption?: RecipientEncryption;
   /** Maximum ancestors, see `resolveTenantChain`. */
   maxDepth?: number;
   /** Per-push timeout. Defaults to 30s. */
@@ -61,9 +76,27 @@ export function createDispatchSyncConfig(
     internalSecret,
     controlPlaneTenantId,
     controlPlaneAdapters,
+    recipientEncryption,
     maxDepth,
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
+
+  /** What the chain resolves to now, and the encryptor its hash belongs to. */
+  const resolve = async (tenantId: string) => {
+    const recipient =
+      recipientEncryption &&
+      (await createRecipientEncryptor(recipientEncryption, tenantId));
+    const block = await buildResolvedConfigBlock(
+      controlPlaneAdapters,
+      tenantId,
+      {
+        legacyControlPlane: controlPlaneTenantId,
+        maxDepth,
+        recipientKeyId: recipient?.keyId,
+      },
+    );
+    return { recipient, block };
+  };
 
   const push = async (
     tenantId: string,
@@ -75,11 +108,9 @@ export function createDispatchSyncConfig(
         `Tenant "${tenantId}" is detached from its parent: set config_sync back to "inherit-on-read" or "synced" before syncing it`,
       );
     }
-    const resolved = await buildResolvedConfigBlock(
-      controlPlaneAdapters,
-      tenantId,
-      { legacyControlPlane: controlPlaneTenantId, maxDepth },
-    );
+    const { recipient, block } = await resolve(tenantId);
+    const resolved = recipient ? await recipient.encrypt(block) : block;
+    const path = recipient ? ENCRYPTED_SYNC_CONFIG_PATH : SYNC_CONFIG_PATH;
 
     // The control plane's public signing keys travel with every push. They are
     // outside the block (and its hash), so a tenant that lacks one, or has not
@@ -101,7 +132,7 @@ export function createDispatchSyncConfig(
     try {
       response = await dispatcher
         .get(scriptName)
-        .fetch(`https://tenant.internal${SYNC_CONFIG_PATH}`, {
+        .fetch(`https://tenant.internal${path}`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -127,7 +158,7 @@ export function createDispatchSyncConfig(
       const code = response.headers.get("x-authhero-error");
       throw new Error(
         `sync-config push to "${scriptName}" failed: ${response.status}` +
-          `${code ? ` (${code})` : ""} ${body.slice(0, 256)}`,
+          `${code ? ` (${code})` : ""}${missingRouteHint(response.status, !!recipient)} ${body.slice(0, 256)}`,
       );
     }
 
@@ -207,11 +238,7 @@ export function createDispatchSyncConfig(
       // row stale instead (the tenant shows as drifted and the next sync
       // records it) and return what the tenant reported.
       try {
-        const current = await buildResolvedConfigBlock(
-          controlPlaneAdapters,
-          tenantId,
-          { legacyControlPlane: controlPlaneTenantId, maxDepth },
-        );
+        const { block: current } = await resolve(tenantId);
         if (current.hash === result.hash) {
           await controlPlaneAdapters.tenants.update(tenantId, {
             config_sync_hash: result.hash,

@@ -5,6 +5,7 @@ export * from "./cache";
 export {
   createEncryptedDataAdapter,
   createEncryptedDataAdapterWithKeyRing,
+  mapSecretFields,
 } from "./createEncryptedDataAdapter";
 export type { EncryptKeyIdResolver } from "./createEncryptedDataAdapter";
 export {

@@ -3,12 +3,20 @@ import { resolveTenantChain } from "../inheritance/chain";
 import { effectiveScope } from "../inheritance/scope";
 import { readConfigRows } from "../inheritance/read";
 import { keyOf, syncedRowId, type SyncEntity } from "../rollout/resolved-sync";
-import { createExpectedHash, resolveLegacyParent } from "./hashes";
+import {
+  RecipientKeyIdError,
+  createExpectedHash,
+  resolveLegacyParent,
+} from "./hashes";
 import type { RolloutDeps } from "./types";
 
 export type ConfigSyncStatusDeps = Pick<
   RolloutDeps,
-  "adapters" | "controlPlaneTenantId" | "resolveControlPlane" | "maxDepth"
+  | "adapters"
+  | "controlPlaneTenantId"
+  | "resolveControlPlane"
+  | "maxDepth"
+  | "recipientKeyId"
 >;
 
 export interface ConfigSyncStatus {
@@ -17,7 +25,10 @@ export interface ConfigSyncStatus {
   config_sync: "inherit-on-read" | "synced" | "detached";
   config_sync_hash: string | null;
   config_synced_at: string | null;
-  /** The hash a sync would store now; null for a tenant that is not synced. */
+  /**
+   * The hash a sync would store now; null for a tenant that is not synced, or
+   * whose key id is missing or cannot be looked up.
+   */
   expected_hash: string | null;
   /** A synced tenant whose stored hash differs from `expected_hash`. */
   drifted: boolean;
@@ -66,7 +77,13 @@ export async function getConfigSyncStatus(
     maxDepth: deps.maxDepth,
   });
 
-  const expectedHash = synced ? await createExpectedHash(deps)(tenantId) : null;
+  const expectedHash = synced
+    ? await createExpectedHash(deps)(tenantId).catch((error: unknown) => {
+        // Shows as drifted: nothing can confirm that the tenant is up to date.
+        if (error instanceof RecipientKeyIdError) return null;
+        throw error;
+      })
+    : null;
   const storedHash = tenant.config_sync_hash ?? null;
 
   const inherited: Record<string, string> = {};
@@ -126,7 +143,7 @@ export async function getConfigSyncStatus(
     config_sync_hash: storedHash,
     config_synced_at: tenant.config_synced_at ?? null,
     expected_hash: expectedHash,
-    drifted: synced && expectedHash !== storedHash,
+    drifted: synced && (expectedHash === null || expectedHash !== storedHash),
     chain,
     inherited,
   };

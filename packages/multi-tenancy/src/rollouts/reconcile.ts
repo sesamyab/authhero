@@ -1,7 +1,11 @@
 import { LogTypes } from "authhero";
 import { DEFAULT_ROLLOUT_SETTINGS } from "./config";
 import { listSyncedDescendants } from "./enumerate";
-import { createExpectedHash, resolveLegacyParent } from "./hashes";
+import {
+  RecipientKeyIdError,
+  createExpectedHash,
+  resolveLegacyParent,
+} from "./hashes";
 import {
   OPEN_ROLLOUT_STATUSES,
   listRolloutOperations,
@@ -31,6 +35,12 @@ export interface ReconcileConfigDriftResult {
   checked: number;
   /** Tenants whose applied hash differs from what their chain publishes. */
   drifted: number;
+  /**
+   * Tenants whose key id is missing or could not be looked up, so nothing is
+   * known about their drift. Not part of `drifted`, and not rolled out, although their sync status
+   * shows them as drifted. Tenants past the `limit` are not counted.
+   */
+  failedLookups: number;
   /** Drifted tenants a running rollout already covers. */
   alreadyCovered: number;
   /** Drifted tenants left out because their latest sync failed recently. */
@@ -68,6 +78,7 @@ export async function reconcileConfigDrift(
     expected: string;
     applied: string | null;
   }> = [];
+  let failedLookups = 0;
   for (const candidate of candidates) {
     if (drifted.length >= limit) break;
     try {
@@ -80,6 +91,7 @@ export async function reconcileConfigDrift(
         });
       }
     } catch (error) {
+      if (error instanceof RecipientKeyIdError) failedLookups++;
       options.logger?.warn(
         `Could not compute the expected hash of ${candidate.tenantId}:`,
         error,
@@ -90,6 +102,7 @@ export async function reconcileConfigDrift(
   const result: ReconcileConfigDriftResult = {
     checked: candidates.length,
     drifted: drifted.length,
+    failedLookups,
     alreadyCovered: 0,
     recentlyFailed: 0,
   };

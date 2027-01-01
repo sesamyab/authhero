@@ -42,4 +42,4 @@ export {
 export type { PublishableEntity, RolloutWriteHooks } from "./trigger";
 export { createRolloutController } from "./controller";
 export type { CreateRolloutParams, RolloutController } from "./controller";
-export type { RolloutDeps } from "./types";
+export type { RecipientKeyIdResolver, RolloutDeps } from "./types";

@@ -8,7 +8,13 @@ import {
   type DataAdapters,
 } from "authhero";
 import { initMultiTenant } from "../src/init";
-import { createInProcessSyncConfig } from "../src";
+import {
+  applyResolvedConfigBlock,
+  buildResolvedConfigBlock,
+  createExpectedHash,
+  createInProcessSyncConfig,
+  type SyncConfigFn,
+} from "../src";
 import { createMigratedDb } from "./helpers/migrated-db";
 
 const CONTROL_PLANE = "control_plane";
@@ -52,7 +58,11 @@ const key = (seed: number) =>
  * has to for requests; `raw` returns secrets as stored, which is what a push to
  * a tenant with its own database copies and hashes (`syncDefaults` reads it).
  */
-async function setup(options: { storedDataAdapter: boolean }) {
+async function setup(options: {
+  storedDataAdapter: boolean;
+  /** Hash the push and the status with this key id, for a `wfp` tenant. */
+  recipientKeyId?: { push: string; status: string };
+}) {
   const raw = createAdapters(await createMigratedDb()) as DataAdapters;
   const encrypted = createEncryptedDataAdapterWithKeyRing(
     raw,
@@ -71,6 +81,9 @@ async function setup(options: { storedDataAdapter: boolean }) {
       sender_email: "admin@example.com",
       sender_name: id,
       ...(id === CONTROL_PLANE ? {} : { config_sync: "synced" as const }),
+      ...(id !== CONTROL_PLANE && options.recipientKeyId
+        ? { deployment_type: "wfp" as const }
+        : {}),
     });
   }
   // A published row with a secret: ciphertext in `raw`, plaintext in `encrypted`.
@@ -86,13 +99,28 @@ async function setup(options: { storedDataAdapter: boolean }) {
   const signingKey = await createX509Certificate({ name: "CN=test" });
   await raw.keys.create({ ...signingKey, type: "jwt_signing" });
 
+  const { recipientKeyId } = options;
+  const pushForRecipient: SyncConfigFn = async (tenantId, { dryRun, force }) =>
+    applyResolvedConfigBlock(
+      await buildResolvedConfigBlock(raw, tenantId, {
+        legacyControlPlane: CONTROL_PLANE,
+        recipientKeyId: recipientKeyId?.push,
+      }),
+      raw,
+      tenantId,
+      { dryRun, force },
+    );
+
   const result = initMultiTenant({
     dataAdapter: encrypted,
     ...(options.storedDataAdapter ? { storedDataAdapter: raw } : {}),
     // The transport of a tenant with its own database reads the stored layer.
-    syncDefaults: createInProcessSyncConfig(raw, {
-      controlPlaneTenantId: CONTROL_PLANE,
-    }),
+    syncDefaults: recipientKeyId
+      ? pushForRecipient
+      : createInProcessSyncConfig(raw, {
+          controlPlaneTenantId: CONTROL_PLANE,
+        }),
+    recipientKeyId: recipientKeyId && (async () => recipientKeyId.status),
     controlPlane: { tenantId: CONTROL_PLANE, clientId: "control-plane-client" },
   });
 
@@ -186,5 +214,60 @@ describe("storedDataAdapter", () => {
     expect(status.body.config_sync_hash).toBeTruthy();
     expect(status.body.expected_hash).not.toBe(status.body.config_sync_hash);
     expect(status.body.drifted).toBe(true);
+  });
+});
+
+describe("recipientKeyId", () => {
+  it.each([
+    { push: "k1", status: "k1", drifted: false },
+    { push: "k1", status: "k2", drifted: true },
+  ])(
+    "drifted is $drifted when the key is $status and the last sync used $push",
+    async ({ push, status, drifted }) => {
+      const { request } = await setup({
+        storedDataAdapter: true,
+        recipientKeyId: { push, status },
+      });
+      const sync = await request(
+        "POST",
+        `/api/v2/tenants/${CHILD}/operations`,
+        { kind: "sync-defaults" },
+      );
+      expect(sync.body.status).toBe("succeeded");
+
+      const { body } = await request(
+        "GET",
+        `/api/v2/tenants/${CHILD}/config-sync`,
+      );
+      expect(body.config_sync_hash).toBeTruthy();
+      expect(body.drifted).toBe(drifted);
+    },
+  );
+
+  it("leaves tenants that share the database alone", async () => {
+    const raw = createAdapters(await createMigratedDb());
+    for (const id of [CONTROL_PLANE, CHILD]) {
+      await raw.tenants.create({
+        id,
+        friendly_name: id,
+        audience: `https://${id}.example.com`,
+        sender_email: "admin@example.com",
+        sender_name: id,
+      });
+    }
+    const deps = { adapters: raw, controlPlaneTenantId: CONTROL_PLANE };
+    const plain = await createExpectedHash(deps)(CHILD);
+    const withKey = createExpectedHash({
+      ...deps,
+      recipientKeyId: async () => "k1",
+    });
+    expect(await withKey(CHILD)).toBe(plain);
+
+    await raw.tenants.update(CHILD, { deployment_type: "wfp" });
+    expect(
+      await createExpectedHash({ ...deps, recipientKeyId: async () => "k1" })(
+        CHILD,
+      ),
+    ).not.toBe(plain);
   });
 });

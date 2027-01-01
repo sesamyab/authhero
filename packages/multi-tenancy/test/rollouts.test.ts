@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Kysely } from "kysely";
 import createAdapters, { Database } from "@authhero/kysely-adapter";
 import {
   advanceRollout,
   advanceRollouts,
   assignWaves,
+  createExpectedHash,
   createInProcessSyncConfig,
   createInlineExecutor,
   createOperationRecorder,
@@ -585,6 +586,177 @@ describe("fleet rollouts", () => {
       const status = await getConfigSyncStatus(deps, "t1");
       expect(status).toMatchObject({ drifted: false });
       expect(status!.config_sync_hash).toBe(status!.expected_hash);
+    });
+  });
+
+  describe.each([
+    ["fails", 'Looking up the key id of tenant "t1" failed'],
+    ["returns null", 'Tenant "t1" has no key to encrypt its secrets with'],
+    ["returns nothing", 'Tenant "t1" has no key to encrypt its secrets with'],
+    [
+      "returns an empty id",
+      'Tenant "t1" has no key to encrypt its secrets with',
+    ],
+  ])("a key id lookup that %s", (how, message) => {
+    let broken: Set<string>;
+
+    beforeEach(() => {
+      broken = new Set();
+      const recorder = createOperationRecorder({
+        tenantOperations: adapters.tenantOperations!,
+        tenantOperationEvents: adapters.tenantOperationEvents!,
+      });
+      deps = {
+        ...deps,
+        recipientKeyId: async (id) => {
+          if (!broken.has(id)) return "k1";
+          if (how === "fails") throw new Error("host detail");
+          if (how === "returns null") return null;
+          return how === "returns an empty id" ? "" : undefined;
+        },
+        // Stands in for the push, which needs the same key.
+        executor: {
+          engine: "inline",
+          start: async (operation) => {
+            const id = operation.tenant_id!;
+            if (broken.has(id)) throw new Error("no key");
+            await adapters.tenants.update(id, {
+              config_sync_hash: await createExpectedHash(deps)(id),
+            });
+            await recorder.markSucceeded(operation.id);
+          },
+        },
+      };
+    });
+
+    async function addWorkers(count: number, brokenIds: string[]) {
+      broken = new Set(brokenIds);
+      for (const id of await addFleet(count)) {
+        await adapters.tenants.update(id, { deployment_type: "wfp" });
+      }
+    }
+
+    /** Rolls out with the given settings, ticking until it stands still. */
+    async function rollOut(
+      params: Parameters<
+        ReturnType<typeof createRolloutController>["create"]
+      >[0] = {},
+    ) {
+      const { id } = await createRolloutController(deps).create(params);
+      for (let i = 0; i < 8; i++) await tick(id);
+      const operations = await operationsOf(id);
+      const idsWith = (status: string) =>
+        operations
+          .filter((o) => o.status === status)
+          .map((o) => o.tenant_id)
+          .sort();
+      return {
+        id,
+        row: await adapters.rollouts!.get(id),
+        succeeded: idsWith("succeeded"),
+        failed: idsWith("failed"),
+        waveOf: (tenantId: string) =>
+          operations.find((o) => o.tenant_id === tenantId)?.input?.wave,
+        total: operations.length,
+      };
+    }
+
+    it.each([{}, { force: true }])(
+      "is not the canary and holds up nobody (%o)",
+      async (params) => {
+        await addWorkers(6, ["t1"]);
+        const result = await rollOut(params);
+
+        expect(result.waveOf("t2")).toBe(0);
+        expect(result.succeeded).toEqual(["t2", "t3", "t4", "t5", "t6"]);
+        expect(result.failed).toEqual(["t1"]);
+        // One of the three tenants in the last wave is above the threshold.
+        expect(result.row).toMatchObject({
+          status: "failed",
+          paused_reason: "wave 2 failed for 1 of 3 tenant(s)",
+        });
+      },
+    );
+
+    it("ends done when the last wave stays within the threshold", async () => {
+      await addWorkers(6, ["t1"]);
+      const result = await rollOut({ failureThreshold: 0.5 });
+      expect(result.row?.status).toBe("done");
+      expect(result.failed).toEqual(["t1"]);
+    });
+
+    it("syncs the others first when more fail than the threshold allows", async () => {
+      await addWorkers(6, ["t1", "t2", "t3", "t4"]);
+      const result = await rollOut();
+      expect(result.succeeded).toEqual(["t5", "t6"]);
+      expect(result.failed).toEqual(["t1", "t2", "t3", "t4"]);
+      expect(result.row?.status).toBe("failed");
+    });
+
+    it.each([1, 0])(
+      "ends failed when only such tenants are selected (canary %i)",
+      async (canary) => {
+        await addWorkers(3, ["t1", "t2", "t3"]);
+        const result = await rollOut({ canary });
+        expect(result.failed).toEqual(["t1", "t2", "t3"]);
+        expect(result.waveOf("t1")).toBe(canary);
+        expect(result.row?.status).toBe("failed");
+      },
+    );
+
+    it("still pauses when a healthy canary fails", async () => {
+      await addWorkers(3, ["t1"]);
+      const { executor } = deps;
+      deps.executor = {
+        ...executor,
+        start: async (operation) => {
+          if (operation.tenant_id === "t2") throw new Error("unhealthy");
+          await executor.start(operation);
+        },
+      };
+      const result = await rollOut();
+      expect(result.row?.status).toBe("paused");
+      expect(result.failed).toEqual(["t2"]);
+      expect(result.succeeded).toEqual([]);
+    });
+
+    it("is counted by the reconcile, which rolls it out once it works", async () => {
+      await addWorkers(3, ["t1"]);
+      const first = await reconcileConfigDrift(deps);
+      expect(first).toMatchObject({ checked: 3, drifted: 2, failedLookups: 1 });
+      for (let i = 0; i < 4; i++) await tick(first.rolloutId!);
+      expect(
+        (await operationsOf(first.rolloutId!)).map((o) => o.tenant_id).sort(),
+      ).toEqual(["t2", "t3"]);
+
+      broken.clear();
+      const second = await reconcileConfigDrift(deps);
+      expect(second).toMatchObject({ drifted: 1, failedLookups: 0 });
+      expect(second.rolloutId).toBeTruthy();
+    });
+
+    it("shows the tenant as drifted in the status", async () => {
+      await addWorkers(1, ["t1"]);
+      expect(await getConfigSyncStatus(deps, "t1")).toMatchObject({
+        expected_hash: null,
+        drifted: true,
+      });
+    });
+
+    it("does not pass on the host's error", async () => {
+      await addWorkers(1, ["t1"]);
+      const error = await createExpectedHash(deps)("t1").catch(
+        (e: unknown) => e,
+      );
+      expect(String(error)).toBe(`RecipientKeyIdError: ${message}`);
+      expect(error).not.toHaveProperty("cause");
+
+      const warn = vi.fn();
+      await reconcileConfigDrift(deps, { logger: { warn } });
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls.flat().map(String).join()).not.toContain(
+        "host detail",
+      );
     });
   });
 
