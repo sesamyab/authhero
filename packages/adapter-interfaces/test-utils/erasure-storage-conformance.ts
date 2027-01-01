@@ -157,6 +157,105 @@ export function defineErasureStorageConformance({
       });
     });
 
+    describe("raising the generations of a subject", () => {
+      it("raises both by one, for that subject only", async () => {
+        const { storage } = await setup();
+        const subject = await openSubject(storage);
+        const other = await openSubject(storage, "t1", "auth2|u2");
+        expect(
+          await storage.subjects.raiseGenerations("t1", subject, 1),
+        ).toMatchObject({
+          subject_id: subject,
+          status: "active",
+          auth_generation: 2,
+          link_revision: 1,
+        });
+        expect(await storage.subjects.get("t1", other)).toMatchObject({
+          auth_generation: 1,
+          link_revision: 0,
+        });
+        expect(
+          await storage.subjects.raiseGenerations("t2", subject, 1),
+        ).toBeNull();
+        expect(await storage.subjects.get("t1", subject)).toMatchObject({
+          auth_generation: 2,
+          link_revision: 1,
+        });
+      });
+
+      it("raises to the given generation, and never lowers it", async () => {
+        const { storage } = await setup();
+        const subject = await openSubject(storage);
+        const raise = async (at_least: number) => {
+          const raised = await storage.subjects.raiseGenerations(
+            "t1",
+            subject,
+            at_least,
+          );
+          return [raised?.auth_generation, raised?.link_revision];
+        };
+        expect(await raise(7)).toEqual([7, 1]);
+        expect(await raise(7)).toEqual([8, 2]);
+        expect(await raise(3)).toEqual([9, 3]);
+        expect(await raise(10)).toEqual([10, 4]);
+        await expect(raise(0)).rejects.toThrow();
+      });
+
+      it("loses none when calls compete", async () => {
+        const { storage } = await setup();
+        const subject = await openSubject(storage);
+        await Promise.all(
+          [1, 2, 3].map(() =>
+            storage.subjects.raiseGenerations("t1", subject, 1),
+          ),
+        );
+        expect(await storage.subjects.get("t1", subject)).toMatchObject({
+          auth_generation: 4,
+          link_revision: 3,
+        });
+      });
+
+      it("makes a write that was approved earlier change nothing", async () => {
+        const { storage, tables } = await setup();
+        const subject = await openSubject(storage);
+        // The write comes first: it counts, and repeating it does not.
+        await storage.keys.insertFirst("t1", candidate(subject, "a"), GUARD);
+        await storage.subjects.raiseGenerations("t1", subject, 1);
+        for (const purpose of ["audit", "profile"]) {
+          expect(
+            await storage.keys.insertFirst(
+              "t1",
+              candidate(subject, "late", purpose),
+              GUARD,
+            ),
+          ).toBeNull();
+        }
+        expect(await tables.keys()).toHaveLength(1);
+        expect(
+          await storage.keys.insertFirst(
+            "t1",
+            candidate(subject, "b", "profile"),
+            { ...GUARD, auth_generation: 2 },
+          ),
+        ).not.toBeNull();
+      });
+
+      it("keeps such a write out after a restore to lower generations", async () => {
+        // The subject was raised to 2, and the restored database says 1 again.
+        const { storage, tables } = await setup();
+        const subject = await openSubject(storage);
+        await storage.tenantGenerations.install("t1", 2);
+        expect(
+          await storage.keys.insertFirst(
+            "t1",
+            candidate(subject, "late"),
+            GUARD,
+          ),
+        ).toBeNull();
+        expect(await tables.keys()).toEqual([]);
+      });
+    });
+
     describe("user keys", () => {
       it("keeps one key when two first inserts compete", async () => {
         const { storage, tables } = await setup();

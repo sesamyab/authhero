@@ -28,14 +28,34 @@ async function ring(): Promise<boolean> {
   return true;
 }
 
+/** With the generations raised in the database, unless the tenant is closed. */
 async function intend(subject_id: string, on = service): Promise<string> {
   const result = await on.intend(subject_id);
   if (result.outcome !== "intended") throw new Error(result.reason);
-  return result.status.operation_id;
+  const { operation_id } = result.status;
+  on.confirmWritesFenced(operation_id, {
+    installed_generation: on.status()?.traffic_generation ?? 0,
+    subject: subject(subject_id, 2),
+  });
+  return operation_id;
 }
 
-function permit(subject_id: string, changes_links = false): string {
-  const result = service.openPermit(subject_id, { changes_links });
+function subject(subject_id: string, auth_generation = 1) {
+  return { subject_id, auth_generation };
+}
+
+function openPermit(subject_id: string, on = service) {
+  return on.openPermit([subject(subject_id)]);
+}
+
+/** With the current generation installed in the database. */
+function open(on = service, limit?: number) {
+  const installed_generation = on.status()?.traffic_generation ?? 1;
+  return on.open({ installed_generation, limit });
+}
+
+function permit(subject_id: string): string {
+  const result = openPermit(subject_id);
   if (result.outcome !== "granted") throw new Error(result.reason);
   return result.permit_id;
 }
@@ -46,29 +66,29 @@ beforeEach(async () => {
   time = Date.parse("2026-01-01T00:00:00.000Z");
   service = restart();
   await service.initialize();
-  await service.open();
+  await open();
 });
 
 describe("a new erasure block service", () => {
   it("refuses everything until it is initialized and opened", async () => {
     const fresh = restart(new FakeStorage());
     expect(fresh.status()).toBeNull();
-    expect(fresh.openPermit("sub_1")).toMatchObject({ reason: "closed" });
+    expect(openPermit("sub_1", fresh)).toMatchObject({ reason: "closed" });
     expect(await fresh.intend("sub_1")).toMatchObject({
       reason: "not_initialized",
     });
-    expect(await fresh.open()).toMatchObject({ reason: "not_initialized" });
+    expect(await open(fresh)).toMatchObject({ reason: "not_initialized" });
 
     expect(await fresh.initialize()).toMatchObject({
       outcome: "initialized",
       status: { open: false, traffic_generation: 1, journal: { seq: 0 } },
     });
-    expect(fresh.openPermit("sub_1")).toMatchObject({ reason: "closed" });
-    expect(await fresh.open()).toEqual({
+    expect(openPermit("sub_1", fresh)).toMatchObject({ reason: "closed" });
+    expect(await open(fresh)).toEqual({
       outcome: "open",
       traffic_generation: 1,
     });
-    expect(fresh.openPermit("sub_1")).toMatchObject({ outcome: "granted" });
+    expect(openPermit("sub_1", fresh)).toMatchObject({ outcome: "granted" });
   });
 
   it("can be initialized again without losing anything", async () => {
@@ -88,7 +108,7 @@ describe("a new erasure block service", () => {
       reason: "journal_not_empty",
     });
     expect(lost.status()).toBeNull();
-    expect(lost.openPermit("sub_2")).toMatchObject({ reason: "closed" });
+    expect(openPermit("sub_2", lost)).toMatchObject({ reason: "closed" });
   });
 
   it("refuses to run for another tenant", () => {
@@ -100,25 +120,22 @@ describe("a new erasure block service", () => {
 
 describe("intent and permits", () => {
   it("blocks the subject at once and only that subject", async () => {
-    const held = permit("sub_1");
-    expect(service.permitHolds(held)).toBe(true);
     await intend("sub_1");
-    expect(service.permitHolds(held)).toBe(false);
-    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
-    expect(service.openPermit("sub_2")).toMatchObject({ outcome: "granted" });
+    expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_2")).toMatchObject({ outcome: "granted" });
   });
 
   it("survives a restart and is made once per subject", async () => {
     const operation_id = await intend("sub_1");
     service = restart();
-    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
     expect(await intend("sub_1")).toBe(operation_id);
   });
 
   it("can be taken back until an entry is reserved", async () => {
     const first = await intend("sub_1");
     expect(service.withdraw(first)).toBe(true);
-    expect(service.openPermit("sub_1")).toMatchObject({ outcome: "granted" });
+    expect(openPermit("sub_1")).toMatchObject({ outcome: "granted" });
 
     const second = await intend("sub_2");
     bucket.nextPut = ["fail"];
@@ -131,28 +148,6 @@ describe("intent and permits", () => {
 
   it("refuses an id that could carry personal data", async () => {
     await expect(service.intend("auth2|person@example.com")).rejects.toThrow();
-  });
-
-  it("is refused while work may change the links, however old", async () => {
-    const linking = permit("sub_1", true);
-    const operation_id = await intend("sub_1");
-    time += 365 * 24 * 60 * 60_000;
-    service = restart();
-    expect(service.erasure(operation_id)).toMatchObject({
-      links_changing: true,
-    });
-    expect(await service.decide(operation_id)).toMatchObject({
-      reason: "links_changing",
-    });
-    expect(bucket.objects.size).toBe(0);
-    service.closePermit(linking);
-    service.closePermit(linking);
-    expect(service.erasure(operation_id)).toMatchObject({
-      links_changing: false,
-    });
-    expect(await service.decide(operation_id)).toMatchObject({
-      outcome: "journalled",
-    });
   });
 });
 
@@ -172,7 +167,7 @@ describe("deciding", () => {
       unsettled: null,
     });
     service.close();
-    expect(await service.open()).toMatchObject({ outcome: "open" });
+    expect(await open()).toMatchObject({ outcome: "open" });
   });
 
   it("resolves a retry with the first decision", async () => {
@@ -197,7 +192,7 @@ describe("deciding", () => {
     expect([...new Set(seqs)].sort()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(bucket.objects.size).toBe(8);
     service.close();
-    expect(await service.open()).toMatchObject({ outcome: "open" });
+    expect(await open()).toMatchObject({ outcome: "open" });
   });
 
   it("refuses while closed and for an unknown operation", async () => {
@@ -226,7 +221,7 @@ describe("deciding", () => {
         journal: { seq: 0 },
         unsettled: { operation_id: first, seq: 1, attempts: 1 },
       });
-      expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+      expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
       expect(storage.alarmAt).toBeGreaterThan(time);
 
       // Time passes, and another decision comes first. The entry is the same
@@ -241,33 +236,9 @@ describe("deciding", () => {
         decided_at: "2026-01-01T00:00:00.000Z",
       });
       service.close();
-      expect(await service.open()).toMatchObject({ outcome: "open" });
+      expect(await open()).toMatchObject({ outcome: "open" });
     },
   );
-
-  it("refuses, and does not wait, while links change behind another decision", async () => {
-    const linking = permit("sub_2", true);
-    const first = await intend("sub_1");
-    const second = await intend("sub_2");
-    // The second is asked for while the first is being written, and the linking
-    // work ends before the first is done.
-    let two: ReturnType<typeof service.decide> | null = null;
-    bucket.beforeGet = () => {
-      bucket.beforeGet = () => {};
-      two = service.decide(second);
-      service.closePermit(linking);
-    };
-    const one = await service.decide(first);
-    expect(one).toMatchObject({ outcome: "journalled" });
-    expect(await two).toEqual({
-      outcome: "refused",
-      reason: "links_changing",
-    });
-    expect(service.erasure(second)).toMatchObject({
-      decision: null,
-      links_changing: false,
-    });
-  });
 
   it("tells a decision that nothing is reserved for it", async () => {
     const first = await intend("sub_1");
@@ -286,7 +257,7 @@ describe("deciding", () => {
     await ring();
     expect(service.erasure(first)?.decision).not.toBeNull();
     expect(service.erasure(second)?.decision).toBeNull();
-    expect(service.openPermit("sub_2")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_2")).toMatchObject({ reason: "erasing" });
     expect(service.status()).toMatchObject({ unsettled: null });
     expect(await service.decide(second)).toMatchObject({
       status: { decision: { journal_seq: 2 } },
@@ -306,7 +277,7 @@ describe("deciding", () => {
     expect(await service.decide(operation_id)).toEqual({ outcome: "pending" });
     expect(await service.decide(operation_id)).toEqual({ outcome: "pending" });
     expect(service.withdraw(operation_id)).toBe(false);
-    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
 
     bucket.land();
     time += 60_000;
@@ -378,7 +349,7 @@ describe("deciding", () => {
     };
     await expect(service.decide(operation_id)).rejects.toThrow(Crash);
     expect(service.status()).toMatchObject({ unsettled: null });
-    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
     expect(bucket.puts).toBe(0);
   });
 
@@ -411,14 +382,14 @@ describe("deciding", () => {
     bucket.failGets = 1;
     await service.decide(operation_id);
     service.close();
-    expect(await service.open()).toMatchObject({
+    expect(await open()).toMatchObject({
       reason: "unsettled_decision",
     });
     expect(await service.decide(operation_id)).toMatchObject({
       outcome: "journalled",
     });
     expect(service.status()).toMatchObject({ open: false });
-    expect(await service.open()).toMatchObject({ outcome: "open" });
+    expect(await open()).toMatchObject({ outcome: "open" });
   });
 });
 
@@ -435,10 +406,11 @@ describe("a foreign entry at the next position", () => {
       });
       expect(bucket.text(journalKey(TENANT, 1))).toBe("{}");
       expect(service.status()).toMatchObject({ open: false });
-      expect(service.permitHolds(held)).toBe(false);
+      expect(service.claimPermit(held, "claim_0000000000")).toMatchObject({
+        reason: "no_permit",
+      });
 
       service = restart();
-      service.closePermit(held);
       const status = service.status();
       expect(status).toMatchObject({ unsettled: { seq: 1, mismatch: true } });
       for (const operation of [operation_id, await intend("sub_3")]) {
@@ -446,7 +418,7 @@ describe("a foreign entry at the next position", () => {
           reason: "journal_mismatch",
         });
       }
-      expect(await service.open()).toMatchObject({
+      expect(await open()).toMatchObject({
         reason: "journal_mismatch",
       });
       expect(service.withdraw(operation_id)).toBe(false);
@@ -463,7 +435,8 @@ describe("a foreign entry at the next position", () => {
     const copy = new FakeStorage();
     const old = restart(copy);
     copy.sql.exec(
-      `INSERT INTO tenant VALUES (1, ?, 1, 1, 0, NULL, 0, NULL)`,
+      `INSERT INTO tenant (id, tenant_id, open, traffic_generation, anchor_seq,
+         verified_seq) VALUES (1, ?, 1, 1, 0, 0)`,
       TENANT,
     );
     await service.decide(await intend("sub_1"));
@@ -484,20 +457,6 @@ describe("opening", () => {
     service.close();
   });
 
-  it("raises the generation per close, so earlier permits never hold", async () => {
-    await service.open();
-    const held = permit("sub_9");
-    service.close();
-    expect(await service.open()).toMatchObject({ reason: "open_permits" });
-    expect(service.permitHolds(held)).toBe(false);
-    service.closePermit(held);
-    expect(await service.open()).toEqual({
-      outcome: "open",
-      traffic_generation: 3,
-    });
-    expect(service.permitHolds(held)).toBe(false);
-  });
-
   it.each([
     ["gap", (key: string) => bucket.objects.delete(key)],
     ["broken_chain", (key: string) => bucket.set(key, "{}")],
@@ -506,39 +465,39 @@ describe("opening", () => {
       const key = journalKey(TENANT, seq);
       const body = bucket.text(key);
       damage(key);
-      expect(await service.open()).toEqual({ outcome: "refused", reason });
+      expect(await open()).toEqual({ outcome: "refused", reason });
       expect(service.status()).toMatchObject({ open: false });
       bucket.set(key, body);
     }
-    expect(await service.open()).toMatchObject({ outcome: "open" });
+    expect(await open()).toMatchObject({ outcome: "open" });
   });
 
   it("stays closed on an entry it does not know", async () => {
     bucket.set(journalKey(TENANT, 4), "{}");
-    expect(await service.open()).toMatchObject({ reason: "unexpected_entry" });
+    expect(await open()).toMatchObject({ reason: "unexpected_entry" });
   });
 
   it("stays closed when R2 fails", async () => {
     bucket.failGets = 1;
-    await expect(service.open()).rejects.toThrow(Crash);
+    await expect(open()).rejects.toThrow(Crash);
     expect(service.status()).toMatchObject({ open: false });
   });
 
   it("reads a long journal in steps, also across restarts", async () => {
-    expect(await service.open({ limit: 1 })).toEqual({
+    expect(await open(service, 1)).toEqual({
       outcome: "verifying",
       seq: 1,
     });
     service = restart();
-    expect(await service.open({ limit: 1 })).toMatchObject({ seq: 2 });
-    expect(service.openPermit("sub_9")).toMatchObject({ reason: "closed" });
-    expect(await service.open({ limit: 1 })).toMatchObject({ outcome: "open" });
+    expect(await open(service, 1)).toMatchObject({ seq: 2 });
+    expect(openPermit("sub_9")).toMatchObject({ reason: "closed" });
+    expect(await open(service, 1)).toMatchObject({ outcome: "open" });
   });
 
   it("starts over after a close", async () => {
-    await service.open({ limit: 2 });
+    await open(service, 2);
     service.close();
-    expect(await service.open({ limit: 1 })).toMatchObject({ seq: 1 });
+    expect(await open(service, 1)).toMatchObject({ seq: 1 });
   });
 
   it("does not open past a close that came while it was reading", async () => {
@@ -546,14 +505,13 @@ describe("opening", () => {
       bucket.beforeGet = () => {};
       service.close();
     };
-    expect(await service.open()).toMatchObject({ reason: "changed" });
+    expect(await open()).toMatchObject({ reason: "changed" });
     expect(service.status()).toMatchObject({ open: false });
   });
 });
 
 describe("the states of an erasure", () => {
   it("are confirmed one at a time and in order", async () => {
-    const held = permit("sub_1");
     const id = await intend("sub_1");
     expect(service.confirmBlockEffective(id)).toMatchObject({
       reason: "too_early",
@@ -566,11 +524,6 @@ describe("the states of an erasure", () => {
       recovery_passed_at: null,
     });
 
-    // Work that began before the intent is still running.
-    expect(service.confirmBlockEffective(id)).toMatchObject({
-      reason: "open_permits",
-    });
-    service.closePermit(held);
     expect(service.confirmLiveErased(id)).toMatchObject({
       reason: "too_early",
     });
@@ -595,7 +548,7 @@ describe("the states of an erasure", () => {
     expect(service.confirmLiveErased("op_unknown")).toMatchObject({
       reason: "unknown_operation",
     });
-    expect(service.openPermit("sub_1")).toMatchObject({ reason: "erasing" });
+    expect(openPermit("sub_1")).toMatchObject({ reason: "erasing" });
   });
 });
 
@@ -641,7 +594,7 @@ describe("a crash at every durable step", () => {
       bucket = new FakeBucket();
       service = restart();
       await service.initialize();
-      await service.open();
+      await open();
       const crashedAt = await runUntil(n);
       if (crashedAt === null) break;
       seen.push(crashedAt);
@@ -650,7 +603,7 @@ describe("a crash at every durable step", () => {
       const before = service.status()!;
       if (bucket.objects.size > 0) {
         // The entry is there: the subject is blocked, whatever was recorded.
-        expect(service.openPermit("sub_1")).toMatchObject({
+        expect(openPermit("sub_1")).toMatchObject({
           reason: "erasing",
         });
         // And either the service knows, or it knows that it does not.
@@ -673,13 +626,14 @@ describe("a crash at every durable step", () => {
       expect(service.confirmLiveErased(id).outcome).toBe("confirmed");
       expect([...bucket.objects.keys()]).toEqual([journalKey(TENANT, 1)]);
       service.close();
-      expect(await service.open(), crashedAt).toMatchObject({
+      expect(await open(), crashedAt).toMatchObject({
         outcome: "open",
       });
     }
     expect(seen).toEqual([
       "INSERT INTO operations",
       "sync",
+      "UPDATE operations SET",
       "setAlarm",
       "INSERT INTO reservation",
       "UPDATE reservation SET",

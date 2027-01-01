@@ -38,6 +38,18 @@ export interface UserSubjectStore {
   register(tenant_id: string, user_id: string): Promise<UserSubject>;
   get(tenant_id: string, subject_id: string): Promise<UserSubject | null>;
   getByUserId(tenant_id: string, user_id: string): Promise<UserSubject | null>;
+  /**
+   * Raise the auth generation by one, or to `at_least` if that is higher, and the
+   * link revision by one. Resolves with the subject as it is afterwards, or null
+   * if there is none. From then on a protected write that was approved under a
+   * lower generation changes nothing, however late it comes. Calling it again
+   * only raises them further, so a lost answer is no problem.
+   */
+  raiseGenerations(
+    tenant_id: string,
+    subject_id: string,
+    at_least: number,
+  ): Promise<UserSubject | null>;
 }
 
 /**

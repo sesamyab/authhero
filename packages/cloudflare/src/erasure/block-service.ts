@@ -25,6 +25,9 @@ import type { BlockStorage, JournalBucket } from "./types";
 //
 // A reservation is only ever settled by finding exactly its own entry in the
 // journal. Everything else leaves it, and the subject stays blocked.
+//
+// This is the first version of the schema, and every object starts from it. It
+// never changes: what came later is in UPGRADE.
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tenant (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -64,6 +67,57 @@ const SCHEMA = [
     changes_links INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS permits_subject_idx ON permits (subject_id)`,
+  `CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY)`,
+];
+
+// Version 2: a permit covers one or more subjects, and is claimed once before
+// its work takes effect outside the database.
+//
+// A permit from version 1 may have passed its last check already, and nothing
+// tells which generation its writes compare. So it counts as claimed, by nobody
+// known, until it is given back or a person settles it.
+//
+// Code for version 1 can't store a permit in the new table, so a rollback to it
+// refuses work instead of overlooking a claim.
+const UPGRADE = [
+  `CREATE TABLE claims (
+    permit_id TEXT PRIMARY KEY,
+    -- Null, like claimed_at, for a permit from version 1.
+    claim_id TEXT,
+    claimed_at TEXT,
+    settled_by TEXT,
+    settled_reason TEXT,
+    settled_at TEXT,
+    holder_returned_at TEXT
+  )`,
+  `INSERT INTO claims (permit_id) SELECT permit_id FROM permits`,
+  `ALTER TABLE permits RENAME TO permits_v1`,
+  // One row per permit and subject.
+  `CREATE TABLE permits (
+    permit_id TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    traffic_generation INTEGER NOT NULL,
+    PRIMARY KEY (permit_id, subject_id)
+  )`,
+  `INSERT INTO permits
+     SELECT permit_id, subject_id, traffic_generation FROM permits_v1`,
+  `DROP TABLE permits_v1`,
+  `CREATE INDEX permits_subject_idx ON permits (subject_id)`,
+  // The highest auth generation that any permit was asked for with. One number
+  // for the whole tenant, so nothing is kept per user.
+  `ALTER TABLE tenant ADD COLUMN highest_generation INTEGER NOT NULL DEFAULT 1`,
+  // The auth generation that the subject has to reach: higher than what any
+  // permit from before the intent compares.
+  `ALTER TABLE operations
+     ADD COLUMN fence_generation INTEGER NOT NULL DEFAULT 2`,
+  // The last traffic generation in which the subject could get a permit.
+  `ALTER TABLE operations
+     ADD COLUMN permitted_until INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE operations SET permitted_until =
+     coalesce((SELECT traffic_generation FROM tenant), 0)`,
+  // The traffic generation under which earlier writes were fenced off.
+  `ALTER TABLE operations ADD COLUMN fenced_generation INTEGER`,
+  `INSERT INTO schema_version VALUES (2)`,
 ];
 
 const tenantRow = z.object({
@@ -74,6 +128,7 @@ const tenantRow = z.object({
   anchor_digest: z.string().nullable(),
   verified_seq: z.number(),
   verified_digest: z.string().nullable(),
+  highest_generation: z.number(),
 });
 
 const operationRow = z.object({
@@ -84,6 +139,9 @@ const operationRow = z.object({
   decided_at: z.string().nullable(),
   block_effective_at: z.string().nullable(),
   live_erased_at: z.string().nullable(),
+  fence_generation: z.number(),
+  permitted_until: z.number(),
+  fenced_generation: z.number().nullable(),
 });
 
 const reservationRow = z.object({
@@ -94,11 +152,54 @@ const reservationRow = z.object({
   mismatch: z.number(),
 });
 
-const permitRow = z.object({
-  subject_id: z.string(),
-  traffic_generation: z.number(),
-  changes_links: z.number(),
+const claimRow = z.object({
+  permit_id: z.string(),
+  claim_id: z.string().nullable(),
+  claimed_at: z.string().nullable(),
+  settled_by: z.string().nullable(),
+  settled_reason: z.string().nullable(),
+  settled_at: z.string().nullable(),
+  holder_returned_at: z.string().nullable(),
 });
+
+/** Random per attempt, so it has to be long enough not to be used twice. */
+const claimIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,64}$/, "Must be a random id");
+
+const permitSubjectSchema = userSubjectSchema.pick({
+  subject_id: true,
+  auth_generation: true,
+});
+/** A subject with its auth generation, as read from the tenant's database. */
+export type PermitSubject = z.infer<typeof permitSubjectSchema>;
+
+const claimDecisionSchema = z.object({
+  /**
+   * Who decided: `operator_` and 32 random hexadecimal digits, which the host
+   * maps to a person somewhere else. A name doesn't fit in it.
+   */
+  settled_by: z
+    .string()
+    .regex(/^operator_[0-9a-f]{32}$/, "Must be an opaque operator id"),
+  /**
+   * Why the claim can have no further effect. That it is old is no reason.
+   *
+   * - `invocation_ended`: there is evidence that the invocation is over
+   * - `effect_completed`: the result is known to have been handed over already
+   * - `effect_prevented`: whatever is still sent is known to be refused
+   */
+  reason: z.enum(["invocation_ended", "effect_completed", "effect_prevented"]),
+});
+export type ClaimDecision = z.infer<typeof claimDecisionSchema>;
+
+/**
+ * How far one permit may go above the highest auth generation so far. Every
+ * erasure after it starts from there, so a single mistake must not bring the
+ * numbers near their end. Relative, so that a subject which was raised to the
+ * next number can always get a permit again.
+ */
+const MAX_GENERATION_STEP = 2 ** 20;
 
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 60 * 60_000;
@@ -113,14 +214,31 @@ export interface ErasureStatus {
   /** New permits for the subject are refused from here on. */
   intended_at: string;
   /**
-   * Work from before the intent may still change the subject's links. Verify
-   * them only once this is false: it then stays false, as no new permit is
-   * granted.
+   * The auth generation that the subject has to reach in the database. Pass it
+   * to `ErasureStorage.subjects.raiseGenerations`. It is higher than what any
+   * permit from before the intent compares.
    */
-  links_changing: boolean;
+  fence_generation: number;
+  /**
+   * Writes that were permitted before the intent can no longer change anything
+   * in the database. Verify the subject and its links only once this is true.
+   * It is false again after the tenant was closed, since the database may have
+   * been restored.
+   */
+  writes_fenced: boolean;
+  /** Claims from before the intent that may still have an effect. */
+  unsettled_claims: number;
+  /**
+   * Claims that a person declared settled. If it isn't 0, the block rests on
+   * those decisions too. See {@link ErasureBlockService.claims}.
+   */
+  claims_settled_by_decision: number;
   /** 1. The decision is in the journal, for good. Null: not confirmed yet. */
   decision: Tombstone | null;
-  /** 2. Work that was already running can no longer take effect. */
+  /**
+   * 2. Work that was already running can no longer take effect. This is when that
+   * was confirmed. It says nothing about a database that was restored since.
+   */
   block_effective_at: string | null;
   /** 3. The live data is gone. */
   live_erased_at: string | null;
@@ -147,7 +265,29 @@ export interface BlockServiceStatus {
      */
     mismatch: boolean;
   } | null;
+  /** Permits that are not claimed. They hold nothing back. */
   open_permits: number;
+  /** Claims that hold back the opening of the tenant. */
+  unsettled_claims: number;
+}
+
+/** A permit that was claimed and not given back, or that a person settled. */
+export interface PermitClaim {
+  permit_id: string;
+  subject_ids: string[];
+  /** Null for a permit from before claims existed. */
+  claimed_at: string | null;
+  /** Null while the claim may still have an effect. */
+  settled: {
+    settled_by: string;
+    reason: string;
+    settled_at: string;
+    /**
+     * The holder gave the permit back after all. It was still running after the
+     * decision, so the decision was wrong or came too early.
+     */
+    holder_returned_at: string | null;
+  } | null;
 }
 
 export type Refused<Reason extends string> = {
@@ -172,7 +312,9 @@ export type OpenResult =
       | "unsettled_decision"
       /** Final. See {@link BlockServiceStatus.unsettled}. */
       | "journal_mismatch"
-      | "open_permits"
+      /** The database doesn't have the current traffic generation. */
+      | "generation_not_installed"
+      | "unsettled_claims"
       | JournalProblem
       /** Something changed while the journal was read. */
       | "changed"
@@ -192,8 +334,8 @@ export type DecideResult =
   | Refused<
       | "unknown_operation"
       | "closed"
-      /** A permit that may change the subject's links is still out. */
-      | "links_changing"
+      /** Call `confirmWritesFenced`, and verify the links after it. */
+      | "writes_not_fenced"
       /**
        * The entry of another operation is in the way, and its outcome is not
        * known. Nothing is reserved for this one: call `decide` again later.
@@ -205,11 +347,71 @@ export type DecideResult =
 
 export type PermitResult =
   | { outcome: "granted"; permit_id: string; traffic_generation: number }
-  | Refused<"closed" | "erasing">;
+  | Refused<
+      | "closed"
+      | "erasing"
+      /**
+       * An auth generation is more than a million above every earlier one. Only a
+       * mistake gets there: check what was read.
+       */
+      | "generation_too_high"
+    >;
+
+export type ClaimResult =
+  | { outcome: "granted" }
+  | Refused<
+      /** Given back, never granted, or from before the tenant was closed. */
+      | "no_permit"
+      /** Also for a retry with the same claim id: a claim is granted once. */
+      | "already_claimed"
+      | "erasing"
+    >;
+
+export type ClosePermitResult =
+  | { outcome: "closed" }
+  /** The permit is claimed under another claim id, and stays. */
+  | Refused<"claimed">;
+
+export type SettleClaimResult =
+  | { outcome: "settled"; claim: PermitClaim }
+  /** The first decision stays as it was. */
+  | { outcome: "already_settled"; claim: PermitClaim }
+  /** There is no such permit, or it isn't claimed and holds nothing back. */
+  | Refused<"no_claim">;
+
+export type FenceResult =
+  | { outcome: "confirmed"; status: ErasureStatus }
+  | Refused<
+      | "unknown_operation"
+      | "closed"
+      /**
+       * A permit from before claims existed is out. Nothing tells what its
+       * writes compare.
+       */
+      | "earlier_permit"
+      /**
+       * The answer is from before the tenant was last closed. The database may
+       * have been restored since, so ask it again.
+       */
+      | "answer_outdated"
+      /** Lower than `fence_generation`: raise it to that. */
+      | "generation_too_low"
+      /**
+       * The subject isn't in the database, although it could get a permit since
+       * the tenant was last closed. Most likely the wrong tenant or database was
+       * asked. If not, close and open the tenant, or withdraw the intent.
+       */
+      | "subject_missing"
+    >;
 
 export type ConfirmResult =
   | { outcome: "confirmed"; status: ErasureStatus }
-  | Refused<"unknown_operation" | "too_early" | "open_permits">;
+  | Refused<
+      | "unknown_operation"
+      | "too_early"
+      | "writes_not_fenced"
+      | "unsettled_claims"
+    >;
 
 export interface ErasureBlockServiceOptions {
   storage: BlockStorage;
@@ -242,6 +444,11 @@ export class ErasureBlockService {
     this.now = options.now ?? (() => new Date());
     this.storage.transactionSync(() => {
       for (const statement of SCHEMA) this.storage.sql.exec(statement);
+      const upgraded = this.storage.sql
+        .exec(`SELECT version FROM schema_version`)
+        .toArray();
+      if (upgraded.length > 0) return;
+      for (const statement of UPGRADE) this.storage.sql.exec(statement);
     });
     const tenant = this.tenant();
     if (tenant && tenant.tenant_id !== this.tenant_id) {
@@ -264,8 +471,9 @@ export class ErasureBlockService {
         return { outcome: "refused", reason: "journal_not_empty" };
       }
       this.storage.sql.exec(
-        `INSERT INTO tenant VALUES (1, ?, 0, 1, 0, NULL, 0, NULL)
-         ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO tenant (id, tenant_id, open, traffic_generation,
+           anchor_seq, verified_seq)
+         VALUES (1, ?, 0, 1, 0, 0) ON CONFLICT (id) DO NOTHING`,
         this.tenant_id,
       );
     }
@@ -290,14 +498,18 @@ export class ErasureBlockService {
         attempts: reservation.attempts,
         mismatch: reservation.mismatch === 1,
       },
-      open_permits: this.countPermits(),
+      open_permits: this.countOpenPermits(),
+      unsettled_claims: this.countClaims("unsettled"),
     };
   }
 
   /**
-   * Refuse new permits and decisions, and raise the traffic generation. Also
-   * stops an {@link open} that is under way. An entry that is already reserved
-   * is still settled.
+   * Refuse new permits, claims and decisions, and raise the traffic generation.
+   * Permits that are not claimed are void from here on. Also stops an
+   * {@link open} that is under way. An entry that is already reserved is still
+   * settled.
+   *
+   * Close before the tenant's database is restored, never after.
    */
   close(): BlockServiceStatus | null {
     this.storage.transactionSync(() => this.closeTenant());
@@ -307,8 +519,19 @@ export class ErasureBlockService {
   /**
    * Open the tenant once its whole journal has been read back and matches the
    * anchor. A long journal takes several calls, `limit` entries each.
+   *
+   * `installed_generation` is the traffic generation that the tenant's database
+   * has, read from the primary after the last restore. It has to be the current
+   * one. That is what makes writes from before the close harmless, also in a
+   * database that was restored to lower generations.
    */
-  async open({ limit = 500 }: { limit?: number } = {}): Promise<OpenResult> {
+  async open({
+    installed_generation,
+    limit = 500,
+  }: {
+    installed_generation: number;
+    limit?: number;
+  }): Promise<OpenResult> {
     const before = this.tenant();
     if (!before) return { outcome: "refused", reason: "not_initialized" };
     if (before.open) {
@@ -319,6 +542,9 @@ export class ErasureBlockService {
     }
     const hindrance = this.openHindrance();
     if (hindrance) return { outcome: "refused", reason: hindrance };
+    if (installed_generation !== before.traffic_generation) {
+      return { outcome: "refused", reason: "generation_not_installed" };
+    }
 
     const result = await verifyJournal(
       this.bucket,
@@ -332,7 +558,7 @@ export class ErasureBlockService {
 
     return this.storage.transactionSync((): OpenResult => {
       // Reading took time. Whatever it showed counts only if nothing moved. No
-      // permit or reservation can have been added to a closed tenant.
+      // claim or reservation can have been added to a closed tenant.
       const tenant = this.tenant();
       if (
         !tenant ||
@@ -359,32 +585,47 @@ export class ErasureBlockService {
   }
 
   /**
-   * Ask to carry out work for a subject. Refused while the tenant is closed and
-   * from the moment an erasure of the subject is intended. Every permit has to
-   * be given back with {@link closePermit}; none expires, because a caller that
-   * went silent may still be working.
+   * Ask to carry out work for one or more subjects: all of them, or none.
+   * Refused while the tenant is closed and from the moment an erasure of any of
+   * them is intended. Work that links or unlinks identities needs one permit for
+   * every subject involved.
    *
-   * Work that links or unlinks identities needs a permit with `changes_links`
-   * for every subject involved. Only those hold back a decision.
+   * Read the subjects from the database before this call, and compare exactly
+   * those generations and the returned traffic generation in the SQL of every
+   * write. Never read them again for a write under the same permit: nothing can
+   * check that, and the write could pass although an erasure has begun.
+   *
+   * Nothing waits for a permit that is not claimed, so it does no harm if its
+   * holder disappears.
    */
-  openPermit(
-    subject_id: string,
-    { changes_links = false }: { changes_links?: boolean } = {},
-  ): PermitResult {
+  openPermit(subjects: [PermitSubject, ...PermitSubject[]]): PermitResult {
+    const covered = subjects.map((subject) =>
+      permitSubjectSchema.parse(subject),
+    );
     return this.storage.transactionSync((): PermitResult => {
       const tenant = this.tenant();
       if (!tenant?.open) return { outcome: "refused", reason: "closed" };
-      if (this.operationOf(subject_id)) {
+      if (covered.some(({ subject_id }) => this.operationOf(subject_id))) {
         return { outcome: "refused", reason: "erasing" };
       }
+      const limit = tenant.highest_generation + MAX_GENERATION_STEP;
+      if (covered.some(({ auth_generation }) => auth_generation > limit)) {
+        return { outcome: "refused", reason: "generation_too_high" };
+      }
       const permit_id = `permit_${nanoid()}`;
-      this.storage.sql.exec(
-        `INSERT INTO permits VALUES (?, ?, ?, ?)`,
-        permit_id,
-        subject_id,
-        tenant.traffic_generation,
-        changes_links ? 1 : 0,
-      );
+      for (const { subject_id, auth_generation } of covered) {
+        this.storage.sql.exec(
+          `INSERT INTO permits VALUES (?, ?, ?)`,
+          permit_id,
+          subject_id,
+          tenant.traffic_generation,
+        );
+        // Kept after the permit is given back: its last write may still come.
+        this.storage.sql.exec(
+          `UPDATE tenant SET highest_generation = max(highest_generation, ?)`,
+          auth_generation,
+        );
+      }
       return {
         outcome: "granted",
         permit_id,
@@ -393,22 +634,126 @@ export class ErasureBlockService {
     });
   }
 
-  /** Last check before a result is handed over. Keep the permit until after. */
-  permitHolds(permit_id: string): boolean {
-    const [row] = this.storage.sql
-      .exec(`SELECT * FROM permits WHERE permit_id = ?`, permit_id)
-      .toArray();
-    const tenant = this.tenant();
-    if (!row || !tenant?.open) return false;
-    const permit = permitRow.parse(row);
-    return (
-      permit.traffic_generation === tenant.traffic_generation &&
-      !this.operationOf(permit.subject_id)
-    );
+  /**
+   * Claim a permit, once, right before its result is handed over or has an
+   * effect outside the database. Only `granted` allows that, and only to the
+   * invocation that called: never pass it on to a queue or a detached job.
+   *
+   * `claim_id` is a new random id for every call. Keep it, since only it can give
+   * the permit back. If the answer is lost, don't hand anything over and call
+   * {@link closePermit} with it: the claim may have been stored, and it is never
+   * granted again.
+   *
+   * From here the permit holds back an erasure and the opening of the tenant
+   * until it is given back or settled, however long that takes.
+   */
+  claimPermit(permit_id: string, claim_id: string): ClaimResult {
+    claimIdSchema.parse(claim_id);
+    return this.storage.transactionSync((): ClaimResult => {
+      if (this.claim(permit_id)) {
+        return { outcome: "refused", reason: "already_claimed" };
+      }
+      // A close removes the permits that were not claimed, so one that is left
+      // is from the current generation, and the tenant is open.
+      const subjects = this.subjectsOf(permit_id);
+      if (subjects.length === 0) {
+        return { outcome: "refused", reason: "no_permit" };
+      }
+      if (subjects.some((subject_id) => this.operationOf(subject_id))) {
+        return { outcome: "refused", reason: "erasing" };
+      }
+      this.storage.sql.exec(
+        `INSERT INTO claims (permit_id, claim_id, claimed_at) VALUES (?, ?, ?)`,
+        permit_id,
+        claim_id,
+        this.now().toISOString(),
+      );
+      return { outcome: "granted" };
+    });
   }
 
-  closePermit(permit_id: string): void {
-    this.storage.sql.exec(`DELETE FROM permits WHERE permit_id = ?`, permit_id);
+  /**
+   * Give a permit back. Idempotent. Once it is claimed this is the holder's word
+   * that nothing more will come of it, so call it after the hand-over is over,
+   * with the claim id.
+   */
+  closePermit(permit_id: string, claim_id?: string): ClosePermitResult {
+    return this.storage.transactionSync((): ClosePermitResult => {
+      const claim = this.claim(permit_id);
+      if (claim && claim.claim_id !== (claim_id ?? null)) {
+        return { outcome: "refused", reason: "claimed" };
+      }
+      if (claim?.settled_at) {
+        // Keep the decision, and that the holder was still there after it.
+        this.storage.sql.exec(
+          `UPDATE claims SET holder_returned_at = coalesce(holder_returned_at, ?)
+           WHERE permit_id = ?`,
+          this.now().toISOString(),
+          permit_id,
+        );
+        return { outcome: "closed" };
+      }
+      this.storage.sql.exec(
+        `DELETE FROM claims WHERE permit_id = ?`,
+        permit_id,
+      );
+      this.storage.sql.exec(
+        `DELETE FROM permits WHERE permit_id = ?`,
+        permit_id,
+      );
+      return { outcome: "closed" };
+    });
+  }
+
+  /**
+   * Claims that were not given back, oldest first, and those a person settled.
+   * For the person who has to decide, with {@link settleClaim}.
+   */
+  claims(subject_id?: string): PermitClaim[] {
+    return this.storage.sql
+      .exec(
+        `SELECT * FROM claims WHERE permit_id IN (
+           SELECT permit_id FROM permits WHERE subject_id = coalesce(?, subject_id)
+         ) ORDER BY claimed_at, permit_id`,
+        subject_id ?? null,
+      )
+      .toArray()
+      .map((row) => this.toClaim(claimRow.parse(row)));
+  }
+
+  /**
+   * Record a person's decision that a claim can have no further effect, when its
+   * holder is gone and can't give it back. Nothing checks the decision: if the
+   * holder is still running, its result can come after the block is reported as
+   * effective. Who, when and why are kept for good, and a decision can't be
+   * changed.
+   *
+   * Never call this from a timer or because a claim is old.
+   */
+  settleClaim(permit_id: string, decision: ClaimDecision): SettleClaimResult {
+    const { settled_by, reason } = claimDecisionSchema.parse(decision);
+    return this.storage.transactionSync((): SettleClaimResult => {
+      const claim = this.claim(permit_id);
+      if (!claim) return { outcome: "refused", reason: "no_claim" };
+      if (claim.settled_at) {
+        return { outcome: "already_settled", claim: this.toClaim(claim) };
+      }
+      const settled = {
+        ...claim,
+        settled_by,
+        settled_reason: reason,
+        settled_at: this.now().toISOString(),
+      };
+      this.storage.sql.exec(
+        `UPDATE claims SET settled_by = ?, settled_reason = ?, settled_at = ?
+         WHERE permit_id = ?`,
+        settled.settled_by,
+        settled.settled_reason,
+        settled.settled_at,
+        permit_id,
+      );
+      return { outcome: "settled", claim: this.toClaim(settled) };
+    });
   }
 
   /**
@@ -419,15 +764,18 @@ export class ErasureBlockService {
     // The journal only takes opaque subject ids. Refuse anything else now
     // rather than when the entry is written.
     userSubjectSchema.shape.subject_id.parse(subject_id);
-    if (!this.tenant()) {
-      return { outcome: "refused", reason: "not_initialized" };
-    }
+    const tenant = this.tenant();
+    if (!tenant) return { outcome: "refused", reason: "not_initialized" };
     this.storage.sql.exec(
-      `INSERT INTO operations (operation_id, subject_id, intended_at)
-       VALUES (?, ?, ?) ON CONFLICT (subject_id) DO NOTHING`,
+      `INSERT INTO operations (operation_id, subject_id, intended_at,
+         fence_generation, permitted_until)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT (subject_id) DO NOTHING`,
       `op_${nanoid()}`,
       subject_id,
       this.now().toISOString(),
+      tenant.highest_generation + 1,
+      // A closed tenant has granted nothing in its current generation.
+      tenant.open ? tenant.traffic_generation : tenant.traffic_generation - 1,
     );
     await this.storage.sync();
     const operation = this.operationOf(subject_id);
@@ -458,9 +806,76 @@ export class ErasureBlockService {
   }
 
   /**
+   * Record that the subject's auth generation has reached
+   * {@link ErasureStatus.fence_generation} in the database, so a write from an
+   * earlier permit changes nothing there.
+   *
+   * Both values come from the primary of the tenant's current database, and are
+   * read after the intent, in this order:
+   *
+   * 1. `installed_generation`: what `ErasureStorage.tenantGenerations.get` has
+   * 2. `subject`: what `ErasureStorage.subjects.raiseGenerations` resolves with
+   *
+   * The number is the evidence: it is above every generation that a permit was
+   * asked for with. That holds only as long as the database doesn't go down. A
+   * restore can take it down, but needs a close, which changes the traffic
+   * generation. So an answer from before the last close is refused. Never pair a
+   * subject that was read earlier with a traffic generation that was read later:
+   * nothing can tell that.
+   *
+   * A null subject means that the database has no such subject, for example after a restore
+   * to before it was registered. That counts only if the tenant was closed since
+   * the intent: earlier writes then fail on the traffic generation.
+   *
+   * It holds until the tenant is closed. After that the database may have been
+   * restored to lower generations, so raise and confirm again.
+   */
+  confirmWritesFenced(
+    operation_id: string,
+    {
+      installed_generation,
+      subject,
+    }: { installed_generation: number; subject: PermitSubject | null },
+  ): FenceResult {
+    const raised = subject && permitSubjectSchema.parse(subject);
+    return this.storage.transactionSync((): FenceResult => {
+      const operation = this.operation(operation_id);
+      if (!operation) {
+        return { outcome: "refused", reason: "unknown_operation" };
+      }
+      if (raised && raised.subject_id !== operation.subject_id) {
+        throw new Error("The generations belong to another subject");
+      }
+      const tenant = this.tenant();
+      // A closed tenant's database may still be restored.
+      if (!tenant?.open) return { outcome: "refused", reason: "closed" };
+      if (this.countClaims("earlier", operation.subject_id) > 0) {
+        return { outcome: "refused", reason: "earlier_permit" };
+      }
+      if (installed_generation !== tenant.traffic_generation) {
+        return { outcome: "refused", reason: "answer_outdated" };
+      }
+      if (!raised) {
+        if (operation.permitted_until >= tenant.traffic_generation) {
+          return { outcome: "refused", reason: "subject_missing" };
+        }
+      } else if (raised.auth_generation < operation.fence_generation) {
+        return { outcome: "refused", reason: "generation_too_low" };
+      }
+      operation.fenced_generation = tenant.traffic_generation;
+      this.storage.sql.exec(
+        `UPDATE operations SET fenced_generation = ? WHERE operation_id = ?`,
+        operation.fenced_generation,
+        operation_id,
+      );
+      return { outcome: "confirmed", status: this.toStatus(operation) };
+    });
+  }
+
+  /**
    * Make an intended erasure permanent. The caller has verified the subject and
-   * its links after {@link ErasureStatus.links_changing} was false. Idempotent:
-   * a decision is made once, and a retry resolves with it.
+   * its links after {@link confirmWritesFenced}. Idempotent: a decision is made
+   * once, and a retry resolves with it.
    */
   async decide(operation_id: string): Promise<DecideResult> {
     let armed = false;
@@ -497,14 +912,19 @@ export class ErasureBlockService {
 
   /**
    * Record that the local batch is verified in the tenant's database, so the
-   * block holds for earlier work too. Refused while a permit for the subject is
-   * still out, however old.
+   * block holds for earlier work too. Refused while a claim for the subject is
+   * unsettled, however old. Permits that were never claimed don't matter: a
+   * claim is refused since the intent, and their writes are fenced off.
    */
   confirmBlockEffective(operation_id: string): ConfirmResult {
     return this.confirm(operation_id, "block_effective_at");
   }
 
-  /** Record that the live data of the subject is verified to be gone. */
+  /**
+   * Record that the live data of the subject is verified to be gone. Refused if
+   * the tenant was closed since the writes were fenced off: confirm that again,
+   * and verify the data in the database that is used now.
+   */
   confirmLiveErased(operation_id: string): ConfirmResult {
     return this.confirm(operation_id, "live_erased_at");
   }
@@ -540,15 +960,13 @@ export class ErasureBlockService {
     }
     const reservation = this.reservation();
     if (reservation?.operation_id === operation_id) return "unsettled";
-    // Before waiting for another operation: the links could change meanwhile,
-    // after the caller has verified them.
-    if (this.countPermits(operation.subject_id, true) > 0) {
-      return { outcome: "refused", reason: "links_changing" };
-    }
     if (reservation) return "unsettled";
 
     const tenant = this.tenant();
     if (!tenant?.open) return { outcome: "refused", reason: "closed" };
+    if (!this.isFenced(operation)) {
+      return { outcome: "refused", reason: "writes_not_fenced" };
+    }
     if (!armed) return "arm_first";
 
     const seq = tenant.anchor_seq + 1;
@@ -665,8 +1083,15 @@ export class ErasureBlockService {
           : operation.block_effective_at;
       if (previous === null) return { outcome: "refused", reason: "too_early" };
       if (operation[state] === null) {
-        if (this.countPermits(operation.subject_id) > 0) {
-          return { outcome: "refused", reason: "open_permits" };
+        // Also for the live data: it may have been restored since the block.
+        if (!this.isFenced(operation)) {
+          return { outcome: "refused", reason: "writes_not_fenced" };
+        }
+        if (
+          state === "block_effective_at" &&
+          this.countClaims("unsettled", operation.subject_id) > 0
+        ) {
+          return { outcome: "refused", reason: "unsettled_claims" };
         }
         operation[state] = this.now().toISOString();
         this.storage.sql.exec(
@@ -684,6 +1109,10 @@ export class ErasureBlockService {
       `UPDATE tenant SET open = 0, traffic_generation = traffic_generation + 1,
          verified_seq = 0, verified_digest = NULL`,
     );
+    this.storage.sql.exec(
+      `DELETE FROM permits
+       WHERE permit_id NOT IN (SELECT permit_id FROM claims)`,
+    );
   }
 
   private setVerified(position: JournalPosition): void {
@@ -697,13 +1126,13 @@ export class ErasureBlockService {
   private openHindrance():
     | "unsettled_decision"
     | "journal_mismatch"
-    | "open_permits"
+    | "unsettled_claims"
     | null {
     const reservation = this.reservation();
     if (reservation) {
       return reservation.mismatch ? "journal_mismatch" : "unsettled_decision";
     }
-    return this.countPermits() > 0 ? "open_permits" : null;
+    return this.countClaims("unsettled") > 0 ? "unsettled_claims" : null;
   }
 
   private tenant() {
@@ -730,16 +1159,76 @@ export class ErasureBlockService {
     return row ? operationRow.parse(row) : null;
   }
 
-  private countPermits(subject_id?: string, linksOnly = false): number {
+  private claim(permit_id: string) {
     const [row] = this.storage.sql
-      .exec(
-        `SELECT count(*) AS n FROM permits
-         WHERE subject_id = coalesce(?, subject_id) AND changes_links >= ?`,
-        subject_id ?? null,
-        linksOnly ? 1 : 0,
-      )
+      .exec(`SELECT * FROM claims WHERE permit_id = ?`, permit_id)
       .toArray();
+    return row ? claimRow.parse(row) : null;
+  }
+
+  private subjectsOf(permit_id: string): string[] {
+    return this.storage.sql
+      .exec(
+        `SELECT subject_id FROM permits WHERE permit_id = ? ORDER BY subject_id`,
+        permit_id,
+      )
+      .toArray()
+      .map((row) => z.object({ subject_id: z.string() }).parse(row).subject_id);
+  }
+
+  /**
+   * Claims on a subject, or all. `earlier`: unsettled, and from before claims
+   * existed.
+   */
+  private countClaims(
+    kind: "unsettled" | "earlier" | "settled",
+    subject_id?: string,
+  ): number {
+    const condition = {
+      unsettled: "claims.settled_at IS NULL",
+      earlier: "claims.settled_at IS NULL AND claims.claim_id IS NULL",
+      settled: "claims.settled_at IS NOT NULL",
+    }[kind];
+    return this.count(
+      `SELECT count(DISTINCT permit_id) AS n FROM claims
+       JOIN permits USING (permit_id)
+       WHERE subject_id = coalesce(?, subject_id) AND ${condition}`,
+      subject_id ?? null,
+    );
+  }
+
+  private countOpenPermits(): number {
+    return this.count(
+      `SELECT count(DISTINCT permit_id) AS n FROM permits
+       WHERE permit_id NOT IN (SELECT permit_id FROM claims)`,
+    );
+  }
+
+  private count(query: string, ...bindings: (string | number | null)[]) {
+    const [row] = this.storage.sql.exec(query, ...bindings).toArray();
     return z.object({ n: z.number() }).parse(row).n;
+  }
+
+  private isFenced(operation: z.infer<typeof operationRow>): boolean {
+    return operation.fenced_generation === this.tenant()?.traffic_generation;
+  }
+
+  private toClaim(claim: z.infer<typeof claimRow>): PermitClaim {
+    const { settled_by, settled_reason, settled_at } = claim;
+    return {
+      permit_id: claim.permit_id,
+      subject_ids: this.subjectsOf(claim.permit_id),
+      claimed_at: claim.claimed_at,
+      settled:
+        settled_by === null || settled_reason === null || settled_at === null
+          ? null
+          : {
+              settled_by,
+              reason: settled_reason,
+              settled_at,
+              holder_returned_at: claim.holder_returned_at,
+            },
+    };
   }
 
   private toStatus(operation: z.infer<typeof operationRow>): ErasureStatus {
@@ -748,7 +1237,10 @@ export class ErasureBlockService {
       operation_id,
       subject_id,
       intended_at: operation.intended_at,
-      links_changing: this.countPermits(subject_id, true) > 0,
+      fence_generation: operation.fence_generation,
+      writes_fenced: this.isFenced(operation),
+      unsettled_claims: this.countClaims("unsettled", subject_id),
+      claims_settled_by_decision: this.countClaims("settled", subject_id),
       decision:
         journal_seq === null || decided_at === null
           ? null

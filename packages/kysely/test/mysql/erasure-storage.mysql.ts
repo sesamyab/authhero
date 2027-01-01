@@ -9,6 +9,7 @@ import { up } from "../../migrate/migrations/2026-12-29T12:00:00_erasure_storage
 import { createErasureStorage, migrateToLatest } from "../../src";
 import { retryLockConflicts } from "../../src/helpers/retry-lock-conflicts";
 import { erasureTables } from "../helpers/erasure-tables";
+import { linkSubjects } from "../helpers/link-subjects";
 import { createMysqlDatabase } from "./database";
 
 // What SQLite can't show: that the whole migration chain runs on MySQL, that the
@@ -299,6 +300,52 @@ describe("erasure storage under competition on MySQL", () => {
     const raised = await storage.tenantGenerations.install("t1", 6);
     expect(raised.traffic_generation).toBe(6);
     expect(raised.updated_at > highest.updated_at).toBe(true);
+  });
+
+  it("links two subjects, or nothing once one of them was raised", async () => {
+    await clear();
+    await storage.tenantGenerations.install("t1", 1);
+    const register = (user_id: string) =>
+      storage.subjects.register("t1", user_id);
+    let linked = 0;
+    let refused = 0;
+
+    for (let round = 0; round < 40; round++) {
+      await Promise.all(
+        [0, 1, 2, 3, 4].map(async (i) => {
+          const one = await register(`auth2|${round}_${i}_one`);
+          const two = await register(`auth2|${round}_${i}_two`);
+          const link = async () => {
+            await sleep(Math.random() * 4);
+            return linkSubjects(db, "t1", 1, [one, two]);
+          };
+          const target = i % 2 ? one : two;
+          const raise = async () => {
+            await sleep(Math.random() * 4);
+            const { subject_id } = target;
+            return storage.subjects.raiseGenerations("t1", subject_id, 2);
+          };
+          const [done, raised] = await Promise.all([link(), raise()]);
+          if (done) linked++;
+          else refused++;
+          // What was there after the raise is what is there now, so no link came
+          // later. And it is on both subjects or on none.
+          const links = done ? 1 : 0;
+          expect(raised?.link_revision).toBe(links + 1);
+          const other = target === one ? two : one;
+          expect(
+            (await storage.subjects.get("t1", target.subject_id))
+              ?.link_revision,
+          ).toBe(links + 1);
+          expect(
+            (await storage.subjects.get("t1", other.subject_id))?.link_revision,
+          ).toBe(links);
+        }),
+      );
+    }
+    // Both orders happened, or this has shown nothing.
+    expect(linked).toBeGreaterThan(0);
+    expect(refused).toBeGreaterThan(0);
   });
 
   it("creates first keys for many subjects at once", async () => {

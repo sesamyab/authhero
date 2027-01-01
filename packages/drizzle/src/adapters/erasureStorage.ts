@@ -240,6 +240,25 @@ export function createErasureStorage(connection: DrizzleDb): ErasureStorage {
       },
 
       getByUserId: getSubjectByUserId,
+
+      async raiseGenerations(tenant_id, subject_id, at_least) {
+        const floor = userSubjectSchema.shape.auth_generation.parse(at_least);
+        const [row] = await db
+          .update(userSubjects)
+          .set({
+            auth_generation: sql`max(${userSubjects.auth_generation} + 1, ${floor})`,
+            link_revision: sql`${userSubjects.link_revision} + 1`,
+            updated_at: new Date().toISOString(),
+          })
+          .where(
+            and(
+              eq(userSubjects.tenant_id, tenant_id),
+              eq(userSubjects.subject_id, subject_id),
+            ),
+          )
+          .returning();
+        return row ? subjectFromRow(row) : null;
+      },
     },
 
     keys: {

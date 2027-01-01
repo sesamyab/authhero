@@ -339,6 +339,30 @@ export function createErasureStorage(db: Kysely<Database>): ErasureStorage {
 
       getByUserId: (tenant_id, user_id) =>
         getSubject(tenant_id, "user_id", user_id),
+
+      async raiseGenerations(tenant_id, subject_id, at_least) {
+        const floor = userSubjectSchema.shape.auth_generation.parse(at_least);
+        // Waits for whoever holds the subject's row, so a write that was
+        // approved earlier is either committed by now or refused.
+        const update = db
+          .updateTable("user_subjects")
+          .set((eb) => ({
+            // MySQL and SQLite have different names for the larger of two.
+            auth_generation: eb
+              .case()
+              .when("auth_generation", ">=", floor)
+              .then(eb("auth_generation", "+", 1))
+              .else(floor)
+              .end(),
+            link_revision: eb("link_revision", "+", 1),
+            updated_at: new Date().toISOString(),
+          }))
+          .where("tenant_id", "=", tenant_id)
+          .where("subject_id", "=", subject_id);
+        await retryLockConflicts(() => update.execute());
+        // A competing call can have raised them further. That is as good.
+        return getSubject(tenant_id, "subject_id", subject_id);
+      },
     },
 
     keys: {
