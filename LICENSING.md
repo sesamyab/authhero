@@ -9,7 +9,7 @@ AuthHero is **dual-licensed**:
 2. **Commercial license** — for organizations that want to run or embed AuthHero
    without AGPL obligations (e.g. offering it as part of a proprietary SaaS).
    Contact **Markus Ahlstrand** at <markus@sesamy.com>, or open a
-   [GitHub discussion](https://github.com/markusahlstrand/authhero/discussions),
+   [GitHub discussion](https://github.com/sesamyab/authhero/discussions),
    to obtain one.
 
 ## Per-package licenses

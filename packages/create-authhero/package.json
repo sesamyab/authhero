@@ -1,9 +1,25 @@
 {
   "name": "create-authhero",
-  "homepage": "https://authhero.net",
+  "description": "Create a self-hosted, Auth0-compatible auth server with AuthHero",
+  "keywords": [
+    "authhero",
+    "create",
+    "auth",
+    "authentication",
+    "auth0-alternative",
+    "oidc",
+    "oauth2",
+    "cloudflare-workers",
+    "self-hosted"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/create-authhero"
   },
   "version": "0.55.1",
   "type": "module",

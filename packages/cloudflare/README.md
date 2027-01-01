@@ -1023,7 +1023,7 @@ const { app } = init({ dataAdapter, codeExecutor });
 
 > Previously exported as `CloudflareCodeExecutor` from the `authhero` and `@authhero/cloudflare-adapter` packages. That name is still re-exported as a deprecated alias of `DispatchNamespaceCodeExecutor` and will be removed in the next major.
 
-See the [Hooks Guide](https://www.authhero.net/features/hooks#code-executors) for details.
+See the [Hooks Guide](https://docs.authhero.net/features/hooks#code-executors) for details.
 
 ## Related Documentation
 
@@ -1034,4 +1034,5 @@ See the [Hooks Guide](https://www.authhero.net/features/hooks#code-executors) fo
 
 ## License
 
-MIT
+Dual-licensed under AGPL-3.0-only or a commercial license. See
+[LICENSING.md](https://github.com/sesamyab/authhero/blob/main/LICENSING.md).

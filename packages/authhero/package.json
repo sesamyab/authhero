@@ -1,15 +1,37 @@
 {
   "name": "authhero",
+  "description": "Open-source, Auth0-compatible OAuth 2.0 and OpenID Connect server for Cloudflare Workers, Node.js, Docker and AWS",
+  "keywords": [
+    "auth",
+    "authentication",
+    "auth0",
+    "auth0-alternative",
+    "oauth2",
+    "openid-connect",
+    "oidc",
+    "sso",
+    "saml",
+    "passkeys",
+    "passwordless",
+    "multi-tenant",
+    "cloudflare-workers",
+    "self-hosted",
+    "hono"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/authhero"
   },
   "version": "10.9.1",
   "files": [

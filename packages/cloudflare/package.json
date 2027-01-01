@@ -1,15 +1,27 @@
 {
   "name": "@authhero/cloudflare-adapter",
+  "description": "Cloudflare adapters for AuthHero: custom domains, cache and logs",
+  "keywords": [
+    "authhero",
+    "auth",
+    "adapter",
+    "cloudflare",
+    "cloudflare-workers"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/cloudflare"
   },
   "version": "4.7.1",
   "files": [

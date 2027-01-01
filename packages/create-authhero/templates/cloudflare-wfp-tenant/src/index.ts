@@ -37,7 +37,7 @@ import { Env } from "./types";
 // (codes, outbox_events, expired sessions) must instead be swept centrally:
 // iterate tenants from the control plane and call
 // `runRetention({ dataAdapter, tenantId })` against each tenant's own database.
-// See https://authhero.net/deployment/data-retention. The same goes for directory
+// See https://docs.authhero.net/deployment/data-retention. The same goes for directory
 // sync and `runDirectorySync({ config, env, tenantId })`.
 // ──────────────────────────────────────────────────────────────────────────────
 

@@ -124,4 +124,4 @@ Cloudflare's Git integration binds a repo to a single Cloudflare account. To dep
 - **Auth**: `@auth0/auth0-spa-js` against the configured `domain`/`clientId`/`audience`. The provider lives in [`src/authProvider.ts`](src/authProvider.ts).
 - **Data**: a custom data provider in [`src/auth0DataProvider.ts`](src/auth0DataProvider.ts) talks to the AuthHero management API.
 
-See the full docs at [authhero.net/apps/admin/](https://authhero.net/apps/admin/).
+See the full docs at [docs.authhero.net/apps/admin/](https://docs.authhero.net/apps/admin/).

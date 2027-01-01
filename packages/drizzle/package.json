@@ -1,15 +1,28 @@
 {
   "name": "@authhero/drizzle",
+  "description": "SQLite and Cloudflare D1 database adapter for AuthHero, built on Drizzle ORM",
+  "keywords": [
+    "authhero",
+    "auth",
+    "adapter",
+    "drizzle",
+    "sqlite",
+    "cloudflare-d1"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/drizzle"
   },
   "version": "1.33.1",
   "files": [

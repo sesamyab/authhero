@@ -1,15 +1,26 @@
 {
   "name": "@authhero/adapter-interfaces",
+  "description": "TypeScript interfaces for writing AuthHero database and service adapters",
+  "keywords": [
+    "authhero",
+    "auth",
+    "adapter",
+    "typescript"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/adapter-interfaces"
   },
   "version": "4.50.1",
   "files": [

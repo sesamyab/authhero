@@ -1,15 +1,28 @@
 {
   "name": "@authhero/kysely-adapter",
+  "description": "SQL database adapter for AuthHero, built on Kysely",
+  "keywords": [
+    "authhero",
+    "auth",
+    "adapter",
+    "kysely",
+    "mysql",
+    "planetscale"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/kysely"
   },
   "version": "12.33.1",
   "files": [

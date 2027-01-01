@@ -32,7 +32,7 @@ export default $config({
       // tokens by `expiresAt` on its own, the AWS adapter exposes no `outbox`
       // or `sessionCleanup`, and its `codes.cleanup()` is a no-op returning 0.
       // The Cloudflare templates schedule a sweep because SQLite/D1 has no
-      // equivalent. See https://authhero.net/deployment/data-retention.
+      // equivalent. See https://docs.authhero.net/deployment/data-retention.
       ttl: "expiresAt",
     });
 

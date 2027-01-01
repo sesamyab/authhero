@@ -1,240 +1,82 @@
 # AuthHero
 
-> 📚 For complete documentation, visit [authhero.net](https://authhero.net)
+**Open-source, Auth0-compatible login for your apps. Runs on Cloudflare Workers, Node.js, Docker or AWS.**
 
-AuthHero is a multi-tenant authentication system that provides identity and access management services. This is the main monorepo containing all packages and applications.
+[![npm](https://img.shields.io/npm/v/authhero)](https://www.npmjs.com/package/authhero)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSING.md)
+
+[Website](https://www.authhero.net) · [Documentation](https://docs.authhero.net) · [Coming from Auth0?](https://docs.authhero.net/auth0-comparison/) · [Discussions](https://github.com/sesamyab/authhero/discussions)
+
+AuthHero is an OAuth 2.0 and OpenID Connect server that you host yourself. It implements the Auth0 Authentication and Management APIs, so you can keep using the Auth0 SDKs and point them at your own domain.
+
+It handles sign-in for millions of users at [Linkfire](https://www.linkfire.com) and [Sesamy](https://sesamy.com).
+
+## Quick start
+
+You need [Node.js](https://nodejs.org/) 22 or later.
+
+```bash
+npx create-authhero my-auth --template local --admin-ui --yes
+cd my-auth
+npm run dev
+```
+
+This creates a project with a SQLite database and starts the server. Open `https://localhost:3000/setup` to create your admin user, then sign in to the admin UI at `https://localhost:3000/admin`. The local certificate is self-signed, so your browser will warn you the first time.
+
+Next:
+
+- [Your first login](https://docs.authhero.net/first-login) takes you through a complete login.
+- [Deploy to Cloudflare](https://docs.authhero.net/deployment/cloudflare) with `--template cloudflare`, or use [Docker](https://docs.authhero.net/deployment/docker) or [AWS](https://docs.authhero.net/deployment/aws).
+
+## Moving from Auth0
+
+Change the domain and keep your code:
+
+```diff
+ const auth = new Auth0Client({
+-  domain: "acme.eu.auth0.com",
++  domain: "auth.acme.eu",
+   clientId: "YOUR_CLIENT_ID",
+ });
+```
+
+You can move your users in two ways:
+
+- [Gradually](https://docs.authhero.net/auth0-comparison/lazy-migration): each user moves over the next time they sign in, with no password reset.
+- [In bulk](https://docs.authhero.net/auth0-comparison/bulk-user-import): import users with their bcrypt password hashes.
+
+Not everything in Auth0 is supported. Check [what AuthHero doesn't have](https://docs.authhero.net/features/comparison#what-authhero-doesn-t-have) before you start.
+
+## Features
+
+- **Sign-in:** passwords, email and SMS codes, magic links, passkeys, and social login with Google, Apple, Facebook, GitHub, Microsoft and Vipps
+- **Enterprise:** SAML and OIDC connections, SCIM provisioning, organizations and roles
+- **Standards:** OAuth 2.0 and OpenID Connect, [tested against the OpenID Foundation conformance suite](https://docs.authhero.net/standards/conformance)
+- **Multi-tenant:** separate users, applications, branding and domains for each tenant
+- **Extensible:** Auth0-compatible Actions, plus hooks and webhooks
+- **Your database:** SQLite, Cloudflare D1, MySQL or DynamoDB
+
+See the [full comparison](https://docs.authhero.net/features/comparison) with Auth0, Clerk, WorkOS, Logto, Keycloak, ZITADEL, Better Auth and others.
 
 ## Packages
 
-- **authhero** - The main package for AuthHero that handles authentication and API requests
-- **create-authhero** - A CLI for creating new AuthHero projects
-- **proxy** - Multi-tenant reverse proxy for fronting customer custom domains with path-based routing
-- **Adapters:**
-  - `adapter-interfaces` - Interfaces for creating adapters for AuthHero
-  - `kysely` - ORM adapter for SQL databases
-  - `drizzle` - ORM adapter for SQL databases (experimental)
-  - `cloudflare` - Custom domains support
-  - `saml` - SAML authentication support
-
-## Applications
-
-- **admin** - Admin interface (shadcn/ui + ra-core) for managing tenants, users, applications, and more
-- **docs** - Documentation site powered by VitePress, deployed to Cloudflare Pages at [docs.authhero.net](https://docs.authhero.net) — see [apps/docs/DEPLOYMENT.md](apps/docs/DEPLOYMENT.md)
-- **website** - Public marketing site (Vite + React SSG, Cloudflare Pages)
-- **conformance-runner** - Playwright runner for the OpenID Foundation conformance suite
-
-## Quick Start
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) (v18 or higher)
-- [pnpm](https://pnpm.io/) (v10 or higher)
-
-### Setting Up a New Project
-
-The fastest way to get started is using the `create-authhero` CLI:
-
-```bash
-npm create authhero my-auth-project
-cd my-auth-project
-pnpm install
-pnpm dev
-```
-
-This creates a new project with:
-
-- SQLite database for local development
-- Pre-configured authentication endpoints
-- Example templates you can customize
-
-### Using the Admin UI
-
-To manage your authentication system, use the hosted admin interface:
-
-1. Go to [manage.authhero.net](https://manage.authhero.net)
-2. Create a tenant or connect to your local instance
-3. Configure your applications, users, and authentication settings
-
-## Development
-
-### Local Setup
-
-Clone and set up the monorepo for development:
-
-```bash
-git clone https://github.com/authhero/authhero.git
-cd authhero
-pnpm install
-```
-
-### Running a Local Auth Server
-
-The monorepo has no committed demo app. To get a runnable auth server, scaffold
-one from the `local` template:
-
-```bash
-pnpm create-authhero dev
-```
-
-This builds the CLI, scaffolds `packages/create-authhero/auth-server` in
-workspace mode, runs its migrations and starts it at `http://localhost:3000`
-with SQLite storage (Swagger UI at `/docs`). Re-running the command recreates
-the scaffold from scratch, so treat it as disposable — make lasting changes in
-`packages/create-authhero/templates/local`.
-
-### Running All Apps
-
-Start all apps in development mode:
-
-```bash
-pnpm dev
-```
-
-This starts:
-
-- Admin interface
-- Documentation site
-- Marketing website
-- All other apps in parallel
-
-### Running Specific Apps
-
-Use these shortcuts to work with individual apps:
-
-```bash
-pnpm admin         # Work with admin interface
-pnpm authhero      # Work with main package
-pnpm vitepress     # Work with docs
-pnpm website       # Work with the marketing site
-```
-
-### Running OIDC Conformance Tests
-
-AuthHero is tested against the [OpenID Foundation conformance suite](https://gitlab.com/openid/conformance-suite) via [`apps/conformance-runner`](apps/conformance-runner/), a Playwright-driven runner that boots the suite, seeds a local auth-server, and runs the `oidcc-basic-certification-test-plan`.
-
-**One-time setup:**
-
-1. Clone the conformance suite into `~/conformance-suite` (the scripts expect this path).
-2. Add the suite's hostname to `/etc/hosts`:
-   ```text
-   127.0.0.1   localhost.emobix.co.uk
-   ```
-3. Install Playwright's Chromium browser:
-   ```bash
-   pnpm --filter @authhero/conformance-runner exec playwright install chromium
-   ```
-
-**Run the suite** from the repo root:
-
-```bash
-pnpm conformance:start          # bring up the suite via Docker
-pnpm conformance:run            # run the full plan
-pnpm conformance:run -- --grep "discovery"   # run a single module
-pnpm conformance:report         # open the last HTML report
-pnpm conformance:stop           # tear down the suite
-```
-
-See [apps/conformance-runner/README.md](apps/conformance-runner/README.md) for environment variables and advanced options.
+| Package                                                       | What it is                                       |
+| ------------------------------------------------------------- | ------------------------------------------------ |
+| [`authhero`](packages/authhero)                               | The auth server                                  |
+| [`create-authhero`](packages/create-authhero)                 | CLI that creates a new project                   |
+| [`@authhero/drizzle`](packages/drizzle)                       | Database adapter for SQLite and Cloudflare D1    |
+| [`@authhero/kysely-adapter`](packages/kysely)                 | Database adapter for MySQL (PlanetScale)         |
+| [`@authhero/aws-adapter`](packages/aws)                       | Database adapter for DynamoDB                    |
+| [`@authhero/cloudflare-adapter`](packages/cloudflare)         | Custom domains, cache and logs on Cloudflare     |
+| [`@authhero/multi-tenancy`](packages/multi-tenancy)           | Tenant management and per-tenant databases       |
+| [`@authhero/saml`](packages/saml)                             | SAML support                                     |
+| [`@authhero/proxy`](packages/proxy)                           | Reverse proxy for your customers' custom domains |
+| [`@authhero/widget`](packages/ui-widget)                      | Web component that renders the login screens     |
+| [`@authhero/adapter-interfaces`](packages/adapter-interfaces) | Interfaces for writing your own adapter          |
 
 ## Contributing
 
-We welcome contributions! Here's how to get started:
-
-### Making Changes
-
-1. Create a new branch for your changes:
-
-   ```bash
-   git checkout -b feature/my-feature
-   ```
-
-2. Make your changes and ensure tests pass:
-
-   ```bash
-   pnpm test
-   ```
-
-3. Format your code:
-   ```bash
-   pnpm format
-   ```
-
-### Creating a Changeset
-
-AuthHero uses [Changesets](https://github.com/changesets/changesets) for version management. When you make changes that should be included in the changelog, create a changeset:
-
-```bash
-pnpm changeset
-```
-
-This will prompt you to:
-
-1. **Select packages** - Choose which packages are affected by your changes
-2. **Select version bump type:**
-   - **Patch** (0.0.x) - Bug fixes, documentation updates, non-breaking changes
-   - **Minor** (0.x.0) - New features, non-breaking additions
-   - **Major** (x.0.0) - Breaking changes that require users to modify their code
-3. **Describe your changes** - Write a summary that will appear in the changelog
-
-The changeset will be saved as a markdown file in `.changeset/` and should be committed with your changes.
-
-**Example:**
-
-```bash
-$ pnpm changeset
-🦋  Which packages would you like to include? › authhero
-🦋  What kind of change is this for authhero? › minor
-🦋  Please enter a summary for this change:
-    Added support for custom email templates
-```
-
-### Submitting a Pull Request
-
-1. Push your branch to GitHub
-2. Open a pull request with:
-   - Clear description of changes
-   - Any relevant issue numbers
-   - Your changeset(s) included
-3. Wait for review and CI checks to pass
-
-### Release Process
-
-Releases are automated via GitHub Actions when changesets are merged to the main branch. The process:
-
-1. Changesets are collected on each PR
-2. After merge, a "Version Packages" PR is automatically created
-3. When the Version Packages PR is merged, packages are published to npm
-
-## Project Structure
-
-```
-authhero/
-├── apps/
-│   ├── admin/               # Admin interface (shadcn/ui + ra-core)
-│   ├── conformance-runner/  # OIDC conformance suite runner
-│   ├── docs/                # Documentation site
-│   └── website/             # Marketing site
-├── packages/
-│   ├── adapter-interfaces/
-│   ├── authhero/            # Main package
-│   ├── aws/
-│   ├── cloudflare/
-│   ├── create-authhero/     # Project generator CLI (+ templates/)
-│   ├── drizzle/
-│   ├── kysely/
-│   ├── multi-tenancy/
-│   ├── proxy/               # Multi-tenant reverse proxy library
-│   ├── saml/
-│   └── ui-widget/
-└── test/                    # Integration tests
-```
-
-## Resources
-
-- 🌐 [Documentation](https://authhero.net)
-- 🎛️ [Admin Interface](https://manage.authhero.net)
-- 🐛 [Issue Tracker](https://github.com/authhero/authhero/issues)
-- 💬 [Discussions](https://github.com/authhero/authhero/discussions)
+Bug reports, questions and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup. Report security issues as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

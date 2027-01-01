@@ -3,11 +3,11 @@
 blank_issues_enabled: true
 contact_links:
   - name: Question or idea
-    url: https://github.com/markusahlstrand/authhero/discussions
+    url: https://github.com/sesamyab/authhero/discussions
     about: For usage questions and open-ended discussion, before it's a concrete bug or feature.
   - name: Documentation
     url: https://docs.authhero.net
     about: Setup, configuration, adapters, and the contributing guide.
   - name: Report a security vulnerability
-    url: https://github.com/markusahlstrand/authhero/security/advisories/new
+    url: https://github.com/sesamyab/authhero/security/advisories/new
     about: Report security issues privately. Please don't open a public issue for them. See SECURITY.md.

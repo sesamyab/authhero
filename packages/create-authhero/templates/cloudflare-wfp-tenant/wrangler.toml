@@ -100,7 +100,7 @@ CONTROL_PLANE_ISSUER = "https://control.example.com/"
 # Limits this tenant once the control plane gives it the "standard" tier
 # (`management_api_rate_limit`). One binding per tier and group (READ, WRITE,
 # HEAVY); the Worker finds them by name. Needs Wrangler 4.36 or later. See
-# https://authhero.net/customization/adapter-interfaces/rate-limit
+# https://docs.authhero.net/customization/adapter-interfaces/rate-limit
 #
 # [[ratelimits]]
 # name = "RATE_LIMIT_MGMT_STANDARD_READ"
