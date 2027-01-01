@@ -314,7 +314,7 @@ describe("Multi-Tenancy", () => {
     });
 
     // Build an isolated app where the auth-middleware stand-in injects a token
-    // with admin:organizations and an org_id (matching the linkfire-style JWT).
+    // with admin:organizations and an org_id (matching an org-scoped JWT).
     const orgScopedApp = new Hono<{
       Bindings: { data: typeof adapters };
       Variables: {
@@ -339,12 +339,12 @@ describe("Multi-Tenancy", () => {
 
     orgScopedApp.use("*", async (c, next) => {
       c.set("tenant_id", "control_plane");
-      c.set("organization_id", "org_linkfire");
+      c.set("organization_id", "org_example");
       c.set("user", {
         sub: testUserId,
         tenant_id: "control_plane",
         permissions: ["admin:organizations", "read:tenants"],
-        org_id: "org_linkfire",
+        org_id: "org_example",
       });
       await next();
     });

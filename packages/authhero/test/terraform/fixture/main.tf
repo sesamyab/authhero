@@ -1,8 +1,8 @@
-# Exercises every auth0_* resource type the Linkfire terraform in /auth0 uses,
+# Exercises the auth0_* resource types a typical Auth0 Terraform setup uses,
 # against a local authhero server. The connection / client / tenant variants
-# below mirror the strategies and app_types that /auth0 actually configures, so
-# `terraform apply` here is a meaningful proxy for "will Linkfire's terraform
-# apply against authhero".
+# below cover a range of strategies and app_types, so `terraform apply` here is
+# a meaningful proxy for "will an existing Auth0 Terraform configuration apply
+# against authhero".
 
 terraform {
   required_providers {
@@ -439,7 +439,7 @@ resource "auth0_tenant" "settings" {
 }
 
 # ---------------------------------------------------------------------------
-# Log stream — http sink (Linkfire's loki_mgmt is an http stream).
+# Log stream — http sink.
 # ---------------------------------------------------------------------------
 
 resource "auth0_log_stream" "loki" {

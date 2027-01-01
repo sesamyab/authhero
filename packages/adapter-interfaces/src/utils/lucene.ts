@@ -216,7 +216,7 @@ export function sanitizeLuceneQuery(
 //
 // Deliberately strict — anything carrying whitespace, a LIKE wildcard or a
 // Lucene operator falls back to the substring search, so partial searches
-// ("@gmail.com", "harald") keep behaving as before.
+// ("@example.com", "jane") keep behaving as before.
 const EMAIL_SEARCH_TERM =
   /^[^\s@%_*?"'()[\]{}^~:\\/]+@[^\s@%_*?"'()[\]{}^~:\\/]+\.[^\s@%_*?"'()[\]{}^~:\\/]+$/;
 

@@ -398,7 +398,7 @@ describe("GET /hosts/:host route", () => {
       resolveHost: async () => ({
         tenant_id: "acme",
         custom_domain_id: "cd-1",
-        domain: "login.parcferme.no",
+        domain: "login.custom-domain.test",
         routes: [],
       }),
       jwksFetch: tenantKeyset.jwksFetch,
@@ -408,7 +408,7 @@ describe("GET /hosts/:host route", () => {
       scope: PROXY_RESOLVE_HOST_SCOPE,
     });
     const res = await app.request(
-      "/hosts/login.parcferme.no",
+      "/hosts/login.custom-domain.test",
       {
         headers: { authorization: auth, "x-forwarded-host": tenantHost },
       },
@@ -421,7 +421,7 @@ describe("GET /hosts/:host route", () => {
     // End-user-visible custom domain (e.g. a publisher's login host) fronts
     // the proxy → control plane call. The token's iss is the custom domain,
     // its JWKS lives there, and the verifier should accept it.
-    const customHost = "login.parcferme.no";
+    const customHost = "login.custom-domain.test";
     const customIssuer = `https://${customHost}/`;
     const customKeyset = await createTestKeyset({
       jwksUrl: `https://${customHost}/.well-known/jwks.json`,
