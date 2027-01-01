@@ -7,13 +7,13 @@ description: Move the stored secrets of a tenant with its own database to a new 
 
 A tenant Worker that [moved to a key of its own](./control-plane-defaults.md#moving-existing-workers-to-their-own-key) writes with the new key, but the rows it stored before are still under an old one: `ENCRYPTION_KEY` or `CONTROL_PLANE_ENCRYPTION_KEY`. This tool encrypts those rows again, and checks whether the old keys are still needed.
 
-It works on one tenant's own D1 (or SQLite) database. It refuses a control plane's database, and one with rows of other tenants. It has no HTTP endpoint: you call it from a script, or from code in the Worker.
+It works on one tenant's own D1 (or SQLite) database. It refuses a control plane's database, and one with rows of other tenants. A MySQL database that tenants share is not supported. It has no HTTP endpoint: you call it from a script, or from code in the Worker.
 
 ## Before you start
 
 1. The Worker can **read** with the old keys and the new one, and that version is fully rolled out.
 2. It **writes** with the new key (`writeKeyId`), also fully rolled out.
-3. The control plane **sends** with the new key (`recipientEncryption`), and the tenant was synced.
+3. The control plane **sends** with the new key (`recipientEncryption` and `recipientKeyId`), and the tenant was synced since. A tenant without a key id is not synced: its sync status shows drift and no expected hash.
 4. You have **seen the Worker write with it**: save a client secret through the Worker, in the tenant's admin or Management API, and check how it is stored. This has to return `1`:
 
    ```sql
