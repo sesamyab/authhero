@@ -35,9 +35,16 @@ const RECIPIENT_ERROR = new RegExp(
  * as opposed to the sender, the credentials, a rate limit or an outage.
  */
 export function isRecipientRejection(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if ("code" in error && error.code === INVALID_RECIPIENT_CODE) return true;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === INVALID_RECIPIENT_CODE
+  ) {
+    return true;
+  }
   return (
+    error instanceof Error &&
     CLIENT_ERROR.test(error.message) &&
     !POLICY_ERROR.test(error.message) &&
     RECIPIENT_ERROR.test(error.message)

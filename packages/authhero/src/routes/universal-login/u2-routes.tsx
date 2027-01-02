@@ -1443,6 +1443,8 @@ const getEmailVerificationTicket = defineRoute({
         type: LogTypes.FAILED_VERIFICATION_EMAIL,
         description: "Ticket was not sent to this email",
         userId: code.user_id,
+        targetType: "user",
+        targetId: code.user_id,
       });
       return renderFailure((m) => m.linkInvalid(), meta.language);
     }

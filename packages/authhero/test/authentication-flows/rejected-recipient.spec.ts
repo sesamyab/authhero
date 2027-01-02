@@ -32,7 +32,16 @@ describe("isRecipientRejection", () => {
     expect(isRecipientRejection(error)).toBe(true);
     error.message = "550 5.7.1 Recipient rejected";
     expect(isRecipientRejection(error)).toBe(true);
+    // An adapter can reject with any value.
+    expect(isRecipientRejection({ code: "invalid_recipient" })).toBe(true);
   });
+
+  it.each([{ code: "other" }, {}, null, undefined, REFUSED.message])(
+    "is false for %j, which is no error",
+    (value) => {
+      expect(isRecipientRejection(value)).toBe(false);
+    },
+  );
 
   it.each([
     DOWN.message,
@@ -50,7 +59,7 @@ describe("isRecipientRejection", () => {
 });
 
 describe("an address the mail service refuses", () => {
-  async function setup(error: Error) {
+  async function setup(error: unknown) {
     const server = await getTestServer();
     const { data } = server.env;
     await data.connections.update("tenantId", "email", {
@@ -187,6 +196,13 @@ describe("an address the mail service refuses", () => {
       expect(await failures()).toHaveLength(1);
     },
   );
+
+  it("is called invalid when the adapter rejects with a plain object", async () => {
+    const { post, failures } = await setup({ code: "invalid_recipient" });
+    const response = await post("identifier", { username: "new@example.com" });
+    expect(response.status).toBe(400);
+    expect(await failures()).toHaveLength(1);
+  });
 
   it("is not called invalid where the client hides unknown accounts", async () => {
     const { env, post } = await setup(REFUSED);

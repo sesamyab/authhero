@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { z } from "@hono/zod-openapi";
 import { testClient } from "hono/testing";
 import { AuditEventInsert, OutboxAdapter } from "@authhero/adapter-interfaces";
 import { getAdminToken } from "../../helpers/token";
@@ -1036,5 +1037,42 @@ describe("management-api audit entity state", () => {
     expect(event?.target.before?.credentials).toBe("[REDACTED]");
     expect(event?.target.after).toBeUndefined();
     expect(JSON.stringify(event)).not.toContain("super-secret");
+  });
+
+  it("records the user of a verification link for another email", async () => {
+    const { oauthApp, u2App, env, getSentEmails } = await getTestServer({
+      outbox: true,
+      mockEmail: true,
+    });
+    const signup = await oauthApp.request(
+      "/dbconnections/signup",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_id: "clientId",
+          email: "owner@example.com",
+          password: "NewP@ssw0rd!",
+          connection: "Username-Password-Authentication",
+        }),
+      },
+      env,
+    );
+    const { _id } = z.object({ _id: z.string() }).parse(await signup.json());
+    const link = new URL(getSentEmails().at(-1)?.data.emailValidationUrl ?? "");
+    await env.data.users.update("tenantId", _id, {
+      email: "changed@example.com",
+    });
+
+    const events = captureAuditEvents(env.data.outbox!);
+    const opened = await u2App.request(
+      `/tickets/email-verification${link.search}`,
+      { headers: { "tenant-id": "tenantId" } },
+      env,
+    );
+    expect(opened.status).toBe(400);
+    expect(events.map((e) => e.target)).toEqual([
+      expect.objectContaining({ type: "user", id: _id }),
+    ]);
   });
 });
