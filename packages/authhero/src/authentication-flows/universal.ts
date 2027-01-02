@@ -17,7 +17,12 @@ import { stringifyAuth0Client } from "../utils/client-info";
 import type { SessionCookieDiagnostics } from "../utils/cookies";
 import { createLoginSessionWithData } from "../state-machines/login-session-data";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
-import { codeRecipientState } from "../helpers/code-recipient";
+import {
+  codeRecipientState,
+  findCodeRecipient,
+  hidesRejectedRecipient,
+} from "../helpers/code-recipient";
+import { RecipientRejectedError } from "../errors/recipient-rejected-error";
 import { LOGIN_BASE_PATH } from "../login-path";
 
 interface UniversalAuthParams {
@@ -172,22 +177,43 @@ export async function universalAuth({
   // If the caller specifies the email connection plus a login_hint, send the
   // user straight to the email OTP challenge with a fresh code.
   if (connection === Strategy.EMAIL && login_hint) {
-    const otp = generateOTP();
-    await ctx.env.data.codes.create(client.tenant.id, {
-      code_id: otp,
-      code_type: "otp",
-      login_id: loginSession.id,
-      expires_at: new Date(
-        Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
-      ).toISOString(),
-      redirect_uri: authParams.redirect_uri,
-      state: codeRecipientState(login_hint, ctx.get("countryCode")),
-    });
-    await sendLink(ctx, {
-      code: otp,
-      to: login_hint,
-      authParams,
-    });
+    const recipient = await findCodeRecipient(
+      ctx,
+      client.tenant.id,
+      login_hint,
+    );
+    // Without a recipient nothing is sent, and the page is the usual one.
+    if (recipient) {
+      const otp = generateOTP();
+      await ctx.env.data.codes.create(client.tenant.id, {
+        code_id: otp,
+        code_type: "otp",
+        login_id: loginSession.id,
+        expires_at: new Date(
+          Date.now() + UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS * 1000,
+        ).toISOString(),
+        redirect_uri: authParams.redirect_uri,
+        state: codeRecipientState(recipient.to, ctx.get("countryCode"), {
+          account: recipient.account,
+        }),
+      });
+      try {
+        await sendLink(ctx, {
+          code: otp,
+          to: recipient.to,
+          authParams,
+        });
+      } catch (err) {
+        if (
+          !(err instanceof RecipientRejectedError) ||
+          !hidesRejectedRecipient(client, login_hint)
+        ) {
+          throw err;
+        }
+        // As when nothing was sent, so a resend also answers as usual.
+        await ctx.env.data.codes.remove(client.tenant.id, otp);
+      }
+    }
 
     return ctx.redirect(
       `${LOGIN_BASE_PATH}/login/email-otp-challenge?state=${loginSession.id}`,

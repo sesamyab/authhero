@@ -1,7 +1,8 @@
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { removeNullProperties } from "../helpers/remove-nulls";
 import { userToIdentity } from "./user-to-identity";
 import { Database } from "../db";
+import { sameText } from "../helpers/same-text";
 import { User } from "@authhero/adapter-interfaces";
 
 export function get(db: Kysely<Database>) {
@@ -18,6 +19,7 @@ export function get(db: Kysely<Database>) {
         )
         .where("users.tenant_id", "=", tenantId)
         .where("users.user_id", "=", user_id)
+        .where(sameText(sql.ref("users.user_id"), user_id))
         .selectAll("users")
         .select([
           "user_activity.last_login",

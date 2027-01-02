@@ -5,7 +5,7 @@ import type {
   TenantOperationRowOutcome,
 } from "@authhero/adapter-interfaces";
 import { escapeLuceneValue } from "@authhero/adapter-interfaces";
-import { withNormalizedEmail } from "../../utils/email";
+import { isSameIdentifier, withNormalizedEmail } from "../../utils/email";
 import {
   userImportEntrySchema,
   type UserImportEntry,
@@ -125,7 +125,7 @@ function errorOutcome(
 async function findByField(
   data: DataAdapters,
   tenantId: string,
-  field: string,
+  field: "email" | "username" | "phone_number",
   value: string,
 ): Promise<string | null> {
   const result = await data.users.list(tenantId, {
@@ -135,10 +135,12 @@ async function findByField(
     // as literal, and the rest of the value becomes query syntax.
     q: `${field}:${escapeLuceneValue(value)}`,
     page: 0,
-    per_page: 1,
+    per_page: 10,
     include_totals: false,
   });
-  return result.users[0]?.user_id ?? null;
+  // The database may compare more loosely, and another user must not be updated.
+  const user = result.users.find((u) => isSameIdentifier(u[field], value));
+  return user?.user_id ?? null;
 }
 
 /**

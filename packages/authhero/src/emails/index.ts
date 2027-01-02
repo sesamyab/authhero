@@ -26,6 +26,11 @@ import { cimdTenantHint } from "../helpers/cimd";
 import { getLiquid, renderEmailTemplate } from "./render";
 import { resolveFromAddress } from "./from-address";
 import { getDefaultTemplate } from "./defaults";
+import {
+  RecipientRejectedError,
+  isRecipientRejection,
+} from "../errors/recipient-rejected-error";
+import { normalizeEmail } from "../utils/email";
 import { MailgunEmailService } from "../email-services/mailgun";
 import { ResendEmailService } from "../email-services/resend";
 import { PostmarkEmailService } from "../email-services/postmark";
@@ -229,6 +234,9 @@ async function sendWithEmailProvider(
       });
     } catch (logErr) {
       console.error("[sendEmail] failed to record log entry", logErr);
+    }
+    if (isRecipientRejection(err)) {
+      throw new RecipientRejectedError({ cause: err });
     }
     throw err;
   }
@@ -967,6 +975,8 @@ export async function sendValidateEmailAddress(
     expires_at: expiresAt,
     state: JSON.stringify({
       purpose: "email_verification",
+      // The link only proves the address it is sent to.
+      recipient: normalizeEmail(user.email),
       ...(resultUrl ? { result_url: resultUrl } : {}),
       client_id,
       redirect_uri,

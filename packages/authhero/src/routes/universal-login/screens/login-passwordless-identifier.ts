@@ -16,18 +16,12 @@ import {
 } from "../../../helpers/users";
 import { validateSignupEmail } from "../../../hooks";
 import { getConnectionFromIdentifier } from "../../../utils/username";
-import generateOTP from "../../../utils/otp";
-import { sendCode, sendLink } from "../../../emails";
-import { OTP_EXPIRATION_TIME } from "../../../constants";
 import { emailOtpChallengeScreen } from "./email-otp-challenge";
 import { smsOtpChallengeScreen } from "./sms-otp-challenge";
 import { magicLinkSentScreen } from "./magic-link-sent";
-import { allowLoginOtpSend } from "./login-otp";
+import { sendLoginOtp } from "./login-otp";
 import { createTranslation } from "../../../i18n";
-import {
-  codeRecipientState,
-  invalidateOtherLoginCodes,
-} from "../../../helpers/code-recipient";
+import { invalidateOtherLoginCodes } from "../../../helpers/code-recipient";
 
 /**
  * Create the login passwordless identifier screen
@@ -357,76 +351,27 @@ export const loginPasswordlessIdentifierScreenDefinition: ScreenDefinition = {
         normalized,
       );
 
-      // Extract language from ui_locales
-      const language = loginSession.authParams?.ui_locales
-        ?.split(" ")
-        ?.map((locale: string) => locale.split("-")[0])[0];
-
       // Generate OTP. Skipped in the enumeration-safe stub path so we don't
       // deliver an email/SMS to an unknown address — the challenge screen
       // still renders, but submitted codes will fail to verify.
       // Past the per-session send cap (or the per-recipient rate limit) the
       // flow continues to the challenge screen as usual, but nothing is sent.
-      const sendAllowed =
-        !silentSignupStub &&
-        (await allowLoginOtpSend(ctx, {
-          tenantId: client.tenant.id,
-          loginSessionId: loginSession.id,
-          to: normalized,
-        }));
-      if (sendAllowed) {
-        let code_id = generateOTP();
-        let existingCode = await ctx.env.data.codes.get(
-          client.tenant.id,
-          code_id,
-          "otp",
-        );
-
-        while (existingCode) {
-          code_id = generateOTP();
-          existingCode = await ctx.env.data.codes.get(
-            client.tenant.id,
-            code_id,
-            "otp",
-          );
-        }
-
-        await ctx.env.data.codes.create(client.tenant.id, {
-          code_id,
-          code_type: "otp",
-          login_id: loginSession.id,
-          expires_at: new Date(Date.now() + OTP_EXPIRATION_TIME).toISOString(),
-          redirect_uri: loginSession.authParams.redirect_uri,
-          state: codeRecipientState(normalized, ctx.get("countryCode")),
-        });
-
+      if (!silentSignupStub) {
         try {
-          if (
-            connectionType === "email" &&
-            connection?.options?.authentication_method === "magic_link"
-          ) {
-            await sendLink(ctx, {
-              to: normalized,
-              code: code_id,
-              authParams: loginSession.authParams,
-              language,
-            });
-          } else {
-            await sendCode(ctx, {
-              to: normalized,
-              code: code_id,
-              language,
-            });
-          }
+          await sendLoginOtp(ctx, {
+            client,
+            loginSession,
+            to: normalized,
+            magicLink:
+              connectionType === "email" &&
+              connection?.options?.authentication_method === "magic_link",
+          });
         } catch (err) {
           const safeErr =
             err instanceof Error
               ? { name: err.name, message: err.message }
               : { name: "UnknownError" };
           console.error("Failed to send verification code:", safeErr);
-
-          // Clean up the created code on delivery failure
-          await ctx.env.data.codes.remove(client.tenant.id, code_id);
 
           const errorMsg = m.invalidIdentifier();
           return {

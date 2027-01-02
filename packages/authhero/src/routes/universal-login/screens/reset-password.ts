@@ -22,6 +22,7 @@ import {
   recordPasswordReset,
   recordPasswordResetCompletion,
 } from "../../../authentication-flows/password";
+import { isCodeForUser } from "../../../helpers/code-recipient";
 import { logMessage } from "../../../helpers/logging";
 import { readLoginSessionData } from "../../../state-machines/login-session-data";
 import {
@@ -132,6 +133,8 @@ export async function executePasswordReset(params: {
     foundCode.nonce !== reset.requestId ||
     // A code from a password-change ticket is only good for the ticket's user.
     (foundCode.user_id && foundCode.user_id !== user.user_id) ||
+    // An emailed code is only good for the account and address it was sent to.
+    !isCodeForUser(foundCode, user) ||
     foundCode.used_at ||
     Date.parse(foundCode.expires_at) <= Date.now()
   ) {

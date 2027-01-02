@@ -36,6 +36,11 @@ import {
 } from "../emails";
 import { stringifyAuth0Client } from "../utils/client-info";
 import { normalizeEmail } from "../utils/email";
+import {
+  codeRecipientState,
+  findCodeRecipient,
+} from "../helpers/code-recipient";
+import { RecipientRejectedError } from "../errors/recipient-rejected-error";
 import { createFrontChannelAuthResponse, failLoginSession } from "./common";
 import {
   LOGIN_SESSION_EXPIRATION_TIME,
@@ -907,12 +912,17 @@ export async function requestPasswordReset(
     return;
   }
 
-  const existingUser = await getUsernamePasswordUser({
-    env: ctx.env,
-    tenant_id: client.tenant.id,
-    username: email,
-    connection: databaseConnection,
-  });
+  // The address only matches accounts with another address: stop silently.
+  if (!(await findCodeRecipient(ctx, client.tenant.id, email))) return;
+
+  const findUser = () =>
+    getUsernamePasswordUser({
+      env: ctx.env,
+      tenant_id: client.tenant.id,
+      username: email,
+      connection: databaseConnection,
+    });
+  const existingUser = await findUser();
 
   // Users of a non-interactive connection never get a password.
   if (
@@ -956,6 +966,11 @@ export async function requestPasswordReset(
     }
   }
 
+  // The secret goes to the address stored on the account, and is bound to both.
+  const user = existingUser ?? (await findUser());
+  if (user && !user.email) return;
+  const to = user?.email?.trim() ?? email;
+
   let code_id = generateOTP();
   let existingCode = await ctx.env.data.codes.get(
     client.tenant.id,
@@ -981,18 +996,26 @@ export async function requestPasswordReset(
     expires_at: new Date(
       Date.now() + PASSWORD_RESET_EXPIRATION_TIME,
     ).toISOString(),
+    state: codeRecipientState(to, undefined, { account: user?.user_id }),
   });
 
-  if (verification_method === "code") {
-    await sendResetPasswordCode(ctx, email, createdCode.code_id);
-  } else {
-    await sendResetPassword(
-      ctx,
-      email,
-      createdCode.code_id,
-      loginSessionId,
-      undefined,
-      routePrefix,
-    );
+  try {
+    if (verification_method === "code") {
+      await sendResetPasswordCode(ctx, to, createdCode.code_id);
+    } else {
+      await sendResetPassword(
+        ctx,
+        to,
+        createdCode.code_id,
+        loginSessionId,
+        undefined,
+        routePrefix,
+      );
+    }
+  } catch (error) {
+    // Logged where it was sent. The page reads the same with and without an
+    // account, so it doesn't say that the address was refused.
+    if (error instanceof RecipientRejectedError) return;
+    throw error;
   }
 }

@@ -23,6 +23,7 @@ import { getExecutorData } from "../helpers/request-data";
 import { logMessage } from "../helpers/logging";
 import { getPrimaryUserByEmail } from "../helpers/users";
 import { getAuthCookie } from "../utils/cookies";
+import { isSameIdentifier } from "../utils/email";
 import { createTokenAPI } from "./helpers/token-api";
 import { stripInternalUserFields } from "../helpers/hook-user-payload";
 import {
@@ -512,12 +513,13 @@ export async function findUserByIdentifier(
   const field = /^\+?[0-9][0-9 ().-]{5,}$/.test(value)
     ? "phone_number"
     : "username";
-  const { users: matches } = await users.list(tenantId, {
+  const { users: found } = await users.list(tenantId, {
     page: 0,
     per_page: 10,
     include_totals: false,
     q: `${field}:${escapeLuceneValue(value)}`,
   });
+  const matches = found.filter((u) => isSameIdentifier(u[field], value));
   const primary = matches.find((u) => !u.linked_to);
   if (primary) return primary;
   const linkedTo = matches[0]?.linked_to;

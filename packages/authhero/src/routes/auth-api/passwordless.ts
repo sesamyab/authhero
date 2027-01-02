@@ -22,7 +22,12 @@ import { setTenantId } from "../../helpers/set-tenant-id";
 import { defineRoute } from "../../utils/define-route";
 import { normalizeEmail } from "../../utils/email";
 import { JSONHTTPException } from "../../errors/json-http-exception";
-import { codeRecipientState } from "../../helpers/code-recipient";
+import {
+  codeRecipientState,
+  findCodeRecipient,
+  hidesRejectedRecipient,
+} from "../../helpers/code-recipient";
+import { RecipientRejectedError } from "../../errors/recipient-rejected-error";
 
 /**
  * The message of a passwordless failure that may be shown to the user
@@ -98,6 +103,11 @@ const postStart = defineRoute({
 
     const username = connection === "email" ? body.email : body.phone_number;
 
+    // Only accounts with another address match: nothing is sent, and the answer
+    // is the usual one.
+    const recipient = await findCodeRecipient(ctx, client.tenant.id, username);
+    if (!recipient) return ctx.html("OK");
+
     const ip = ctx.get("ip");
     const useragent = ctx.get("useragent");
     const auth0_client = ctx.get("auth0_client");
@@ -128,7 +138,9 @@ const postStart = defineRoute({
       login_id: loginSession.id,
       expires_at: new Date(Date.now() + OTP_EXPIRATION_TIME).toISOString(),
       redirect_uri: authParams.redirect_uri,
-      state: codeRecipientState(username, ctx.get("countryCode")),
+      state: codeRecipientState(recipient.to, ctx.get("countryCode"), {
+        account: recipient.account,
+      }),
     });
 
     // Extract language from ui_locales
@@ -136,23 +148,32 @@ const postStart = defineRoute({
       ?.split(" ")
       ?.map((locale) => locale.split("-")[0])[0];
 
-    if (send === "link") {
-      await sendLink(ctx, {
-        to: username,
-        code: code.code_id,
-        authParams: {
-          ...authParams,
-          client_id,
-          audience: resolvedAudience,
-        },
-        language,
-      });
-    } else {
-      await sendCode(ctx, {
-        to: username,
-        code: code.code_id,
-        language,
-      });
+    try {
+      if (send === "link") {
+        await sendLink(ctx, {
+          to: recipient.to,
+          code: code.code_id,
+          authParams: {
+            ...authParams,
+            client_id,
+            audience: resolvedAudience,
+          },
+          language,
+        });
+      } else {
+        await sendCode(ctx, {
+          to: recipient.to,
+          code: code.code_id,
+          language,
+        });
+      }
+    } catch (err) {
+      if (
+        !(err instanceof RecipientRejectedError) ||
+        !hidesRejectedRecipient(client, username)
+      ) {
+        throw err;
+      }
     }
 
     return ctx.html("OK");

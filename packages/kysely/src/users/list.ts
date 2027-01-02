@@ -69,6 +69,16 @@ const FIELD_MAP: Record<string, FieldMapping> = Object.fromEntries(
 // Keep narrow — every column here is publicly searchable via `q`.
 const SEARCHABLE_COLUMNS = ["email", "name", "phone_number", "user_id"];
 
+// Fields that decide which user a request is about.
+const IDENTIFIER_FIELDS = [
+  "user_id",
+  "linked_to",
+  "email",
+  "username",
+  "phone_number",
+  "connection",
+];
+
 // Row shape shared by the offset and keyset branches: every users column plus
 // the activity counters selected from the 1:1 left-joined user_activity table.
 type UserRow = Selectable<Database["users"]> & {
@@ -155,6 +165,7 @@ export function list(db: Kysely<Database>) {
           SEARCHABLE_COLUMNS,
           [],
           FIELD_MAP,
+          IDENTIFIER_FIELDS,
         );
       }
     }

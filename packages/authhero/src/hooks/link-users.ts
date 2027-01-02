@@ -7,7 +7,7 @@ import {
 import { getPrimaryUserByEmail, resolveClusterRootId } from "../helpers/users";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { isUniqueConstraintError } from "../errors/is-unique-constraint-error";
-import { normalizeEmail } from "../utils/email";
+import { isSameIdentifier, normalizeEmail } from "../utils/email";
 import { filterTrustedLinkTargets } from "../helpers/self-service-connections";
 
 export interface CommitUserResult {
@@ -185,7 +185,15 @@ async function findExistingUser(
     q,
   });
 
-  const existing = users.find((u) => u.provider === user.provider);
+  const existing = users.find(
+    (u) =>
+      u.provider === user.provider &&
+      (user.email
+        ? isSameIdentifier(u.email, user.email)
+        : user.phone_number
+          ? isSameIdentifier(u.phone_number, user.phone_number)
+          : isSameIdentifier(u.username, user.username ?? "")),
+  );
   if (!existing) return null;
 
   // If the existing user is linked, return the primary (same as the happy path)

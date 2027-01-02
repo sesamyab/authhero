@@ -6,7 +6,7 @@ import {
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { compareUsersByAge, resolveClusterRootId } from "./users";
-import { normalizeEmail } from "../utils/email";
+import { isSameIdentifier, normalizeEmail } from "../utils/email";
 import { filterTrustedLinkTargets } from "./self-service-connections";
 
 /**
@@ -72,7 +72,10 @@ export async function resolveLinkCandidates(params: {
     page++;
   }
 
-  const otherUsers = matchingUsers.filter((u) => u.user_id !== user.user_id);
+  const otherUsers = matchingUsers.filter(
+    (u) =>
+      u.user_id !== user.user_id && isSameIdentifier(u.email, normalizedEmail),
+  );
   if (otherUsers.length === 0) return [];
 
   const directPrimaries = otherUsers.filter((u) => !u.linked_to);

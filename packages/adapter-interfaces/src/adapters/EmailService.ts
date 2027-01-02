@@ -25,5 +25,10 @@ export interface EmailServiceSendParams {
 }
 
 export interface EmailServiceAdapter {
+  /**
+   * Rejects when the message can't be sent. When the reason is that the
+   * service refuses the `to` address, give the error the property
+   * `code: "invalid_recipient"`, so the person who typed it is told so.
+   */
   send(params: EmailServiceSendParams): Promise<void>;
 }

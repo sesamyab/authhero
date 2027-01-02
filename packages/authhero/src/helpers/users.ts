@@ -18,7 +18,7 @@ import {
 import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { logMessage } from "./logging";
-import { normalizeEmail } from "../utils/email";
+import { isSameIdentifier, normalizeEmail } from "../utils/email";
 import {
   IdentityConflictError,
   findFederatedUser,
@@ -85,6 +85,19 @@ export async function getAllUsersByUsername(
   );
 }
 
+/** Every user of the sms connection with `phoneNumber`, across all pages. */
+export async function getUsersByPhoneNumber(
+  userAdapter: UserDataAdapter,
+  tenantId: string,
+  phoneNumber: string,
+): Promise<User[]> {
+  return listAllUsers(
+    userAdapter,
+    tenantId,
+    `phone_number:${escapeLuceneValue(phoneNumber)} provider:sms`,
+  );
+}
+
 async function listAllUsers(
   userAdapter: UserDataAdapter,
   tenantId: string,
@@ -138,26 +151,31 @@ export async function getUserByProvider({
   connectionName,
 }: GetUserByProviderParams): Promise<User | null> {
   let userIdQuery: string;
+  let field: "phone_number" | "email" | "username";
 
   if (provider === "sms") {
+    field = "phone_number";
     userIdQuery = `phone_number:${escapeLuceneValue(username)}`;
   } else if (username.includes("@")) {
     // Email-based lookup
     // INVARIANT: plain usernames must not contain "@", enforced by
     // baseUserSchema in adapter-interfaces. This guarantees the heuristic
     // here never misclassifies a username as an email.
+    field = "email";
     userIdQuery = `email:${escapeLuceneValue(username)}`;
   } else {
     // Username-based lookup (no @ sign means it's a plain username)
+    field = "username";
     userIdQuery = `username:${escapeLuceneValue(username)}`;
   }
 
-  const { users } = await userAdapter.list(tenant_id, {
+  const { users: found } = await userAdapter.list(tenant_id, {
     page: 0,
     per_page: 10,
     include_totals: false,
     q: `${userIdQuery} provider:${escapeLuceneValue(provider)}`,
   });
+  const users = found.filter((user) => isSameIdentifier(user[field], username));
 
   const inConnection =
     connectionName === undefined
@@ -242,12 +260,12 @@ export async function userExistsByEmail({
 }: UserExistsByEmailParams): Promise<boolean> {
   const { users } = await userAdapter.list(tenant_id, {
     page: 0,
-    per_page: 1,
+    per_page: 10,
     include_totals: false,
     q: `email:${escapeLuceneValue(email)}`,
   });
 
-  return users.length > 0;
+  return users.some((user) => isSameIdentifier(user.email, email));
 }
 
 interface GetPrimaryUserByEmailParams {
@@ -279,12 +297,13 @@ export async function getPrimaryUserByEmail({
   warnOnMultiplePrimaries = false,
   filterCandidates,
 }: GetPrimaryUserByEmailParams): Promise<User | undefined> {
-  const { users } = await userAdapter.list(tenant_id, {
+  const { users: found } = await userAdapter.list(tenant_id, {
     page: 0,
     per_page: 10,
     include_totals: false,
     q: `email:${escapeLuceneValue(email)}`,
   });
+  const users = found.filter((user) => isSameIdentifier(user.email, email));
 
   if (users.length === 0) {
     return;
@@ -362,12 +381,13 @@ export async function getLastUsedUserByEmail({
   tenant_id,
   email,
 }: GetLastUsedUserByEmailParams): Promise<User | undefined> {
-  const { users } = await userAdapter.list(tenant_id, {
+  const { users: found } = await userAdapter.list(tenant_id, {
     page: 0,
     per_page: 10,
     include_totals: false,
     q: `email:${escapeLuceneValue(email)}`,
   });
+  const users = found.filter((user) => isSameIdentifier(user.email, email));
 
   if (users.length === 0) {
     return;

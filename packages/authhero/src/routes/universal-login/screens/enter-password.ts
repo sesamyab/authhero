@@ -17,6 +17,7 @@ import { AuthError } from "../../../types/AuthError";
 import { userExistsByEmail } from "../../../helpers/users";
 import { validateSignupEmail } from "../../../hooks";
 import { sendLoginOtp } from "./login-otp";
+import { RecipientRejectedError } from "../../../errors/recipient-rejected-error";
 import { clearSessionNotice } from "../../../helpers/session-notice";
 import { emailOtpChallengeScreen } from "./email-otp-challenge";
 import {
@@ -370,12 +371,30 @@ async function switchToEmailCode(context: ScreenContext) {
   }
 
   if (mayReceiveCode) {
-    await sendLoginOtp(ctx, {
-      client,
-      loginSession,
-      to: email,
-      magicLink: false,
-    });
+    try {
+      await sendLoginOtp(ctx, {
+        client,
+        loginSession,
+        to: email,
+        magicLink: false,
+      });
+    } catch (err) {
+      if (!(err instanceof RecipientRejectedError)) throw err;
+      const { m } = createTranslation(
+        "login",
+        "login",
+        context.language || "en",
+        context.customText,
+      );
+      const errorMessage = m.invalidEmail();
+      return {
+        error: errorMessage,
+        screen: await enterPasswordScreen({
+          ...context,
+          errors: { password: errorMessage },
+        }),
+      };
+    }
   }
 
   return {

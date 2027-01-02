@@ -1,4 +1,4 @@
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import {
   ScimConfiguration,
   ScimConfigurationInsert,
@@ -14,6 +14,7 @@ import {
   scimMappingEntrySchema,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
+import { sameText } from "../helpers/same-text";
 
 // Ids per lookup, well under the placeholder limit of every driver.
 const EXTERNAL_ID_CHUNK = 90;
@@ -308,6 +309,7 @@ export function createScimExternalIdsAdapter(
         .where("tenant_id", "=", tenant_id)
         .where("connection_id", "=", connection_id)
         .where("external_id", "=", external_id)
+        .where(sameText(sql.ref("external_id"), external_id))
         .selectAll()
         .executeTakeFirst();
       return row ? rowToExternalId(row) : null;
@@ -323,6 +325,7 @@ export function createScimExternalIdsAdapter(
         .where("tenant_id", "=", tenant_id)
         .where("connection_id", "=", connection_id)
         .where("user_id", "=", user_id)
+        .where(sameText(sql.ref("user_id"), user_id))
         .selectAll()
         .executeTakeFirst();
       return row ? rowToExternalId(row) : null;

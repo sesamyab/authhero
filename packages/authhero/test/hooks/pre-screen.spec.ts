@@ -8,6 +8,7 @@ import {
 import { LocalCodeExecutor } from "../../src/hooks/code-executor/local";
 import { getTestServer } from "../helpers/test-server";
 import { getAdminToken } from "../helpers/token";
+import { withLooseUserLookups } from "../helpers/loose-user-lookups";
 import type {
   OnExecutePreScreenAPI,
   PreScreenEvent,
@@ -480,6 +481,43 @@ describe("pre-screen trigger", () => {
       id: state,
     });
   });
+
+  it.each([
+    ["username", "jose", "josé"],
+    ["phone_number", "+46707123456", "+4670712345\uff16"],
+  ] as const)(
+    "gives the action only the user with the entered %s",
+    async (field, entered, other) => {
+      const { events, hooks } = recorder(() => {});
+      const { postForm, env } = await setup({
+        withSession: false,
+        hooks,
+        wrapDataAdapter: withLooseUserLookups,
+      });
+      const create = (user_id: string, value: string) =>
+        env.data.users.create(TENANT, {
+          user_id,
+          [field]: value,
+          provider: "auth0",
+          connection: "Username-Password-Authentication",
+          is_social: false,
+        });
+      const submittedUser = async () => {
+        events.length = 0;
+        await postForm("/login/identifier", { username: entered });
+        const event = events.find(
+          ({ transaction }) => transaction.phase === "submit",
+        );
+        expect(event).toBeDefined();
+        return event?.user?.user_id;
+      };
+
+      await create("auth0|other", other);
+      expect(await submittedUser()).toBeUndefined();
+      await create("auth0|own", entered);
+      expect(await submittedUser()).toBe("auth0|own");
+    },
+  );
 
   it("redirects on submit of the identifier step with the entered user", async () => {
     const { events, hooks } = recorder((event, api) => {
