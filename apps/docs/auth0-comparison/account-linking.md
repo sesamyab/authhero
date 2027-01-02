@@ -131,7 +131,7 @@ Unverified emails are **never** automatically linked. This prevents account take
 
 A user of a social or enterprise connection is only linked, in either direction, when the stored address is verified. It is verified when the identity provider reports it as verified. If the provider sends another address than the stored one, neither the address nor its `email_verified` changes.
 
-A login whose provider reports the address as unverified is never matched to an existing user by email, only by the provider's id. If another user of the same provider already has the address, the login is refused, and the tenant log says what an administrator can do.
+A login whose provider reports the address as unverified is never matched to an existing user by email, only by the provider's id. If no user has that id and another user of the same provider has the address, the login is refused, and the tenant log says what an administrator can do.
 
 The same applies when the address of the existing user is not verified. Create users that should be matched by email at their first login with `email_verified: true`. Before you replace the app registration of a Microsoft Entra ID connection, set `email_verified: true` for its users: their ids change with the registration, and Entra doesn't report the address as verified.
 

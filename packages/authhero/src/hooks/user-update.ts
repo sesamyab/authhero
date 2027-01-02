@@ -4,7 +4,6 @@ import {
   LogTypes,
   User,
   UserDataAdapter,
-  escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../types";
 import { logMessage } from "../helpers/logging";
@@ -20,6 +19,7 @@ import { isTemplateHook, handleTemplateHook } from "./templatehooks";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
 import {
   compareUsersByAge,
+  getAllUsersByEmail,
   isLinkableByEmail,
   linkUserTo,
 } from "../helpers/users";
@@ -249,12 +249,11 @@ export function createUserUpdateHooks(
           updatedUser.email_verified
         ) {
           const normalizedEmail = normalizeEmail(updatedUser.email);
-          const { users: matchingUsers } = await trxData.users.list(tenant_id, {
-            page: 0,
-            per_page: 10,
-            include_totals: false,
-            q: `email:${escapeLuceneValue(normalizedEmail)}`,
-          });
+          const matchingUsers = await getAllUsersByEmail(
+            trxData.users,
+            tenant_id,
+            normalizedEmail,
+          );
 
           // Exclude the current user from candidates
           const otherUsers = matchingUsers.filter(

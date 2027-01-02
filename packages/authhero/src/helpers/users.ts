@@ -317,12 +317,7 @@ export async function getPrimaryUserByEmail({
   warnOnMultiplePrimaries = false,
   filterCandidates,
 }: GetPrimaryUserByEmailParams): Promise<User | undefined> {
-  const { users: found } = await userAdapter.list(tenant_id, {
-    page: 0,
-    per_page: 10,
-    include_totals: false,
-    q: `email:${escapeLuceneValue(email)}`,
-  });
+  const found = await getAllUsersByEmail(userAdapter, tenant_id, email);
   const users = found.filter(
     (user) =>
       isSameIdentifier(user.email, email) &&
