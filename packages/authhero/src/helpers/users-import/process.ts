@@ -8,6 +8,10 @@ import type {
 import { escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { isSameIdentifier, withNormalizedEmail } from "../../utils/email";
 import {
+  isUsernamePasswordProvider,
+  USERNAME_PASSWORD_PROVIDERS,
+} from "../../utils/username-password-provider";
+import {
   userImportEntrySchema,
   type UserImportEntry,
 } from "../../types/auth0/UserImport";
@@ -540,6 +544,41 @@ async function processChunk(
 }
 
 /**
+ * The account to store an imported password for. A password login reads the
+ * password of the database account with the identifier. That can be one linked
+ * to the matched user, when the user itself is not a database account.
+ */
+async function findPasswordUserId(
+  data: DataAdapters,
+  tenantId: string,
+  user: User,
+  entry: UserImportEntry,
+  connection: string,
+): Promise<string> {
+  if (isUsernamePasswordProvider(user.provider)) return user.user_id;
+  // Legacy accounts first, as at login.
+  for (const provider of USERNAME_PASSWORD_PROVIDERS) {
+    for (const identity of user.identities ?? []) {
+      if (identity.provider !== provider || identity.connection !== connection)
+        continue;
+      const account = await data.users.get(
+        tenantId,
+        `${provider}|${identity.user_id}`,
+      );
+      if (
+        account?.linked_to === user.user_id &&
+        (isSameIdentifier(account.email, entry.email) ||
+          (entry.username !== undefined &&
+            isSameIdentifier(account.username, entry.username)))
+      ) {
+        return account.user_id;
+      }
+    }
+  }
+  return user.user_id;
+}
+
+/**
  * The write half of a row, with its identity already resolved.
  *
  * Split out so the batched chunk path can reuse exactly these branches after
@@ -611,10 +650,17 @@ async function writeRow(
       // Auth0 only sets a password on initial import, never on an upsert of
       // a user who already has one — so an existing credential is left alone.
       if (mapped.value.password) {
-        const current = await data.passwords.get(tenantId, existingId);
+        const passwordUserId = await findPasswordUserId(
+          data,
+          tenantId,
+          user,
+          entry,
+          input.connection,
+        );
+        const current = await data.passwords.get(tenantId, passwordUserId);
         if (!current) {
           await data.passwords.create(tenantId, {
-            user_id: existingId,
+            user_id: passwordUserId,
             is_current: true,
             ...mapped.value.password,
           });

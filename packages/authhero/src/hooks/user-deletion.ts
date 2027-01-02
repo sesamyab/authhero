@@ -9,6 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import { Bindings, Variables } from "../types";
 import { logMessage } from "../helpers/logging";
 import { listLinkedUserIds } from "../helpers/users";
+import { revokeUserSessions } from "../helpers/revoke-user-sessions";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { HookRequest } from "../types/Hooks";
 import {
@@ -40,17 +41,28 @@ export function createUserDeletionHooks(
   };
 }
 
+/** An account was linked after the sessions of the user's accounts ended. */
+class AccountLinkedMeanwhileError extends Error {
+  constructor(readonly userIds: string[]) {
+    super("An account was linked while its primary was being deleted");
+  }
+}
+
 /**
  * Approve deletion before a caller performs retryable access/mapping cleanup.
  * The returned commit runs the existing transactional delete and post hooks;
  * it never repeats pre hooks. If cleanup fails, the user still exists for retry.
+ *
+ * A caller that ended the sessions of the user passes the ids of the linked
+ * accounts whose sessions it ended as well. The commit then ends those of an
+ * account that was linked since, before that account is deleted.
  */
 export async function prepareUserDeletion(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
   data: DataAdapters,
   tenant_id: string,
   user_id: string,
-): Promise<(() => Promise<boolean>) | null> {
+): Promise<((endedLinkedUserIds?: string[]) => Promise<boolean>) | null> {
   // Get user details before deletion for logging and hooks
   const userToDelete = await data.users.get(tenant_id, user_id);
 
@@ -131,37 +143,59 @@ export async function prepareUserDeletion(
     });
   }
 
-  return async () => {
+  return async (endedLinkedUserIds) => {
+    const ended = endedLinkedUserIds && new Set(endedLinkedUserIds);
     // The adapter removes the user, every account linked to it and all that
     // is stored for them. No external I/O inside this transaction — webhooks
     // and user code already ran in the pre-deletion phase above — so it can run
     // again after a deadlock.
     let deletionEvent: OutboxEventInsert | undefined;
-    const result = await data.transaction(
-      async (trxData) => {
-        // Read again: the pre-deletion phase can take seconds, and nothing else
-        // keeps a record of the accounts that go.
-        linked_user_ids = await listLinkedUserIds(
-          trxData.users,
-          tenant_id,
-          user_id,
-        );
-        // Written atomically with the delete (issue #1057), under an id that is
-        // known here. `undefined` when the outbox isn't configured — the inline
-        // fallback below runs then.
-        deletionEvent = buildPostHookEvent(
-          ctx,
-          tenant_id,
-          "post-user-deletion",
-          userToDelete,
-          { linkedUserIds: linked_user_ids },
-        );
-        return trxData.users.remove(tenant_id, user_id, {
-          outboxEvents: deletionEvent ? [deletionEvent] : undefined,
-        });
-      },
-      { retryLockConflicts: true },
-    );
+    const deleteAccounts = () =>
+      data.transaction(
+        async (trxData) => {
+          // Read again: the pre-deletion phase can take seconds, and nothing else
+          // keeps a record of the accounts that go.
+          linked_user_ids = await listLinkedUserIds(
+            trxData.users,
+            tenant_id,
+            user_id,
+          );
+          // Ending sessions sends requests, so not in here.
+          const late = ended
+            ? linked_user_ids.filter((id) => !ended.has(id))
+            : [];
+          if (late.length > 0) throw new AccountLinkedMeanwhileError(late);
+          // Written atomically with the delete (issue #1057), under an id that is
+          // known here. `undefined` when the outbox isn't configured — the inline
+          // fallback below runs then.
+          deletionEvent = buildPostHookEvent(
+            ctx,
+            tenant_id,
+            "post-user-deletion",
+            userToDelete,
+            { linkedUserIds: linked_user_ids },
+          );
+          return trxData.users.remove(tenant_id, user_id, {
+            outboxEvents: deletionEvent ? [deletionEvent] : undefined,
+          });
+        },
+        { retryLockConflicts: true },
+      );
+
+    let result: boolean | undefined;
+    while (result === undefined) {
+      try {
+        result = await deleteAccounts();
+      } catch (error) {
+        if (!ended || !(error instanceof AccountLinkedMeanwhileError)) {
+          throw error;
+        }
+        for (const id of error.userIds) {
+          await revokeUserSessions(ctx, tenant_id, id);
+          ended.add(id);
+        }
+      }
+    }
 
     if (result) {
       logMessage(ctx, tenant_id, {

@@ -173,7 +173,7 @@ export async function deleteProvisionedUser(
     user_id,
   );
   if (!commitDeletion) throw new ScimError(404, "User not found");
-  await revokeAccountSessions(ctx, s.tenant_id, user_id);
+  const endedUserIds = await revokeAccountSessions(ctx, s.tenant_id, user_id);
   // Removes the mapping to the external id as well, in the same transaction.
-  await commitDeletion();
+  await commitDeletion(endedUserIds);
 }

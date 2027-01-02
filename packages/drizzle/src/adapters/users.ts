@@ -602,7 +602,7 @@ export function createUsersAdapter(db: DrizzleDb) {
             .where(
               and(tenantOfLinked(tenant_id), inArray(users.linked_to, ids)),
             );
-          allLinked.push(...linked);
+          for (const user of linked) allLinked.push(user);
         }
 
         return results.map((row) => {

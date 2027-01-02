@@ -252,6 +252,60 @@ describe("users import — rows matching an existing user", () => {
     expect(users.get("auth0|linked")?.given_name).toBe("Old");
   });
 
+  it.each([
+    ["its own", "auth2|db", []],
+    ["nothing when it has one", undefined, ["auth2|db"]],
+  ])(
+    "upsert stores a linked database account's password with that account: %s",
+    async (_, expected, passwords) => {
+      const connection = "Username-Password-Authentication";
+      const primary = {
+        ...existingUser,
+        user_id: "google-oauth2|g",
+        provider: "google-oauth2",
+        connection: "google-oauth2",
+        identities: [
+          ["google-oauth2", "g", "google-oauth2"],
+          ["auth0", "elsewhere", "other-db"],
+          ["auth0", "other", connection],
+          ["auth0", "db", connection],
+          ["auth2", "db", connection],
+        ].map(([provider, user_id, name]) => ({
+          provider,
+          user_id,
+          connection: name,
+          isSocial: false,
+        })),
+      };
+      const linked = (user_id: string, rest = {}) => ({
+        ...existingUser,
+        user_id,
+        linked_to: primary.user_id,
+        ...rest,
+      });
+      const { outcome, createdPasswords } = await run({
+        upsert: true,
+        existing: [
+          primary,
+          linked("auth0|elsewhere", { connection: "other-db" }),
+          linked("auth0|other", { email: "other@example.com" }),
+          linked("auth0|db"),
+          linked("auth2|db"),
+        ],
+        passwords,
+        entry: { email: "a@example.com", password_hash: HASH_A },
+      });
+
+      expect(outcome).toMatchObject({
+        status: "updated",
+        entity_id: primary.user_id,
+      });
+      expect(createdPasswords).toEqual(
+        expected ? [expect.objectContaining({ user_id: expected })] : [],
+      );
+    },
+  );
+
   it("upsert by email finds the primary behind a page of linked users", async () => {
     const { outcome } = await run({
       upsert: true,

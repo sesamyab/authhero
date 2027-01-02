@@ -157,7 +157,11 @@ async function handleAccountDeleteSubmit(
     // (back-channel logout). `user` is the primary, while this session may
     // belong to a secondary identity a post-login action linked to it; it is
     // ended explicitly in case it is no longer linked to the primary.
-    await revokeAccountSessions(ctx, tenant.id, user.user_id);
+    const endedUserIds = await revokeAccountSessions(
+      ctx,
+      tenant.id,
+      user.user_id,
+    );
     if (session.user_id !== user.user_id) {
       await revokeUserSessions(ctx, tenant.id, session.user_id);
     }
@@ -168,7 +172,7 @@ async function handleAccountDeleteSubmit(
     const redirectUri =
       loginSession?.authParams?.redirect_uri || loginSession?.authorization_url;
 
-    await commitDeletion();
+    await commitDeletion(endedUserIds);
 
     if (redirectUri) {
       return { redirect: redirectUri };

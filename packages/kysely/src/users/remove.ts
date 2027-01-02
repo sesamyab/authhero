@@ -1,4 +1,4 @@
-import { DeleteResult, Kysely } from "kysely";
+import { DeleteResult, ExpressionBuilder, Kysely } from "kysely";
 import { WriteOptions } from "@authhero/adapter-interfaces";
 import { Database, databaseOptions } from "../db";
 import { insertOutboxEvent } from "../outbox/create";
@@ -28,10 +28,23 @@ const USER_TABLES = [
   "user_activity",
 ] as const;
 
-/** Deletes the accounts, in this order, after everything stored for them. */
+const isUserOrLinked =
+  (user_id: string) => (eb: ExpressionBuilder<Database, "users">) =>
+    eb.or([
+      eb("users.user_id", "=", user_id),
+      eb("users.linked_to", "=", user_id),
+    ]);
+
+/**
+ * Deletes the user and the accounts linked to it, in the order of `ids`, after
+ * everything stored for them. In a transaction the accounts can't change
+ * meanwhile. Without one, each statement checks that the account is still
+ * linked: an account that was unlinked is kept.
+ */
 async function deleteAccounts(
   trx: Kysely<Database>,
   tenant_id: string,
+  user_id: string,
   ids: string[],
 ): Promise<DeleteResult[]> {
   // Only the first chunk can be smaller, so the last ids go together.
@@ -46,6 +59,16 @@ async function deleteAccounts(
         .deleteFrom(table)
         .where("tenant_id", "=", tenant_id)
         .where("user_id", "in", chunk)
+        .$if(!trx.isTransaction, (qb) =>
+          qb.where("user_id", "in", (eb) =>
+            eb
+              .selectFrom("users")
+              .select("users.user_id")
+              .where("users.tenant_id", "=", tenant_id)
+              .where("users.user_id", "in", chunk)
+              .where(isUserOrLinked(user_id)),
+          ),
+        )
         .execute();
     }
   }
@@ -55,6 +78,7 @@ async function deleteAccounts(
       .deleteFrom("users")
       .where("users.tenant_id", "=", tenant_id)
       .where("users.user_id", "in", chunk)
+      .where(isUserOrLinked(user_id))
       .execute();
   }
   return results;
@@ -98,7 +122,7 @@ export function remove(
       // The user goes last, and up to ID_CHUNK accounts in one statement.
       // Without transactions (D1), an interrupted delete then still finds the
       // linked accounts when it is run again.
-      const results = await deleteAccounts(trx, tenant_id, [
+      const results = await deleteAccounts(trx, tenant_id, user_id, [
         ...(await linkedIds()),
         user_id,
       ]);
@@ -107,7 +131,8 @@ export function remove(
       // deleted. Once the user is gone, no more are.
       if (!trx.isTransaction) {
         const late = await linkedIds();
-        if (late.length > 0) await deleteAccounts(trx, tenant_id, late);
+        if (late.length > 0)
+          await deleteAccounts(trx, tenant_id, user_id, late);
       }
 
       // Companion outbox events (issue #1057): the post-deletion event commits

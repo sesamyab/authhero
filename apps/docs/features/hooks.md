@@ -1528,7 +1528,7 @@ Validates before user deletion.
   ctx: Context,
   user: User,                // User before deletion
   user_id: string,
-  linked_user_ids: string[], // Accounts linked at this moment, deleted too
+  linked_user_ids: string[], // Accounts linked at this moment
   request: HookRequest,
   tenant: { id: string }
 }

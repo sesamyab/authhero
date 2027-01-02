@@ -106,7 +106,7 @@ async function hydrateProfiles(
       .where("users.linked_to", "in", userIds.slice(i, i + ID_CHUNK))
       .orderBy("created_at", "asc")
       .execute();
-    linkedUsers.push(...linked);
+    for (const user of linked) linkedUsers.push(user);
   }
 
   return users.map((user) => {

@@ -20,7 +20,6 @@ import {
   updateItem,
   stripDynamoDBFields,
   removeNullProperties,
-  queryAllItems,
   queryItems,
   transactWriteItems,
 } from "../utils";
@@ -270,27 +269,27 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
       const { q, page = 0, per_page = 50 } = params;
       if (q?.startsWith("linked_to:")) {
         // The users linked to one user, as rows of their own.
-        const items = await queryAllItems<UserItem>(
-          ctx,
-          userKeys.pk(tenantId),
-          {
-            skPrefix: "USER#",
-            consistentRead: true,
-          },
-        );
         const primaryId = unquoteLuceneValue(q.slice("linked_to:".length));
-        const linked = items.filter(
-          (u) => u.linked_to && u.linked_to === primaryId,
-        );
         const start = page * per_page;
-        return {
-          users: linked
-            .slice(start, start + per_page)
-            .map((user) => toUser(user)),
-          start,
-          limit: per_page,
-          length: linked.length,
-        };
+        const users: User[] = [];
+        let length = 0;
+        let startKey: Record<string, unknown> | undefined;
+        do {
+          const { items, lastKey } = await queryItems<UserItem>(
+            ctx,
+            userKeys.pk(tenantId),
+            { skPrefix: "USER#", startKey, consistentRead: true },
+          );
+          for (const user of items) {
+            if (!user.linked_to || user.linked_to !== primaryId) continue;
+            if (length >= start && users.length < per_page) {
+              users.push(toUser(user));
+            }
+            length++;
+          }
+          startKey = lastKey;
+        } while (startKey);
+        return { users, start, limit: per_page, length };
       }
 
       const result = await queryWithPagination<UserItem>(

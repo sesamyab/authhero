@@ -267,19 +267,18 @@ async function listAccountUserIds(
  * own and those of every identity linked to it, which are deleted with it. The
  * deletion removes the sessions as well, but doesn't tell anyone: each ended
  * session is announced here through back-channel logout. Call it after the
- * deletion was approved and before it is committed.
+ * deletion was approved and before it is committed. Returns the ids of the
+ * linked identities, for the commit.
  */
 export async function revokeAccountSessions(
   ctx: Ctx,
   tenant_id: string,
   user_id: string,
-): Promise<void> {
+): Promise<string[]> {
   await revokeUserSessions(ctx, tenant_id, user_id);
-  for (const linkedUserId of await listAccountUserIds(
-    ctx,
-    tenant_id,
-    user_id,
-  )) {
+  const linkedUserIds = await listAccountUserIds(ctx, tenant_id, user_id);
+  for (const linkedUserId of linkedUserIds) {
     await revokeUserSessions(ctx, tenant_id, linkedUserId);
   }
+  return linkedUserIds;
 }

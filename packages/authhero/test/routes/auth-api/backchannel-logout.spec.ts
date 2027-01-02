@@ -620,9 +620,14 @@ describe("backchannel logout", () => {
       });
     });
 
-    it.each(["kysely", "drizzle"] as const)(
-      "ends the sessions of identities linked to the deleted user (%s)",
-      async (adapter) => {
+    it.each([
+      ["kysely", "before"],
+      ["drizzle", "before"],
+      ["kysely", "during"],
+      ["drizzle", "during"],
+    ] as const)(
+      "ends the sessions of identities linked to the deleted user (%s, linked %s the deletion)",
+      async (adapter, linked) => {
         const server = await getTestServer({ adapter });
         const { loginSession } = await createSessions(server.env.data);
         await registerBackchannel(server.env);
@@ -633,8 +638,20 @@ describe("backchannel logout", () => {
           connection: "email",
           provider: "email",
           is_social: false,
-          linked_to: "email|userId",
+          ...(linked === "before" && { linked_to: "email|userId" }),
         });
+        if (linked === "during") {
+          // Another request links it after the sessions were ended.
+          const { data } = server.env;
+          const transaction = data.transaction;
+          data.transaction = async (fn, options) => {
+            data.transaction = transaction;
+            await data.users.update("tenantId", "email|linkedIdentity", {
+              linked_to: "email|userId",
+            });
+            return transaction(fn, options);
+          };
+        }
         // A session the identity still holds from before it was linked.
         await server.env.data.sessions.create("tenantId", {
           id: "linkedIdentitySession",

@@ -522,8 +522,9 @@ const deleteByUser_id = defineRoute({
     if (!commitDeletion) {
       return ctx.body(null, 204);
     }
-    await revokeAccountSessions(ctx, tenantId, user_id);
-    const result = await commitDeletion();
+    const result = await commitDeletion(
+      await revokeAccountSessions(ctx, tenantId, user_id),
+    );
 
     if (!result) {
       return ctx.body(null, 204);
