@@ -288,7 +288,8 @@ const getVerifyRedirect = defineRoute({
     const auth0Client = stringifyAuth0Client(auth0_client);
 
     // The invalid-session screen offers redirect_uri as its way back, so only
-    // keep it when it is one of the client's callbacks (the /authorize rule).
+    // keep it when it is one of the client's callbacks (the /authorize rule,
+    // without its any-port exception for the loopback callbacks of native apps).
     const validCallbacks = [...(client.callbacks || [])];
     if (ctx.var.host) {
       validCallbacks.push(...getSelfCallbacks(ctx.env, ctx.var.custom_domain));

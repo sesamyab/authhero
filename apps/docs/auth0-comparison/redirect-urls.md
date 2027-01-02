@@ -38,6 +38,31 @@ AuthHero supports enhanced wildcard patterns for redirect URLs that go beyond Au
   - `https://staging-test.vercel.sesamy.dev/tenant/callback`
 - **Use Case**: Dynamic deployment environments (Vercel, Netlify) with flexible routing
 
+## Ports
+
+As on Auth0, the port is part of the URL: register every port the application uses. This applies to callback URLs (including SAML assertion consumer service URLs), to `returnTo` on `/v2/logout`, and to exact and wildcard entries alike.
+
+| Registered                       | Requested                             | Allowed |
+| -------------------------------- | ------------------------------------- | ------- |
+| `http://localhost:3000/callback` | `http://localhost:3000/callback`      | Yes     |
+| `http://localhost:3000/callback` | `http://localhost:5173/callback`      | No      |
+| `https://app.example.com/cb`     | `https://app.example.com:443/cb`      | Yes     |
+| `https://app.example.com/cb`     | `https://app.example.com:8443/cb`     | No      |
+| `https://*.example.com/cb`       | `https://preview.example.com:8443/cb` | No      |
+| `https://*.example.com:8443/cb`  | `https://preview.example.com:8443/cb` | Yes     |
+
+An entry without a port means the default port of its scheme: 443 for `https`, 80 for `http`. A wildcard can't be used for the port.
+
+### Native apps on a loopback address
+
+A command line tool or desktop app often listens on a port the operating system picks, so it can't register the port in advance. [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) asks authorization servers to accept any port for these. Auth0 does not; AuthHero does when all of this is true:
+
+- The application type is `native`.
+- The callback is registered **without a port** and without a wildcard: `http://127.0.0.1/callback`, `http://[::1]/callback` or `http://localhost/callback`. A registered port is always matched.
+- The request to `/authorize` uses `response_type=code` with PKCE and `code_challenge_method=S256`.
+
+The scheme, host, path and query must still match. The exception is only for `/authorize`. `/account`, passwordless links, SAML assertion consumer service URLs and logout have none: there, the port must be registered.
+
 ## Configuration
 
 AuthHero's wildcard support is opt-in and can be configured per validation:
@@ -54,17 +79,19 @@ isValidRedirectUrl(redirectUrl, allowedUrls, {
 - **Protocol Restriction**: Wildcards are only supported for `http:` and `https:` protocols for security
 - **Proper Domain Boundaries**: Subdomain wildcards ensure proper domain boundaries (prevents `evilexample.com` from matching `*.example.com`)
 - **Exact Protocol Matching**: Protocol must match exactly (no wildcard protocols)
+- **Exact Port Matching**: The port must match, with default ports normalized (see [Ports](#ports))
 
 ## Key Differences Summarized
 
-| Feature                 | Auth0                  | AuthHero                               |
-| ----------------------- | ---------------------- | -------------------------------------- |
-| **Subdomain Wildcards** | Limited support        | Full `*.domain.com` support            |
-| **Path Wildcards**      | Not supported          | Full `/*` and `/path/*` support        |
-| **Combined Wildcards**  | Not supported          | `*.domain.com/*` patterns supported    |
-| **Configuration**       | Global tenant setting  | Per-validation configuration           |
-| **Security Model**      | Restrictive by default | Flexible with opt-in wildcard features |
-| **Use Cases**           | Static redirect URLs   | Dynamic deployments, multi-tenant apps |
+| Feature                 | Auth0                  | AuthHero                                                                    |
+| ----------------------- | ---------------------- | --------------------------------------------------------------------------- |
+| **Subdomain Wildcards** | Limited support        | Full `*.domain.com` support                                                 |
+| **Path Wildcards**      | Not supported          | Full `/*` and `/path/*` support                                             |
+| **Loopback ports**      | Must be registered     | Any port for [some native app requests](#native-apps-on-a-loopback-address) |
+| **Combined Wildcards**  | Not supported          | `*.domain.com/*` patterns supported                                         |
+| **Configuration**       | Global tenant setting  | Per-validation configuration                                                |
+| **Security Model**      | Restrictive by default | Flexible with opt-in wildcard features                                      |
+| **Use Cases**           | Static redirect URLs   | Dynamic deployments, multi-tenant apps                                      |
 
 ## Common Use Cases
 

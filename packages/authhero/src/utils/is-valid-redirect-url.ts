@@ -1,10 +1,36 @@
+import {
+  AuthorizationResponseType,
+  CodeChallengeMethod,
+  type AuthParams,
+  type Client,
+} from "@authhero/adapter-interfaces";
+
+interface RedirectUrlOptions {
+  allowPathWildcards?: boolean;
+  allowSubDomainWildcards?: boolean;
+  /**
+   * Accept any port for an `http` loopback URL that is registered without one
+   * (RFC 8252 §7.3). Only for the `redirect_uri` of a native app's
+   * authorization code request with PKCE (S256); see `allowsAnyLoopbackPort`.
+   */
+  allowAnyLoopbackPort?: boolean;
+}
+
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** An `http` loopback URL without a port, as a native app registers it. */
+export function isLoopbackUrlWithoutPort(url: URL): boolean {
+  return (
+    url.protocol === "http:" &&
+    url.port === "" &&
+    LOOPBACK_HOSTS.includes(url.hostname)
+  );
+}
+
 export function isValidRedirectUrl(
   url: string,
   allowedUrls: string[] = [],
-  options: {
-    allowPathWildcards?: boolean;
-    allowSubDomainWildcards?: boolean;
-  } = {},
+  options: RedirectUrlOptions = {},
 ): boolean {
   try {
     const parsedUrl = new URL(url);
@@ -23,10 +49,7 @@ export function isValidRedirectUrl(
 function matchUrl(
   url: URL,
   allowedUrl: URL,
-  options: {
-    allowPathWildcards?: boolean;
-    allowSubDomainWildcards?: boolean;
-  } = {},
+  options: RedirectUrlOptions = {},
 ): boolean {
   // First validate protocol
   if (url.protocol !== allowedUrl.protocol) {
@@ -46,6 +69,18 @@ function matchUrl(
     }
   } else if (url.pathname !== allowedUrl.pathname) {
     return false;
+  }
+
+  // `URL.port` is empty for the scheme's default port, so `https://host` and
+  // `https://host:443` are equal here.
+  if (url.port !== allowedUrl.port) {
+    const anyPortAllowed =
+      !!options.allowAnyLoopbackPort &&
+      isLoopbackUrlWithoutPort(allowedUrl) &&
+      !usesPathWildcard;
+    if (!anyPortAllowed) {
+      return false;
+    }
   }
 
   const usesHostWildcard =
@@ -115,4 +150,27 @@ function matchUrl(
   }
 
   return url.hostname === allowedUrl.hostname;
+}
+
+/**
+ * Whether an authorization request may use any port on a loopback callback
+ * that is registered without one. A native app listens on whatever port the
+ * operating system gives it, so it can't register the port (RFC 8252 §7.3).
+ * Another program on the same device could listen there too, which is why the
+ * response must be a code that is useless without the PKCE verifier. With the
+ * `plain` method the verifier is in the request itself, so S256 is required.
+ */
+export function allowsAnyLoopbackPort(
+  client: Pick<Client, "app_type">,
+  authParams: Pick<
+    AuthParams,
+    "response_type" | "code_challenge" | "code_challenge_method"
+  >,
+): boolean {
+  return (
+    client.app_type === "native" &&
+    authParams.response_type === AuthorizationResponseType.CODE &&
+    !!authParams.code_challenge &&
+    authParams.code_challenge_method === CodeChallengeMethod.S256
+  );
 }

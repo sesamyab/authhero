@@ -49,6 +49,19 @@ describe("seed: default client follows the issuer", () => {
     );
   });
 
+  it("allows the admin's dev server on http and https", async () => {
+    const data = await freshAdapters();
+    await seed(data, base);
+
+    const client = await data.clients.get("acme", "default");
+    expect(client?.callbacks).toEqual(
+      expect.arrayContaining([
+        "http://localhost:5173/auth-callback",
+        "https://localhost:5173/auth-callback",
+      ]),
+    );
+  });
+
   it("leaves the defaults alone without an issuer", async () => {
     const data = await freshAdapters();
     await seed(data, base);

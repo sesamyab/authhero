@@ -169,7 +169,7 @@ The `default` client is a starting point, not a template for your app. To wire u
 3. Add the URL your app is served from to the allowed callback URLs, and its origin to the allowed logout URLs.
 4. Point any Auth0-compatible SDK at `http://localhost:3000` with that client ID.
 
-Callback URLs are matched exactly, so `http://localhost:5173/callback` and `http://localhost:5173/callback/` are two different entries.
+Callback URLs are matched exactly, so `http://localhost:5173/callback` and `http://localhost:5173/callback/` are two different entries. So are `http://localhost:5173/callback` and `http://localhost:3000/callback`: the port has to be registered too.
 
 ## When something goes wrong
 

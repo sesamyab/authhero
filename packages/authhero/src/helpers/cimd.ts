@@ -6,6 +6,7 @@ import {
   SsrfBlockedError,
   SsrfFetchOptions,
 } from "../utils/ssrf-fetch";
+import { isLoopbackUrlWithoutPort } from "../utils/is-valid-redirect-url";
 
 // Client ID Metadata Documents (CIMD): the `client_id` is an https URL hosting
 // the client's metadata. We fetch and validate it at request time instead of
@@ -92,9 +93,19 @@ function assertValidCimdUrl(rawUrl: string): URL {
   return url;
 }
 
-function mapAppType(applicationType?: "native" | "web"): Client["app_type"] {
-  if (applicationType === "native") return "native";
-  return "regular_web";
+/**
+ * `application_type` is optional. Without it, a loopback redirect URI without a
+ * port tells that this is a native app: it listens on a random port, which the
+ * redirect URI check only allows for native apps.
+ */
+function mapAppType(
+  applicationType: "native" | "web" | undefined,
+  redirectUris: string[],
+): Client["app_type"] {
+  const isNative = applicationType
+    ? applicationType === "native"
+    : redirectUris.some((uri) => isLoopbackUrlWithoutPort(new URL(uri)));
+  return isNative ? "native" : "regular_web";
 }
 
 /**
@@ -164,7 +175,7 @@ export async function resolveCimdClient(
   const client = clientSchema.parse({
     client_id: rawUrl,
     name: doc.client_name,
-    app_type: mapAppType(doc.application_type),
+    app_type: mapAppType(doc.application_type, doc.redirect_uris ?? []),
     is_first_party: false,
     token_endpoint_auth_method: authMethod,
     grant_types: grantTypes,

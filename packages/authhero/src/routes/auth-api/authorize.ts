@@ -22,7 +22,10 @@ import {
   tokenResponseSchema,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
-import { isValidRedirectUrl } from "../../utils/is-valid-redirect-url";
+import {
+  allowsAnyLoopbackPort,
+  isValidRedirectUrl,
+} from "../../utils/is-valid-redirect-url";
 import {
   clearSessionTransferCookie,
   getAllAuthCookies,
@@ -709,6 +712,7 @@ const getRoot = defineRoute({
         !isValidRedirectUrl(authParams.redirect_uri, validCallbacks, {
           allowPathWildcards: true,
           allowSubDomainWildcards: true,
+          allowAnyLoopbackPort: allowsAnyLoopbackPort(client, authParams),
         })
       ) {
         throw new HTTPException(400, {

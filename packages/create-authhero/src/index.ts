@@ -654,6 +654,12 @@ async function main() {
     adapters = createEncryptedDataAdapter(adapters, encryptionKey);
   }
 
+  // Redirect URLs are matched with their port, so register the address this
+  // server runs on when PORT or ISSUER is set.
+  const serverOrigin = new URL(
+    process.env.ISSUER || \`https://localhost:\${process.env.PORT || 3000}/\`,
+  ).origin;
+
   const seedResult = await seed(adapters, {
     adminUsername,
     adminPassword,
@@ -661,8 +667,15 @@ async function main() {
     tenantName: "${tenantName}",
     isControlPlane: ${!!multiTenant},
     clientId: "default",
-    callbacks: ${JSON.stringify(callbacks)},
-    allowedLogoutUrls: ${JSON.stringify(allowedLogoutUrls)},
+    callbacks: [
+      ...new Set([
+        ...${JSON.stringify(callbacks)},
+        \`\${serverOrigin}/auth-callback\`,${adminUi ? "\n        `${serverOrigin}/admin/auth-callback`," : ""}
+      ]),
+    ],
+    allowedLogoutUrls: [
+      ...new Set([...${JSON.stringify(allowedLogoutUrls)}, serverOrigin]),
+    ],
   });
 
   for (const c of extraClients) {
