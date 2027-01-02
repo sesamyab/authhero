@@ -35,6 +35,14 @@ pnpm dev
 pnpm build
 ```
 
+## Upgrading from a hosted admin UI
+
+Earlier versions of AuthHero allowed `https://manage.authhero.net` and `https://local.authhero.net` by default. They aren't used any more, and new projects don't include them. An upgrade doesn't change your existing settings, so remove them yourself:
+
+1. In the admin UI, open the `default` application of every tenant that `/setup` or the seed created. Remove both hosts from the callback URLs and the allowed logout URLs.
+2. Remove both hosts from `allowedOrigins` in your server's entry file (`src/index.ts` in a `create-authhero` project), or from `ALLOWED_ORIGINS` with Docker.
+3. Remove them from `callbacks` and `allowedLogoutUrls` in your project's seed file, if it has one, and then deploy.
+
 ## Configuration
 
 The admin reads configuration from two sources, in priority order:
@@ -46,16 +54,16 @@ Both paths use the same keys.
 
 ### All settings
 
-| Setting | Env var | Runtime key | Default | Description |
-| --- | --- | --- | --- | --- |
-| Auth0 domain | `VITE_AUTH0_DOMAIN` | `domain` | — | Tenant domain used by `@auth0/auth0-spa-js` to log the admin user in. If unset, the user is prompted to pick a domain on first load. |
-| Auth0 client ID | `VITE_AUTH0_CLIENT_ID` | `clientId` | — | SPA application client ID for the admin itself. |
-| Management API URL | `VITE_AUTH0_API_URL` | `apiUrl` | — | Base URL of the AuthHero management API. |
-| Auth0 audience | `VITE_AUTH0_AUDIENCE` | `audience` | — | Audience requested for the management API access token. |
-| Base path | `VITE_BASE_PATH` | `basePath` | `""` | Sub-path the admin is served from (e.g. `/admin`). Routes and the OAuth callback honor this. |
-| App name | `VITE_APP_NAME` | `appName` | `"AuthHero Admin"` | Browser tab title and top-bar wordmark (when no logo is set). |
-| Logo URL | `VITE_APP_LOGO_URL` | `logoUrl` | — | Image rendered in the top bar in place of the wordmark. PNG, SVG or WebP. Recommended height: 28px. |
-| Favicon URL | `VITE_APP_FAVICON_URL` | `faviconUrl` | `./favicon.svg` | Overrides the built-in favicon. |
+| Setting            | Env var                | Runtime key  | Default            | Description                                                                                                                          |
+| ------------------ | ---------------------- | ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Auth0 domain       | `VITE_AUTH0_DOMAIN`    | `domain`     | —                  | Tenant domain used by `@auth0/auth0-spa-js` to log the admin user in. If unset, the user is prompted to pick a domain on first load. |
+| Auth0 client ID    | `VITE_AUTH0_CLIENT_ID` | `clientId`   | —                  | SPA application client ID for the admin itself.                                                                                      |
+| Management API URL | `VITE_AUTH0_API_URL`   | `apiUrl`     | —                  | Base URL of the AuthHero management API.                                                                                             |
+| Auth0 audience     | `VITE_AUTH0_AUDIENCE`  | `audience`   | —                  | Audience requested for the management API access token.                                                                              |
+| Base path          | `VITE_BASE_PATH`       | `basePath`   | `""`               | Sub-path the admin is served from (e.g. `/admin`). Routes and the OAuth callback honor this.                                         |
+| App name           | `VITE_APP_NAME`        | `appName`    | `"AuthHero Admin"` | Browser tab title and top-bar wordmark (when no logo is set).                                                                        |
+| Logo URL           | `VITE_APP_LOGO_URL`    | `logoUrl`    | —                  | Image rendered in the top bar in place of the wordmark. PNG, SVG or WebP. Recommended height: 28px.                                  |
+| Favicon URL        | `VITE_APP_FAVICON_URL` | `faviconUrl` | `./favicon.svg`    | Overrides the built-in favicon.                                                                                                      |
 
 ### Build-time `.env.local` example
 
@@ -116,12 +124,12 @@ This emits `apps/admin/dist/`, which any static host (Cloudflare Pages, S3, Verc
 
 Cloudflare Pages is the recommended host. In the Cloudflare dashboard, **Workers & Pages → Create → Pages → Connect to Git**, then:
 
-| Setting | Value |
-| --- | --- |
-| Build command | `pnpm install --no-frozen-lockfile && pnpm --filter "@authhero/admin..." build` |
-| Build output directory | `dist` |
-| Root directory (advanced) | `apps/admin` |
-| Environment variables | `NODE_VERSION=20`, `ENABLE_EXPERIMENTAL_COREPACK=1`, plus the `VITE_*` settings from the table above |
+| Setting                   | Value                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Build command             | `pnpm install --no-frozen-lockfile && pnpm --filter "@authhero/admin..." build`                      |
+| Build output directory    | `dist`                                                                                               |
+| Root directory (advanced) | `apps/admin`                                                                                         |
+| Environment variables     | `NODE_VERSION=20`, `ENABLE_EXPERIMENTAL_COREPACK=1`, plus the `VITE_*` settings from the table above |
 
 The trailing `...` on the pnpm filter is required — it builds admin's workspace dependencies (notably `@authhero/adapter-interfaces`) in topological order before admin itself. Without it, vite fails to resolve `@authhero/adapter-interfaces` because the symlinked workspace package has no built `dist/`.
 

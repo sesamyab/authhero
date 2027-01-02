@@ -136,8 +136,6 @@ export async function seed(
   // defaults below stay, and explicit `callbacks` / `allowedLogoutUrls` win.
   const issuerOrigin = options.issuer ? originOf(options.issuer) : undefined;
   const callbacks = options.callbacks ?? [
-    "https://manage.authhero.net/auth-callback",
-    "https://local.authhero.net/auth-callback",
     "https://localhost:5173/auth-callback",
     "http://localhost:3000/auth-callback",
     "http://localhost:3000/admin/auth-callback",
@@ -146,8 +144,6 @@ export async function seed(
       : []),
   ];
   const allowedLogoutUrls = options.allowedLogoutUrls ?? [
-    "https://manage.authhero.net",
-    "https://local.authhero.net",
     "http://localhost:5173",
     "http://localhost:3000",
     ...(issuerOrigin ? [issuerOrigin, `${issuerOrigin}/admin`] : []),

@@ -60,6 +60,21 @@ describe("seed: default client follows the issuer", () => {
     expect(client?.web_origins ?? []).toEqual([]);
   });
 
+  it("only allows localhost without an issuer", async () => {
+    const data = await freshAdapters();
+    await seed(data, base);
+
+    const client = await data.clients.get("acme", "default");
+    const urls = [
+      ...(client?.callbacks ?? []),
+      ...(client?.allowed_logout_urls ?? []),
+    ];
+    expect(urls.length).toBeGreaterThan(0);
+    expect(new Set(urls.map((url) => new URL(url).hostname))).toEqual(
+      new Set(["localhost"]),
+    );
+  });
+
   it("lets explicit callbacks win over the issuer", async () => {
     const data = await freshAdapters();
     await seed(data, {

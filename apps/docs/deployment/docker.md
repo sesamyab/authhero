@@ -27,13 +27,13 @@ The server will be available at `http://localhost:3000` with:
 
 If you're working from the monorepo, the root `package.json` exposes a few convenience scripts that wrap the underlying `docker compose` commands:
 
-| Script | What it runs | When to use |
-| --- | --- | --- |
-| `pnpm docker:build` | `docker compose build` | Rebuild the image without starting it |
-| `pnpm docker:up` | `docker compose up -d --build` | Build and start in the background (most common) |
-| `pnpm docker:down` | `docker compose down` | Stop the container, **keep** the SQLite volume |
+| Script              | What it runs                                             | When to use                                             |
+| ------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| `pnpm docker:build` | `docker compose build`                                   | Rebuild the image without starting it                   |
+| `pnpm docker:up`    | `docker compose up -d --build`                           | Build and start in the background (most common)         |
+| `pnpm docker:down`  | `docker compose down`                                    | Stop the container, **keep** the SQLite volume          |
 | `pnpm docker:reset` | `docker compose down -v && docker compose up -d --build` | Wipe the SQLite volume and start fresh — re-runs `SEED` |
-| `pnpm docker:logs` | `docker compose logs -f` | Tail container logs |
+| `pnpm docker:logs`  | `docker compose logs -f`                                 | Tail container logs                                     |
 
 ::: warning
 `pnpm docker:reset` deletes the `authhero-data` volume, which removes all tenants, users, and signing keys. Use it only for local development.
@@ -43,16 +43,16 @@ If you're working from the monorepo, the root `package.json` exposes a few conve
 
 All configuration is done through environment variables:
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PORT` | `3000` | Server port |
-| `ISSUER` | `http://localhost:3000/` | Token issuer URL (must match your public URL) |
-| `DATABASE_PATH` | `/data/db.sqlite` | SQLite file location inside the container |
-| `SEED` | `true` | Auto-seed database with admin user and default client on startup |
-| `ADMIN_USERNAME` | `admin` | Admin username (used during seed) |
-| `ADMIN_PASSWORD` | `admin` | Admin password (used during seed) |
-| `HTTPS_ENABLED` | `false` | Enable HTTPS with auto-generated self-signed certificates |
-| `ALLOWED_ORIGINS` | _(defaults to authhero.net + localhost)_ | Comma-separated CORS origins |
+| Variable          | Default                  | Description                                                      |
+| ----------------- | ------------------------ | ---------------------------------------------------------------- |
+| `PORT`            | `3000`                   | Server port                                                      |
+| `ISSUER`          | `http://localhost:3000/` | Token issuer URL (must match your public URL)                    |
+| `DATABASE_PATH`   | `/data/db.sqlite`        | SQLite file location inside the container                        |
+| `SEED`            | `true`                   | Auto-seed database with admin user and default client on startup |
+| `ADMIN_USERNAME`  | `admin`                  | Admin username (used during seed)                                |
+| `ADMIN_PASSWORD`  | `admin`                  | Admin password (used during seed)                                |
+| `HTTPS_ENABLED`   | `false`                  | Enable HTTPS with auto-generated self-signed certificates        |
+| `ALLOWED_ORIGINS` | `http://localhost:5173`  | Comma-separated CORS origins                                     |
 
 ## docker-compose.yml
 
