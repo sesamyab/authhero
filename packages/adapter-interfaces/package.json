@@ -22,7 +22,7 @@
     "url": "https://github.com/sesamyab/authhero",
     "directory": "packages/adapter-interfaces"
   },
-  "version": "4.50.1",
+  "version": "5.0.0",
   "files": [
     "dist"
   ],

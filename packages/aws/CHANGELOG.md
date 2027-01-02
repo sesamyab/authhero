@@ -1,5 +1,27 @@
 # @authhero/aws-adapter
 
+## 1.20.2
+
+### Patch Changes
+
+- f1301e2: A users-import job with `upsert` keeps the id of the user it updates.
+  - The job writes only what the file contains. `user_id`, the provider and the connection of an existing user stay as they are, and `name`, `email_verified` and `phone_verified` keep their value when the file leaves them out. A new email address or phone number still starts as unverified unless the file says otherwise.
+  - `users.update` ignores `user_id`, `tenant_id` and `created_at` in the kysely and aws adapters, as the drizzle adapter already did.
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [558220c]
+- Updated dependencies [00a22b0]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+  - @authhero/adapter-interfaces@5.0.0
+  - @authhero/proxy@0.11.39
+
 ## 1.20.1
 
 ### Patch Changes

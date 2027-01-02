@@ -1,5 +1,14 @@
 # create-authhero
 
+## 0.55.2
+
+### Patch Changes
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- bbf57bc: New installs no longer allow `https://manage.authhero.net` and `https://local.authhero.net` as callback URLs, logout URLs or CORS origins. Without the built-in admin UI, `/setup` and the CLI now link to the admin UI documentation.
+
+  Existing installs keep the URLs they were created with. Remove them from the `default` application and from `allowedOrigins`: see https://docs.authhero.net/apps/admin/installation#upgrading-from-a-hosted-admin-ui.
+
 ## 0.55.1
 
 ### Patch Changes

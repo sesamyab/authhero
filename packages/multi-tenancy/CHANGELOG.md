@@ -1,5 +1,59 @@
 # @authhero/multi-tenancy
 
+## 15.21.0
+
+### Minor Changes
+
+- 8369a61: Config sync can encrypt secrets with the recipient tenant's own key. That key also opens the secrets the tenant inherits, so keep it away from the tenant's operators.
+  - `createDispatchSyncConfig` and `createDispatchSyncDefaults` take `recipientEncryption`, with a function that returns the tenant's key and the key ring that opens the stored secrets. A sync sends nothing when the tenant has no key or a secret cannot be opened, and never falls back to a shared key.
+  - `initMultiTenant` takes `recipientKeyId`. Pass it together with `recipientEncryption`, so the sync status computes the same hash. If it fails or returns no id for a tenant, a rollout syncs that tenant in its last wave, so it does not hold up the others, and `reconcileConfigDrift` counts it in `failedLookups`. A new key id makes the next sync write the secrets again.
+  - `createWfpTenantApp` takes `encryptionKeys`: the tenant's own keys by id, and which one to write with. A new key can be read with before it is used for writing. The worker refuses an encrypted push with a secret that is not under one of these keys.
+  - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
+  - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.
+  - `@authhero/cloudflare-adapter` accepts `authhero` 10 as a peer, which `@authhero/multi-tenancy` requires.
+  - Hosts on `authhero` 9 with `@authhero/multi-tenancy` 15.6 to 15.18 cannot install this version of `@authhero/cloudflare-adapter`, because its peer range now starts at `@authhero/multi-tenancy` 15.21, which needs `authhero` 10.10 or later. Upgrade `authhero` and `@authhero/multi-tenancy` together with it.
+  - `authhero` exports `mapSecretFields`, which applies a function to the secret fields of a config row.
+
+  Nothing changes without these options. Upgrade the tenant workers before you set `recipientEncryption`: an older worker answers `404` and nothing is written.
+
+### Patch Changes
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- 00a22b0: `GET /api/v2/users/{user_id}/logs` validates `q` and answers 400 for unsupported input, such as `OR` or a filter on `user_id`.
+
+  Values placed in internal `q` filters are escaped.
+
+  With the database adapters, parentheses and a leading minus on a bare term, as in `Anna (Work)` or `-jane`, now answer 400. Put such text in quotes to search for it: `"Anna (Work)"`.
+
+- 772474d: Add `createUserDataEncryption`, which seals and opens personal data with a key per user and purpose (#1979). Keys are stored only wrapped, under key-encryption keys from a provider. `createTenantKeyEncryptionKeys(ENCRYPTION_KEY)` is a ready-made one that derives a key per tenant from the existing `ENCRYPTION_KEY`. Replacing `ENCRYPTION_KEY` then requires that the user keys are wrapped again before the old value is dropped.
+
+  **Breaking for code that calls or implements `ErasureStorage`:** every user key now has a random `key_id`. `keys.insertFirst` requires it, and `keys.get` takes it instead of the version. Nothing else in these two packages changes incompatibly. The drizzle migration `0038_user_key_ids` adds the column and a unique index to `user_keys`.
+
+  It is not used by AuthHero yet: no login, event or archive is encrypted, and nothing changes unless a host calls it.
+
+  `@authhero/multi-tenancy` accepts `@authhero/adapter-interfaces` 5.x as well as 4.x.
+
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [91c6781]
+- Updated dependencies [558220c]
+- Updated dependencies [7e75666]
+- Updated dependencies [91c6781]
+- Updated dependencies [00a22b0]
+- Updated dependencies [8369a61]
+- Updated dependencies [411313f]
+- Updated dependencies [bbf57bc]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+- Updated dependencies [5e11e26]
+- Updated dependencies [7e75666]
+  - @authhero/adapter-interfaces@5.0.0
+  - authhero@10.10.0
+
 ## 15.20.0
 
 ### Minor Changes

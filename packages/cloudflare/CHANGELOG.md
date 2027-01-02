@@ -1,5 +1,77 @@
 # @authhero/cloudflare-adapter
 
+## 5.0.0
+
+### Major Changes
+
+- 39d1bf9: Erasure block service (pilot, #1979): a permit whose holder is gone no longer holds up an erasure or the opening of a tenant.
+  - `claimPermit` replaces `permitHolds`. A permit is claimed once, right before its result is handed over. Permits that were never claimed hold nothing back.
+  - A claim that isn't given back still blocks. `settleClaim` records a person's decision about it, and `claims` lists them. Nothing is settled by time.
+  - `ErasureStorage.subjects.raiseGenerations` raises a subject's generations, so writes that were approved earlier change nothing. An intent names the generation to reach, `confirmWritesFenced` checks it against what the tenant's current database answers, and `decide` and both confirmations require it. After a close it has to be confirmed again.
+  - A Durable Object with existing state is upgraded when it starts. Permits it already holds count as claimed.
+
+  **Breaking for code that uses `@authhero/cloudflare-adapter/erasure`:** `openPermit` takes a list of subjects with their generations, `closePermit` takes the claim id, `open` takes `installed_generation`, and `links_changing` is replaced by `writes_fenced`. **Breaking for code that implements `ErasureStorage`:** `subjects.raiseGenerations` is new.
+
+  There is no database migration. Nothing in AuthHero uses the service yet, so nothing changes unless a host calls it.
+
+### Minor Changes
+
+- 8369a61: Config sync can encrypt secrets with the recipient tenant's own key. That key also opens the secrets the tenant inherits, so keep it away from the tenant's operators.
+  - `createDispatchSyncConfig` and `createDispatchSyncDefaults` take `recipientEncryption`, with a function that returns the tenant's key and the key ring that opens the stored secrets. A sync sends nothing when the tenant has no key or a secret cannot be opened, and never falls back to a shared key.
+  - `initMultiTenant` takes `recipientKeyId`. Pass it together with `recipientEncryption`, so the sync status computes the same hash. If it fails or returns no id for a tenant, a rollout syncs that tenant in its last wave, so it does not hold up the others, and `reconcileConfigDrift` counts it in `failedLookups`. A new key id makes the next sync write the secrets again.
+  - `createWfpTenantApp` takes `encryptionKeys`: the tenant's own keys by id, and which one to write with. A new key can be read with before it is used for writing. The worker refuses an encrypted push with a secret that is not under one of these keys.
+  - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
+  - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.
+  - `@authhero/cloudflare-adapter` accepts `authhero` 10 as a peer, which `@authhero/multi-tenancy` requires.
+  - Hosts on `authhero` 9 with `@authhero/multi-tenancy` 15.6 to 15.18 cannot install this version of `@authhero/cloudflare-adapter`, because its peer range now starts at `@authhero/multi-tenancy` 15.21, which needs `authhero` 10.10 or later. Upgrade `authhero` and `@authhero/multi-tenancy` together with it.
+  - `authhero` exports `mapSecretFields`, which applies a function to the secret fields of a config row.
+
+  Nothing changes without these options. Upgrade the tenant workers before you set `recipientEncryption`: an older worker answers `404` and nothing is written.
+
+- 411313f: Add a tool that encrypts the stored secrets of a tenant with its own database again under a new key, and checks whether a stored value still needs the old keys.
+  - `authhero` exports `reencryptStoredSecrets` and `scanStoredSecrets`. The first is a dry run unless `write` is set. It is safe to run while the Worker is live, and to stop and repeat.
+  - `@authhero/cloudflare-adapter/wfp` exports `runTenantSecretsCommand`, a command line around both, with access to D1 through a binding (`createD1SecretsDatabase`) or the HTTP API (`createD1HttpSecretsDatabase`), and `tenantSecretsOptions` for use inside a Worker.
+  - Upgrade `authhero` together with `@authhero/cloudflare-adapter`: its `/wfp` entry imports these functions.
+
+  Nothing runs by itself, and no endpoint is added.
+
+### Patch Changes
+
+- 00a22b0: The R2 SQL and Analytics Engine log stores read `q` with the same tokenizer as the database adapters. A quoted value is one value, and `-field:value` and `NOT field:value` exclude. On R2 SQL, a repeated field now matches any of its values, so the logs of every linked identity are listed.
+- 00a22b0: `success:true` and `success:false` on Analytics Engine logs follow the log categories instead of the first letter of the log type.
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- 00a22b0: Follow-up fixes for `q` filters:
+  - In an `OR` query, a part with a field that cannot be filtered on now matches nothing, instead of matching on its remaining clauses.
+  - `NOT _exists_:linked_to` at the start of a users query means the same as `-_exists_:linked_to`.
+  - The user logs endpoint accepts quoted text that mentions `user_id`, and keeps whitespace inside quoted values.
+  - A negated filter on Analytics Engine logs leaves out logs where the field is empty, like the database adapters.
+
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [9cc08e6]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [91c6781]
+- Updated dependencies [558220c]
+- Updated dependencies [7e75666]
+- Updated dependencies [91c6781]
+- Updated dependencies [00a22b0]
+- Updated dependencies [8369a61]
+- Updated dependencies [411313f]
+- Updated dependencies [bbf57bc]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+- Updated dependencies [5e8ab0c]
+- Updated dependencies [5e11e26]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [7e75666]
+  - @authhero/adapter-interfaces@5.0.0
+  - @authhero/kysely-adapter@12.34.0
+  - authhero@10.10.0
+  - @authhero/multi-tenancy@15.21.0
+
 ## 4.7.1
 
 ### Patch Changes
