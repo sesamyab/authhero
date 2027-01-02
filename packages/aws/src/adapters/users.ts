@@ -5,14 +5,15 @@ import {
   UserInsert,
   ListUsersResponse,
   ListParams,
-  escapeLuceneValue,
   parseUserId,
+  unquoteLuceneValue,
   userSchema,
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { userKeys, passwordKeys } from "../keys";
 import {
   getItem,
+  isConditionFailure,
   putItem,
   deleteItem,
   queryWithPagination,
@@ -277,9 +278,9 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
             consistentRead: true,
           },
         );
+        const primaryId = unquoteLuceneValue(q.slice("linked_to:".length));
         const linked = items.filter(
-          (u) =>
-            u.linked_to && q === `linked_to:${escapeLuceneValue(u.linked_to)}`,
+          (u) => u.linked_to && u.linked_to === primaryId,
         );
         const start = page * per_page;
         return {
@@ -374,13 +375,27 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
 
     async unlink(
       tenantId: string,
-      _userId: string,
+      userId: string,
       provider: string,
       linkedUserId: string,
     ): Promise<boolean> {
-      // Find and remove the linked user
-      const linkedId = `${provider}|${linkedUserId}`;
-      return deleteItem(ctx, userKeys.pk(tenantId), userKeys.sk(linkedId));
+      // The account stays, as a user of its own.
+      try {
+        return await updateItem(
+          ctx,
+          userKeys.pk(tenantId),
+          userKeys.sk(`${provider}|${linkedUserId}`),
+          { linked_to: null, updated_at: new Date().toISOString() },
+          {
+            expression: "#linkedTo = :primaryId",
+            names: { "#linkedTo": "linked_to" },
+            values: { ":primaryId": userId },
+          },
+        );
+      } catch (error) {
+        if (isConditionFailure(error)) return false;
+        throw error;
+      }
     },
   };
 }

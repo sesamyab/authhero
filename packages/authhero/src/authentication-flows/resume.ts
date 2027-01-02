@@ -8,7 +8,7 @@ import { JSONHTTPException } from "../errors/json-http-exception";
 import { getEnrichedClient } from "../helpers/client";
 import { isCimdClientId } from "../helpers/cimd";
 import { setTenantId } from "../helpers/set-tenant-id";
-import { closedLoginUrl } from "../helpers/closed-login";
+import { closedLoginResponse } from "../helpers/closed-login";
 import { resolveLoginSessionTenant } from "../helpers/login-session-tenant";
 import { createFrontChannelAuthResponse } from "./common";
 import { getResumeHopUrl } from "./resume-hop";
@@ -243,8 +243,9 @@ export async function resumeLoginSession(
     : null;
   const sessionEnded =
     !!loginSession.session_id && (!session || !!session.revoked_at);
-  const closedUrl = sessionEnded && closedLoginUrl(loginSession.authParams);
-  if (closedUrl) return ctx.redirect(closedUrl);
+  const closed =
+    sessionEnded && closedLoginResponse(ctx, loginSession.authParams);
+  if (closed) return closed;
 
   return createFrontChannelAuthResponse(ctx, {
     authParams: loginSession.authParams,

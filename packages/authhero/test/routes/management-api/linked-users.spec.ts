@@ -27,13 +27,14 @@ async function setup(adapter: Adapter) {
     rest: { linked_to?: string; username?: string } = {},
   ) => {
     const provider = user_id.split("|")[0] ?? "";
+    const isDatabase = provider === "auth0" || provider === "auth2";
     return env.data.users.create(TENANT_ID, {
       user_id,
       email,
       email_verified: true,
       provider,
-      connection: provider === "auth0" ? Strategy.USERNAME_PASSWORD : provider,
-      is_social: provider !== "auth0",
+      connection: isDatabase ? Strategy.USERNAME_PASSWORD : provider,
+      is_social: !isDatabase,
       ...rest,
     });
   };
@@ -276,10 +277,12 @@ describe.each<Adapter>(["kysely", "drizzle"])(
     it.each([
       ["the linked password account", "google-oauth2|a", "auth0|b", 1],
       ["the primary password account", "auth0|b", "google-oauth2|a", 0],
+      ["the linked legacy account", "auth0|b", "auth2|a", 1],
+      ["the primary legacy account", "auth2|a", "auth0|b", 0],
     ])(
       "issues a password ticket by email for %s",
       async (_, primaryId, linkedId, expected) => {
-        const { request, env, createUser } = await setup(adapter);
+        const { request, env, createUser, u2App } = await setup(adapter);
         await createUser(primaryId, "ticket@example.com");
         await createUser(linkedId, "ticket@example.com", {
           linked_to: primaryId,
@@ -300,6 +303,15 @@ describe.each<Adapter>(["kysely", "drizzle"])(
         const id = new URL(body.ticket).searchParams.get("ticket") ?? "";
         const ticket = await env.data.codes.get(TENANT_ID, id, "ticket");
         expect(ticket?.user_id).toBe([primaryId, linkedId][expected]);
+
+        // The link leads to the page for a new password.
+        const opened = await u2App.request(
+          `/tickets/password-change?ticket=${id}`,
+          { headers: { "tenant-id": TENANT_ID } },
+          env,
+        );
+        expect(opened.status).toBe(302);
+        expect(opened.headers.get("location")).toContain("/reset-password?");
       },
     );
   },

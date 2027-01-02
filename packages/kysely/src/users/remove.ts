@@ -28,6 +28,38 @@ const USER_TABLES = [
   "user_activity",
 ] as const;
 
+/** Deletes the accounts, in this order, after everything stored for them. */
+async function deleteAccounts(
+  trx: Kysely<Database>,
+  tenant_id: string,
+  ids: string[],
+): Promise<DeleteResult[]> {
+  // Only the first chunk can be smaller, so the last ids go together.
+  const chunks: string[][] = [];
+  for (let end = ids.length; end > 0; end -= ID_CHUNK) {
+    chunks.unshift(ids.slice(Math.max(0, end - ID_CHUNK), end));
+  }
+
+  for (const chunk of chunks) {
+    for (const table of USER_TABLES) {
+      await trx
+        .deleteFrom(table)
+        .where("tenant_id", "=", tenant_id)
+        .where("user_id", "in", chunk)
+        .execute();
+    }
+  }
+  let results: DeleteResult[] = [];
+  for (const chunk of chunks) {
+    results = await trx
+      .deleteFrom("users")
+      .where("users.tenant_id", "=", tenant_id)
+      .where("users.user_id", "in", chunk)
+      .execute();
+  }
+  return results;
+}
+
 export function remove(
   db: Kysely<Database>,
   databaseOptions: databaseOptions = { useTransactions: true },
@@ -52,39 +84,30 @@ export function remove(
         .where("users.user_id", "=", user_id)
         .$if(mysql, (qb) => qb.forUpdate())
         .execute();
-      const linked = await trx
-        .selectFrom("users")
-        .select("users.user_id")
-        .where("users.tenant_id", "=", tenant_id)
-        .where("users.linked_to", "=", user_id)
-        .$if(mysql, (qb) => qb.forUpdate())
-        .execute();
+      const linkedIds = async () => {
+        const linked = await trx
+          .selectFrom("users")
+          .select("users.user_id")
+          .where("users.tenant_id", "=", tenant_id)
+          .where("users.linked_to", "=", user_id)
+          .$if(mysql, (qb) => qb.forUpdate())
+          .execute();
+        return linked.map((user) => user.user_id);
+      };
 
       // The user goes last, and up to ID_CHUNK accounts in one statement.
       // Without transactions (D1), an interrupted delete then still finds the
       // linked accounts when it is run again.
-      const ids = [...linked.map((user) => user.user_id), user_id];
-      const chunks: string[][] = [];
-      for (let end = ids.length; end > 0; end -= ID_CHUNK) {
-        chunks.unshift(ids.slice(Math.max(0, end - ID_CHUNK), end));
-      }
+      const results = await deleteAccounts(trx, tenant_id, [
+        ...(await linkedIds()),
+        user_id,
+      ]);
 
-      for (const chunk of chunks) {
-        for (const table of USER_TABLES) {
-          await trx
-            .deleteFrom(table)
-            .where("tenant_id", "=", tenant_id)
-            .where("user_id", "in", chunk)
-            .execute();
-        }
-      }
-      let results: DeleteResult[] = [];
-      for (const chunk of chunks) {
-        results = await trx
-          .deleteFrom("users")
-          .where("users.tenant_id", "=", tenant_id)
-          .where("users.user_id", "in", chunk)
-          .execute();
+      // Without transactions, an account can be linked while the others are
+      // deleted. Once the user is gone, no more are.
+      if (!trx.isTransaction) {
+        const late = await linkedIds();
+        if (late.length > 0) await deleteAccounts(trx, tenant_id, late);
       }
 
       // Companion outbox events (issue #1057): the post-deletion event commits

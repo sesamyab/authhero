@@ -192,8 +192,13 @@ describe("a link that changes during a deletion", () => {
       });
       await isChanged;
       const deletion = data.users.remove(TENANT, PRIMARY);
-      await waitUntil(() => waiting(1));
-      commit();
+      try {
+        await waitUntil(() => waiting(1));
+      } finally {
+        // Also when the wait fails, or both would hold on to the connections.
+        commit();
+        await Promise.allSettled([linking, deletion]);
+      }
       await linking;
       await deletion;
       expect(await stored(id)).toEqual(expected);

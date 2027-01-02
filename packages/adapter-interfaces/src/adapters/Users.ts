@@ -95,7 +95,8 @@ export interface UserDataAdapter {
    * grants, memberships, roles, permissions and external id mappings. All of it
    * or, where the database has transactions, nothing. Logs stay. Removing a
    * linked user leaves its primary in place. Unlink a user first to keep it.
-   * The DynamoDB adapter removes the users and their passwords only.
+   * The DynamoDB adapter removes the users and their passwords only, one after
+   * the other and the user last: after a failure, call it again.
    */
   remove(
     tenantId: string,

@@ -146,6 +146,43 @@ describe("users", () => {
     expect(pages.flatMap(({ users }) => users)).toMatchObject(
       linked.map((user_id) => ({ user_id, linked_to: "email|primary" })),
     );
+    for (const q of ["linked_to:email|primary", 'linked_to:"email|primary" ']) {
+      expect((await data.users.list("tenantId", { q })).length).toBe(5);
+    }
+  });
+
+  it("keeps an unlinked account, as a user of its own", async () => {
+    const { data } = await getTestServer();
+    await data.tenants.create({ id: "tenantId", friendly_name: "Test Tenant" });
+    for (const [id, linked_to] of [["primary"], ["linked", "email|primary"]]) {
+      await data.users.create("tenantId", {
+        user_id: `email|${id}`,
+        email: `${id}@example.com`,
+        email_verified: true,
+        is_social: false,
+        connection: "email",
+        provider: "email",
+        linked_to,
+      });
+    }
+    const unlink = (primary: string, id: string) =>
+      data.users.unlink("tenantId", primary, "email", id);
+
+    expect(await unlink("email|other", "linked")).toBe(false);
+    expect(await unlink("email|primary", "missing")).toBe(false);
+    expect(await data.users.get("tenantId", "email|missing")).toBeNull();
+    expect((await data.users.get("tenantId", "email|linked"))?.linked_to).toBe(
+      "email|primary",
+    );
+
+    expect(await unlink("email|primary", "linked")).toBe(true);
+    const primary = await data.users.get("tenantId", "email|primary");
+    expect(primary?.identities).toHaveLength(1);
+
+    await data.users.remove("tenantId", "email|primary");
+    const { users } = await data.users.list("tenantId");
+    expect(users.map((user) => user.user_id)).toEqual(["email|linked"]);
+    expect(users[0]?.linked_to).toBeUndefined();
   });
 
   it("removes linked users with their primary, and only those", async () => {

@@ -314,6 +314,8 @@ post-update template side effects. Internal bookkeeping and top-level password
 fields are omitted from these payloads; live application context is never sent
 to stored Actions. Deletion events include `linked_user_ids`, the ids of the
 linked accounts that are deleted with the user (empty when there are none).
+Pre-deletion events list the accounts that are linked at that moment,
+post-deletion events the ones read for the deletion, so the two can differ.
 
 Post Actions expose no mutation API and cannot undo an already committed write.
 With the outbox enabled, their events commit atomically with the write and use
@@ -1526,7 +1528,7 @@ Validates before user deletion.
   ctx: Context,
   user: User,                // User before deletion
   user_id: string,
-  linked_user_ids: string[], // Linked accounts that are deleted too
+  linked_user_ids: string[], // Accounts linked at this moment, deleted too
   request: HookRequest,
   tenant: { id: string }
 }

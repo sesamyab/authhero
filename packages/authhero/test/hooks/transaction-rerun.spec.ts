@@ -164,6 +164,7 @@ describe("a transaction that runs twice", () => {
     });
     expect(response.status).toBe(201);
     expect(first).toBe(false);
+    expect(await env.data.users.get(TENANT_ID, OTHER_ID)).not.toBeNull();
     expect(await linkedTo(OTHER_ID)).toBeFalsy();
   });
 
