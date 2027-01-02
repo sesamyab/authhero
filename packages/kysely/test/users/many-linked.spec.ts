@@ -1,11 +1,19 @@
 import { expect, it } from "vitest";
 import { limitBoundParameters } from "../../../adapter-interfaces/test-utils/bound-parameters";
+import createAdapters from "../../src";
 import { getTestServer } from "../helpers/test-server";
 
-it.each([99, 100, 250])(
-  "lists and deletes %i linked accounts within D1's parameter limit",
-  async (count) => {
-    const { data, sqlite } = await getTestServer();
+const COUNTS = [44, 45, 89, 90, 99, 100, 250];
+
+it.each(
+  [true, false].flatMap((useTransactions) =>
+    COUNTS.map((count) => ({ count, useTransactions })),
+  ),
+)(
+  "lists and deletes $count linked accounts within D1's parameter limit (transactions: $useTransactions)",
+  async ({ count, useTransactions }) => {
+    const { db, sqlite } = await getTestServer();
+    const data = createAdapters(db, { useTransactions });
     limitBoundParameters(sqlite);
     await data.tenants.create({ id: "t1", friendly_name: "Tenant 1" });
     const create = (id: string, linked_to?: string) =>

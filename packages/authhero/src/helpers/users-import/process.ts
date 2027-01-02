@@ -7,10 +7,7 @@ import type {
 } from "@authhero/adapter-interfaces";
 import { escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { isSameIdentifier, withNormalizedEmail } from "../../utils/email";
-import {
-  isUsernamePasswordProvider,
-  USERNAME_PASSWORD_PROVIDERS,
-} from "../../utils/username-password-provider";
+import { USERNAME_PASSWORD_PROVIDERS } from "../../utils/username-password-provider";
 import {
   userImportEntrySchema,
   type UserImportEntry,
@@ -546,7 +543,8 @@ async function processChunk(
 /**
  * The account to store an imported password for. A password login reads the
  * password of the database account with the identifier. That can be one linked
- * to the matched user, when the user itself is not a database account.
+ * to the matched user: when the user itself is not a database account, or when
+ * the linked one is a legacy account.
  */
 async function findPasswordUserId(
   data: DataAdapters,
@@ -555,9 +553,9 @@ async function findPasswordUserId(
   entry: UserImportEntry,
   connection: string,
 ): Promise<string> {
-  if (isUsernamePasswordProvider(user.provider)) return user.user_id;
   // Legacy accounts first, as at login.
   for (const provider of USERNAME_PASSWORD_PROVIDERS) {
+    if (user.provider === provider) return user.user_id;
     for (const identity of user.identities ?? []) {
       if (identity.provider !== provider || identity.connection !== connection)
         continue;

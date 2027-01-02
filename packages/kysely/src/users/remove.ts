@@ -47,10 +47,12 @@ async function deleteAccounts(
   user_id: string,
   ids: string[],
 ): Promise<DeleteResult[]> {
+  // Without a transaction, the deletes below have each id twice.
+  const size = trx.isTransaction ? ID_CHUNK : ID_CHUNK / 2;
   // Only the first chunk can be smaller, so the last ids go together.
   const chunks: string[][] = [];
-  for (let end = ids.length; end > 0; end -= ID_CHUNK) {
-    chunks.unshift(ids.slice(Math.max(0, end - ID_CHUNK), end));
+  for (let end = ids.length; end > 0; end -= size) {
+    chunks.unshift(ids.slice(Math.max(0, end - size), end));
   }
 
   for (const chunk of chunks) {

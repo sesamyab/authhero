@@ -306,6 +306,41 @@ describe("users import — rows matching an existing user", () => {
     },
   );
 
+  it("upsert stores the password with a legacy account linked to a database user", async () => {
+    const connection = "Username-Password-Authentication";
+    const identity = (provider: string) => ({
+      provider,
+      user_id: "abc",
+      connection,
+      isSocial: false,
+    });
+    const { outcome, createdPasswords } = await run({
+      upsert: true,
+      existing: [
+        {
+          ...existingUser,
+          provider: "auth0",
+          identities: [identity("auth0"), identity("auth2")],
+        },
+        {
+          ...existingUser,
+          user_id: "auth2|abc",
+          provider: "auth2",
+          linked_to: existingUser.user_id,
+        },
+      ],
+      entry: { email: "a@example.com", password_hash: HASH_A },
+    });
+
+    expect(outcome).toMatchObject({
+      status: "updated",
+      entity_id: "auth0|abc",
+    });
+    expect(createdPasswords).toEqual([
+      expect.objectContaining({ user_id: "auth2|abc" }),
+    ]);
+  });
+
   it("upsert by email finds the primary behind a page of linked users", async () => {
     const { outcome } = await run({
       upsert: true,

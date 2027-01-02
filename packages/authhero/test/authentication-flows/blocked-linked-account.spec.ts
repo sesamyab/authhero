@@ -60,6 +60,15 @@ async function setup(adapter: "kysely" | "drizzle") {
     used_at: new Date().toISOString(),
     device: DEVICE,
   });
+  await data.sessions.create(TENANT_ID, {
+    id: "primarySession",
+    login_session_id: loginSession.id,
+    user_id: PRIMARY_ID,
+    clients: ["clientId"],
+    expires_at: inAnHour(),
+    used_at: new Date().toISOString(),
+    device: DEVICE,
+  });
   const { wireToken } = await createTestRefreshToken(env, TENANT_ID, {
     id: "linkedRefreshToken",
     login_id: loginSession.id,
@@ -153,10 +162,16 @@ async function setup(adapter: "kysely" | "drizzle") {
       return { shown: (await response.text()).includes("member@example.com") };
     },
   };
-  /** The code of a sign-in through the linked account, as hooks leave it. */
-  const issueCodeOfPrimary = async (auth_connection?: string) => {
+  /**
+   * A code for the primary: of a sign-in through the linked account, as hooks
+   * leave it, or of one with a session of the primary's own.
+   */
+  const issueCodeOfPrimary = async (
+    auth_connection?: string,
+    session_id = "linkedSession",
+  ) => {
     await data.loginSessions.update(TENANT_ID, loginSession.id, {
-      session_id: "linkedSession",
+      session_id,
       user_id: PRIMARY_ID,
       auth_connection,
     });
@@ -307,8 +322,10 @@ describe.each(["kysely", "drizzle"] as const)(
 
     it("accepts a code of the primary's other sign-ins", async () => {
       const server = await setup(adapter);
-      await server.issueCodeOfPrimary();
+      await server.issueCodeOfPrimary(undefined, "primarySession");
+      // Blocking ends the sessions of the linked account.
       await server.block();
+      await server.endSession();
       expect(await server.redeemCodeOfPrimary()).toMatchObject({
         status: 200,
         sub: PRIMARY_ID,
