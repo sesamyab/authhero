@@ -4,6 +4,7 @@ import { Database } from "../../src/db";
 import { luceneFilter, sanitizeLuceneQuery } from "../../src/helpers/filter";
 import {
   escapeLuceneValue,
+  MATCH_NOTHING_TOKEN,
   splitLuceneOrGroups,
   splitRangeClauses,
   tokenizeLuceneQuery,
@@ -588,7 +589,28 @@ describe("sanitizeLuceneQuery", () => {
     expect(sanitizeLuceneQuery("name:foo OR tenant_id:other", allowed)).toBe(
       "name:foo",
     );
-    expect(sanitizeLuceneQuery("evil:x OR another_evil:y", allowed)).toBe("");
+    expect(sanitizeLuceneQuery("evil:x OR another_evil:y", allowed)).toBe(
+      MATCH_NOTHING_TOKEN,
+    );
+  });
+
+  it("drops an OR part that loses a clause", () => {
+    expect(
+      sanitizeLuceneQuery("name:foo tenant_id:other OR name:bar", allowed),
+    ).toBe("name:bar");
+    expect(sanitizeLuceneQuery('tenant_id:other "" OR AND', allowed)).toBe(
+      MATCH_NOTHING_TOKEN,
+    );
+    // It stays "nothing" when sanitized again.
+    expect(sanitizeLuceneQuery(MATCH_NOTHING_TOKEN, allowed)).toBe(
+      MATCH_NOTHING_TOKEN,
+    );
+  });
+
+  it("keeps unsupported syntax of a dropped OR part", () => {
+    expect(
+      sanitizeLuceneQuery("tenant_id:other (x) OR name:bar", allowed),
+    ).toBe("(x)");
   });
 
   it("respects quoted values when tokenizing", () => {
@@ -614,6 +636,6 @@ describe("sanitizeLuceneQuery", () => {
         'name:"John Doe" tenant_id:x OR display_name:acme',
         allowed,
       ),
-    ).toBe('name:"John Doe" OR display_name:acme');
+    ).toBe("display_name:acme");
   });
 });

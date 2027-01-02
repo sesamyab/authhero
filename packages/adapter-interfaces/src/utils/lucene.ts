@@ -211,11 +211,34 @@ export function splitRangeClauses(
   return { ranges, rest: rest + query.slice(position) };
 }
 
+// What `sanitizeLuceneQuery` returns when no row can match. The adapters'
+// filters turn it into a false condition; an empty string would filter nothing.
+export const MATCH_NOTHING_TOKEN = "_match_:nothing";
+
+const PRIMARIES_ONLY = /^\s*(?:-|NOT +)_exists_:linked_to(?=\s|$)/;
+
+// Take a leading "leave out linked users" clause off a users `q`. It holds for
+// the whole query, also when the rest of it contains `OR`, so the adapters
+// apply it as a condition of its own.
+export function splitPrimariesOnly(query: string): {
+  primariesOnly: boolean;
+  rest: string;
+} {
+  return {
+    primariesOnly: PRIMARIES_ONLY.test(query),
+    rest: query.replace(PRIMARIES_ONLY, ""),
+  };
+}
+
 // Strip field-scoped clauses (`field:value`, `-field:value`, `_exists_:field`,
 // `field=value`) whose field is not in `allowedFields`. Bare-string tokens are
 // preserved (the adapters' lucene filters route them through their own
 // searchable-columns whitelist). Returns a query string safe to pass into the
 // adapter's lucene filter.
+//
+// Removing a clause must not widen an OR query: a disjunct that loses one
+// matches nothing, and so does the query when no disjunct is left. Without
+// `OR`, a field that is not allowed is ignored.
 //
 // Both adapters share this so they get the same tenant-boundary protection:
 // without it a clause like `q=tenant_id:other` would emit SQL against
@@ -227,6 +250,7 @@ export function sanitizeLuceneQuery(
   const allowed = new Set(allowedFields);
 
   const isAllowedToken = (token: string): boolean => {
+    if (token === MATCH_NOTHING_TOKEN) return true;
     // Kept so the filter can reject it, and a quoted phrase is free text even
     // when it contains a colon.
     if (isUnsupportedLuceneToken(token) || isQuotedLuceneToken(token))
@@ -250,10 +274,26 @@ export function sanitizeLuceneQuery(
   // Tokenizing before the OR split matters here too: without it the field of a
   // quoted value that contains ` OR ` would be checked against the whitelist
   // as if it were a clause of its own.
-  return splitLuceneOrGroups(query)
-    .map((group) => group.filter(isAllowedToken).join(" "))
-    .filter((part) => part.length > 0)
-    .join(" OR ");
+  const groups = splitLuceneOrGroups(query);
+  if (groups.length < 2) {
+    return (groups[0] ?? []).filter(isAllowedToken).join(" ");
+  }
+
+  // Kept whichever disjunct it is in, so the filter can reject it.
+  const unsupported = groups.flat().find(isUnsupportedLuceneToken);
+  if (unsupported) return unsupported;
+
+  const kept = groups.filter(
+    (group) =>
+      group.every(isAllowedToken) &&
+      // `AND` and `""` add no condition, so they are no disjunct on their own.
+      group.some(
+        (token) => token !== "AND" && unquoteLuceneValue(token) !== "",
+      ),
+  );
+  return (
+    kept.map((group) => group.join(" ")).join(" OR ") || MATCH_NOTHING_TOKEN
+  );
 }
 
 // A bare (unscoped) `q` token that is unambiguously a full email address.

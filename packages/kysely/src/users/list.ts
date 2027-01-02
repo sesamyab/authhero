@@ -13,6 +13,7 @@ import {
   ListParams,
   ListUsersResponse,
   User,
+  splitPrimariesOnly,
 } from "@authhero/adapter-interfaces";
 import getCountAsInt from "../utils/getCountAsInt";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
@@ -67,9 +68,6 @@ const FIELD_MAP: Record<string, FieldMapping> = Object.fromEntries(
 // luceneFilter routes bare-string tokens through this list (LIKE search).
 // Keep narrow — every column here is publicly searchable via `q`.
 const SEARCHABLE_COLUMNS = ["email", "name", "phone_number", "user_id"];
-
-// A query that starts with the clause that leaves out linked users.
-const PRIMARIES_ONLY = /^\s*-_exists_:linked_to(?=\s|$)/;
 
 // Row shape shared by the offset and keyset branches: every users column plus
 // the activity counters selected from the 1:1 left-joined user_activity table.
@@ -139,11 +137,7 @@ export function list(db: Kysely<Database>) {
           .onRef("user_activity.user_id", "=", "users.user_id"),
       )
       .where("users.tenant_id", "=", tenantId);
-    // A leading `-_exists_:linked_to` is taken out of the query and applied
-    // here, because it holds for the whole query, also when the rest of it
-    // contains `OR`. Same rule as the drizzle adapter.
-    const primariesOnly = q !== undefined && PRIMARIES_ONLY.test(q);
-    const filterQuery = primariesOnly ? q.replace(PRIMARIES_ONLY, "") : q;
+    const { primariesOnly, rest: filterQuery } = splitPrimariesOnly(q ?? "");
     if (primariesOnly) {
       query = query.where("users.linked_to", "is", null);
     }

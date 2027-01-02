@@ -205,6 +205,37 @@ describe("adapter q filtering", () => {
     });
   });
 
+  describe("users: clauses that are not allowed", () => {
+    beforeEach(async () => {
+      for (const name of ["alice", "bob"]) {
+        await data.users.create("tenant1", {
+          user_id: `auth0|${name}`,
+          email: `${name}@example.com`,
+          name,
+          email_verified: true,
+          is_social: false,
+          provider: "auth0",
+          login_count: 0,
+        });
+      }
+    });
+
+    it.each([
+      ["-_exists_:linked_to tenant_id:tenant2 OR name:bob", ["auth0|bob"]],
+      ["-_exists_:linked_to OR name:bob", ["auth0|bob"]],
+      ["tenant_id:tenant2 name:alice OR name:bob", ["auth0|bob"]],
+      ["tenant_id:tenant2 OR tenant_id:tenant1", []],
+      ["-_exists_:linked_to tenant_id:tenant2 OR tenant_id:tenant1", []],
+    ])("never widens the result for %j", async (q, expected) => {
+      const res = await data.users.list("tenant1", {
+        q,
+        include_totals: true,
+      });
+      expect(res.users.map((u) => u.user_id)).toEqual(expected);
+      expect(res.length).toBe(expected.length);
+    });
+  });
+
   describe("logs (likeField: description)", () => {
     beforeEach(async () => {
       await data.logs.create("tenant1", {

@@ -157,6 +157,42 @@ describe("users", () => {
       expect(result.users[0].user_id).toBe("email|t1user");
     });
 
+    it.each([
+      "tenant_id:t2 OR tenant_id:t1",
+      "-_exists_:linked_to tenant_id:t2 OR tenant_id:t1",
+      "tenant_id:t2 email:t1@example.com OR name:nobody",
+    ])("matches nothing when no OR group is left for %j", async (q) => {
+      const data = await seed();
+
+      const result = await data.users.list("t1", { q, include_totals: true });
+      expect(result.users).toHaveLength(0);
+      expect(result.length).toBe(0);
+    });
+
+    it.each(["-_exists_:linked_to", "NOT _exists_:linked_to"])(
+      "applies a leading %j to the whole query",
+      async (prefix) => {
+        const data = await seed();
+        await data.users.create("t1", {
+          user_id: "email|linked",
+          email: "linked@example.com",
+          name: "Linked",
+          email_verified: true,
+          is_social: false,
+          app_metadata: {},
+          user_metadata: {},
+          connection: Strategy.USERNAME_PASSWORD,
+          provider: "authhero",
+          linked_to: "email|t1user",
+        });
+
+        const result = await data.users.list("t1", {
+          q: `${prefix} name:nobody OR name:Linked`,
+        });
+        expect(result.users).toHaveLength(0);
+      },
+    );
+
     it("applies whitelisted field filters", async () => {
       const data = await seed();
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   escapeLuceneValue,
   splitLuceneOrGroups,
+  tokenizeLuceneQuery,
 } from "@authhero/adapter-interfaces";
 import { userLogsQuery } from "../../src/helpers/user-logs-query";
 
@@ -27,6 +28,9 @@ describe("userLogsQuery", () => {
     "type:s\n\tdescription:login",
     "type:s\\ ",
     "type:s\\ x\\ ",
+    'description:"C:\\\\user_id:foo"',
+    'description:"a\\" user_id:other "',
+    '"user_id:auth0|other x"',
   ])("builds one group per id for %j", (callerQ) => {
     const result = userLogsQuery(IDS, callerQ);
     expect(result).toHaveProperty("q");
@@ -51,10 +55,41 @@ describe("userLogsQuery", () => {
     'user_id:"auth0|other"',
     "user_id=auth0|other",
     'USER_ID:"auth0|other"',
-    '"user_id:auth0|other x"',
-    'description:"a\\" user_id:other "',
+    '"user_id":auth0|other user_id:x',
+    "-USER_ID=auth0|other",
+    "NOT user_id:auth0|other",
+    'description:"a\\\\" user_id:other',
   ])("refuses %j", (callerQ) => {
     expect(userLogsQuery(IDS, callerQ)).toHaveProperty("error");
+  });
+
+  it("keeps whitespace inside quoted values", () => {
+    const result = userLogsQuery(
+      ["auth0|one"],
+      'type:s\tdescription:"first\tsecond\nthird"',
+    );
+    expect(result).toEqual({
+      q: 'user_id:"auth0|one" type:s description:"first\tsecond\nthird"',
+    });
+  });
+
+  it("accepts no clause on user_id from any fragments", () => {
+    const fragments = ["user_id", "x", ":", "=", '"', "\\", " ", "-", "\t"];
+    let queries = [""];
+    const unexpected: string[] = [];
+    for (let length = 0; length < 5; length++) {
+      queries = queries.flatMap((q) => fragments.map((part) => q + part));
+      for (const callerQ of queries) {
+        const result = userLogsQuery(["a"], callerQ);
+        if (!("q" in result)) continue;
+        const [, ...added] = tokenizeLuceneQuery(result.q);
+        // No token of the caller's may be read as a field named user_id.
+        if (added.some((token) => /^-?user_id[:=]/i.test(token))) {
+          unexpected.push(callerQ);
+        }
+      }
+    }
+    expect(unexpected).toEqual([]);
   });
 
   it("builds one group per id from any accepted fragments", () => {

@@ -33,6 +33,7 @@ import {
   isEmailSearchTerm,
   isQuotedLuceneToken,
   isUnsupportedLuceneToken,
+  MATCH_NOTHING_TOKEN,
   splitLuceneOrGroups,
   unescapeLuceneValue,
   unquoteLuceneValue,
@@ -86,6 +87,7 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
     // so a literal `AND` between clauses is a no-op marker. Read as a bare
     // value it would be a `LIKE '%AND%'` search that silently matches nothing.
     if (token === "AND") return null;
+    if (token === MATCH_NOTHING_TOKEN) return sql<SqlBool>`1 = 0`;
     if (isUnsupportedLuceneToken(token)) {
       throw new HTTPException(400, {
         message:

@@ -320,6 +320,31 @@ describe("Analytics Engine Logs Adapter", () => {
       expect(result.length).toBe(1);
     });
 
+    it("leaves out logs without the field for a negated filter", async () => {
+      const capturedQueries: string[] = [];
+      server.use(
+        http.post(
+          "https://api.cloudflare.com/client/v4/accounts/test-account/analytics_engine/sql",
+          async ({ request }) => {
+            capturedQueries.push(await request.text());
+            return HttpResponse.json({ success: true, data: mockLogs });
+          },
+        ),
+      );
+
+      const adapter = createAnalyticsEngineLogsAdapter({
+        accountId: "test-account",
+        apiToken: "test-token",
+        dataset: "authhero_logs",
+      });
+
+      await adapter.list("tenant-1", { q: "-client_id:x NOT ip:1 NOT ip:2" });
+
+      expect(capturedQueries[0]).toContain(
+        "blob11 != 'x' AND blob11 != '' AND blob5 NOT IN ('1', '2') AND blob5 != ''",
+      );
+    });
+
     it("should filter by ip, type, and success via the q lucene string", async () => {
       const capturedQueries: string[] = [];
       server.use(

@@ -74,6 +74,9 @@ function buildWhereConditions(filters: Map<string, FieldFilter>): string[] {
     conditions.push(
       ...fieldConditions(blobField, values, excluded, escapeSQLString),
     );
+    // An absent field is stored as "". The database adapters store NULL, which
+    // a negated filter does not match, so leave these out too.
+    if (excluded.length > 0) conditions.push(`${blobField} != ''`);
   }
 
   return conditions;

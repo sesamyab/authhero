@@ -3,8 +3,17 @@ import {
   tokenizeLuceneQuery,
 } from "@authhero/adapter-interfaces";
 
-// A quoted clause on another field, with no quote or backslash in the value.
-const PLAIN_QUOTED_CLAUSE = /^-?(?!user_id:)[\w.]+:"[^"\\]*"$/i;
+// A token whose field is `user_id`, or may be read as it: `user_id` somewhere
+// before the first `:`, followed by `:` or `=`. A quoted phrase is free text.
+const USER_ID_CLAUSE = /^(?!-?")[^:]*user_id[^:]*[:=]/i;
+
+// The tokenizer splits on spaces only, so other whitespace becomes a space,
+// except inside a quoted value or after a backslash.
+function toSpaces(q: string): string {
+  return q.replace(/\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|[\t\n\v\f\r]/g, (match) =>
+    match.length === 1 ? " " : match,
+  );
+}
 
 /**
  * The `q` for the logs of a user's identities: any of `userIds`, and the
@@ -15,8 +24,7 @@ export function userLogsQuery(
   userIds: string[],
   callerQ = "",
 ): { q: string } | { error: string } {
-  // The tokenizer splits on spaces only.
-  const tokens = tokenizeLuceneQuery(callerQ.replace(/[\t\n\v\f\r]+/g, " "));
+  const tokens = tokenizeLuceneQuery(toSpaces(callerQ));
   while (/^and$/i.test(tokens[0] ?? "")) tokens.shift();
 
   if (tokens.some((token) => /^or$/i.test(token))) {
@@ -30,12 +38,7 @@ export function userLogsQuery(
     };
   }
   // The ids come from the path.
-  if (
-    tokens.some(
-      (token) =>
-        /user_id["\s]*[:=]/i.test(token) && !PLAIN_QUOTED_CLAUSE.test(token),
-    )
-  ) {
+  if (tokens.some((token) => USER_ID_CLAUSE.test(token))) {
     return { error: "q must not filter on user_id" };
   }
 
