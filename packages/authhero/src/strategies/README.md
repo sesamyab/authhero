@@ -36,7 +36,7 @@ Each strategy file exports:
 - `displayName` - The display name for UI
 - `logo` - The SVG logo component
 - `getRedirect()` - Function to generate OAuth redirect URL
-- `validateAuthorizationCodeAndGetUser()` - Function to validate code and get user info
+- `validateAuthorizationCodeAndGetUser()` - Function to validate code and get user info. Return the provider's `email_verified` with it. A strategy from `env.STRATEGIES` that doesn't return it gets users with an unverified email, who are not linked or matched by email.
 
 ## Available Strategies
 

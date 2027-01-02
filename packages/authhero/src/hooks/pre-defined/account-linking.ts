@@ -187,6 +187,7 @@ export function accountLinking(
       connectionAdapter: data.connections,
       tenantId,
       user,
+      requireVerifiedEmail,
     });
     const candidate = candidates[0];
     if (!candidate) return;

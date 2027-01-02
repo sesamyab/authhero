@@ -18,7 +18,11 @@ import {
 import { runPreUserActions } from "./lifecycle-codehooks";
 import { isTemplateHook, handleTemplateHook } from "./templatehooks";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
-import { compareUsersByAge, linkUserTo } from "../helpers/users";
+import {
+  compareUsersByAge,
+  isLinkableByEmail,
+  linkUserTo,
+} from "../helpers/users";
 import {
   SYNCED_USER_MUST_BE_PRIMARY,
   choosePrimary,
@@ -256,7 +260,8 @@ export function createUserUpdateHooks(
           const otherUsers = matchingUsers.filter(
             (u) =>
               u.user_id !== user_id &&
-              isSameIdentifier(u.email, normalizedEmail),
+              isSameIdentifier(u.email, normalizedEmail) &&
+              isLinkableByEmail(u, normalizedEmail),
           );
 
           // Pick the OLDEST unlinked primary so duplicate-primary races
@@ -312,6 +317,7 @@ export function createUserUpdateHooks(
               }
               if (
                 current &&
+                isLinkableByEmail(current, normalizedEmail) &&
                 current.user_id !== user_id &&
                 !seen.has(current.user_id)
               ) {

@@ -23,6 +23,7 @@ import {
   resolveConnectionCallbackUrl,
   useStoredConnectionCallbackUrl,
   getProviderFromConnection,
+  isEmailUnverifiedWithoutFlag,
   ENTERPRISE_STRATEGIES,
 } from "../strategies";
 import { getEnrichedClient } from "../helpers/client";
@@ -469,6 +470,10 @@ export async function connectionCallback(
     ip: ctx.var.ip,
     set_user_root_attributes: connection.options.set_user_root_attributes,
     selfService: connection.self_service,
+    emailUnverifiedWithoutFlag: isEmailUnverifiedWithoutFlag(
+      connection.strategy,
+      ctx.env.STRATEGIES,
+    ),
     ...(isEntra
       ? {
           matchByIdentifier: entraEmailTrusted,

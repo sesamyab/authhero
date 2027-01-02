@@ -422,6 +422,7 @@ describe("waad email match when the connection names one directory", () => {
         "waad|provisioned",
         "entra-a",
         "user@contoso.com",
+        { email_verified: true },
       );
 
       const response = await login(

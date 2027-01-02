@@ -268,13 +268,33 @@ export async function userExistsByEmail({
   return users.some((user) => isSameIdentifier(user.email, email));
 }
 
+/**
+ * Whether `user` may be linked with others through the address `email`. Not
+ * when it is a user of a social or enterprise connection who has that address
+ * unverified.
+ */
+export function isLinkableByEmail(
+  user: Pick<User, "provider" | "email" | "email_verified">,
+  email: string,
+): boolean {
+  return (
+    user.email_verified ||
+    !user.email ||
+    normalizeEmail(user.email) !== normalizeEmail(email) ||
+    isUsernamePasswordProvider(user.provider) ||
+    user.provider === "email" ||
+    user.provider === "sms"
+  );
+}
+
 interface GetPrimaryUserByEmailParams {
   userAdapter: UserDataAdapter;
   tenant_id: string;
   email: string;
   /**
    * Account-linking paths pass this to drop users that must never be a link
-   * target (see `filterTrustedLinkTargets`). Applied to the primaries, or to
+   * target (see `filterTrustedLinkTargets`). Users that are not
+   * `isLinkableByEmail` are then left out as well. Applied to the primaries, or to
    * the resolved root when every match is a secondary. When it drops them all,
    * no user is returned. Read paths (login lookup, forgot password) leave it
    * unset.
@@ -303,7 +323,11 @@ export async function getPrimaryUserByEmail({
     include_totals: false,
     q: `email:${escapeLuceneValue(email)}`,
   });
-  const users = found.filter((user) => isSameIdentifier(user.email, email));
+  const users = found.filter(
+    (user) =>
+      isSameIdentifier(user.email, email) &&
+      (!filterCandidates || isLinkableByEmail(user, email)),
+  );
 
   if (users.length === 0) {
     return;
@@ -343,6 +367,7 @@ export async function getPrimaryUserByEmail({
   }
 
   if (filterCandidates) {
+    if (!isLinkableByEmail(primaryAccount, email)) return undefined;
     const [trusted] = await filterCandidates([primaryAccount]);
     return trusted;
   }
@@ -922,6 +947,16 @@ function isSameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/**
+ * A flag like `email_verified`, which providers send as a boolean or as text.
+ * Only `true` says yes: anything else that is sent counts as no.
+ */
+function readFlag(value: unknown): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return value.trim().toLowerCase() === "true";
+  return value === true;
+}
+
 function extractRootAttributesFromProfile(
   profileData: Record<string, unknown>,
 ): RootAttributes {
@@ -936,15 +971,15 @@ function extractRootAttributesFromProfile(
     attrs.nickname = profileData.nickname;
   if (typeof profileData.picture === "string")
     attrs.picture = profileData.picture;
-  if (typeof profileData.email_verified === "boolean")
-    attrs.email_verified = profileData.email_verified;
-  if (typeof profileData.phone_number === "string")
+  const emailVerified = readFlag(profileData.email_verified);
+  if (emailVerified !== undefined) attrs.email_verified = emailVerified;
+  if (typeof profileData.phone_number === "string") {
     attrs.phone_number = profileData.phone_number;
-  // Vipps uses "phone_number_verified", OIDC standard uses "phone_verified"
-  if (typeof profileData.phone_number_verified === "boolean") {
-    attrs.phone_verified = profileData.phone_number_verified;
-  } else if (typeof profileData.phone_verified === "boolean") {
-    attrs.phone_verified = profileData.phone_verified;
+    // Only together with a number: the flag says nothing about a stored one.
+    // OIDC uses "phone_number_verified", others use "phone_verified".
+    attrs.phone_verified =
+      readFlag(profileData.phone_number_verified) ??
+      readFlag(profileData.phone_verified);
   }
 
   for (const [claim, maxLength] of OPTIONAL_STRING_CLAIMS) {
@@ -988,6 +1023,12 @@ interface GetOrCreateUserByProviderParams {
    * and a linked primary's is left as it is.
    */
   emailUntrusted?: boolean;
+  /**
+   * When the provider sends no `email_verified`, a new user is stored as not
+   * verified and no existing user is matched by email. What is stored for an
+   * existing user stays. See `isEmailUnverifiedWithoutFlag`.
+   */
+  emailUnverifiedWithoutFlag?: boolean;
   userId?: string;
   /**
    * The identity provider's stable id of the user, when the user id is built
@@ -1025,6 +1066,7 @@ export async function getOrCreateUserByProvider(
     selfService,
     matchByIdentifier = true,
     emailUntrusted = false,
+    emailUnverifiedWithoutFlag = false,
     externalIdentity,
   } = params;
 
@@ -1045,6 +1087,10 @@ export async function getOrCreateUserByProvider(
     effectiveMode !== "never_on_login"
       ? extractRootAttributesFromProfile(profileData)
       : {};
+  // Not a profile attribute: it applies to a new user in every mode.
+  const sentEmailVerified = readFlag(profileData.email_verified);
+  const assertedEmailVerified =
+    sentEmailVerified ?? (emailUnverifiedWithoutFlag ? false : undefined);
 
   // Self-Service SSO guard: whoever configured the identity provider controls
   // what it asserts, so outside the connection's verified domains its
@@ -1106,12 +1152,16 @@ export async function getOrCreateUserByProvider(
           user_id: expectedUserId,
         }
       : undefined;
-  const refuseLogin = (description: string) => {
+  const refuseLogin = (
+    description: string,
+    details?: Record<string, unknown>,
+  ) => {
     logMessage(ctx, client.tenant.id, {
       type: LogTypes.FAILED_LOGIN,
       description,
       connection,
       strategy: provider,
+      details,
     });
     return new JSONHTTPException(400, {
       error: "access_denied",
@@ -1119,6 +1169,15 @@ export async function getOrCreateUserByProvider(
         "You cannot sign in with this account. Contact the administrator.",
     });
   };
+  const findByIdentifier = () =>
+    getUserByProvider({
+      userAdapter: ctx.env.data.users,
+      tenant_id: client.tenant.id,
+      username,
+      provider,
+      connection: connectionScope,
+      connectionName: withinConnection ? connection : undefined,
+    });
   const findExistingIdentity = async (): Promise<User | null> => {
     if (federated) {
       try {
@@ -1146,17 +1205,14 @@ export async function getOrCreateUserByProvider(
         return byLegacyId;
       }
     }
-    if (!matchByIdentifier) {
+    // An address the provider has not verified doesn't say who signs in.
+    if (!matchByIdentifier || assertedEmailVerified === false) {
       return null;
     }
-    return getUserByProvider({
-      userAdapter: ctx.env.data.users,
-      tenant_id: client.tenant.id,
-      username,
-      provider,
-      connection: connectionScope,
-      connectionName: withinConnection ? connection : undefined,
-    });
+    const match = await findByIdentifier();
+    // Nor does one that the stored user never had verified: the stored address
+    // may not be confirmed.
+    return match && isLinkableByEmail(match, username) ? match : null;
   };
 
   // A deactivated (blocked) identity can't sign in, whether or not it is
@@ -1214,7 +1270,7 @@ export async function getOrCreateUserByProvider(
       connection,
       email_verified: untrustedEmail
         ? false
-        : (rootAttrs.email_verified ?? (isSocial || connection === "email")),
+        : (assertedEmailVerified ?? (isSocial || connection === "email")),
       last_ip: ip,
       is_social: isSocial,
       last_login: new Date().toISOString(),
@@ -1240,6 +1296,40 @@ export async function getOrCreateUserByProvider(
       }
       identity = await findExistingIdentity();
       if (!identity) {
+        // The user this login would have matched by address, had both the
+        // provider and the stored user the address verified.
+        const sameAddress =
+          matchByIdentifier && !exactIdOnly && !federated
+            ? await findByIdentifier()
+            : null;
+        if (sameAddress) {
+          let problem = `${sameAddress.user_id} has the same email, not verified.`;
+          let resolution =
+            "Delete that user unless you know it belongs to the same person: whoever signs in as that user keeps access. If you are sure, set its email to verified.";
+          if (assertedEmailVerified === false) {
+            problem = `the provider doesn't say that the email is verified, and ${sameAddress.user_id} has it.`;
+
+            resolution = `Have it verified there. Or check that it is the same person, create ${userData.user_id} without an email and link it to that user.`;
+          }
+          if (emailUnverifiedWithoutFlag && sentEmailVerified === undefined) {
+            resolution = `The provider never says it. Check that it is the same person, create ${userData.user_id} without an email and link it to that user.`;
+          }
+          throw refuseLogin(
+            `Sign-in through ${connection} refused: ${problem} ${resolution}`,
+            {
+              reason:
+                assertedEmailVerified === false
+                  ? "email_not_verified"
+                  : "existing_email_not_verified",
+              connection,
+              user_id: userData.user_id,
+              // The description is cut at 256 characters.
+              resolution,
+              existing_user_id: sameAddress.user_id,
+              existing_connection: sameAddress.connection,
+            },
+          );
+        }
         // google-apps users (`federated`) are only matched in their connection.
         if (withinConnection || exactIdOnly || federated) {
           // The id, email or username is taken by a user of another
@@ -1316,7 +1406,8 @@ export async function getOrCreateUserByProvider(
       emailVerified = false;
     } else if (
       !preservePrimaryVerification &&
-      (!selfService || (user.email && normalizeEmail(user.email) === username))
+      user.email &&
+      normalizeEmail(user.email) === username
     ) {
       emailVerified = rootAttrs.email_verified;
     }
@@ -1326,6 +1417,17 @@ export async function getOrCreateUserByProvider(
         : {}),
       email_verified: emailVerified,
     };
+    // The number follows the provider, so the flag of the replaced number
+    // must not stay with the new one.
+    if (
+      syncRootAttributes &&
+      user.phone_verified &&
+      rootAttrs.phone_number !== undefined &&
+      rootAttrs.phone_number !== user.phone_number &&
+      rootAttrs.phone_verified === undefined
+    ) {
+      updates.phone_verified = false;
+    }
     // Filter out undefined values to avoid overwriting existing data, and
     // drop fields whose stored value already matches — most logins sync an
     // unchanged profile, and skipping the no-op write saves a DB round-trip

@@ -102,6 +102,8 @@ export function useStoredConnectionCallbackUrl(
 export type UserInfo = {
   sub: string;
   email?: string;
+  /** As the identity provider sent it: a boolean, or text. */
+  email_verified?: unknown;
   given_name?: string;
   family_name?: string;
   name?: string;
@@ -213,6 +215,29 @@ export const ENTERPRISE_STRATEGIES = new Set<string>([
   Strategy.OKTA,
   Strategy.GOOGLE_APPS,
 ]);
+
+/**
+ * Built-in social strategies that send no `email_verified` and whose provider
+ * doesn't document that every address is confirmed.
+ */
+const EMAIL_UNVERIFIED_WITHOUT_FLAG = new Set<string>([Strategy.WINDOWSLIVE]);
+
+/**
+ * Whether the address of a social login without `email_verified` counts as not
+ * verified. Always for a strategy from `env.STRATEGIES`, which can send the
+ * flag when its provider checks addresses.
+ */
+export function isEmailUnverifiedWithoutFlag(
+  strategy: string,
+  envStrategies: Readonly<Record<string, unknown>> = {},
+): boolean {
+  if (ENTERPRISE_STRATEGIES.has(strategy)) return false;
+  return (
+    EMAIL_UNVERIFIED_WITHOUT_FLAG.has(strategy) ||
+    Object.hasOwn(envStrategies, strategy) ||
+    !Object.hasOwn(BUILTIN_STRATEGIES, strategy)
+  );
+}
 
 // Get provider name from a connection (Auth0 compatible).
 // Auth0 always prefixes user_ids with the strategy name:
