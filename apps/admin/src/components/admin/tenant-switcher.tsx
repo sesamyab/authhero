@@ -26,6 +26,7 @@ import {
   getSelectedDomainFromStorage,
 } from "@/utils/domainUtils";
 import getToken from "@/utils/tokenUtils";
+import { toSearchQuery } from "@/utils/searchQuery";
 
 /**
  * Tenant switcher pill in the top bar.
@@ -75,7 +76,8 @@ async function fetchTenants(search: string, perPage: number): Promise<unknown> {
     per_page: String(perPage),
     include_totals: "true",
   });
-  if (search) params.set("q", search);
+  const q = toSearchQuery(search);
+  if (q) params.set("q", q);
   const res = await fetch(`${apiUrl}/api/v2/tenants?${params.toString()}`, {
     headers: {
       Authorization: `Bearer ${token}`,

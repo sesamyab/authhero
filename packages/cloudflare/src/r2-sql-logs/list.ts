@@ -7,6 +7,7 @@ import {
   escapeSQLIdentifier,
 } from "./query";
 import { formatLogFromStorage } from "./logs";
+import { fieldConditions, FieldFilter, parseLogQuery } from "../log-filter";
 
 interface ListLogsResponse {
   logs: Log[];
@@ -16,46 +17,18 @@ interface ListLogsResponse {
 }
 
 /**
- * Parse lucene-style filter query (simple implementation).
- * Supports `key:value` and `key:"quoted value"`. The naive `split(":")`
- * approach breaks for values that themselves contain colons (e.g. IPv6
- * addresses written `ip:"2001\:678\:…"`) and produced unbalanced SQL
- * strings that R2 SQL rejected with a parse error.
- */
-function parseLuceneFilter(q: string): Record<string, string> {
-  const filters: Record<string, string> = {};
-
-  const regex = /(\w+):(?:"([^"]*)"|(\S+))/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(q)) !== null) {
-    const key = match[1];
-    const value = match[2] !== undefined ? match[2] : match[3];
-    if (!key || value === undefined) continue;
-    filters[key] = value;
-  }
-
-  return filters;
-}
-
-/**
  * Build WHERE clause conditions from filters
  */
-function buildWhereConditions(filters: Record<string, string>): string[] {
-  const conditions: string[] = [];
-
-  for (const [key, value] of Object.entries(filters)) {
-    const sanitizedKey = key.replace(/[^a-zA-Z0-9_]/g, "");
-
-    // escapeSQLString properly handles SQL injection prevention,
-    // so we don't need aggressive value sanitization
-    if (sanitizedKey && value) {
-      conditions.push(
-        `${escapeSQLIdentifier(sanitizedKey)} = ${escapeSQLString(value)}`,
-      );
-    }
-  }
-
-  return conditions;
+function buildWhereConditions(filters: Map<string, FieldFilter>): string[] {
+  // A key is `\w+` only, and is quoted as an identifier as well.
+  return [...filters].flatMap(([key, { values, excluded }]) =>
+    fieldConditions(
+      escapeSQLIdentifier(key),
+      values,
+      excluded,
+      escapeSQLString,
+    ),
+  );
 }
 
 export function listLogs(config: R2SQLLogsAdapterConfig) {
@@ -75,8 +48,8 @@ export function listLogs(config: R2SQLLogsAdapterConfig) {
     ];
 
     if (q) {
-      const filters = parseLuceneFilter(q);
-      whereConditions.push(...buildWhereConditions(filters));
+      // Bare terms are not searched on this store.
+      whereConditions.push(...buildWhereConditions(parseLogQuery(q).fields));
     }
 
     const whereClause = whereConditions.join(" AND ");

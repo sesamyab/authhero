@@ -1,9 +1,10 @@
 import {
   ListParams,
   Log,
-  tokenizeLuceneQuery,
-  unescapeLuceneValue,
+  LogCategory,
+  logTypeCategories,
 } from "@authhero/adapter-interfaces";
+import { fieldConditions, FieldFilter, parseLogQuery } from "../log-filter";
 import { AnalyticsEngineLogsAdapterConfig } from "./types";
 import {
   executeAnalyticsEngineQuery,
@@ -17,51 +18,6 @@ interface ListLogsResponse {
   start: number;
   limit: number;
   length: number;
-}
-
-interface ParsedQuery {
-  /** `field:value` clauses, grouped by field (repeated keys collected). */
-  fields: Record<string, string[]>;
-  /** Bare free-text terms (no `field:` prefix). */
-  terms: string[];
-}
-
-/** Strip one layer of surrounding double quotes, then unescape Lucene escapes. */
-function cleanValue(raw: string): string {
-  let value = raw;
-  if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
-    value = value.slice(1, -1);
-  }
-  return unescapeLuceneValue(value);
-}
-
-/**
- * Parse lucene-style filter query (simple implementation).
- * Supports key:value, key:"quoted value", and repeated keys joined with OR
- * (e.g. `user_id:"a" OR user_id:"b"`) which are collected into a list. Tokens
- * without a `field:` prefix are treated as bare free-text search terms.
- */
-function parseLuceneFilter(q: string): ParsedQuery {
-  const fields: Record<string, string[]> = {};
-  const terms: string[] = [];
-
-  for (const token of tokenizeLuceneQuery(q)) {
-    // `OR`/`AND` are conjunction markers, not values.
-    if (token === "OR" || token === "AND") continue;
-
-    const match = token.match(/^(\w+):([\s\S]*)$/);
-    if (match) {
-      const key = match[1]!;
-      const value = cleanValue(match[2]!);
-      if (!fields[key]) fields[key] = [];
-      fields[key].push(value);
-    } else {
-      const term = cleanValue(token);
-      if (term) terms.push(term);
-    }
-  }
-
-  return { fields, terms };
 }
 
 /**
@@ -89,33 +45,40 @@ function mapFilterKeyToBlob(key: string): string | null {
     hostname: "blob17",
   };
 
-  return mapping[key] || null;
+  return Object.hasOwn(mapping, key) ? (mapping[key] ?? null) : null;
+}
+
+/** The log types `success:true` and `success:false` stand for, as SQL. */
+function outcomeTypes(value: string): string | undefined {
+  const category: LogCategory | undefined =
+    value === "true" ? "success" : value === "false" ? "failure" : undefined;
+  if (!category) return undefined;
+
+  return Object.entries(logTypeCategories)
+    .filter(([, typeCategory]) => typeCategory === category)
+    .map(([type]) => escapeSQLString(type))
+    .join(", ");
 }
 
 /**
  * Build WHERE clause conditions from filters
  */
-function buildWhereConditions(filters: Record<string, string[]>): string[] {
+function buildWhereConditions(filters: Map<string, FieldFilter>): string[] {
   const conditions: string[] = [];
 
-  for (const [key, rawValues] of Object.entries(filters)) {
-    const values = rawValues.filter((v) => v !== "");
-    if (values.length === 0) continue;
-
+  for (const [key, { values, excluded }] of filters) {
     if (key === "success") {
-      const fragments: string[] = [];
-      const seen = new Set<string>();
-      for (const value of values) {
-        if (seen.has(value)) continue;
-        seen.add(value);
-        if (value === "true") {
-          fragments.push(`blob3 LIKE 's%'`);
-        } else if (value === "false") {
-          fragments.push(`blob3 LIKE 'f%'`);
-        }
+      // Repeated values are alternatives, as for any other field.
+      const matching = values.flatMap((value) => {
+        const types = outcomeTypes(value);
+        return types ? [`blob3 IN (${types})`] : [];
+      });
+      if (matching.length > 0) {
+        conditions.push(`(${matching.join(" OR ")})`);
       }
-      if (fragments.length > 0) {
-        conditions.push(`(${fragments.join(" OR ")})`);
+      for (const value of excluded) {
+        const types = outcomeTypes(value);
+        if (types) conditions.push(`blob3 NOT IN (${types})`);
       }
       continue;
     }
@@ -123,12 +86,12 @@ function buildWhereConditions(filters: Record<string, string[]>): string[] {
     const blobField = mapFilterKeyToBlob(key);
     if (!blobField) continue;
 
-    if (values.length === 1) {
-      conditions.push(`${blobField} = ${escapeSQLString(values[0]!)}`);
-    } else {
-      const inList = values.map((v) => escapeSQLString(v)).join(", ");
-      conditions.push(`${blobField} IN (${inList})`);
-    }
+    conditions.push(
+      ...fieldConditions(blobField, values, excluded, escapeSQLString),
+    );
+    // An absent field is stored as "". The database adapters store NULL, which
+    // a negated filter does not match, so leave these out too.
+    if (excluded.length > 0) conditions.push(`${blobField} != ''`);
   }
 
   return conditions;
@@ -190,7 +153,7 @@ export function listLogs(config: AnalyticsEngineLogsAdapterConfig) {
     const whereConditions: string[] = [`index1 = ${escapeSQLString(tenantId)}`];
 
     if (q) {
-      const { fields, terms } = parseLuceneFilter(q);
+      const { fields, terms } = parseLogQuery(q);
       whereConditions.push(...buildWhereConditions(fields));
       whereConditions.push(...buildTermConditions(terms));
     }

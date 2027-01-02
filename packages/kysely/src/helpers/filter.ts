@@ -1,4 +1,12 @@
-import { Kysely, SelectQueryBuilder, sql } from "kysely";
+import {
+  Expression,
+  ExpressionBuilder,
+  Kysely,
+  SelectQueryBuilder,
+  SqlBool,
+  sql,
+} from "kysely";
+import { HTTPException } from "hono/http-exception";
 import { Database } from "../db";
 
 // A field backed by a nullable LEFT-JOINed column that the public shape
@@ -23,8 +31,12 @@ export function coalescedRef(field: CoalescedNumericField) {
 export { sanitizeLuceneQuery } from "@authhero/adapter-interfaces";
 import {
   isEmailSearchTerm,
+  isQuotedLuceneToken,
+  isUnsupportedLuceneToken,
+  MATCH_NOTHING_TOKEN,
   splitLuceneOrGroups,
   unescapeLuceneValue,
+  unquoteLuceneValue,
 } from "@authhero/adapter-interfaces";
 
 // Generic over the query builder's DB type (not just `Database`) because
@@ -65,178 +77,144 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
     const num = Number(value);
     return Number.isFinite(num) ? num : value;
   };
-  // Tokenize (quote-aware) and split on the OR operator. The split runs on
-  // tokens rather than on the raw string so a quoted value containing ` OR `
-  // stays one literal instead of breaking out into extra clauses.
-  const orGroups = splitLuceneOrGroups(query);
-
-  if (orGroups.length > 1) {
-    // Handle OR query - combine all groups with OR logic, conjoining the
-    // clauses within each group.
-    return qb.where((eb) => {
-      const conditions = orGroups
-        .map((groupTokens) => {
-          // For simplicity, just parse field:value pairs directly
-          const groupConditions = groupTokens
-            .map((token) => {
-              const match = token.match(/^([^:]+):(.+)$/);
-              if (!match) return null;
-              const [, field, value] = match;
-              if (!field || !value) return null;
-              const fieldName = field.trim();
-              const cleanValue = unescapeLuceneValue(
-                value.replace(/^"(.*)"$/, "$1").trim(),
-              );
-              if (likeSet.has(fieldName)) {
-                return eb(ref(toColumn(fieldName)), "like", `%${cleanValue}%`);
-              }
-              return eb(
-                toLhs(fieldName),
-                "=",
-                toOperand(fieldName, cleanValue),
-              );
-            })
-            .filter((condition) => condition !== null);
-
-          if (groupConditions.length === 0) return null;
-          if (groupConditions.length === 1) return groupConditions[0]!;
-          return eb.and(groupConditions);
-        })
-        .filter((condition) => condition !== null);
-
-      return eb.or(conditions);
-    });
-  }
-
-  // Original logic for AND queries, over the single remaining token group
-  const tokens = orGroups[0] ?? [];
-
-  const filters = tokens
+  // One clause as a condition, or null for a token that adds none. Used for
+  // every OR group alike, so a clause means the same with and without `OR`.
+  const toCondition = (
+    eb: ExpressionBuilder<DB, TB>,
+    token: string,
+  ): Expression<SqlBool> | null => {
     // `AND` is the implicit conjunction in Lucene (operators are uppercase),
-    // so a literal `AND` between clauses is a no-op marker. Without this
-    // drop the token would fall through to the bare-value branch below and
-    // be turned into a `LIKE '%AND%'` free-text search across every
-    // searchable column, silently matching zero rows for queries like
-    // `type:jwt_signing AND -_exists_:tenant_id`.
-    .filter((q) => q !== "AND")
+    // so a literal `AND` between clauses is a no-op marker. Read as a bare
+    // value it would be a `LIKE '%AND%'` search that silently matches nothing.
+    if (token === "AND") return null;
+    if (token === MATCH_NOTHING_TOKEN) return sql<SqlBool>`1 = 0`;
+    if (isUnsupportedLuceneToken(token)) {
+      throw new HTTPException(400, {
+        message:
+          "Invalid q: parentheses and negating a bare term are not supported",
+      });
+    }
+
     // This handles queries that incorrectly are using a = instead of :
-    .map((q) => q.replace(/^([^:]+)=/g, "$1:"))
-    .map((filter) => {
-      let isNegation = filter.startsWith("-");
-      let key: any = null,
-        value: any = "",
-        isExistsQuery: any = false,
-        operator: any = undefined;
+    // A quoted phrase is one bare value, whatever it contains.
+    const filter = isQuotedLuceneToken(token)
+      ? token
+      : token.replace(/^([^:]+)=/g, "$1:");
 
-      if (filter.startsWith("-_exists_:")) {
-        key = filter.substring(10);
-        isExistsQuery = true;
-        isNegation = true;
-      } else if (filter.startsWith("_exists_:")) {
-        key = filter.substring(9);
-        isExistsQuery = true;
-        isNegation = false;
-      } else if (filter.includes(":")) {
-        const raw = isNegation ? filter.substring(1) : filter;
-        const idx = raw.indexOf(":");
-        key = raw.substring(0, idx);
-        value = raw.substring(idx + 1);
-        isExistsQuery = false;
+    let isNegation = filter.startsWith("-");
+    let key: string | null = null;
+    let value = "";
+    let isExistsQuery = false;
+    let operator: "=" | ">" | ">=" | "<" | "<=" = "=";
 
-        if (value.startsWith(">=")) {
-          operator = ">=";
-          value = value.substring(2);
-        } else if (value.startsWith(">")) {
-          operator = ">";
-          value = value.substring(1);
-        } else if (value.startsWith("<=")) {
-          operator = "<=";
-          value = value.substring(2);
-        } else if (value.startsWith("<")) {
-          operator = "<";
-          value = value.substring(1);
-        } else {
-          operator = "=";
-        }
+    if (filter.startsWith("-_exists_:")) {
+      key = filter.substring(10);
+      isExistsQuery = true;
+      isNegation = true;
+    } else if (filter.startsWith("_exists_:")) {
+      key = filter.substring(9);
+      isExistsQuery = true;
+      isNegation = false;
+    } else if (!isQuotedLuceneToken(filter) && filter.includes(":")) {
+      const raw = isNegation ? filter.substring(1) : filter;
+      const idx = raw.indexOf(":");
+      key = raw.substring(0, idx);
+      value = raw.substring(idx + 1);
+      isExistsQuery = false;
 
-        // Strip surrounding quotes from the value (proper Lucene syntax support)
-        // This must happen AFTER operator parsing
-        if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
-          value = value.slice(1, -1);
-        }
-
-        // Reverse client-side Lucene escaping (e.g. `\-` -> `-`) so the operand
-        // matches the stored value rather than a backslash-prefixed literal.
-        value = unescapeLuceneValue(value);
-      } else {
-        key = null;
-        value = unescapeLuceneValue(filter);
-        isExistsQuery = false;
+      if (value.startsWith(">=")) {
+        operator = ">=";
+        value = value.substring(2);
+      } else if (value.startsWith(">")) {
+        operator = ">";
+        value = value.substring(1);
+      } else if (value.startsWith("<=")) {
+        operator = "<=";
+        value = value.substring(2);
+      } else if (value.startsWith("<")) {
+        operator = "<";
+        value = value.substring(1);
       }
 
-      return { key, value, isNegation, isExistsQuery, operator };
-    });
+      // Strip surrounding quotes from the value (proper Lucene syntax support)
+      // This must happen AFTER operator parsing
+      if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
+        value = value.slice(1, -1);
+      }
 
-  // Apply filters to the query builder
-  filters.forEach(({ key, value, isNegation, isExistsQuery, operator }) => {
+      // Reverse client-side Lucene escaping (e.g. `\-` -> `-`) so the operand
+      // matches the stored value rather than a backslash-prefixed literal.
+      value = unescapeLuceneValue(value);
+    } else {
+      key = null;
+      value = unquoteLuceneValue(filter);
+      isExistsQuery = false;
+    }
+
     if (key) {
       const column = ref(toColumn(key));
       const lhs = toLhs(key);
       const operand = toOperand(key, value);
       if (isExistsQuery) {
-        if (isNegation) {
-          qb = qb.where(column, "is", null);
-        } else {
-          qb = qb.where(column, "is not", null);
-        }
-      } else if (likeSet.has(key) && operator === "=") {
+        return eb(column, isNegation ? "is" : "is not", null);
+      }
+      if (likeSet.has(key) && operator === "=") {
         // Substring match for free-text fields (e.g. log descriptions),
         // where exact-match is rarely useful.
-        qb = qb.where(column, isNegation ? "not like" : "like", `%${value}%`);
-      } else {
-        if (isNegation) {
-          switch (operator) {
-            case ">":
-              qb = qb.where(lhs, "<=", operand);
-              break;
-            case ">=":
-              qb = qb.where(lhs, "<", operand);
-              break;
-            case "<":
-              qb = qb.where(lhs, ">=", operand);
-              break;
-            case "<=":
-              qb = qb.where(lhs, ">", operand);
-              break;
-            default:
-              qb = qb.where(lhs, "!=", operand);
-          }
-        } else {
-          qb = qb.where(lhs, operator, operand);
-        }
+        return eb(column, isNegation ? "not like" : "like", `%${value}%`);
       }
-    } else if (value) {
-      // A bare token that is a full email address can only match the email
-      // column, so resolve it with an indexed equality lookup instead of a
-      // leading-wildcard LIKE across every searchable column. Emails are
-      // stored lowercased, so the term is lowercased too (a no-op under
-      // MySQL's case-insensitive collation, but SQLite's `=` is not).
-      if (searchableColumns.includes("email") && isEmailSearchTerm(value)) {
-        qb = qb.where(ref(toColumn("email")), "=", value.toLowerCase());
-        return;
+      if (!isNegation) return eb(lhs, operator, operand);
+      switch (operator) {
+        case ">":
+          return eb(lhs, "<=", operand);
+        case ">=":
+          return eb(lhs, "<", operand);
+        case "<":
+          return eb(lhs, ">=", operand);
+        case "<=":
+          return eb(lhs, ">", operand);
+        default:
+          return eb(lhs, "!=", operand);
       }
-
-      qb = qb.where((eb) =>
-        eb.or(
-          searchableColumns.map((col) =>
-            col === "user_id"
-              ? eb(ref(toColumn(col)), "=", value) // Exact match for user_id (e.g. "auth0|12345")
-              : eb(ref(toColumn(col)), "like", `%${value}%`),
-          ),
-        ),
-      );
     }
-  });
+    if (!value) return null;
 
-  return qb;
+    // A bare token that is a full email address can only match the email
+    // column, so resolve it with an indexed equality lookup instead of a
+    // leading-wildcard LIKE across every searchable column. Emails are
+    // stored lowercased, so the term is lowercased too (a no-op under
+    // MySQL's case-insensitive collation, but SQLite's `=` is not).
+    if (searchableColumns.includes("email") && isEmailSearchTerm(value)) {
+      return eb(ref(toColumn("email")), "=", value.toLowerCase());
+    }
+
+    return eb.or(
+      searchableColumns.map((col) =>
+        col === "user_id"
+          ? eb(ref(toColumn(col)), "=", value) // Exact match for user_id (e.g. "auth0|12345")
+          : eb(ref(toColumn(col)), "like", `%${value}%`),
+      ),
+    );
+  };
+
+  // Tokenize (quote-aware) and split on the OR operator. The split runs on
+  // tokens rather than on the raw string so a quoted value containing ` OR `
+  // stays one literal instead of breaking out into extra clauses.
+  const orGroups = splitLuceneOrGroups(query);
+  if (orGroups.length === 0) return qb;
+
+  // The whole filter is one `where`, so an OR never reaches past the other
+  // conditions on the query, such as the tenant.
+  return qb.where((eb) => {
+    const groups = orGroups.map((tokens) =>
+      tokens
+        .map((token) => toCondition(eb, token))
+        .filter((condition) => condition !== null),
+    );
+    // `AND` on its own filters nothing.
+    if (orGroups.length === 1) return eb.and(groups[0]!);
+    return eb.or(
+      groups.filter((group) => group.length > 0).map((group) => eb.and(group)),
+    );
+  });
 }

@@ -10,6 +10,7 @@ import {
   clientGrantInsertSchema,
   clientGrantSchema,
   LogTypes,
+  escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { logMessage } from "../../helpers/logging";
 import { findUndefinedResourceServerScopes } from "../../helpers/scopes-permissions";
@@ -187,11 +188,11 @@ const getRoot = defineRoute({
     const queryParts: string[] = [];
 
     if (client_id) {
-      queryParts.push(`client_id:"${client_id}"`);
+      queryParts.push(`client_id:${escapeLuceneValue(client_id)}`);
     }
 
     if (audience) {
-      queryParts.push(`audience:"${audience}"`);
+      queryParts.push(`audience:${escapeLuceneValue(audience)}`);
     }
 
     if (allow_any_organization !== undefined) {
@@ -199,7 +200,7 @@ const getRoot = defineRoute({
     }
 
     if (subject_type) {
-      queryParts.push(`subject_type:"${subject_type}"`);
+      queryParts.push(`subject_type:${escapeLuceneValue(subject_type)}`);
     }
 
     const luceneQuery =

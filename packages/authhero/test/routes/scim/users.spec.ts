@@ -660,3 +660,38 @@ it.each(["sessions", "mapping"] as const)(
     expect(deleted).toBe(1);
   },
 );
+
+describe("SCIM listing of a connection with query syntax in its name", () => {
+  it("lists only that connection's users", async () => {
+    const { app, env } = await getTestServer();
+    const { connection, token } = await setupScim(env, {
+      name: "okta OR other",
+    });
+    const users: [string, string][] = [
+      ["inside", connection.name],
+      ["outside", "other"],
+    ];
+    for (const [id, name] of users) {
+      await env.data.users.create(TENANT, {
+        user_id: `oidc|${id}`,
+        email: `${id}@example.com`,
+        email_verified: true,
+        is_social: false,
+        provider: "oidc",
+        connection: name,
+      });
+    }
+
+    const response = await app.request(
+      `/scim/v2/connections/${connection.id}/Users`,
+      { headers: headers(token) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      totalResults: 1,
+      Resources: [{ userName: "inside@example.com" }],
+    });
+  });
+});

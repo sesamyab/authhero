@@ -13,6 +13,7 @@ import {
   ListParams,
   ListUsersResponse,
   User,
+  splitPrimariesOnly,
 } from "@authhero/adapter-interfaces";
 import getCountAsInt from "../utils/getCountAsInt";
 import { isKeysetRequest, keysetPaginate } from "../helpers/paginate";
@@ -136,11 +137,16 @@ export function list(db: Kysely<Database>) {
           .onRef("user_activity.user_id", "=", "users.user_id"),
       )
       .where("users.tenant_id", "=", tenantId);
-    if (q) {
+    const { primariesOnly, rest: filterQuery } = splitPrimariesOnly(q ?? "");
+    if (primariesOnly) {
+      query = query.where("users.linked_to", "is", null);
+    }
+
+    if (filterQuery) {
       // Sanitize first so only whitelisted fields reach luceneFilter;
       // otherwise a clause like `q=tenant_id:other` would emit SQL against
       // arbitrary columns and could cross tenant boundaries.
-      const sanitized = sanitizeLuceneQuery(q, ALLOWED_Q_FIELDS);
+      const sanitized = sanitizeLuceneQuery(filterQuery, ALLOWED_Q_FIELDS);
       if (sanitized) {
         query = luceneFilter(
           db,

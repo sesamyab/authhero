@@ -320,6 +320,31 @@ describe("Analytics Engine Logs Adapter", () => {
       expect(result.length).toBe(1);
     });
 
+    it("leaves out logs without the field for a negated filter", async () => {
+      const capturedQueries: string[] = [];
+      server.use(
+        http.post(
+          "https://api.cloudflare.com/client/v4/accounts/test-account/analytics_engine/sql",
+          async ({ request }) => {
+            capturedQueries.push(await request.text());
+            return HttpResponse.json({ success: true, data: mockLogs });
+          },
+        ),
+      );
+
+      const adapter = createAnalyticsEngineLogsAdapter({
+        accountId: "test-account",
+        apiToken: "test-token",
+        dataset: "authhero_logs",
+      });
+
+      await adapter.list("tenant-1", { q: "-client_id:x NOT ip:1 NOT ip:2" });
+
+      expect(capturedQueries[0]).toContain(
+        "blob11 != 'x' AND blob11 != '' AND blob5 NOT IN ('1', '2') AND blob5 != ''",
+      );
+    });
+
     it("should filter by ip, type, and success via the q lucene string", async () => {
       const capturedQueries: string[] = [];
       server.use(
@@ -349,7 +374,7 @@ describe("Analytics Engine Logs Adapter", () => {
       const sql = capturedQueries[0]!;
       expect(sql).toContain("blob5 = '192.168.1.1'");
       expect(sql).toContain("blob3 = 's'");
-      expect(sql).toContain("blob3 LIKE 's%'");
+      expect(sql).toContain("blob3 IN (");
     });
 
     it("should strip quotes from quoted q values (e.g. user_id with pipe)", async () => {
@@ -567,33 +592,62 @@ describe("Analytics Engine Logs Adapter", () => {
       expect(sql).toContain("blob4 LIKE '%foo@example.com%'");
     });
 
-    it("should translate success:false to a failure type prefix match", async () => {
-      const capturedQueries: string[] = [];
+    it.each([
+      ["-type:s", "blob3 != 's'"],
+      ["NOT type:s", "blob3 != 's'"],
+    ])("excludes what %s names", async (q, condition) => {
+      let query = "";
       server.use(
         http.post(
           "https://api.cloudflare.com/client/v4/accounts/test-account/analytics_engine/sql",
           async ({ request }) => {
-            const query = await request.text();
-            capturedQueries.push(query);
-            return HttpResponse.json({ success: true, data: mockLogs });
+            query = await request.text();
+            return HttpResponse.json({ success: true, data: [] });
           },
         ),
       );
-
       const adapter = createAnalyticsEngineLogsAdapter({
+        analyticsEngineBinding: createMockBinding(),
         accountId: "test-account",
         apiToken: "test-token",
-        dataset: "authhero_logs",
       });
 
-      await adapter.list("tenant-1", {
-        page: 0,
-        per_page: 50,
-        q: "success:false",
-      });
+      await adapter.list("tenant-1", { q });
 
-      expect(capturedQueries[0]).toContain("blob3 LIKE 'f%'");
+      expect(query).toContain(condition);
     });
+
+    it.each([
+      ["success:true", "blob3 IN (", "kms_key_management_success", "f"],
+      ["-success:true", "blob3 NOT IN (", "kms_key_management_success", "f"],
+      ["success:false", "blob3 IN (", "ss_sso_failure", "s"],
+      ["NOT success:false", "blob3 NOT IN (", "ss_sso_failure", "s"],
+    ])(
+      "filters %s by the log category",
+      async (q, condition, listed, notListed) => {
+        let query = "";
+        server.use(
+          http.post(
+            "https://api.cloudflare.com/client/v4/accounts/test-account/analytics_engine/sql",
+            async ({ request }) => {
+              query = await request.text();
+              return HttpResponse.json({ success: true, data: [] });
+            },
+          ),
+        );
+        const adapter = createAnalyticsEngineLogsAdapter({
+          accountId: "test-account",
+          apiToken: "test-token",
+        });
+
+        await adapter.list("tenant-1", { q });
+
+        expect(query).toContain(condition);
+        const types = query.split(condition)[1]!.split(")")[0]!;
+        expect(types).toContain(`'${listed}'`);
+        expect(types).not.toContain(`'${notListed}'`);
+      },
+    );
   });
 
   describe("getLogs", () => {

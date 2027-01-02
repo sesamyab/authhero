@@ -18,7 +18,11 @@ import type {
   WriteOptions,
   UserConnection,
 } from "@authhero/adapter-interfaces";
-import { isUniqueViolation, parseUserId } from "@authhero/adapter-interfaces";
+import {
+  isUniqueViolation,
+  parseUserId,
+  splitPrimariesOnly,
+} from "@authhero/adapter-interfaces";
 import {
   users,
   userActivity,
@@ -520,11 +524,14 @@ export function createUsersAdapter(db: DrizzleDb) {
         isNull(users.linked_to),
       ];
 
-      if (q) {
+      // Linked users are always left out here, so a leading clause saying so is
+      // removed before it can count as a disjunct of an `OR` query.
+      const { rest: filterQuery } = splitPrimariesOnly(q ?? "");
+      if (filterQuery) {
         // Sanitize first so only whitelisted fields reach buildLuceneFilter;
         // otherwise a clause like `q=tenant_id:other` would emit SQL against
         // arbitrary columns.
-        const sanitized = sanitizeLuceneQuery(q, ALLOWED_Q_FIELDS);
+        const sanitized = sanitizeLuceneQuery(filterQuery, ALLOWED_Q_FIELDS);
         if (sanitized) {
           const filter = buildLuceneFilter(
             FILTER_COLUMNS,

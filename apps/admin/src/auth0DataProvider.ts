@@ -17,6 +17,7 @@ import {
 } from "./resources/email-templates/template-names";
 import { resolveOrganizationMemberDeletion } from "./utils/organizationMembers";
 import { httpStatusOf } from "./utils/httpStatus";
+import { toSearchQuery } from "./utils/searchQuery";
 import { withSecretFieldErrors } from "./utils/secretDestinationErrors";
 import type { ScimMappingEntry } from "@authhero/adapter-interfaces";
 
@@ -1381,7 +1382,8 @@ export default (
               .map(([k, v]) => `${k}:"${escapeLuceneValue(v)}"`)
               .join(" ");
             const mergedQ =
-              [rawQ, extraLucene].filter(Boolean).join(" ") || undefined;
+              [toSearchQuery(rawQ), extraLucene].filter(Boolean).join(" ") ||
+              undefined;
             return client.users.list({
               page: page - 1,
               per_page: perPage,
@@ -1868,7 +1870,8 @@ export default (
           .map(([k, v]) => `${k}:"${escapeLuceneValue(v)}"`)
           .join(" ");
         const mergedQ =
-          [rawQ, extraLucene].filter(Boolean).join(" ") || undefined;
+          [toSearchQuery(rawQ), extraLucene].filter(Boolean).join(" ") ||
+          undefined;
         // The total costs the server a count of every matching log; a list
         // that only shows the newest few can do without it.
         const includeTotals = params.meta?.includeTotals !== false;
@@ -2045,7 +2048,7 @@ export default (
           field && order
             ? `${field}:${order === "DESC" ? "-1" : "1"}`
             : undefined,
-        q,
+        q: toSearchQuery(q),
         ...filterFields,
       };
 
@@ -2758,7 +2761,8 @@ export default (
           .map(([k, v]) => `${k}:"${escapeLuceneValue(v)}"`)
           .join(" ");
         const mergedQ =
-          [rawQ, extraLucene].filter(Boolean).join(" ") || undefined;
+          [toSearchQuery(rawQ), extraLucene].filter(Boolean).join(" ") ||
+          undefined;
         const query = {
           page: page - 1,
           per_page: perPage,
@@ -4147,7 +4151,7 @@ export default (
       );
     },
     listAssignableTeamRoles: async (q) => {
-      const query = stringify({ q: q || undefined, per_page: 100 });
+      const query = stringify({ q: toSearchQuery(q), per_page: 100 });
       const res = await httpClient(
         `${apiUrl}/api/v2/tenant-members/roles${query ? `?${query}` : ""}`,
         { headers: createHeaders(tenantId) },

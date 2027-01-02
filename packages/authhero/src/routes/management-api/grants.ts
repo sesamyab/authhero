@@ -4,7 +4,7 @@ import {
   notFound,
 } from "../../errors/management-api-error";
 import { Bindings, Variables } from "../../types";
-import { grantSchema } from "@authhero/adapter-interfaces";
+import { grantSchema, escapeLuceneValue } from "@authhero/adapter-interfaces";
 
 import { defineRoute } from "../../utils/define-route";
 import { revokeGrant, revokeUserGrants } from "../../helpers/revoke-grant";
@@ -114,9 +114,9 @@ const getRoot = defineRoute({
     }
 
     const queryParts: string[] = [];
-    if (user_id) queryParts.push(`user_id:"${user_id}"`);
-    if (client_id) queryParts.push(`client_id:"${client_id}"`);
-    if (audience) queryParts.push(`audience:"${audience}"`);
+    if (user_id) queryParts.push(`user_id:${escapeLuceneValue(user_id)}`);
+    if (client_id) queryParts.push(`client_id:${escapeLuceneValue(client_id)}`);
+    if (audience) queryParts.push(`audience:${escapeLuceneValue(audience)}`);
     const luceneQuery =
       queryParts.length > 0 ? queryParts.join(" AND ") : undefined;
 

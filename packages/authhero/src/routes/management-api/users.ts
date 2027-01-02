@@ -33,6 +33,7 @@ import {
   revokeUserSessions,
 } from "../../helpers/revoke-user-sessions";
 import { prepareUserDeletion } from "../../hooks/user-deletion";
+import { userLogsQuery } from "../../helpers/user-logs-query";
 import { takeOverSyncBlock } from "../../helpers/directory-sync/provisioned-user";
 import { revokeUserRefreshTokens } from "../../helpers/revoke-user-refresh-tokens";
 import { invalidateRememberedBrowsers } from "../../authentication-flows/remember-browser";
@@ -1866,26 +1867,9 @@ const getByUser_idLogs = defineRoute({
     });
 
     const userIds = [user_id, ...linked.users.map((u) => u.user_id)];
-    const userIdClause = userIds
-      .map((id) => `user_id:${escapeLuceneValue(id)}`)
-      .join(" OR ");
-    // luceneFilter has no parentheses / precedence support: it splits on
-    // " OR " globally. Without sanitization, callerQ containing " OR ..."
-    // (or a leading boolean operator) could escape the user_id grouping
-    // and broaden the result to other users' logs. Strip leading AND/OR
-    // and reject any callerQ that still contains a top-level OR — what
-    // remains is AND-joined onto the user_id clause.
-    let q = userIdClause;
-    if (callerQ) {
-      const trimmed = callerQ.trim().replace(/^(AND|OR)\s+/i, "");
-      if (/\sOR\s/i.test(trimmed)) {
-        throw new HTTPException(400, {
-          message: "q must not contain top-level OR",
-        });
-      }
-      if (trimmed) {
-        q = `${userIdClause} ${trimmed}`;
-      }
+    const scoped = userLogsQuery(userIds, callerQ);
+    if ("error" in scoped) {
+      throw new HTTPException(400, { message: scoped.error });
     }
 
     const result = await ctx.env.data.logs.list(tenantId, {
@@ -1893,7 +1877,7 @@ const getByUser_idLogs = defineRoute({
       per_page,
       include_totals,
       sort: parseSort(sort),
-      q,
+      q: scoped.q,
       from,
       take,
     });
