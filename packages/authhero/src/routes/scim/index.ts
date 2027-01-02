@@ -16,7 +16,7 @@ import { clientInfoMiddleware } from "../../middlewares/client-info";
 import { useProvisioningStack } from "../../middlewares/provisioning-stack";
 import { scimAuthMiddleware } from "../../middlewares/scim-auth";
 import { logMessage } from "../../helpers/logging";
-import { normalizeEmail } from "../../utils/email";
+import { isSameIdentifier, normalizeEmail } from "../../utils/email";
 import {
   ScimError,
   SCIM_CONTENT_TYPE,
@@ -298,12 +298,13 @@ async function findByUserName(
 
   let candidates: User[];
   if (Q_SAFE_VALUE.test(userName)) {
-    const { users } = await s.data.users.list(s.tenant_id, {
+    const { users: matches } = await s.data.users.list(s.tenant_id, {
       page: 0,
-      per_page: 5,
+      per_page: 10,
       include_totals: false,
       q: `${field}:${escapeLuceneValue(userName)} connection:${escapeLuceneValue(s.connection.name)}`,
     });
+    const users = matches.filter((u) => isSameIdentifier(u[field], userName));
     // Under a mapping, a row found by its column must also expose that
     // value as its userName (a user with both an email and a username shows
     // only the email).

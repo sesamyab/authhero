@@ -32,6 +32,7 @@ import {
 } from "../../helpers/database-connection-scope";
 import { defineRoute } from "../../utils/define-route";
 import { normalizeEmail } from "../../utils/email";
+import { RecipientRejectedError } from "../../errors/recipient-rejected-error";
 const postSignup = defineRoute({
   route: createRoute({
     tags: ["dbconnections"],
@@ -297,12 +298,17 @@ const postChangePassword = defineRoute({
       },
     );
 
-    await sendResetPassword(
-      ctx,
-      email,
-      loginSession.id,
-      loginSession.authParams.state,
-    );
+    try {
+      await sendResetPassword(
+        ctx,
+        existingUser.email?.trim() ?? email,
+        loginSession.id,
+        loginSession.authParams.state,
+      );
+    } catch (error) {
+      // Logged where it was sent; the answer doesn't depend on the account.
+      if (!(error instanceof RecipientRejectedError)) throw error;
+    }
 
     return ctx.html(
       "If an account with that email exists, we've sent instructions to reset your password.",

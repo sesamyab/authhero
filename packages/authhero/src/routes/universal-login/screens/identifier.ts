@@ -36,6 +36,7 @@ import { isWorkspaceEnforcedEmail } from "../../../helpers/workspace-enforcement
 import { connectionAuth } from "../../../authentication-flows/connection";
 import { getLoginStrategy } from "../common";
 import { sendLoginOtp } from "./login-otp";
+import { RecipientRejectedError } from "../../../errors/recipient-rejected-error";
 import { emailOtpChallengeScreen } from "./email-otp-challenge";
 import { smsOtpChallengeScreen } from "./sms-otp-challenge";
 import { magicLinkSentScreen } from "./magic-link-sent";
@@ -763,14 +764,27 @@ export const identifierScreenDefinition: ScreenDefinition = {
       );
 
       if (!silentSignupStub) {
-        await sendLoginOtp(ctx, {
-          client,
-          loginSession,
-          to: normalized,
-          magicLink:
-            connectionType === "email" &&
-            connection?.options?.authentication_method === "magic_link",
-        });
+        try {
+          await sendLoginOtp(ctx, {
+            client,
+            loginSession,
+            to: normalized,
+            magicLink:
+              connectionType === "email" &&
+              connection?.options?.authentication_method === "magic_link",
+          });
+        } catch (err) {
+          if (!(err instanceof RecipientRejectedError)) throw err;
+          const errorMsg = m["invalid-email-format"]();
+          return {
+            error: errorMsg,
+            screen: await identifierScreen({
+              ...context,
+              prefill: { username },
+              errors: { username: errorMsg },
+            }),
+          };
+        }
       }
 
       // Return appropriate screen based on connection type and auth method

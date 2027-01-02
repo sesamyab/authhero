@@ -2,7 +2,9 @@ import {
   PostUsersBody,
   User,
   WriteOptions,
+  isUniqueViolation,
 } from "@authhero/adapter-interfaces";
+import { HTTPException } from "hono/http-exception";
 import { Kysely } from "kysely";
 import { Database } from "../db";
 import { flattenObject } from "../utils/flatten";
@@ -98,9 +100,16 @@ export function update(db: Kysely<Database>) {
       return true;
     };
 
-    if (db.isTransaction) {
-      return execute(db);
+    try {
+      return db.isTransaction
+        ? await execute(db)
+        : await db.transaction().execute(execute);
+    } catch (err) {
+      // The email or username is taken. The same answer as in `create`.
+      if (isUniqueViolation(err)) {
+        throw new HTTPException(409, { message: "User already exists" });
+      }
+      throw err;
     }
-    return db.transaction().execute(execute);
   };
 }

@@ -25,7 +25,12 @@ import { RedirectException } from "../errors/redirect-exception";
 import { getEnrichedClient, EnrichedClient } from "../helpers/client";
 import { logMessage } from "../helpers/logging";
 import { GrantFlowUserResult } from "../types/GrantFlowResult";
-import { isCodeRecipient } from "../helpers/code-recipient";
+import {
+  isCodeForUser,
+  isCodeRecipient,
+  normalizeCodeRecipient,
+  parseCodeState,
+} from "../helpers/code-recipient";
 
 function isRateLimitDecision(value: unknown): value is RateLimitDecision {
   return (
@@ -183,7 +188,13 @@ export async function passwordlessGrantUser(
     code.login_id,
   );
 
-  if (!loginSession || loginSession.authParams.username !== username) {
+  // Compared normalized: the session can hold a login_hint as it was typed.
+  const sessionUsername = loginSession?.authParams.username;
+  if (
+    !loginSession ||
+    !sessionUsername ||
+    normalizeCodeRecipient(sessionUsername, countryCode) !== normalized
+  ) {
     logMessage(ctx, client.tenant.id, {
       type: LogTypes.FAILED_EXCHANGE_PASSWORDLESS_OTP_FOR_ACCESS_TOKEN,
       description: "Login session not found or username mismatch",
@@ -202,6 +213,23 @@ export async function passwordlessGrantUser(
       type: LogTypes.FAILED_EXCHANGE_PASSWORDLESS_OTP_FOR_ACCESS_TOKEN,
       description: "Code was not sent to this username",
       userId: code.user_id,
+    });
+    throw new JSONHTTPException(400, {
+      message: "Code not found or expired",
+      userSafe: true,
+    });
+  }
+
+  // Sent for an existing account: it must still be there with that address.
+  const { account } = parseCodeState(code);
+  if (
+    typeof account === "string" &&
+    !isCodeForUser(code, await env.data.users.get(client.tenant.id, account))
+  ) {
+    logMessage(ctx, client.tenant.id, {
+      type: LogTypes.FAILED_EXCHANGE_PASSWORDLESS_OTP_FOR_ACCESS_TOKEN,
+      description: "The account no longer has the address of the code",
+      userId: account,
     });
     throw new JSONHTTPException(400, {
       message: "Code not found or expired",

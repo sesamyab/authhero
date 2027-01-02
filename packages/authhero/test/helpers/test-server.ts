@@ -10,6 +10,7 @@ import createAdapters, {
   Database,
   migrateToLatest,
 } from "@authhero/kysely-adapter";
+import { useMysqlLikeCollation } from "../../../kysely/test/helpers/mysql-like-collation";
 import { createInMemoryCache } from "../../src/adapters/cache/in-memory";
 import { encodeBase64 } from "@authhero/adapter-interfaces";
 import {
@@ -36,6 +37,9 @@ import { withColumnLimits } from "./column-limits";
 type getEnvParams = {
   // The database adapter behind the server. Defaults to kysely.
   adapter?: "kysely" | "drizzle";
+  // Compare user identifiers as MySQL does with its default collation. Only
+  // for the kysely adapter.
+  mysqlLikeCollation?: boolean;
   testTenantLanguage?: string;
   emailValidation?: "enabled" | "enforced" | "disabled";
   mockEmail?: boolean;
@@ -136,6 +140,7 @@ export async function getTestServer(
     data = drizzle.getTestServer().data;
   } else {
     const sqlite = new SQLite(await getMigratedSchemaImage());
+    if (args.mysqlLikeCollation) useMysqlLikeCollation(sqlite);
     const dialect = new SqliteDialect({ database: sqlite });
     // Schema is already present from the cached image — no migration call.
     data = createAdapters(new Kysely<Database>({ dialect }));

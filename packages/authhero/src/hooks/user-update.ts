@@ -24,7 +24,11 @@ import {
   choosePrimary,
   isDirectoryProvisionedUserId,
 } from "../helpers/directory-sync/provisioned-user";
-import { normalizeEmail, withNormalizedEmail } from "../utils/email";
+import {
+  isSameIdentifier,
+  normalizeEmail,
+  withNormalizedEmail,
+} from "../utils/email";
 import { stripSessionTransferToken } from "../utils/session-transfer-token";
 import {
   buildPostHookEvent,
@@ -249,7 +253,11 @@ export function createUserUpdateHooks(
           });
 
           // Exclude the current user from candidates
-          const otherUsers = matchingUsers.filter((u) => u.user_id !== user_id);
+          const otherUsers = matchingUsers.filter(
+            (u) =>
+              u.user_id !== user_id &&
+              isSameIdentifier(u.email, normalizedEmail),
+          );
 
           // Pick the OLDEST unlinked primary so duplicate-primary races
           // converge in a single pass — adapter list ordering can otherwise

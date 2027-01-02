@@ -25,6 +25,21 @@ export function normalizeEmail(email: string): string {
 }
 
 /**
+ * Whether two identifiers (email, username or phone number) are the same apart
+ * from case and surrounding whitespace.
+ *
+ * A database may compare text more loosely than this, for example by ignoring
+ * accents, so a user returned for an identifier is only that identifier's user
+ * when this holds.
+ */
+export function isSameIdentifier(
+  stored: string | null | undefined,
+  given: string,
+): boolean {
+  return !!stored && normalizeEmail(stored) === normalizeEmail(given);
+}
+
+/**
  * Return `payload` with `email` normalized via {@link normalizeEmail}, or
  * unchanged when there is nothing to normalize.
  *

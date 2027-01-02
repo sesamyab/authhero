@@ -71,6 +71,7 @@ import {
   PASSWORD_RESET_EXPIRATION_TIME,
   UNIVERSAL_AUTH_SESSION_EXPIRES_IN_SECONDS,
 } from "../../constants";
+import { isCodeForUser } from "../../helpers/code-recipient";
 import { resolvePasswordResetTarget } from "../../helpers/password-reset-target";
 
 import { defineRoute } from "../../utils/define-route";
@@ -1182,6 +1183,8 @@ type EmailVerificationTicketState = {
   client_id?: string;
   redirect_uri?: string;
   language?: string;
+  /** The address the link was sent to; not set on Management API tickets. */
+  recipient?: string;
 };
 
 function parseEmailVerificationTicketState(
@@ -1201,6 +1204,7 @@ function parseEmailVerificationTicketState(
       client_id: read("client_id"),
       redirect_uri: read("redirect_uri"),
       language: read("language"),
+      recipient: read("recipient"),
     };
   } catch {
     return {};
@@ -1428,6 +1432,19 @@ const getEmailVerificationTicket = defineRoute({
 
     if (code.used_at) {
       return renderConsumed();
+    }
+
+    // The user's email may have changed since the link was sent.
+    if (
+      meta.recipient &&
+      !isCodeForUser(code, await ctx.env.data.users.get(tenantId, code.user_id))
+    ) {
+      await logMessage(ctx, tenantId, {
+        type: LogTypes.FAILED_VERIFICATION_EMAIL,
+        description: "Ticket was not sent to this email",
+        userId: code.user_id,
+      });
+      return renderFailure((m) => m.linkInvalid(), meta.language);
     }
 
     const consumed = await ctx.env.data.codes.consume(tenantId, ticket);

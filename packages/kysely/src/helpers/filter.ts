@@ -8,6 +8,7 @@ import {
 } from "kysely";
 import { HTTPException } from "hono/http-exception";
 import { Database } from "../db";
+import { sameText } from "./same-text";
 
 // A field backed by a nullable LEFT-JOINed column that the public shape
 // presents with a numeric default (e.g. `login_count` -> 0 when the user has
@@ -53,7 +54,11 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
   // ambiguous. Fields not in the map are used as-is. A CoalescedNumericField
   // value additionally makes comparisons NULL-aware (see its doc above).
   fieldMap: Record<string, FieldMapping> = {},
+  // Fields that identify a row. An equality clause on one of them matches the
+  // same text only, see `sameText`.
+  identifierFields: string[] = [],
 ) {
+  const identifierSet = new Set(identifierFields);
   const likeSet = new Set(likeFields);
   const { ref } = db.dynamic;
   const toColumn = (field: string): string => {
@@ -76,6 +81,22 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
     if (mapped === undefined || typeof mapped === "string") return value;
     const num = Number(value);
     return Number.isFinite(num) ? num : value;
+  };
+  const isIdentifier = (field: string, value: string) =>
+    value !== "" && identifierSet.has(field);
+  const sameAs = (field: string, value: string) =>
+    sameText(sql.ref(toColumn(field)), value);
+  // `field = value`, for an identifier without what its collation adds.
+  const equals = (
+    eb: ExpressionBuilder<DB, TB>,
+    field: string,
+    value: string,
+    operand: string | number = value,
+  ) => {
+    const condition = eb(toLhs(field), "=", operand);
+    return isIdentifier(field, value)
+      ? eb.and([condition, sameAs(field, value)])
+      : condition;
   };
   // One clause as a condition, or null for a token that adds none. Used for
   // every OR group alike, so a clause means the same with and without `OR`.
@@ -163,7 +184,11 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
         // where exact-match is rarely useful.
         return eb(column, isNegation ? "not like" : "like", `%${value}%`);
       }
-      if (!isNegation) return eb(lhs, operator, operand);
+      if (!isNegation) {
+        return operator === "="
+          ? equals(eb, key, value, operand)
+          : eb(lhs, operator, operand);
+      }
       switch (operator) {
         case ">":
           return eb(lhs, "<=", operand);
@@ -174,7 +199,14 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
         case "<=":
           return eb(lhs, ">", operand);
         default:
-          return eb(lhs, "!=", operand);
+          // The opposite of `equals`. Neither matches a row without a value,
+          // which SQLite's `hex` would read as an empty text.
+          return isIdentifier(key, value)
+            ? eb.and([
+                eb(column, "is not", null),
+                eb.or([eb(lhs, "!=", operand), eb.not(sameAs(key, value))]),
+              ])
+            : eb(lhs, "!=", operand);
       }
     }
     if (!value) return null;
@@ -185,13 +217,13 @@ export function luceneFilter<DB, TB extends keyof DB, O>(
     // stored lowercased, so the term is lowercased too (a no-op under
     // MySQL's case-insensitive collation, but SQLite's `=` is not).
     if (searchableColumns.includes("email") && isEmailSearchTerm(value)) {
-      return eb(ref(toColumn("email")), "=", value.toLowerCase());
+      return equals(eb, "email", value.toLowerCase());
     }
 
     return eb.or(
       searchableColumns.map((col) =>
         col === "user_id"
-          ? eb(ref(toColumn(col)), "=", value) // Exact match for user_id (e.g. "auth0|12345")
+          ? equals(eb, col, value) // Exact match for user_id (e.g. "auth0|12345")
           : eb(ref(toColumn(col)), "like", `%${value}%`),
       ),
     );

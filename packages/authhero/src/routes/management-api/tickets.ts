@@ -22,7 +22,7 @@ import { LogTypes, escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
-import { normalizeEmail } from "../../utils/email";
+import { isSameIdentifier, normalizeEmail } from "../../utils/email";
 import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 import { defineRoute } from "../../utils/define-route";
@@ -190,9 +190,11 @@ const postPasswordChange = defineRoute({
         : `email:${escapeLuceneValue(normalizedEmail)}`;
       const { users } = await ctx.env.data.users.list(tenantId, {
         q,
-        per_page: 1,
+        per_page: 10,
       });
-      const user = users[0];
+      const user = users.find((u) =>
+        isSameIdentifier(u.email, normalizedEmail),
+      );
       if (!user) {
         throw notFound.user();
       }

@@ -7,9 +7,12 @@ import type { EnrichedClient } from "../../../helpers/client";
 import type { Bindings, Variables } from "../../../types";
 import generateOTP from "../../../utils/otp";
 import { sendCode, sendLink } from "../../../emails";
+import { RecipientRejectedError } from "../../../errors/recipient-rejected-error";
 import { OTP_EXPIRATION_TIME } from "../../../constants";
 import {
   codeRecipientState,
+  findCodeRecipient,
+  hidesRejectedRecipient,
   isCodeRecipient,
 } from "../../../helpers/code-recipient";
 import type { ScreenContext, ScreenFactory, ScreenResult } from "./types";
@@ -131,8 +134,11 @@ export async function allowLoginOtpSend(
  * Create a one-time code bound to the login session and to `to`, and deliver
  * it to the user, either as a code or (for magic-link email connections) as a link.
  *
- * Subject to the per-session send cap and per-recipient rate limit in
- * allowLoginOtpSend; returns false, without sending, when a limit is hit.
+ * Goes to the address stored on the account that `to` belongs to, see
+ * findCodeRecipient. Returns false when nothing was sent and the page should
+ * look as usual: `to` only matches accounts with another address, a limit in
+ * allowLoginOtpSend is hit, or the address was refused and the page must not
+ * say so. Throws RecipientRejectedError when it may.
  */
 export async function sendLoginOtp(
   ctx: OtpContext,
@@ -148,6 +154,9 @@ export async function sendLoginOtp(
     magicLink: boolean;
   },
 ): Promise<boolean> {
+  const recipient = await findCodeRecipient(ctx, client.tenant.id, to);
+  if (!recipient) return false;
+
   if (
     !(await allowLoginOtpSend(ctx, {
       tenantId: client.tenant.id,
@@ -180,7 +189,9 @@ export async function sendLoginOtp(
     login_id: loginSession.id,
     expires_at: new Date(Date.now() + OTP_EXPIRATION_TIME).toISOString(),
     redirect_uri: loginSession.authParams.redirect_uri,
-    state: codeRecipientState(to, ctx.get("countryCode")),
+    state: codeRecipientState(recipient.to, ctx.get("countryCode"), {
+      account: recipient.account,
+    }),
   });
 
   // Extract language from ui_locales
@@ -188,19 +199,30 @@ export async function sendLoginOtp(
     ?.split(" ")
     ?.map((locale: string) => locale.split("-")[0])[0];
 
-  if (magicLink) {
-    await sendLink(ctx, {
-      to,
-      code: code_id,
-      authParams: loginSession.authParams,
-      language,
-    });
-  } else {
-    await sendCode(ctx, {
-      to,
-      code: code_id,
-      language,
-    });
+  try {
+    if (magicLink) {
+      await sendLink(ctx, {
+        to: recipient.to,
+        code: code_id,
+        authParams: loginSession.authParams,
+        language,
+      });
+    } else {
+      await sendCode(ctx, {
+        to: recipient.to,
+        code: code_id,
+        language,
+      });
+    }
+  } catch (err) {
+    await ctx.env.data.codes.remove(client.tenant.id, code_id);
+    if (
+      err instanceof RecipientRejectedError &&
+      hidesRejectedRecipient(client, to)
+    ) {
+      return false;
+    }
+    throw err;
   }
   return true;
 }
