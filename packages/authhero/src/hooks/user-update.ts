@@ -4,7 +4,6 @@ import {
   LogTypes,
   User,
   UserDataAdapter,
-  escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { Bindings, Variables } from "../types";
 import { logMessage } from "../helpers/logging";
@@ -18,7 +17,12 @@ import {
 import { runPreUserActions } from "./lifecycle-codehooks";
 import { isTemplateHook, handleTemplateHook } from "./templatehooks";
 import { builtInUserLinkingEnabled } from "../helpers/user-linking";
-import { compareUsersByAge, linkUserTo } from "../helpers/users";
+import {
+  compareUsersByAge,
+  getAllUsersByEmail,
+  isLinkableByEmail,
+  linkUserTo,
+} from "../helpers/users";
 import {
   SYNCED_USER_MUST_BE_PRIMARY,
   choosePrimary,
@@ -245,18 +249,18 @@ export function createUserUpdateHooks(
           updatedUser.email_verified
         ) {
           const normalizedEmail = normalizeEmail(updatedUser.email);
-          const { users: matchingUsers } = await trxData.users.list(tenant_id, {
-            page: 0,
-            per_page: 10,
-            include_totals: false,
-            q: `email:${escapeLuceneValue(normalizedEmail)}`,
-          });
+          const matchingUsers = await getAllUsersByEmail(
+            trxData.users,
+            tenant_id,
+            normalizedEmail,
+          );
 
           // Exclude the current user from candidates
           const otherUsers = matchingUsers.filter(
             (u) =>
               u.user_id !== user_id &&
-              isSameIdentifier(u.email, normalizedEmail),
+              isSameIdentifier(u.email, normalizedEmail) &&
+              isLinkableByEmail(u, normalizedEmail),
           );
 
           // Pick the OLDEST unlinked primary so duplicate-primary races
@@ -312,6 +316,7 @@ export function createUserUpdateHooks(
               }
               if (
                 current &&
+                isLinkableByEmail(current, normalizedEmail) &&
                 current.user_id !== user_id &&
                 !seen.has(current.user_id)
               ) {

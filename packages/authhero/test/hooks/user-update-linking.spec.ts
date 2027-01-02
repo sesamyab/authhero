@@ -329,4 +329,69 @@ describe("user update auto-linking", () => {
     );
     expect(after?.linked_to).toBeUndefined();
   });
+
+  describe("with many unverified accounts of the same address", () => {
+    const EMAIL = "many@example.com";
+    const VERIFIED = `${USERNAME_PASSWORD_PROVIDER}|zz-verified`;
+
+    async function setup(adapter: "kysely" | "drizzle") {
+      const { env } = await getTestServer({ adapter });
+      const add = (
+        user_id: string,
+        provider: string,
+        email_verified: boolean,
+      ) =>
+        env.data.users.create("tenantId", {
+          user_id,
+          email: EMAIL,
+          email_verified,
+          provider,
+          connection: provider,
+          is_social: true,
+        });
+      for (let i = 10; i < 25; i++) {
+        await add(`aa-${i}|user`, `aa-${i}`, false);
+      }
+      await add(VERIFIED, USERNAME_PASSWORD_PROVIDER, true);
+      // The older account becomes the primary.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const linkedToVerified = async () =>
+        (await env.data.users.get("tenantId", VERIFIED))?.identities?.map(
+          ({ provider }) => provider,
+        );
+      const ctx = createMockCtx(env);
+      ctx.var.client_id = "clientId";
+      ctx.req.query = () => undefined;
+      const hooked = addDataHooks(ctx, env.data);
+      return { add, linkedToVerified, hooked };
+    }
+
+    it.each(["kysely", "drizzle"] as const)(
+      "links a user to the verified one when its email is verified (%s)",
+      async (adapter) => {
+        const { add, hooked, linkedToVerified } = await setup(adapter);
+        await add("new|user", "new", false);
+        await hooked.users.update("tenantId", "new|user", {
+          email_verified: true,
+        });
+        expect(await linkedToVerified()).toEqual(["auth0", "new"]);
+      },
+    );
+
+    it.each(["kysely", "drizzle"] as const)(
+      "links a new verified user to the verified one (%s)",
+      async (adapter) => {
+        const { hooked, linkedToVerified } = await setup(adapter);
+        await hooked.users.create("tenantId", {
+          user_id: "new|user",
+          email: EMAIL,
+          email_verified: true,
+          provider: "new",
+          connection: "new",
+          is_social: true,
+        });
+        expect(await linkedToVerified()).toEqual(["auth0", "new"]);
+      },
+    );
+  });
 });

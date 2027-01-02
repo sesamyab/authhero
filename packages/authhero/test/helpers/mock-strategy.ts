@@ -38,6 +38,7 @@ export const mockStrategy: Strategy = {
         return {
           sub: "foo",
           email: "foo@example.com",
+          email_verified: true,
         };
       // Mimics an Entra/waad mismatch: the `email` claim is sourced from the
       // `mail` attribute and differs from the sign-in identifier (upn /
@@ -118,6 +119,7 @@ export const mockStrategy: Strategy = {
         return {
           sub: "123",
           email: "hello@example.com",
+          email_verified: true,
         };
     }
   },

@@ -291,6 +291,7 @@ describe.each(STRATEGIES)("%s user ids include the connection", (strategy) => {
     await server.env.data.users.create("tenantId", {
       user_id: `${strategy}|provisioned`,
       email: "provisioned@example.com",
+      email_verified: true,
       provider: strategy,
       connection: "partner-a",
       is_social: false,

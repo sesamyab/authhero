@@ -5,7 +5,11 @@ import {
   UserDataAdapter,
   escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
-import { compareUsersByAge, resolveClusterRootId } from "./users";
+import {
+  compareUsersByAge,
+  isLinkableByEmail,
+  resolveClusterRootId,
+} from "./users";
 import { isSameIdentifier, normalizeEmail } from "../utils/email";
 import { filterTrustedLinkTargets } from "./self-service-connections";
 
@@ -21,6 +25,8 @@ import { filterTrustedLinkTargets } from "./self-service-connections";
  *  - sort by age (oldest first) so duplicate-primary races converge in a single
  *    pass.
  *
+ * Users that are not `isLinkableByEmail` are left out.
+ *
  * Returns `[]` when there is nothing to link to. The first element (if any) is
  * the candidate the built-in "oldest account wins" policy would pick.
  */
@@ -34,8 +40,20 @@ export async function resolveLinkCandidates(params: {
   connectionAdapter?: Pick<ConnectionsAdapter, "list">;
   tenantId: string;
   user: User;
+  /**
+   * Turning it off is for a deployment that configured linking on unverified
+   * emails.
+   * @default true
+   */
+  requireVerifiedEmail?: boolean;
 }): Promise<User[]> {
-  const { userAdapter, connectionAdapter, tenantId, user } = params;
+  const {
+    userAdapter,
+    connectionAdapter,
+    tenantId,
+    user,
+    requireVerifiedEmail = true,
+  } = params;
   const trusted = async (candidates: User[]) => {
     if (!connectionAdapter || candidates.length === 0) return candidates;
     // The current user could link into a primary or become the primary.
@@ -72,9 +90,13 @@ export async function resolveLinkCandidates(params: {
     page++;
   }
 
+  const isLinkable = (u: User) =>
+    !requireVerifiedEmail || isLinkableByEmail(u, normalizedEmail);
   const otherUsers = matchingUsers.filter(
     (u) =>
-      u.user_id !== user.user_id && isSameIdentifier(u.email, normalizedEmail),
+      u.user_id !== user.user_id &&
+      isSameIdentifier(u.email, normalizedEmail) &&
+      isLinkable(u),
   );
   if (otherUsers.length === 0) return [];
 
@@ -101,6 +123,7 @@ export async function resolveLinkCandidates(params: {
     const resolved = await userAdapter.get(tenantId, rootId);
     if (
       resolved &&
+      isLinkable(resolved) &&
       resolved.user_id !== user.user_id &&
       !seen.has(resolved.user_id)
     ) {

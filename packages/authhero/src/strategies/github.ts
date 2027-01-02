@@ -82,7 +82,9 @@ export async function validateAuthorizationCodeAndGetUser(
     },
   });
 
+  // The public profile address, which the API doesn't say is verified.
   let email = user.email;
+  let email_verified = email ? false : undefined;
 
   if (emailsResponse.ok) {
     const emails = await emailsResponse.json();
@@ -93,6 +95,7 @@ export async function validateAuthorizationCodeAndGetUser(
 
     if (primaryEmail) {
       email = primaryEmail.email;
+      email_verified = true;
     }
   }
 
@@ -101,6 +104,7 @@ export async function validateAuthorizationCodeAndGetUser(
   return {
     sub: user.id.toString(),
     email: email,
+    email_verified,
     name: user.name,
     given_name: user.name?.split(" ")[0],
     family_name: user.name?.split(" ").slice(1).join(" "),

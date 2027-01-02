@@ -265,6 +265,11 @@ describe("self-service SSO: never a link target", () => {
       server,
       `asserts-verified:squatter:${LATER_EMAIL}`,
     );
+    // Stored as verified, as for a user from before the connection became
+    // self-service. An unverified user is never a link target anyway.
+    await server.env.data.users.update("tenantId", "mock-strategy|squatter", {
+      email_verified: true,
+    });
   }
 
   it("a later sign-up with the same verified email is not linked into the attacker's account", async () => {
