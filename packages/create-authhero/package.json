@@ -21,7 +21,7 @@
     "url": "https://github.com/sesamyab/authhero",
     "directory": "packages/create-authhero"
   },
-  "version": "0.55.1",
+  "version": "0.55.2",
   "type": "module",
   "main": "dist/create-authhero.js",
   "bin": {

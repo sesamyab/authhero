@@ -1,5 +1,22 @@
 # @authhero/widget
 
+## 0.45.16
+
+### Patch Changes
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [558220c]
+- Updated dependencies [00a22b0]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+  - @authhero/adapter-interfaces@5.0.0
+
 ## 0.45.15
 
 ### Patch Changes

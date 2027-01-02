@@ -23,7 +23,7 @@
     "url": "https://github.com/sesamyab/authhero",
     "directory": "packages/multi-tenancy"
   },
-  "version": "15.20.0",
+  "version": "15.21.0",
   "files": [
     "dist"
   ],

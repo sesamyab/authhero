@@ -1,5 +1,39 @@
 # @authhero/docker
 
+## 1.4.182
+
+### Patch Changes
+
+- bbf57bc: New installs no longer allow `https://manage.authhero.net` and `https://local.authhero.net` as callback URLs, logout URLs or CORS origins. Without the built-in admin UI, `/setup` and the CLI now link to the admin UI documentation.
+
+  Existing installs keep the URLs they were created with. Remove them from the `default` application and from `allowedOrigins`: see https://docs.authhero.net/apps/admin/installation#upgrading-from-a-hosted-admin-ui.
+
+- Updated dependencies [00a22b0]
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [9cc08e6]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [91c6781]
+- Updated dependencies [558220c]
+- Updated dependencies [7e75666]
+- Updated dependencies [91c6781]
+- Updated dependencies [00a22b0]
+- Updated dependencies [8369a61]
+- Updated dependencies [411313f]
+- Updated dependencies [bbf57bc]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+- Updated dependencies [5e8ab0c]
+- Updated dependencies [5e11e26]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [7e75666]
+  - @authhero/admin@0.47.2
+  - @authhero/kysely-adapter@12.34.0
+  - authhero@10.10.0
+  - @authhero/widget@0.45.16
+
 ## 1.4.181
 
 ### Patch Changes

@@ -1,5 +1,128 @@
 # authhero
 
+## 10.10.0
+
+### Minor Changes
+
+- 91c6781: Match a social or enterprise login to an existing user by email only when the email is verified.
+  - **At the provider:** a login with `email_verified: false` is matched by the provider's id only, including the connection-scoped id and the older id without the connection.
+  - **In AuthHero:** the existing user's email has to be verified too.
+  - If another user of the same provider has the email and one of the two is not verified, the login is refused with "You cannot sign in with this account. Contact the administrator." A failed login in the tenant log says which user has the email and what an administrator can do.
+  - Logins that find the user by the provider's id are not affected, nor are password and passwordless logins.
+
+  Providers that send no `email_verified`:
+  - **`windowslive` and custom strategies (`env.STRATEGIES`):** the address counts as not verified. New users are stored with `email_verified: false` and are not linked or matched by email. Existing users keep what is stored, still sign in by their id, and stay linked.
+  - **All others, such as Facebook and enterprise connections:** only the existing user's email has to be verified. What is stored for new users is unchanged.
+
+  Apple's `email_verified` is now used as well.
+
+  **Before upgrading**
+  - **If you have a custom strategy** whose provider checks addresses, return `email_verified: true` from it, as the provider sends it. Otherwise its new users are no longer linked by email.
+  - Look for users that have `email_verified: false` and that a login finds by email, because their id is not the one the provider sends. They can't sign in until an administrator sets `email_verified: true`:
+    - Users created ahead of their first login. The Management API stores `false` when `email_verified` is left out.
+    - Users of enterprise connections whose provider sends no `email_verified`, after their ids at the provider have changed. This affects every user of a Microsoft Entra ID connection whose app registration is replaced: Entra's user ids are different for each app registration, and it sends no `email_verified`.
+  - Users whose id is not the provider's (for example imported ones) and whose provider does not verify the email can no longer sign in until the email is verified at the provider. An administrator can also check that it is the same person, create the user with the provider's id, without an email, and link it to the existing user.
+
+  Setting an email to verified also links the user to other accounts with that email. Do it only for users you know.
+
+- 7e75666: Fix `password_no_personal_info` on database connections. The comparison was the wrong way around: a password was only refused when it was itself a part of the user's email or name, so `Jane.Example1` was accepted for Jane Example.
+  - A password is now refused when it contains the user's `name`, `username`, `nickname`, `given_name`, `family_name`, a name in `user_metadata` or the part of the email before the `@`, or a word of these. Case and accents make no difference, and very short names are ignored. The exact rule is in the connections documentation.
+  - The option is now also applied at signup (the universal-login screen and `/dbconnections/signup`) and when an invitation is accepted. Before, those flows skipped it.
+  - A password reset checks the code first, and the code stays usable after a policy error.
+
+  The option is still off by default. Login never checks it, so existing passwords keep working.
+
+- 8369a61: Config sync can encrypt secrets with the recipient tenant's own key. That key also opens the secrets the tenant inherits, so keep it away from the tenant's operators.
+  - `createDispatchSyncConfig` and `createDispatchSyncDefaults` take `recipientEncryption`, with a function that returns the tenant's key and the key ring that opens the stored secrets. A sync sends nothing when the tenant has no key or a secret cannot be opened, and never falls back to a shared key.
+  - `initMultiTenant` takes `recipientKeyId`. Pass it together with `recipientEncryption`, so the sync status computes the same hash. If it fails or returns no id for a tenant, a rollout syncs that tenant in its last wave, so it does not hold up the others, and `reconcileConfigDrift` counts it in `failedLookups`. A new key id makes the next sync write the secrets again.
+  - `createWfpTenantApp` takes `encryptionKeys`: the tenant's own keys by id, and which one to write with. A new key can be read with before it is used for writing. The worker refuses an encrypted push with a secret that is not under one of these keys.
+  - `applyResolvedConfigBlock` takes `ownKeyIds`, and `assertEncryptedForRecipient` does the same check, for hosts with a receiver of their own.
+  - A resource server's `signing_secret` is left out of encrypted pushes. A value the worker already has is kept.
+  - `@authhero/cloudflare-adapter` accepts `authhero` 10 as a peer, which `@authhero/multi-tenancy` requires.
+  - Hosts on `authhero` 9 with `@authhero/multi-tenancy` 15.6 to 15.18 cannot install this version of `@authhero/cloudflare-adapter`, because its peer range now starts at `@authhero/multi-tenancy` 15.21, which needs `authhero` 10.10 or later. Upgrade `authhero` and `@authhero/multi-tenancy` together with it.
+  - `authhero` exports `mapSecretFields`, which applies a function to the secret fields of a config row.
+
+  Nothing changes without these options. Upgrade the tenant workers before you set `recipientEncryption`: an older worker answers `404` and nothing is written.
+
+- 411313f: Add a tool that encrypts the stored secrets of a tenant with its own database again under a new key, and checks whether a stored value still needs the old keys.
+  - `authhero` exports `reencryptStoredSecrets` and `scanStoredSecrets`. The first is a dry run unless `write` is set. It is safe to run while the Worker is live, and to stop and repeat.
+  - `@authhero/cloudflare-adapter/wfp` exports `runTenantSecretsCommand`, a command line around both, with access to D1 through a binding (`createD1SecretsDatabase`) or the HTTP API (`createD1HttpSecretsDatabase`), and `tenantSecretsOptions` for use inside a Worker.
+  - Upgrade `authhero` together with `@authhero/cloudflare-adapter`: its `/wfp` entry imports these functions.
+
+  Nothing runs by itself, and no endpoint is added.
+
+- 772474d: Add `createUserDataEncryption`, which seals and opens personal data with a key per user and purpose (#1979). Keys are stored only wrapped, under key-encryption keys from a provider. `createTenantKeyEncryptionKeys(ENCRYPTION_KEY)` is a ready-made one that derives a key per tenant from the existing `ENCRYPTION_KEY`. Replacing `ENCRYPTION_KEY` then requires that the user keys are wrapped again before the old value is dropped.
+
+  **Breaking for code that calls or implements `ErasureStorage`:** every user key now has a random `key_id`. `keys.insertFirst` requires it, and `keys.get` takes it instead of the version. Nothing else in these two packages changes incompatibly. The drizzle migration `0038_user_key_ids` adds the column and a unique index to `user_keys`.
+
+  It is not used by AuthHero yet: no login, event or archive is encrypted, and nothing changes unless a host calls it.
+
+  `@authhero/multi-tenancy` accepts `@authhero/adapter-interfaces` 5.x as well as 4.x.
+
+### Patch Changes
+
+- 00a22b0: Fix `q` filters that contain `OR`. With the kysely adapter, `GET /api/v2/users` answered 500 for them. Every clause now means the same inside and outside an `OR`: negation, `_exists_`, ranges and free text are applied, and `AND` binds tighter than `OR`.
+
+  `NOT field:value` now works like `-field:value`. With the database adapters, grouping with parentheses, which is not supported, and `NOT` on a bare term now answer 400 instead of changing which rows match. A quoted bare term is searched for without its quotes.
+
+  `GET /api/v2/users/{user_id}/logs` applies `q` to every linked identity, not only the last one.
+
+- 5ce38e2: Sign-in codes, magic links and password reset mails are sent to the address stored on the account, and are only accepted for that account while it has that address. A verification link is only accepted while the account has the address the link was sent to.
+
+  User lookups by email, username or phone number compare the value of the returned users, ignoring case and surrounding spaces. This includes users imports with `upsert`, the SCIM `userName` filter and the user given to `pre-screen` actions.
+
+  When the mail service refuses an address, the login page says that the email is invalid instead of answering with a 500, or shows its usual page where the message could tell whether an account exists. An `emailService` adapter can mark such an error with `code: "invalid_recipient"`.
+
+- f1301e2: A users-import job with `upsert` keeps the id of the user it updates.
+  - The job writes only what the file contains. `user_id`, the provider and the connection of an existing user stay as they are, and `name`, `email_verified` and `phone_verified` keep their value when the file leaves them out. A new email address or phone number still starts as unverified unless the file says otherwise.
+  - `users.update` ignores `user_id`, `tenant_id` and `created_at` in the kysely and aws adapters, as the drizzle adapter already did.
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- 91c6781: Keep `email_verified` in step with the address it belongs to at social and enterprise logins.
+  - A login updates `email_verified` only when the identity provider sends the address that is stored for the user (ignoring case and surrounding spaces). When the provider sends another address, the stored address and its `email_verified` are both kept.
+  - `email_verified` is understood as a boolean and as the text `"true"` or `"false"`. Any other value, such as `0`, `"no"` or `null`, counts as `false`. The same applies to `phone_verified`.
+  - `"email_verified": false` from the provider is also respected for new users of connections with `set_user_root_attributes: "never_on_login"`.
+  - A user of a social or enterprise connection whose address is not verified is not linked with others by email. Both keep their own account until the provider reports the address as verified. This applies to `userLinkingMode: "builtin"` and to the `account-linking` template, unless the template's handler is configured with `requireVerifiedEmail: false`.
+  - `phone_verified` is taken only together with a phone number. When a login replaces the stored number and the provider does not say whether the new one is verified, `phone_verified` becomes `false`.
+  - GitHub logins say whether the email is verified. An address from the user's list of verified emails is stored with `email_verified: true`. When that list can't be read or has no verified address, the public profile address is stored with `email_verified: false`. Keep `user:email` in the connection's `scope` so that the list can be read.
+
+- 00a22b0: Follow-up fixes for `q` filters:
+  - In an `OR` query, a part with a field that cannot be filtered on now matches nothing, instead of matching on its remaining clauses.
+  - `NOT _exists_:linked_to` at the start of a users query means the same as `-_exists_:linked_to`.
+  - The user logs endpoint accepts quoted text that mentions `user_id`, and keeps whitespace inside quoted values.
+  - A negated filter on Analytics Engine logs leaves out logs where the field is empty, like the database adapters.
+
+- bbf57bc: New installs no longer allow `https://manage.authhero.net` and `https://local.authhero.net` as callback URLs, logout URLs or CORS origins. Without the built-in admin UI, `/setup` and the CLI now link to the admin UI documentation.
+
+  Existing installs keep the URLs they were created with. Remove them from the `default` application and from `allowedOrigins`: see https://docs.authhero.net/apps/admin/installation#upgrading-from-a-hosted-admin-ui.
+
+- 00a22b0: `GET /api/v2/users/{user_id}/logs` validates `q` and answers 400 for unsupported input, such as `OR` or a filter on `user_id`.
+
+  Values placed in internal `q` filters are escaped.
+
+  With the database adapters, parentheses and a leading minus on a bare term, as in `Anna (Work)` or `-jane`, now answer 400. Put such text in quotes to search for it: `"Anna (Work)"`.
+
+- 5e11e26: Logs about a user now name that user in `user_id` when the outbox is enabled, instead of the administrator who made the call. This covers user deletion, failed user deletions and updates, email changes, hook and webhook invocations, and session, token and grant revocations. A failed pre-deletion hook or webhook also names the user with the outbox disabled. The caller is still recorded as before.
+- 7e75666: The `ensure-username` hook writes `ø`, `æ`, `œ`, `ß`, `ł`, `đ`, `ð`, `þ` and `ı` as plain letters (`o`, `ae`, `oe`, `ss`, `l`, `d`, `d`, `th`, `i`) instead of replacing them with hyphens: `Bjørn Strauß` now gets `bjorn-strauss`. Users who already have a username keep it.
+  - With the drizzle adapter the hook now also finds the linked username account a user already has, so it does not try to create another one.
+  - When the database refuses a name that looked free, the hook tries the next one: first the next numbers, then the next candidate from the profile, and last a random suffix. Before, such a user could be left without a username, and a login could fail with `ensureUsername()` as a code hook.
+  - Before it picks another name, the hook checks again whether the user has got a username from another login at the same time.
+
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [558220c]
+- Updated dependencies [00a22b0]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+  - @authhero/adapter-interfaces@5.0.0
+  - @authhero/proxy@0.11.39
+  - @authhero/saml@0.8.7
+  - @authhero/widget@0.45.16
+
 ## 10.9.1
 
 ### Patch Changes

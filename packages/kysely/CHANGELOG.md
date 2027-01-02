@@ -1,5 +1,58 @@
 # @authhero/kysely-adapter
 
+## 12.34.0
+
+### Minor Changes
+
+- 39d1bf9: Erasure block service (pilot, #1979): a permit whose holder is gone no longer holds up an erasure or the opening of a tenant.
+  - `claimPermit` replaces `permitHolds`. A permit is claimed once, right before its result is handed over. Permits that were never claimed hold nothing back.
+  - A claim that isn't given back still blocks. `settleClaim` records a person's decision about it, and `claims` lists them. Nothing is settled by time.
+  - `ErasureStorage.subjects.raiseGenerations` raises a subject's generations, so writes that were approved earlier change nothing. An intent names the generation to reach, `confirmWritesFenced` checks it against what the tenant's current database answers, and `decide` and both confirmations require it. After a close it has to be confirmed again.
+  - A Durable Object with existing state is upgraded when it starts. Permits it already holds count as claimed.
+
+  **Breaking for code that uses `@authhero/cloudflare-adapter/erasure`:** `openPermit` takes a list of subjects with their generations, `closePermit` takes the claim id, `open` takes `installed_generation`, and `links_changing` is replaced by `writes_fenced`. **Breaking for code that implements `ErasureStorage`:** `subjects.raiseGenerations` is new.
+
+  There is no database migration. Nothing in AuthHero uses the service yet, so nothing changes unless a host calls it.
+
+- de5fdcd: Add `createErasureStorage(db)`, the storage for wrapped per-user keys and permanent erasure (#1979), for MySQL databases that several tenants share. The migration `2026-12-29T12:00:00_erasure_storage` creates five empty tables and locks no existing one. Nothing uses the storage yet: it is not part of the data adapters, and login, user deletion and the Management API are unchanged.
+- 5e8ab0c: New indexes that let a deletion find a user's rows without reading the other rows of the tenant. Run the migrations before you upgrade to a version that deletes linked accounts with their primary user. Without the indexes everything works, but a deletion takes longer in a tenant with many users, and on MySQL it locks the tenant's external ids until it commits.
+  - kysely: `2026-12-30T12:00:00_scim_external_ids_user_index` adds an index on `scim_external_ids (tenant_id, user_id)`. MySQL builds it online.
+  - drizzle: `0039_user_deletion_indexes` adds indexes on `(tenant_id, user_id)` to `codes`, `passwords` and `scim_external_ids`.
+
+### Patch Changes
+
+- 00a22b0: Fix `q` filters that contain `OR`. With the kysely adapter, `GET /api/v2/users` answered 500 for them. Every clause now means the same inside and outside an `OR`: negation, `_exists_`, ranges and free text are applied, and `AND` binds tighter than `OR`.
+
+  `NOT field:value` now works like `-field:value`. With the database adapters, grouping with parentheses, which is not supported, and `NOT` on a bare term now answer 400 instead of changing which rows match. A quoted bare term is searched for without its quotes.
+
+  `GET /api/v2/users/{user_id}/logs` applies `q` to every linked identity, not only the last one.
+
+- 9cc08e6: The erasure storage on MySQL repeats a write that lost a deadlock or a short lock wait, a bounded number of times and always as a whole transaction or statement. Installing a tenant generation and completing an erasure step are now a single statement each, so competing calls queue instead of deadlocking.
+- f1301e2: A users-import job with `upsert` keeps the id of the user it updates.
+  - The job writes only what the file contains. `user_id`, the provider and the connection of an existing user stay as they are, and `name`, `email_verified` and `phone_verified` keep their value when the file leaves them out. A new email address or phone number still starts as unverified unless the file says otherwise.
+  - `users.update` ignores `user_id`, `tenant_id` and `created_at` in the kysely and aws adapters, as the drizzle adapter already did.
+
+- 558220c: Add descriptions and keywords to the npm packages, and point links at `www.authhero.net` and `docs.authhero.net`. The READMEs of the AGPL-3.0 packages no longer say MIT.
+- 00a22b0: Follow-up fixes for `q` filters:
+  - In an `OR` query, a part with a field that cannot be filtered on now matches nothing, instead of matching on its remaining clauses.
+  - `NOT _exists_:linked_to` at the start of a users query means the same as `-_exists_:linked_to`.
+  - The user logs endpoint accepts quoted text that mentions `user_id`, and keeps whitespace inside quoted values.
+  - A negated filter on Analytics Engine logs leaves out logs where the field is empty, like the database adapters.
+
+- 5ce38e2: Look up users by id, email, username and phone number in the same way on every database, whatever its collation. This also holds for `q` filters with `OR` and `NOT`. Changing a user's email or username to one that is taken now answers 409.
+- Updated dependencies [00a22b0]
+- Updated dependencies [5ce38e2]
+- Updated dependencies [39d1bf9]
+- Updated dependencies [00a22b0]
+- Updated dependencies [f1301e2]
+- Updated dependencies [de5fdcd]
+- Updated dependencies [558220c]
+- Updated dependencies [00a22b0]
+- Updated dependencies [00a22b0]
+- Updated dependencies [772474d]
+  - @authhero/adapter-interfaces@5.0.0
+  - @authhero/proxy@0.11.39
+
 ## 12.33.1
 
 ### Patch Changes

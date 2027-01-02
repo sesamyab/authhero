@@ -24,7 +24,7 @@
     "url": "https://github.com/sesamyab/authhero",
     "directory": "packages/proxy"
   },
-  "version": "0.11.38",
+  "version": "0.11.39",
   "files": [
     "dist"
   ],

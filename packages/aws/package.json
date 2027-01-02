@@ -23,7 +23,7 @@
     "url": "https://github.com/sesamyab/authhero",
     "directory": "packages/aws"
   },
-  "version": "1.20.1",
+  "version": "1.20.2",
   "files": [
     "dist"
   ],
