@@ -1,9 +1,24 @@
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
+import { GetCommand, DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { createSessionsAdapter } from "../src/adapters/sessions";
 import { getTestServer, teardownTestServer } from "./helpers/test-server";
 
 describe("sessions", () => {
   afterEach(async () => {
     await teardownTestServer();
+  });
+
+  it("reads a session strongly consistently", async () => {
+    const client = DynamoDBDocumentClient.from(
+      new DynamoDBClient({ region: "eu-west-1" }),
+    );
+    const send = vi.spyOn(client, "send").mockImplementation(() => ({}));
+    const sessions = createSessionsAdapter({ client, tableName: "test" });
+    expect(await sessions.get("tenantId", "session-1")).toBeNull();
+    const command = send.mock.calls[0]?.[0];
+    expect(command).toBeInstanceOf(GetCommand);
+    expect(command?.input).toMatchObject({ ConsistentRead: true });
   });
 
   it("should support crud operations", async () => {

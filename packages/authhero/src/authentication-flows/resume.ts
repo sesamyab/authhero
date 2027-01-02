@@ -8,6 +8,7 @@ import { JSONHTTPException } from "../errors/json-http-exception";
 import { getEnrichedClient } from "../helpers/client";
 import { isCimdClientId } from "../helpers/cimd";
 import { setTenantId } from "../helpers/set-tenant-id";
+import { closedLoginUrl } from "../helpers/closed-login";
 import { resolveLoginSessionTenant } from "../helpers/login-session-tenant";
 import { createFrontChannelAuthResponse } from "./common";
 import { getResumeHopUrl } from "./resume-hop";
@@ -234,6 +235,16 @@ export async function resumeLoginSession(
   if (loginSession.auth_connection) {
     ctx.set("connection", loginSession.auth_connection);
   }
+
+  // The session was ended while the login waited: back to the app, which can
+  // start a new one. createFrontChannelAuthResponse would refuse it as well.
+  const session = loginSession.session_id
+    ? await ctx.env.data.sessions.get(client.tenant.id, loginSession.session_id)
+    : null;
+  const sessionEnded =
+    !!loginSession.session_id && (!session || !!session.revoked_at);
+  const closedUrl = sessionEnded && closedLoginUrl(loginSession.authParams);
+  if (closedUrl) return ctx.redirect(closedUrl);
 
   return createFrontChannelAuthResponse(ctx, {
     authParams: loginSession.authParams,

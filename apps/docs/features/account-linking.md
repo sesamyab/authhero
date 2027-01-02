@@ -9,8 +9,8 @@ AuthHero provides a self-service account management page where authenticated use
 
 ## Features
 
-| Feature           | Route                  | Description                                   |
-| ----------------- | ---------------------- | --------------------------------------------- |
+| Feature           | Route                 | Description                                   |
+| ----------------- | --------------------- | --------------------------------------------- |
 | Account hub       | `/u/account`          | Overview of profile, MFA, and linked accounts |
 | Edit profile      | `/u/account/profile`  | Update name, phone, picture                   |
 | Security settings | `/u/account/security` | View and remove MFA enrollments               |
@@ -100,8 +100,10 @@ The delete screen at `/u/account/delete` allows users to permanently delete thei
 4. Redirects to the application's redirect URL
 
 ::: warning
-Account deletion is permanent and cannot be undone. All user data, linked identities, and MFA enrollments are removed.
+Account deletion is permanent and cannot be undone. All user data, linked identities, and MFA enrollments are removed. To keep a linked account, unlink it first.
 :::
+
+Deleting a user through the Management API does the same.
 
 ## Session Requirements
 

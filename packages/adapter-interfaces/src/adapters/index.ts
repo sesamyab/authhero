@@ -83,6 +83,17 @@ export interface SessionCleanupParams {
   user_id?: string;
 }
 
+export interface TransactionOptions {
+  /**
+   * Lets an adapter run the callback again, in a new transaction, when the
+   * database rolled it back because of other transactions' locks (a deadlock
+   * on MySQL). Set it only when the callback can run more than once: whatever
+   * it does outside of the database, such as sending an email, calling a hook
+   * or writing a log, would happen again. Adapters may ignore it.
+   */
+  retryLockConflicts?: boolean;
+}
+
 export interface DataAdapters {
   actions: ActionsAdapter;
   actionExecutions: ActionExecutionsAdapter;
@@ -263,7 +274,10 @@ export interface DataAdapters {
    * The callback receives a set of adapters scoped to the transaction.
    * If the callback throws, the transaction is rolled back.
    */
-  transaction<T>(fn: (trxAdapters: DataAdapters) => Promise<T>): Promise<T>;
+  transaction<T>(
+    fn: (trxAdapters: DataAdapters) => Promise<T>,
+    options?: TransactionOptions,
+  ): Promise<T>;
   /**
    * Optional session cleanup function.
    * Cleans up expired login_sessions, sessions, and refresh_tokens.

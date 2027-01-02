@@ -23,6 +23,7 @@ import { Bindings, Variables } from "../../types";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
 import { isSameIdentifier, normalizeEmail } from "../../utils/email";
+import { isUsernamePasswordProvider } from "../../utils/username-password-provider";
 import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 import { defineRoute } from "../../utils/define-route";
@@ -192,9 +193,17 @@ const postPasswordChange = defineRoute({
         q,
         per_page: 10,
       });
-      const user = users.find((u) =>
+      // A linked user often has the email of its primary. Only a database user
+      // can have its password changed, so one of those goes first, and a
+      // primary goes before a linked user.
+      const matches = users.filter((u) =>
         isSameIdentifier(u.email, normalizedEmail),
       );
+      const databaseUsers = matches.filter((u) =>
+        isUsernamePasswordProvider(u.provider),
+      );
+      const candidates = databaseUsers.length > 0 ? databaseUsers : matches;
+      const user = candidates.find((u) => !u.linked_to) ?? candidates[0];
       if (!user) {
         throw notFound.user();
       }

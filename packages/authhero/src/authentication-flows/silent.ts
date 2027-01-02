@@ -23,7 +23,7 @@ import {
   userCanAccessOrganization,
 } from "../helpers/scopes-permissions";
 import { getMissingConsentScopes } from "../helpers/consent";
-import { resolvePrimaryUser } from "../helpers/users";
+import { isBlockedLinkedUser, resolvePrimaryUser } from "../helpers/users";
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
 import {
   sessionImpersonation,
@@ -247,6 +247,9 @@ export async function silentAuth({
   if (!sessionUser) {
     console.error("User not found", session.user_id);
     return handleLoginRequired("User not found");
+  }
+  if (isBlockedLinkedUser(sessionUser)) {
+    return handleLoginRequired("User is blocked");
   }
 
   // Resolve to the cluster *root*, not one hop: a token whose `sub` names a

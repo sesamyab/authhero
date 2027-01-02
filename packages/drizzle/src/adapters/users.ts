@@ -1,13 +1,13 @@
 import {
   eq,
   and,
-  or,
   count as countFn,
   asc,
   desc,
   getTableColumns,
   inArray,
   isNull,
+  sql,
 } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { nanoid } from "nanoid";
@@ -28,8 +28,18 @@ import {
   userActivity,
   passwords,
   authenticationMethods,
+  codes,
+  grants,
+  loginSessions,
+  refreshTokens,
+  scimExternalIds,
+  sessions,
   userGroups,
+  userOrganizations,
+  userPermissions,
+  userRoles,
 } from "../schema/sqlite";
+import { ID_LIST_CHUNK, chunk } from "../helpers/bound-parameters";
 import { removeNullProperties, parseJsonIfString } from "../helpers/transform";
 import {
   buildLuceneFilter,
@@ -51,8 +61,25 @@ import type { DrizzleDb } from "./types";
 import { runAtomic, type AtomicStatementList } from "./atomic";
 import { buildOutboxInsert } from "./outbox";
 
-// D1 allows at most 100 bound parameters per statement.
-const ID_CHUNK = 90;
+// Everything that is stored for a user by its id. Listed in full, since most
+// of these tables have no foreign key to users to cascade through. Left out on
+// purpose: logs, and the references that say who made something
+// (clients.owner_user_id, client_registration_tokens.created_by).
+const USER_TABLES = [
+  refreshTokens,
+  sessions,
+  loginSessions,
+  codes,
+  grants,
+  authenticationMethods,
+  passwords,
+  userGroups,
+  userOrganizations,
+  userPermissions,
+  userRoles,
+  scimExternalIds,
+  userActivity,
+] as const;
 
 /**
  * Map companion outbox events (issue #1057) to their insert statements so they
@@ -213,7 +240,6 @@ function sqlToUser(sqlUser: any, linkedUsers: any[] = []): User {
     phone_verified,
     is_social,
     blocked,
-    linked_to: __,
     profileData,
     ...rest
   } = sqlUser;
@@ -234,6 +260,18 @@ function sqlToUser(sqlUser: any, linkedUsers: any[] = []): User {
     profileData: storedProfileData(profileData),
     identities: [primaryIdentity, ...linkedIdentities],
   });
+}
+
+// A `q` that is only a lookup of the users linked to one user.
+const LINKED_TO_ONLY = /^linked_to:"(?:[^"\\]|\\.)*"$/;
+
+/**
+ * The tenant condition of a lookup by `linked_to`. With a plain comparison
+ * SQLite picks an index that starts with the tenant, and reads all of its
+ * users. The `+` rules that out, which leaves the index on `linked_to`.
+ */
+function tenantOfLinked(tenant_id: string) {
+  return sql`+${users.tenant_id} = ${tenant_id}`;
 }
 
 export function createUsersAdapter(db: DrizzleDb) {
@@ -372,9 +410,7 @@ export function createUsersAdapter(db: DrizzleDb) {
       const linked = await db
         .select()
         .from(users)
-        .where(
-          and(eq(users.tenant_id, tenant_id), eq(users.linked_to, user_id)),
-        )
+        .where(and(tenantOfLinked(tenant_id), eq(users.linked_to, user_id)))
         .all();
 
       return sqlToUser(
@@ -389,15 +425,12 @@ export function createUsersAdapter(db: DrizzleDb) {
     ): Promise<UserConnection[]> {
       const unique = [...new Set(ids)];
       const found: UserConnection[] = [];
-      for (let i = 0; i < unique.length; i += ID_CHUNK) {
+      for (const part of chunk(unique, ID_LIST_CHUNK)) {
         const rows = await db
           .select({ user_id: users.user_id, connection: users.connection })
           .from(users)
           .where(
-            and(
-              eq(users.tenant_id, tenantId),
-              inArray(users.user_id, unique.slice(i, i + ID_CHUNK)),
-            ),
+            and(eq(users.tenant_id, tenantId), inArray(users.user_id, part)),
           )
           .all();
         for (const row of rows) {
@@ -520,13 +553,23 @@ export function createUsersAdapter(db: DrizzleDb) {
       } = params || {};
 
       const conditions = [
-        eq(users.tenant_id, tenant_id),
-        isNull(users.linked_to),
+        q !== undefined && LINKED_TO_ONLY.test(q)
+          ? tenantOfLinked(tenant_id)
+          : eq(users.tenant_id, tenant_id),
       ];
 
-      // Linked users are always left out here, so a leading clause saying so is
-      // removed before it can count as a disjunct of an `OR` query.
-      const { rest: filterQuery } = splitPrimariesOnly(q ?? "");
+      // Checkpoint walks enumerate primary users only, as in the kysely
+      // adapter. The offset listing returns linked users as rows of their own:
+      // the login lookups have to find them, and callers that want primaries
+      // ask for `-_exists_:linked_to`.
+      //
+      // That clause is taken out of the query and applied here, because it
+      // holds for the whole query, also when the rest of it contains `OR`.
+      const { primariesOnly, rest: filterQuery } = splitPrimariesOnly(q ?? "");
+      if (primariesOnly || isKeysetRequest(params)) {
+        conditions.push(isNull(users.linked_to));
+      }
+
       if (filterQuery) {
         // Sanitize first so only whitelisted fields reach buildLuceneFilter;
         // otherwise a clause like `q=tenant_id:other` would emit SQL against
@@ -551,18 +594,16 @@ export function createUsersAdapter(db: DrizzleDb) {
       ): Promise<User[]> => {
         const primaryIds = results.map((r) => r.user_id);
 
-        const allLinked =
-          primaryIds.length > 0
-            ? await db
-                .select()
-                .from(users)
-                .where(
-                  and(
-                    eq(users.tenant_id, tenant_id),
-                    inArray(users.linked_to, primaryIds),
-                  ),
-                )
-            : [];
+        const allLinked: (typeof users.$inferSelect)[] = [];
+        for (const ids of chunk(primaryIds, ID_LIST_CHUNK)) {
+          const linked = await db
+            .select()
+            .from(users)
+            .where(
+              and(tenantOfLinked(tenant_id), inArray(users.linked_to, ids)),
+            );
+          allLinked.push(...linked);
+        }
 
         return results.map((row) => {
           const linked = allLinked.filter((u) => u.linked_to === row.user_id);
@@ -677,79 +718,46 @@ export function createUsersAdapter(db: DrizzleDb) {
       user_id: string,
       options?: WriteOptions,
     ): Promise<boolean> {
-      // Collect the primary + linked user IDs to delete. This read can sit
-      // outside the atomic unit — it mutates nothing, and the deletes it feeds
-      // are applied together below. It also tells us whether the primary user
-      // exists, which gates the companion outbox insert (see below).
-      const affected = await db
+      // Whether the primary user exists gates the companion outbox insert
+      // (see below). The read can sit outside the atomic unit: it mutates
+      // nothing.
+      const [primary] = await db
         .select({ user_id: users.user_id })
         .from(users)
-        .where(
-          and(
-            eq(users.tenant_id, tenant_id),
-            or(eq(users.user_id, user_id), eq(users.linked_to, user_id)),
-          ),
-        );
-      const primaryExists = affected.some((u) => u.user_id === user_id);
-      const linkedIds = affected
-        .map((u) => u.user_id)
-        .filter((id) => id !== user_id);
-      const allUserIds = [user_id, ...linkedIds];
+        .where(and(eq(users.tenant_id, tenant_id), eq(users.user_id, user_id)))
+        .limit(1);
 
-      // Apply the cascade deletes atomically so we never leave a user behind
-      // with its auth methods / passwords removed (or vice versa). runAtomic
-      // uses db.batch() on D1 and BEGIN/COMMIT on better-sqlite3.
+      const linkedToUser = and(
+        tenantOfLinked(tenant_id),
+        eq(users.linked_to, user_id),
+      );
+      // The user and the accounts linked to it, each found by its own index:
+      // an `or` of the two reads all of the tenant's users as well. A subquery
+      // and not a list of ids: it is evaluated inside the atomic unit, and any
+      // number of linked accounts stays within D1's parameter limit.
+      const accountIds = sql`(
+        select ${user_id} union all
+        select ${users.user_id} from ${users} where ${linkedToUser}
+      )`;
+
+      // Everything stored for the accounts goes atomically with them, and
+      // before them, since the subquery reads the users. runAtomic uses
+      // db.batch() on D1 and BEGIN/COMMIT on better-sqlite3.
+      const [firstTable, ...otherTables] = USER_TABLES;
+      const deleteFrom = (table: (typeof USER_TABLES)[number]) =>
+        db
+          .delete(table)
+          .where(
+            and(
+              eq(table.tenant_id, tenant_id),
+              inArray(table.user_id, accountIds),
+            ),
+          );
       const statements: AtomicStatementList = [
-        // Delete authentication methods for all users
-        db
-          .delete(authenticationMethods)
-          .where(
-            and(
-              eq(authenticationMethods.tenant_id, tenant_id),
-              inArray(authenticationMethods.user_id, allUserIds),
-            ),
-          ),
-        // Delete passwords for all users
-        db
-          .delete(passwords)
-          .where(
-            and(
-              eq(passwords.tenant_id, tenant_id),
-              inArray(passwords.user_id, allUserIds),
-            ),
-          ),
-        // Delete activity counters for all users (don't rely on FK cascades —
-        // the rest of this cascade is explicit for the same reason)
-        db
-          .delete(userActivity)
-          .where(
-            and(
-              eq(userActivity.tenant_id, tenant_id),
-              inArray(userActivity.user_id, allUserIds),
-            ),
-          ),
-        // Delete group memberships for all users, so a deleted user is not
-        // listed as a member and a user later created with the same id does
-        // not inherit them.
-        db
-          .delete(userGroups)
-          .where(
-            and(
-              eq(userGroups.tenant_id, tenant_id),
-              inArray(userGroups.user_id, allUserIds),
-            ),
-          ),
-        // Delete linked users — by the same captured IDs the credential
-        // deletes above use, so the cascade never diverges from a live
-        // `linked_to` predicate if linkage changes between read and batch.
-        db
-          .delete(users)
-          .where(
-            and(
-              eq(users.tenant_id, tenant_id),
-              inArray(users.user_id, linkedIds),
-            ),
-          ),
+        deleteFrom(firstTable),
+        ...otherTables.map(deleteFrom),
+        // Delete linked users
+        db.delete(users).where(linkedToUser),
         // Delete primary user
         db
           .delete(users)
@@ -771,7 +779,7 @@ export function createUsersAdapter(db: DrizzleDb) {
       // atomic unit is `db.batch()` — every statement is submitted before any
       // result is known, so the insert can't be added conditionally mid-batch.
       // Gating here keeps the event and the delete in the same atomic unit.
-      if (primaryExists) {
+      if (primary) {
         for (const stmt of outboxInserts(db, tenant_id, options)) {
           statements.push(stmt);
         }

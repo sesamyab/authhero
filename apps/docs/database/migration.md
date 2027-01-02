@@ -366,11 +366,9 @@ export async function listPrimaryUsers(
   return users;
 }
 
-// The Kysely adapter's offset mode does return linked accounts. Read them in
-// a single query: a single SELECT is a consistent snapshot, whereas offset
-// pages would skip an account whenever another one is deleted between pages.
-// (The Drizzle adapter never lists linked accounts; read them one by one with
-// users.get.)
+// Offset mode does return linked accounts. Read them in a single query: a
+// single SELECT is a consistent snapshot, whereas offset pages would skip an
+// account whenever another one is deleted between pages.
 const LINKED_USERS_LIMIT = 100_000;
 
 export async function listLinkedUsers(adapter: DataAdapters, tenantId: string) {
@@ -624,7 +622,7 @@ async function main() {
     }
     results.push(identityMismatches.length === 0);
 
-    // The Drizzle adapter doesn't list linked accounts; look each one up
+    // Look up each linked account of MySQL; extra ones were found above
     const linkedUsers = await listLinkedUsers(mysqlAdapter, tenant.id);
     const linkedInSQLite = await Promise.all(
       linkedUsers.map((user) =>

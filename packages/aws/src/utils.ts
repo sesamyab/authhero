@@ -58,11 +58,13 @@ export async function getItem<T>(
   ctx: DynamoDBContext,
   pk: string,
   sk: string,
+  options: { consistentRead?: boolean } = {},
 ): Promise<T | null> {
   const result = await ctx.client.send(
     new GetCommand({
       TableName: ctx.tableName,
       Key: { PK: pk, SK: sk },
+      ConsistentRead: options.consistentRead,
     }),
   );
 
@@ -184,7 +186,7 @@ export async function queryItems<T>(
 export async function queryAllItems<T>(
   ctx: DynamoDBContext,
   pk: string,
-  options?: { skPrefix?: string; indexName?: string },
+  options?: { skPrefix?: string; indexName?: string; consistentRead?: boolean },
 ): Promise<T[]> {
   const items: T[] = [];
   let startKey: Record<string, unknown> | undefined;

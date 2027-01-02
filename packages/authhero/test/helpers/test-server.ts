@@ -33,6 +33,7 @@ import { MockEmailService } from "./mock-email-service";
 import { MockSmsService } from "./mock-sms-service";
 import { mockStrategy } from "./mock-strategy";
 import { withColumnLimits } from "./column-limits";
+import { limitBoundParameters } from "../../../adapter-interfaces/test-utils/bound-parameters";
 
 type getEnvParams = {
   // The database adapter behind the server. Defaults to kysely.
@@ -137,7 +138,10 @@ export async function getTestServer(
   if (args.adapter === "drizzle") {
     // Loaded on demand: nearly every spec imports this file and few use drizzle.
     const drizzle = await import("../../../drizzle/test/helpers/test-server");
-    data = drizzle.getTestServer().data;
+    const server = drizzle.getTestServer();
+    // D1 allows fewer bound parameters per statement than better-sqlite3.
+    limitBoundParameters(server.db.$client);
+    data = server.data;
   } else {
     const sqlite = new SQLite(await getMigratedSchemaImage());
     if (args.mysqlLikeCollation) useMysqlLikeCollation(sqlite);

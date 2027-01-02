@@ -6,6 +6,7 @@ import {
   isDatabaseConnectionStrategy,
 } from "@authhero/adapter-interfaces";
 import { JSONHTTPException } from "../errors/json-http-exception";
+import { isUsernamePasswordProvider } from "../utils/username-password-provider";
 
 /**
  * True for a database connection with `options.non_interactive` set. Its users
@@ -144,6 +145,36 @@ export function isUserInConnectionScope(
   if (!scope || !user.connection) return true;
   if (user.connection === scope.name) return true;
   return !scope.databaseConnectionNames.has(user.connection);
+}
+
+/**
+ * Tells whether a sign-in through a connection can have been made with `user`.
+ *
+ * That is the connection the user is stored with. A database user can also be
+ * stored with a name that is not a database connection of the tenant, see
+ * {@link DatabaseConnectionScope}. Such a user can sign in through any of them,
+ * but not through a connection of another kind.
+ */
+export async function resolveSignInConnections(
+  connections: Pick<ConnectionsAdapter, "list">,
+  tenant_id: string,
+  user: Pick<User, "connection" | "provider">,
+): Promise<(connection: string) => boolean> {
+  if (!isUsernamePasswordProvider(user.provider)) {
+    return (connection) => connection === user.connection;
+  }
+  const all = await listAllTenantConnections(connections, tenant_id);
+  const databaseConnectionNames = new Set(
+    all
+      .filter((connection) => isDatabaseConnectionStrategy(connection.strategy))
+      .map((connection) => connection.name),
+  );
+  const unattributed = !databaseConnectionNames.has(user.connection);
+  // What flows record when the client has no database connection.
+  databaseConnectionNames.add(Strategy.USERNAME_PASSWORD);
+  return (connection) =>
+    connection === user.connection ||
+    (unattributed && databaseConnectionNames.has(connection));
 }
 
 /**

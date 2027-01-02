@@ -1,8 +1,32 @@
-import { Kysely } from "kysely";
+import { DeleteResult, Kysely } from "kysely";
 import { WriteOptions } from "@authhero/adapter-interfaces";
 import { Database, databaseOptions } from "../db";
 import { insertOutboxEvent } from "../outbox/create";
+import { ID_CHUNK } from "../helpers/id-chunk";
+import { isMysql } from "../helpers/is-mysql";
+import { retryLockConflicts } from "../helpers/retry-lock-conflicts";
 import { inTransactionWhereSupported } from "../helpers/transaction-where-supported";
+
+// Everything that is stored for a user by its id. Most databases that run
+// this adapter have no foreign keys to cascade through (PlanetScale), and not
+// every table has one to users, so all of them are listed. Left out on purpose:
+// logs, and the references that say who made something
+// (clients.owner_user_id, client_registration_tokens.created_by).
+const USER_TABLES = [
+  "refresh_tokens",
+  "sessions",
+  "login_sessions",
+  "codes",
+  "grants",
+  "authentication_methods",
+  "passwords",
+  "user_groups",
+  "user_organizations",
+  "user_permissions",
+  "user_roles",
+  "scim_external_ids",
+  "user_activity",
+] as const;
 
 export function remove(
   db: Kysely<Database>,
@@ -13,57 +37,55 @@ export function remove(
     user_id: string,
     options?: WriteOptions,
   ): Promise<boolean> => {
-    // Planetscale has no cascading delete as it has no FK
-    // so we manually remove related rows before deleting users
+    // Deletes the user, the accounts linked to it and everything stored for
+    // them. The ids are read first, so that every delete is a lookup by id and
+    // not a subquery that MySQL may evaluate per row.
     const execute = async (trx: Kysely<Database>): Promise<boolean> => {
+      // On MySQL both reads lock, the user first, as `lockPrimary` does. An
+      // account that is unlinked or linked meanwhile waits, or is waited for,
+      // and is then kept or deleted as a whole.
+      const mysql = isMysql(trx);
       await trx
-        .deleteFrom("authentication_methods")
-        .where("authentication_methods.tenant_id", "=", tenant_id)
-        .where("authentication_methods.user_id", "in", (qb) =>
-          qb
-            .selectFrom("users")
-            .select("users.user_id")
-            .where("users.tenant_id", "=", tenant_id)
-            .where((eb) =>
-              eb.or([
-                eb("users.user_id", "=", user_id),
-                eb("users.linked_to", "=", user_id),
-              ]),
-            ),
-        )
-        .execute();
-
-      // Group memberships of the user and its linked identities, so a
-      // deleted user is not listed as a member and a user later created with
-      // the same id does not inherit them.
-      await trx
-        .deleteFrom("user_groups")
-        .where("user_groups.tenant_id", "=", tenant_id)
-        .where("user_groups.user_id", "in", (qb) =>
-          qb
-            .selectFrom("users")
-            .select("users.user_id")
-            .where("users.tenant_id", "=", tenant_id)
-            .where((eb) =>
-              eb.or([
-                eb("users.user_id", "=", user_id),
-                eb("users.linked_to", "=", user_id),
-              ]),
-            ),
-        )
-        .execute();
-
-      await trx
-        .deleteFrom("users")
-        .where("users.tenant_id", "=", tenant_id)
-        .where("users.linked_to", "=", user_id)
-        .execute();
-
-      const results = await trx
-        .deleteFrom("users")
+        .selectFrom("users")
+        .select("users.user_id")
         .where("users.tenant_id", "=", tenant_id)
         .where("users.user_id", "=", user_id)
+        .$if(mysql, (qb) => qb.forUpdate())
         .execute();
+      const linked = await trx
+        .selectFrom("users")
+        .select("users.user_id")
+        .where("users.tenant_id", "=", tenant_id)
+        .where("users.linked_to", "=", user_id)
+        .$if(mysql, (qb) => qb.forUpdate())
+        .execute();
+
+      // The user goes last, and up to ID_CHUNK accounts in one statement.
+      // Without transactions (D1), an interrupted delete then still finds the
+      // linked accounts when it is run again.
+      const ids = [...linked.map((user) => user.user_id), user_id];
+      const chunks: string[][] = [];
+      for (let end = ids.length; end > 0; end -= ID_CHUNK) {
+        chunks.unshift(ids.slice(Math.max(0, end - ID_CHUNK), end));
+      }
+
+      for (const chunk of chunks) {
+        for (const table of USER_TABLES) {
+          await trx
+            .deleteFrom(table)
+            .where("tenant_id", "=", tenant_id)
+            .where("user_id", "in", chunk)
+            .execute();
+        }
+      }
+      let results: DeleteResult[] = [];
+      for (const chunk of chunks) {
+        results = await trx
+          .deleteFrom("users")
+          .where("users.tenant_id", "=", tenant_id)
+          .where("users.user_id", "in", chunk)
+          .execute();
+      }
 
       // Companion outbox events (issue #1057): the post-deletion event commits
       // in the same transaction as the deletes, so a crash between them can
@@ -80,11 +102,16 @@ export function remove(
 
     // Companion outbox events need a transaction, as before.
     if (options?.outboxEvents?.length && !db.isTransaction) {
-      return db.transaction().execute(execute);
+      return retryLockConflicts(() => db.transaction().execute(execute));
     }
     // Otherwise one transaction for the whole cascade where the database
-    // supports it, so a failed delete leaves the user, its linked identities,
-    // credentials and group memberships in place.
-    return inTransactionWhereSupported(db, databaseOptions, execute);
+    // supports it, so a failed delete leaves the user, its linked accounts and
+    // everything stored for them in place.
+    const run = () => inTransactionWhereSupported(db, databaseOptions, execute);
+    // Only a whole transaction can run again: the caller's own isn't, and
+    // without one a part of the deletes is already stored.
+    return db.isTransaction || !databaseOptions.useTransactions
+      ? run()
+      : retryLockConflicts(run);
   };
 }

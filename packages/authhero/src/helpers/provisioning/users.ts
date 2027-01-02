@@ -174,6 +174,6 @@ export async function deleteProvisionedUser(
   );
   if (!commitDeletion) throw new ScimError(404, "User not found");
   await revokeAccountSessions(ctx, s.tenant_id, user_id);
-  await s.data.scimExternalIds.remove(s.tenant_id, s.connection_id, user_id);
+  // Removes the mapping to the external id as well, in the same transaction.
   await commitDeletion();
 }

@@ -576,8 +576,8 @@ it("delivers SCIM post-update and post-deletion Actions through the outbox", asy
   expect(calls).toEqual(["post-user-update", "post-user-deletion"]);
 });
 
-it.each(["sessions", "mapping"] as const)(
-  "can retry SCIM deletion after %s cleanup fails",
+it.each(["the session cleanup", "the delete"] as const)(
+  "can retry SCIM deletion after %s fails",
   async (failure) => {
     let failCleanup = false;
     let approved = 0;
@@ -596,18 +596,15 @@ it.each(["sessions", "mapping"] as const)(
         sessions: {
           ...data.sessions,
           list: async (...args) => {
-            if (failCleanup && failure === "sessions")
+            if (failCleanup && failure === "the session cleanup")
               throw new Error("Session store unavailable");
             return data.sessions.list(...args);
           },
         },
-        scimExternalIds: {
-          ...data.scimExternalIds!,
-          remove: async (...args) => {
-            if (failCleanup && failure === "mapping")
-              throw new Error("IdP mapping store unavailable");
-            return data.scimExternalIds!.remove(...args);
-          },
+        transaction: async (fn) => {
+          if (failCleanup && failure === "the delete")
+            throw new Error("Database unavailable");
+          return data.transaction(fn);
         },
       }),
     });

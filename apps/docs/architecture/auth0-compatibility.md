@@ -67,7 +67,7 @@ See [Groups & Effective RBAC](/architecture/groups-and-rbac) for how this works 
 
 ### Account Linking
 
-AuthHero supports account linking but with some differences in how linked accounts are updated. Updates to linked (secondary) accounts must go through the primary account.
+AuthHero supports account linking but with some differences in how linked accounts are updated. Updates to linked (secondary) accounts must go through the primary account. As in Auth0, deleting the primary account deletes the accounts linked to it; unlink an account first to keep it.
 
 See [Auth0 Comparison — Account Linking](/auth0-comparison/account-linking) for details.
 

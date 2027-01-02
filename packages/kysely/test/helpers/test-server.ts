@@ -39,6 +39,7 @@ export async function getTestServer(args: getEnvParams = {}) {
   return {
     data: createAdapters(db),
     db,
+    sqlite,
   };
 }
 

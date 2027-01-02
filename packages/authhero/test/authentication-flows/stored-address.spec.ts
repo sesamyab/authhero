@@ -15,6 +15,5 @@ storedAddressCases(
       adapter: "drizzle",
       wrapDataAdapter: withLooseUserLookups,
     }),
-  // Its searches leave out linked users.
-  { findsLinkedUsers: false },
+  { findsLinkedUsers: true },
 );

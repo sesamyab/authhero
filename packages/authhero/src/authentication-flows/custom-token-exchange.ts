@@ -21,7 +21,7 @@ import { logMessage } from "../helpers/logging";
 import { safeCompare } from "../utils/safe-compare";
 import { loadJwks } from "../helpers/client-keys";
 import { consumeSingleUseJti } from "../helpers/client-assertion-replay";
-import { resolvePrimaryUser } from "../helpers/users";
+import { isBlockedLinkedUser, resolvePrimaryUser } from "../helpers/users";
 import { buildFederatedUserId } from "../helpers/federated-user-id";
 import { providerUserId } from "../utils/user-id";
 import {
@@ -191,6 +191,13 @@ export async function customTokenExchangeGrant(
     throw new JSONHTTPException(400, {
       error: "invalid_request",
       error_description: "Subject token user could not be resolved",
+    });
+  }
+  if (isBlockedLinkedUser(resolved.user)) {
+    failLog(`Linked user ${resolved.user.user_id} is blocked`);
+    throw new JSONHTTPException(403, {
+      error: "access_denied",
+      error_description: "User is blocked",
     });
   }
   ctx.set("user_id", user.user_id);

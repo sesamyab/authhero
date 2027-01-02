@@ -111,7 +111,6 @@ Enforcement decides how people sign in. It doesn't manage the accounts:
 - **Existing accounts are not changed.** Passwords, linked identities and private accounts stay, they just don't open a protected account. An account may still be created by a sign-up with an address in the domain, but it can't be signed in to without the Workspace connection.
 - **It ends with the connection.** Deleting the connection, or taking the domain out of `enforced_domains`, ends enforcement for the domain.
 - **Multi-factor authentication** is separate. Use Google's, or the tenant's [MFA policy](./mfa.md).
-- **Databases without `linked_to`.** The `@authhero/drizzle` adapter doesn't return `linked_to` when it reads a user. A login with a linked identity stays an account of its own there, and is not resolved to the account it is linked to. It gives no access to the protected account, but it is not refused either.
 
 ## See also
 

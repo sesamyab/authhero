@@ -9,7 +9,10 @@ import type { ScreenContext } from "./types";
 import { getLoginPath } from "./types";
 import { getAuthCookie } from "../../../utils/cookies";
 import { RedirectException } from "../../../errors/redirect-exception";
-import { resolvePrimaryUser } from "../../../helpers/users";
+import {
+  isBlockedLinkedUser,
+  resolvePrimaryUser,
+} from "../../../helpers/users";
 import {
   checkWorkspacePolicy,
   isSessionAllowedByWorkspacePolicy,
@@ -28,7 +31,7 @@ async function getAccountUser(
 ): Promise<User | undefined> {
   const { ctx, tenant } = context;
   const user = await ctx.env.data.users.get(tenant.id, userId);
-  return user
+  return user && !isBlockedLinkedUser(user)
     ? resolvePrimaryUser(ctx.env.data.users, tenant.id, user)
     : undefined;
 }

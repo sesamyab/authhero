@@ -161,12 +161,14 @@ async function handleAccountDeleteSubmit(
     if (session.user_id !== user.user_id) {
       await revokeUserSessions(ctx, tenant.id, session.user_id);
     }
-    await commitDeletion();
 
-    // Get login session for redirect
+    // Read where to send the browser first: the login session is deleted with
+    // the user.
     const loginSession = await ctx.env.data.loginSessions.get(tenant.id, state);
     const redirectUri =
       loginSession?.authParams?.redirect_uri || loginSession?.authorization_url;
+
+    await commitDeletion();
 
     if (redirectUri) {
       return { redirect: redirectUri };

@@ -84,14 +84,17 @@ async function run({ upsert, entry, existing = [], passwords = [] }: Setup) {
       get: async (_t: string, id: string) => users.get(id) ?? null,
       // Identity probes by email/username/phone: `field:"value"`, possibly
       // OR-joined by the batched path.
-      list: async (_t: string, params: { q?: string }) => {
+      list: async (_t: string, params: { q?: string; per_page?: number }) => {
         const wanted = [
           ...(params.q ?? "").matchAll(/(\w+):"((?:\\.|[^"])*)"/g),
         ];
-        const found = [...users.values()].filter((u) =>
-          wanted.some(([, field, value]) => u[field] === value),
+        const primariesOnly = params.q?.startsWith("-_exists_:linked_to ");
+        const found = [...users.values()].filter(
+          (u) =>
+            wanted.some(([, field, value]) => u[field] === value) &&
+            !(primariesOnly && u.linked_to),
         );
-        return { users: found };
+        return { users: found.slice(0, params.per_page) };
       },
       rawCreate: async (_t: string, user: StoredUser) => {
         users.set(user.user_id, user);
@@ -226,5 +229,46 @@ describe("users import — rows matching an existing user", () => {
     });
 
     expect(outcome).toMatchObject({ status: "inserted", entity_id: derived });
+  });
+
+  it("upsert by email updates the primary, not a user linked to it", async () => {
+    const { outcome, users } = await run({
+      upsert: true,
+      existing: [
+        {
+          ...existingUser,
+          user_id: "auth0|linked",
+          linked_to: existingUser.user_id,
+        },
+        existingUser,
+      ],
+      entry: { email: "a@example.com", given_name: "New" },
+    });
+
+    expect(outcome).toMatchObject({
+      status: "updated",
+      entity_id: "auth0|abc",
+    });
+    expect(users.get("auth0|linked")?.given_name).toBe("Old");
+  });
+
+  it("upsert by email finds the primary behind a page of linked users", async () => {
+    const { outcome } = await run({
+      upsert: true,
+      existing: [
+        ...Array.from({ length: 10 }, (_, i) => ({
+          ...existingUser,
+          user_id: `auth0|linked${i}`,
+          linked_to: existingUser.user_id,
+        })),
+        existingUser,
+      ],
+      entry: { email: "a@example.com", given_name: "New" },
+    });
+
+    expect(outcome).toMatchObject({
+      status: "updated",
+      entity_id: "auth0|abc",
+    });
   });
 });

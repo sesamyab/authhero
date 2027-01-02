@@ -22,6 +22,7 @@ interface CodeHookInvocation {
   userId?: string;
   previousUser?: unknown;
   updates?: unknown;
+  linkedUserIds?: unknown;
   /** Serialized request context from the audit event. */
   request?: unknown;
 }
@@ -84,6 +85,7 @@ export class CodeHookDestination implements EventDestination {
       userId: event.target?.id,
       previousUser: event.target?.before,
       updates: event.details?.updates,
+      linkedUserIds: event.details?.linked_user_ids,
       request: event.request,
     };
   }
@@ -119,6 +121,9 @@ export class CodeHookDestination implements EventDestination {
         }),
         ...(invocation.updates !== undefined && {
           updates: invocation.updates,
+        }),
+        ...(invocation.linkedUserIds !== undefined && {
+          linked_user_ids: invocation.linkedUserIds,
         }),
       };
 

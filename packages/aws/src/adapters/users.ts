@@ -5,6 +5,7 @@ import {
   UserInsert,
   ListUsersResponse,
   ListParams,
+  escapeLuceneValue,
   parseUserId,
   userSchema,
 } from "@authhero/adapter-interfaces";
@@ -18,6 +19,7 @@ import {
   updateItem,
   stripDynamoDBFields,
   removeNullProperties,
+  queryAllItems,
   queryItems,
   transactWriteItems,
 } from "../utils";
@@ -108,6 +110,26 @@ function toUser(item: UserItem, linkedUsers: UserItem[] = []): User {
   });
 
   return userSchema.parse(data);
+}
+
+async function deletePasswords(
+  ctx: DynamoDBContext,
+  tenantId: string,
+  userId: string,
+): Promise<void> {
+  const pk = passwordKeys.pk(tenantId, userId);
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const { items, lastKey } = await queryItems<PasswordItem>(ctx, pk, {
+      skPrefix: passwordKeys.skPrefix(),
+      startKey,
+      consistentRead: true,
+    });
+    for (const { id } of items) {
+      await deleteItem(ctx, pk, passwordKeys.sk(id));
+    }
+    startKey = lastKey;
+  } while (startKey);
 }
 
 export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
@@ -244,6 +266,32 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
       tenantId: string,
       params: ListParams = {},
     ): Promise<ListUsersResponse> {
+      const { q, page = 0, per_page = 50 } = params;
+      if (q?.startsWith("linked_to:")) {
+        // The users linked to one user, as rows of their own.
+        const items = await queryAllItems<UserItem>(
+          ctx,
+          userKeys.pk(tenantId),
+          {
+            skPrefix: "USER#",
+            consistentRead: true,
+          },
+        );
+        const linked = items.filter(
+          (u) =>
+            u.linked_to && q === `linked_to:${escapeLuceneValue(u.linked_to)}`,
+        );
+        const start = page * per_page;
+        return {
+          users: linked
+            .slice(start, start + per_page)
+            .map((user) => toUser(user)),
+          start,
+          limit: per_page,
+          length: linked.length,
+        };
+      }
+
       const result = await queryWithPagination<UserItem>(
         ctx,
         userKeys.pk(tenantId),
@@ -303,7 +351,25 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
     },
 
     async remove(tenantId: string, userId: string): Promise<boolean> {
-      return deleteItem(ctx, userKeys.pk(tenantId), userKeys.sk(userId));
+      // Accounts linked to the user go with it, and first: if one fails, the
+      // user is still there and deleting it again finishes the job.
+      const pk = userKeys.pk(tenantId);
+      let startKey: Record<string, unknown> | undefined;
+      do {
+        const { items, lastKey } = await queryItems<UserItem>(ctx, pk, {
+          skPrefix: "USER#",
+          startKey,
+          consistentRead: true,
+        });
+        for (const user of items) {
+          if (user.linked_to !== userId) continue;
+          await deletePasswords(ctx, tenantId, user.user_id);
+          await deleteItem(ctx, pk, userKeys.sk(user.user_id));
+        }
+        startKey = lastKey;
+      } while (startKey);
+      await deletePasswords(ctx, tenantId, userId);
+      return deleteItem(ctx, pk, userKeys.sk(userId));
     },
 
     async unlink(

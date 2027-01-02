@@ -29,6 +29,11 @@ export interface WriteOptions {
 export type UserConnection = Pick<User, "user_id" | "connection">;
 
 export interface UserDataAdapter {
+  /**
+   * One user, with the users linked to it folded into `identities`. A linked
+   * (secondary) user is returned too, with `linked_to` set to its primary:
+   * callers resolve the primary from it.
+   */
   get(tenant_id: string, id: string): Promise<User | null>;
   /**
    * The connection of each of the tenant's users among `ids`, linked
@@ -84,11 +89,27 @@ export interface UserDataAdapter {
     users: UserInsert[],
     options?: WriteOptions,
   ): Promise<User[]>;
+  /**
+   * Remove the user, every user linked to it (`linked_to`, in the same tenant)
+   * and everything stored for them by user id: credentials, sessions, tokens,
+   * grants, memberships, roles, permissions and external id mappings. All of it
+   * or, where the database has transactions, nothing. Logs stay. Removing a
+   * linked user leaves its primary in place. Unlink a user first to keep it.
+   * The DynamoDB adapter removes the users and their passwords only.
+   */
   remove(
     tenantId: string,
     id: string,
     options?: WriteOptions,
   ): Promise<boolean>;
+  /**
+   * With `page`/`per_page`, linked (secondary) users are rows of their own with
+   * `linked_to` set, and `length` counts them. Lookups by email, username or
+   * `linked_to` depend on it. Start `q` with `-_exists_:linked_to` to leave
+   * them out. With `from`/`take`, only primary users are listed. The DynamoDB
+   * adapter only supports `q` for a lookup by `linked_to`, and otherwise lists
+   * primary users only.
+   */
   list(tenantId: string, params?: ListParams): Promise<ListUsersResponse>;
   /**
    * Update a user. Fields that are left out keep their value.

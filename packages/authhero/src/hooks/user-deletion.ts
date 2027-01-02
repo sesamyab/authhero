@@ -2,12 +2,13 @@ import { Context } from "hono";
 import {
   DataAdapters,
   LogTypes,
+  OutboxEventInsert,
   StrategyType,
-  escapeLuceneValue,
 } from "@authhero/adapter-interfaces";
 import { HTTPException } from "hono/http-exception";
 import { Bindings, Variables } from "../types";
 import { logMessage } from "../helpers/logging";
+import { listLinkedUserIds } from "../helpers/users";
 import { JSONHTTPException } from "../errors/json-http-exception";
 import { HookRequest } from "../types/Hooks";
 import {
@@ -22,9 +23,11 @@ import { runPreUserActions } from "./lifecycle-codehooks";
 
 /**
  * Decorator applied by `addDataHooks` to `users.remove`. Runs pre-deletion
- * hooks (outside any transaction), then executes the unlink-secondaries +
- * delete-primary inside a single `data.transaction` so the user graph is
- * never left half-demolished. Post-deletion webhook delivery is handed to
+ * hooks (outside any transaction), then removes the user inside a single
+ * `data.transaction`. Accounts linked to the user are removed with it, as
+ * Auth0 does; unlink an account first to keep it. It is the deletion of one
+ * user: hooks, webhooks and the log entry fire once, for the primary, with the
+ * ids of the linked accounts. Post-deletion webhook delivery is handed to
  * the outbox for retryable dispatch.
  */
 export function createUserDeletionHooks(
@@ -56,6 +59,8 @@ export async function prepareUserDeletion(
     return null;
   }
 
+  let linked_user_ids = await listLinkedUserIds(data.users, tenant_id, user_id);
+
   // Build request object for hooks
   const request: HookRequest = {
     method: ctx.req.method,
@@ -72,6 +77,7 @@ export async function prepareUserDeletion(
           ctx,
           user: stripInternalUserFields(userToDelete),
           user_id,
+          linked_user_ids,
           request,
           tenant: {
             id: tenant_id,
@@ -105,13 +111,14 @@ export async function prepareUserDeletion(
   await runPreUserActions(ctx, tenant_id, "pre-user-deletion", {
     user: stripInternalUserFields(userToDelete),
     user_id,
+    linked_user_ids,
     tenant: { id: tenant_id },
     request,
   });
 
   // Invoke pre-user-deletion webhooks
   try {
-    await preUserDeletionWebhook(ctx)(tenant_id, userToDelete);
+    await preUserDeletionWebhook(ctx)(tenant_id, userToDelete, linked_user_ids);
   } catch (err) {
     logMessage(ctx, tenant_id, {
       type: LogTypes.FAILED_HOOK,
@@ -125,40 +132,36 @@ export async function prepareUserDeletion(
   }
 
   return async () => {
-    // Build the post-user-deletion outbox event up front (with a fixed id) so
-    // it can be written atomically with the delete (issue #1057). `undefined`
-    // when the outbox isn't configured — the inline fallback below runs then.
-    const deletionEvent = buildPostHookEvent(
-      ctx,
-      tenant_id,
-      "post-user-deletion",
-      userToDelete,
+    // The adapter removes the user, every account linked to it and all that
+    // is stored for them. No external I/O inside this transaction — webhooks
+    // and user code already ran in the pre-deletion phase above — so it can run
+    // again after a deadlock.
+    let deletionEvent: OutboxEventInsert | undefined;
+    const result = await data.transaction(
+      async (trxData) => {
+        // Read again: the pre-deletion phase can take seconds, and nothing else
+        // keeps a record of the accounts that go.
+        linked_user_ids = await listLinkedUserIds(
+          trxData.users,
+          tenant_id,
+          user_id,
+        );
+        // Written atomically with the delete (issue #1057), under an id that is
+        // known here. `undefined` when the outbox isn't configured — the inline
+        // fallback below runs then.
+        deletionEvent = buildPostHookEvent(
+          ctx,
+          tenant_id,
+          "post-user-deletion",
+          userToDelete,
+          { linkedUserIds: linked_user_ids },
+        );
+        return trxData.users.remove(tenant_id, user_id, {
+          outboxEvents: deletionEvent ? [deletionEvent] : undefined,
+        });
+      },
+      { retryLockConflicts: true },
     );
-
-    // Unlink secondary users + remove the primary atomically. No external
-    // I/O inside this transaction — webhooks and user code already ran in
-    // the pre-deletion phase above. The post-deletion event commits in the
-    // same atomic unit as the delete so it can never be dropped on a crash
-    // between the two.
-    const result = await data.transaction(async (trxData) => {
-      const linkedUsers = await trxData.users.list(tenant_id, {
-        q: `linked_to:${escapeLuceneValue(user_id)}`,
-      });
-      for (const linkedUser of linkedUsers.users) {
-        const [provider, ...rest] = linkedUser.user_id.split("|");
-        if (provider) {
-          await trxData.users.unlink(
-            tenant_id,
-            user_id,
-            provider,
-            rest.join("|"),
-          );
-        }
-      }
-      return trxData.users.remove(tenant_id, user_id, {
-        outboxEvents: deletionEvent ? [deletionEvent] : undefined,
-      });
-    });
 
     if (result) {
       logMessage(ctx, tenant_id, {
@@ -176,6 +179,9 @@ export async function prepareUserDeletion(
           tenant: tenant_id,
           connection: userToDelete.connection || "",
         },
+        ...(linked_user_ids.length > 0 && {
+          diagnostics: { linked_user_ids },
+        }),
       });
     }
 
@@ -194,6 +200,7 @@ export async function prepareUserDeletion(
           tenant_id,
           "post-user-deletion",
           userToDelete,
+          { linkedUserIds: linked_user_ids },
         );
       }
 
@@ -204,6 +211,7 @@ export async function prepareUserDeletion(
               ctx,
               user: stripInternalUserFields(userToDelete),
               user_id,
+              linked_user_ids,
               request,
               tenant: {
                 id: tenant_id,

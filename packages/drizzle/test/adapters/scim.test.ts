@@ -342,6 +342,15 @@ describe("SCIM adapters", () => {
 
       await data.users.remove(tenantId, user.user_id);
       expect(
+        await adapter.getByUserId(tenantId, connectionId, user.user_id),
+      ).toBeNull();
+      // A mapping whose user doesn't exist.
+      await adapter.create(tenantId, {
+        connection_id: connectionId,
+        external_id: "ext-1",
+        user_id: user.user_id,
+      });
+      expect(
         await adapter.removeOrphaned(tenantId, connectionId, user.user_id),
       ).toBe(true);
     });
