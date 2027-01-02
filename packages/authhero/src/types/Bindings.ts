@@ -60,12 +60,8 @@ export type Bindings = {
   // This is used as CN in the certificate
   ORGANIZATION_NAME: string;
 
-  // Optional URL for the service to sign SAML requests
-  // If not provided, SAML signing will need to be done locally with xml-crypto
-  SAML_SIGN_URL?: string;
-
-  // Optional SAML signer instance (takes precedence over SAML_SIGN_URL)
-  // Set via init({ samlSigner: ... }) to use a custom signer
+  // Signs the SAML responses sent to service providers. Set via
+  // init({ samlSigner: ... }). Without one, SAML logins are refused.
   samlSigner?: SamlSigner;
 
   // Optional SAML signature verifier for inbound SAML (`samlp` connections).

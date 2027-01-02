@@ -11,6 +11,7 @@ import {
   createServiceBindingFetch,
   createServiceTokenCore,
 } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { Env } from "./types";
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -54,6 +55,9 @@ export default createWfpTenantApp<Env>({
 
   configure: (base, env) => ({
     ...base,
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     // The app is built once per isolate, so the origins are fixed rather than
     // echoed per request. Leave ALLOWED_ORIGINS unset to allow none.
     allowedOrigins: (env.ALLOWED_ORIGINS ?? "")

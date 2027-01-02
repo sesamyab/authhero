@@ -232,10 +232,23 @@ export function createSamlMetadata(samlMetadataParams: SAMLMetadataParams) {
   return builder.build(samlMetadataJSON);
 }
 
+/**
+ * Builds a SAML response. Pass both `signature` and `signer` to sign the
+ * assertion. Leaving out both returns an unsigned response; passing only one
+ * throws, so a missing signer or key never yields an unsigned response.
+ */
 export async function createSamlResponse(
   samlResponseParams: SAMLResponseParams,
   signer?: SamlSigner,
 ): Promise<string> {
+  if (Boolean(samlResponseParams.signature) !== Boolean(signer)) {
+    throw new Error(
+      samlResponseParams.signature
+        ? "A signature key was given without a SAML signer"
+        : "A SAML signer was given without a signature key",
+    );
+  }
+
   const notBefore = samlResponseParams.notBefore || new Date().toISOString();
   const notAfter =
     samlResponseParams.notAfter ||

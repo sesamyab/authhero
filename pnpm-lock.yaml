@@ -558,6 +558,9 @@ importers:
       '@authhero/kysely-adapter':
         specifier: workspace:*
         version: link:../packages/kysely
+      '@authhero/saml':
+        specifier: workspace:*
+        version: link:../packages/saml
       '@authhero/widget':
         specifier: workspace:*
         version: link:../packages/ui-widget

@@ -15,5 +15,4 @@ export * from "./idp";
 // Signing interface and implementations
 export * from "./signer";
 export * from "./signers/local";
-export * from "./signers/http";
 export * from "./verifiers/local";

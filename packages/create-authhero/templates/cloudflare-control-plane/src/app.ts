@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { swaggerUI } from "@hono/swagger-ui";
 import { AuthHeroConfig, DataAdapters } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 import { initMultiTenant, type SyncConfigFn } from "@authhero/multi-tenancy";
 
 // Control plane configuration. Tenants inherit this tenant's defaults.
@@ -28,6 +29,9 @@ export default function createApp(
   // /api/v2/tenants/{id}/operations and the config-sync routes), and wraps
   // adapters with runtime fallback for colocated tenants.
   const { app } = initMultiTenant({
+    // Signs the responses sent to SAML applications; without it their logins
+    // are refused. Needs node:crypto.
+    samlSigner: new LocalSamlSigner(),
     ...config,
     syncDefaults: options.syncDefaults,
     storedDataAdapter: options.storedDataAdapter,

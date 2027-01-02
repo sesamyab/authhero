@@ -272,9 +272,8 @@ export type {
 export { tenantMiddleware } from "./middlewares/tenant";
 export { clientInfoMiddleware } from "./middlewares/client-info";
 
-// Export SAML types and signers for configuration
+// Export SAML types for configuration
 export type { SamlSigner, SamlSignatureVerifier } from "@authhero/saml/core";
-export { HttpSamlSigner } from "@authhero/saml/core";
 // LocalSamlSigner and LocalSamlVerifier are available via
 // @authhero/saml/local-signer and @authhero/saml/local-verifier (xml-crypto:
 // Node.js, or Cloudflare Workers with nodejs_compat).

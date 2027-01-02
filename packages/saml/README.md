@@ -7,9 +7,8 @@ SAML utilities for AuthHero, including SAML request/response parsing, metadata g
 - Parse SAML requests
 - Generate SAML metadata
 - Create SAML responses
-- Pluggable signing implementations:
-  - Local signing with xml-crypto (Node.js only)
-  - HTTP-based signing for edge/browser environments
+- In-process signing with xml-crypto (Node.js, and Cloudflare Workers with `nodejs_compat`)
+- Pluggable signing through the `SamlSigner` interface
 
 ## Installation
 
@@ -17,77 +16,32 @@ SAML utilities for AuthHero, including SAML request/response parsing, metadata g
 npm install @authhero/saml
 ```
 
-## Usage
-
-# @authhero/saml
-
-SAML utilities for AuthHero, including SAML request/response parsing, metadata generation, and signing capabilities.
-
-## Features
-
-- Parse SAML requests
-- Generate SAML metadata
-- Create SAML responses
-- Pluggable signing implementations:
-  - Local signing with xml-crypto (Node.js only)
-  - HTTP-based signing for edge/browser environments
-
-## Installation
+`LocalSamlSigner` and `LocalSamlVerifier` use xml-crypto and @xmldom/xmldom, which are optional dependencies. If your package manager skips those, install them yourself:
 
 ```bash
-npm install @authhero/saml
+npm install xml-crypto @xmldom/xmldom
 ```
 
-For local signing (Node.js), also install xml-crypto:
+## Import Paths
 
-```bash
-npm install xml-crypto
-```
+| Import path                     | Contains                                        | xml-crypto |
+| ------------------------------- | ----------------------------------------------- | ---------- |
+| `@authhero/saml`                | Everything                                      | Yes        |
+| `@authhero/saml/core`           | Everything except the local signer and verifier | No         |
+| `@authhero/saml/local-signer`   | `LocalSamlSigner`                               | Yes        |
+| `@authhero/saml/local-verifier` | `LocalSamlVerifier`                             | Yes        |
 
-## Import Strategies
-
-The package provides **three import paths** to optimize bundle size:
-
-### 1. Full Import (All Features)
-
-Includes everything including `LocalSamlSigner`. Use this for Node.js environments where you want local signing.
-
-```typescript
-import {
-  createSamlResponse,
-  LocalSamlSigner,
-  HttpSamlSigner,
-} from "@authhero/saml";
-```
-
-**Bundle impact:** Includes reference to xml-crypto (even with dynamic import)
-
-### 2. Core Import (Edge-Optimized, **Recommended for Edge/Cloudflare Workers**)
-
-Excludes `LocalSamlSigner` to avoid any xml-crypto imports. Perfect for edge environments.
-
-```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
-```
-
-**Bundle impact:** ✅ No xml-crypto imports, smaller bundle
-
-### 3. Local Signer Only
-
-Import only the local signer when needed.
-
-```typescript
-import { LocalSamlSigner } from "@authhero/saml/local-signer";
-```
+xml-crypto adds about 190 KB minified (50 KB gzipped) to a bundle. See [BUNDLE_COMPARISON.md](./BUNDLE_COMPARISON.md).
 
 ## Usage Examples
 
-### Edge Environment (HTTP Signer) - **Recommended**
+### Signing a Response
+
+`LocalSamlSigner` runs on Node.js and on Cloudflare Workers with the `nodejs_compat` flag.
 
 ```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml/core";
-
-const signer = new HttpSamlSigner("https://your-signing-service.com/sign");
+import { createSamlResponse } from "@authhero/saml/core";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const response = await createSamlResponse(
   {
@@ -104,46 +58,11 @@ const response = await createSamlResponse(
       kid: "key-id",
     },
   },
-  signer,
+  new LocalSamlSigner(),
 );
 ```
 
-**Benefits:**
-
-- ✅ Works in Cloudflare Workers, Deno Deploy, Vercel Edge
-- ✅ No heavy xml-crypto dependency
-- ✅ Smaller bundle size
-- ✅ No Node.js native dependencies
-
-### Node.js Environment (Local Signer)
-
-```typescript
-import { createSamlResponse, LocalSamlSigner } from "@authhero/saml";
-
-const signer = new LocalSamlSigner();
-
-const response = await createSamlResponse(
-  {
-    // ... same params as above
-  },
-  signer,
-);
-```
-
-### HTTP Signer for Edge Environments
-
-```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml";
-
-const signer = new HttpSamlSigner("https://your-signing-service.com/sign");
-
-const response = await createSamlResponse(
-  {
-    // ... same params as above
-  },
-  signer,
-);
-```
+Pass both `signature` and a signer. Passing only one of them throws; leaving out both returns an unsigned response, which service providers should reject.
 
 ### Custom Signer Implementation
 

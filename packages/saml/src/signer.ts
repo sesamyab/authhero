@@ -1,6 +1,7 @@
 /**
  * Interface for SAML signing implementations.
- * This allows for different signing strategies (local, HTTP, etc.)
+ * `LocalSamlSigner` signs in-process; implement this to sign some other way,
+ * for example with a key held in a KMS.
  */
 export interface SamlSigner {
   /**

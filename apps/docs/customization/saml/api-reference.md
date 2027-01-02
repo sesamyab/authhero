@@ -93,37 +93,9 @@ interface SamlSigner {
 
 ## Classes
 
-### HttpSamlSigner
-
-HTTP-based SAML signer that delegates signing to an external service.
-
-```typescript
-class HttpSamlSigner implements SamlSigner {
-  constructor(url: string);
-  signSAML(
-    xmlContent: string,
-    privateKey: string,
-    publicCert: string,
-  ): Promise<string>;
-}
-```
-
-**Constructor:**
-
-- `url` - HTTP endpoint URL for signing
-
-**Example:**
-
-```typescript
-import { HttpSamlSigner } from "authhero";
-
-const signer = new HttpSamlSigner("https://signing-service.com/sign");
-const signedXml = await signer.signSAML(xmlContent, privateKey, publicCert);
-```
-
 ### LocalSamlSigner
 
-Local SAML signer using xml-crypto (Node.js only).
+Signs in-process with xml-crypto.
 
 ```typescript
 class LocalSamlSigner implements SamlSigner {
@@ -146,7 +118,7 @@ const signedXml = await signer.signSAML(xmlContent, privateKey, publicCert);
 ```
 
 ::: warning
-`LocalSamlSigner` requires Node.js and cannot be used in edge/serverless environments.
+`LocalSamlSigner` needs `node:crypto`: it runs on Node.js and on Cloudflare Workers with the `nodejs_compat` compatibility flag.
 :::
 
 ## Functions
@@ -175,7 +147,9 @@ function parseSamlRequestQuery(
 import { parseSamlRequestQuery } from "@authhero/saml";
 
 const url = new URL(request.url);
-const parsed = await parseSamlRequestQuery(url.searchParams.get("SAMLRequest")!);
+const parsed = await parseSamlRequestQuery(
+  url.searchParams.get("SAMLRequest")!,
+);
 const authnRequest = parsed["samlp:AuthnRequest"];
 
 console.log(authnRequest["saml:Issuer"]["#text"]); // SP entity ID
@@ -188,7 +162,7 @@ Create a SAML response XML string.
 
 ```typescript
 function createSamlResponse(
-  params: SAMLResponseJSON,
+  params: SAMLResponseParams,
   signer?: SamlSigner,
 ): Promise<string>;
 ```
@@ -196,39 +170,29 @@ function createSamlResponse(
 **Parameters:**
 
 - `params` - SAML response parameters
-- `signer` - Optional signer to sign the response
+- `signer` - Signs the response with the key in `params.signature`. Pass both or neither: only one of them throws, and without both the response is unsigned
 
-**Returns:** SAML response XML string (signed if signer provided)
+**Returns:** Base64-encoded SAML response, or the XML when `encode` is `false`
 
 **Example:**
 
 ```typescript
-import { createSamlResponse, HttpSamlSigner } from "@authhero/saml";
-
-const signer = new HttpSamlSigner("https://signing-service.com/sign");
+import { createSamlResponse } from "@authhero/saml/core";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const response = await createSamlResponse(
   {
-    audience: "https://sp.example.com",
-    sessionIndex: "session-123",
-    nameIdentifier: "user@example.com",
-    nameIdentifierFormat:
-      "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
-    acsUrl: "https://sp.example.com/acs",
-    recipient: "https://sp.example.com/acs",
     issuer: "https://idp.example.com",
+    audience: "https://sp.example.com",
+    destination: "https://sp.example.com/acs",
     inResponseTo: "request-id-123",
-    attributes: {
-      email: "user@example.com",
-      firstName: "John",
-      lastName: "Doe",
-    },
-    signResponse: true,
+    userId: "user-123",
+    email: "user@example.com",
+    sessionIndex: "session-123",
+    signature: { privateKeyPem, cert, kid },
   },
-  signer,
+  new LocalSamlSigner(),
 );
-
-console.log(response); // Signed SAML XML
 ```
 
 ### createSamlMetadata
@@ -322,7 +286,6 @@ import {
   type SamlSigner,
 
   // Classes
-  HttpSamlSigner,
   LocalSamlSigner,
 
   // Functions
@@ -346,10 +309,6 @@ import {
   // Types
   type SAMLResponseJSON,
   type SamlSigner,
-
-  // Classes
-  HttpSamlSigner,
-  // Note: LocalSamlSigner NOT included
 
   // Functions
   parseSamlRequestQuery,
@@ -392,5 +351,5 @@ Common error scenarios:
 - Invalid base64 encoding in SAMLRequest
 - Malformed XML in SAML request
 - Missing required fields
-- Signing service unavailable (HttpSamlSigner)
+- `xml-crypto` not installed (`LocalSamlSigner`)
 - Invalid parameters

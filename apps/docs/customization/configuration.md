@@ -13,11 +13,12 @@ When initializing the AuthHero instance, you can provide a configuration object 
 
 ```typescript
 import { init, AuthHeroConfig } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const config: AuthHeroConfig = {
   dataAdapter: adapter, // Required
   allowedOrigins: ["https://example.com"], // Optional
-  samlSigner: new HttpSamlSigner("https://signing-service.com/sign"), // Optional
+  samlSigner: new LocalSamlSigner(), // Required for SAML applications
   hooks: {
     // Optional hooks
   },
@@ -57,16 +58,18 @@ const config: AuthHeroConfig = {
 
 ### `samlSigner` (optional)
 
-A SAML signer instance for signing SAML responses. This is required if you need SAML authentication support.
+Signs the SAML responses AuthHero sends to service providers. Required if you have applications with the `samlp` addon: without a signer their logins are refused, never answered with an unsigned response.
 
 ```typescript
-import { HttpSamlSigner } from "authhero";
+import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
 const config: AuthHeroConfig = {
   dataAdapter: adapter,
-  samlSigner: new HttpSamlSigner("https://signing-service.com/sign"),
+  samlSigner: new LocalSamlSigner(),
 };
 ```
+
+`LocalSamlSigner` runs on Node.js and on Cloudflare Workers with the `nodejs_compat` flag.
 
 For detailed SAML configuration options, see the [SAML Package Documentation](/customization/saml/).
 
@@ -273,14 +276,9 @@ When deploying AuthHero, additional configuration is provided through environmen
 
 ### Optional Environment Variables
 
-- `SAML_SIGN_URL`: URL for the SAML signing service (used if `samlSigner` not provided in config)
 - `UNIVERSAL_LOGIN_URL`: Custom universal login page URL
 - `OAUTH_API_URL`: Custom OAuth API URL
 - `ENVIRONMENT`: Environment name (e.g., "production", "development")
-
-::: tip SAML Configuration Priority
-If both `samlSigner` config option and `SAML_SIGN_URL` environment variable are set, the `samlSigner` config takes priority. See [SAML Configuration](/customization/saml/configuration) for details.
-:::
 
 ### Email Service Adapter
 

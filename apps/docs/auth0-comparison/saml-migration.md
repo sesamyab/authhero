@@ -1,201 +1,46 @@
 ---
 title: SAML Migration Guide
-description: Migrate to the @authhero/saml package with backward compatibility. Configure HTTP-based signing for edge environments or local signing for Node.js.
+description: Move from HTTP signing (SAML_SIGN_URL, HttpSamlSigner) to in-process signing with LocalSamlSigner on Node.js or Cloudflare Workers.
 ---
 
 # SAML Migration Guide
 
-This guide helps you migrate to the new `@authhero/saml` package and understand the changes in SAML configuration.
+This guide covers the removal of HTTP signing and the move of SAML code to the `@authhero/saml` package.
 
-## What Changed?
+## Removal of HTTP signing
 
-SAML functionality has been extracted from the `authhero` core package into a separate `@authhero/saml` package. This provides:
+`authhero` 11.0.0 and `@authhero/saml` 0.9.0 remove signing through an external HTTP service:
 
-- ✅ Better support for edge/serverless environments
-- ✅ Smaller bundle sizes when SAML isn't needed
-- ✅ Flexible signing strategies (local or HTTP-based)
-- ✅ Runtime configuration of SAML signers
+- `HttpSamlSigner` is no longer exported from `authhero`, `@authhero/saml` or `@authhero/saml/core`.
+- The `SAML_SIGN_URL` environment variable is no longer read.
+- SAML logins without a `samlSigner` are refused. Earlier versions sent an **unsigned** response when neither `samlSigner` nor `SAML_SIGN_URL` was set.
 
-## Breaking Changes
+This affects applications with the `samlp` addon, and code that calls `createSamlResponse` itself (see [Direct Package Usage](#direct-package-usage)). If you have neither, there is nothing to do.
 
-### None! 🎉
+To upgrade:
 
-The migration is **backward compatible**. Existing code using `SAML_SIGN_URL` environment variable continues to work without changes.
+1. Pass `LocalSamlSigner` to `init()`:
 
-## Migration Paths
+   ```typescript
+   import { init } from "authhero";
+   import { LocalSamlSigner } from "@authhero/saml/local-signer";
 
-### Option 1: No Changes Required (Environment Variable)
+   const app = init({
+     dataAdapter,
+     samlSigner: new LocalSamlSigner(),
+   });
+   ```
 
-If you're using the `SAML_SIGN_URL` environment variable, nothing needs to change:
+2. On Cloudflare Workers, set the `nodejs_compat` compatibility flag.
+3. Add `@authhero/saml` to your own dependencies if your package manager doesn't hoist it, and make sure its optional dependency `xml-crypto` is installed.
+4. Remove `SAML_SIGN_URL` from your environment. It is ignored, and there is no warning about it at startup.
+5. Sign in to one SAML application.
 
-```typescript
-// Before (still works!)
-import { init } from "authhero";
+The signing key, certificate and entity ID don't change, so service providers need no update. You can make this change before upgrading: `samlSigner` already takes priority over `SAML_SIGN_URL` in earlier versions.
 
-const app = init({ dataAdapter });
-// Uses SAML_SIGN_URL automatically
-```
+The Docker image and projects created with `create-authhero` from 0.56.0 pass `LocalSamlSigner` already. Older projects need step 1.
 
-### Option 2: Explicit Configuration (Recommended)
-
-For better control, pass a signer instance:
-
-```typescript
-// After (recommended)
-import { init, HttpSamlSigner } from "authhero";
-
-const app = init({
-  dataAdapter,
-  samlSigner: new HttpSamlSigner("https://signing-service.com/sign"),
-});
-```
-
-### Option 3: Local Signing (Node.js)
-
-If you were relying on local signing behavior:
-
-```typescript
-// After (Node.js only)
-import { init } from "authhero";
-import { LocalSamlSigner } from "@authhero/saml/local-signer";
-
-const app = init({
-  dataAdapter,
-  samlSigner: new LocalSamlSigner(),
-});
-```
-
-## Bundle Size Improvements
-
-### Before (All Imports)
-
-```typescript
-import { init } from "authhero";
-// Bundle: ~65 KB (includes xml-crypto)
-```
-
-### After (HTTP-Based Only)
-
-```typescript
-import { init, HttpSamlSigner } from "authhero";
-// Bundle: ~64 KB (NO xml-crypto)
-```
-
-### After (Local Signing)
-
-```typescript
-import { init } from "authhero";
-import { LocalSamlSigner } from "@authhero/saml/local-signer";
-// Bundle: ~64 KB + xml-crypto (same as before)
-```
-
-## New Features
-
-### 1. Runtime Configuration
-
-You can now change the SAML signer at runtime:
-
-```typescript
-const httpSigner = new HttpSamlSigner("https://signing-service.com/sign");
-const localSigner = new LocalSamlSigner();
-
-// Use different signers based on environment
-const signer = process.env.NODE_ENV === "production" ? httpSigner : localSigner;
-
-const app = init({
-  dataAdapter,
-  samlSigner: signer,
-});
-```
-
-### 2. Custom Signers
-
-Implement custom signing logic:
-
-```typescript
-import type { SamlSigner } from "authhero";
-
-class MyCustomSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
-    // Your custom logic
-    return signedXml;
-  }
-}
-
-const app = init({
-  dataAdapter,
-  samlSigner: new MyCustomSigner(),
-});
-```
-
-### 3. Signer Composition
-
-Wrap signers with additional functionality:
-
-```typescript
-import { HttpSamlSigner } from "authhero";
-
-class RetrySigner implements SamlSigner {
-  constructor(private inner: SamlSigner) {}
-
-  async signSAML(xml: string): Promise<string> {
-    // Retry logic
-    return await this.inner.signSAML(xml);
-  }
-}
-
-const baseSigner = new HttpSamlSigner("https://signing-service.com/sign");
-const retrySigner = new RetrySigner(baseSigner);
-
-const app = init({
-  dataAdapter,
-  samlSigner: retrySigner,
-});
-```
-
-## Edge/Serverless Deployment
-
-### Cloudflare Workers
-
-```typescript
-// wrangler.toml
-# SAML_SIGN_URL = "https://signing-service.com/sign"
-
-import { init } from 'authhero';
-import { drizzle } from 'drizzle-orm/d1';
-import createAdapters from '@authhero/drizzle';
-import * as schema from '@authhero/drizzle/schema/sqlite';
-
-export default {
-  async fetch(request: Request, env: Env) {
-    const dataAdapter = createAdapters(drizzle(env.AUTH_DB, { schema }));
-
-    // Automatically uses HttpSamlSigner
-    const { app } = init({ dataAdapter });
-
-    return app.fetch(request, env);
-  }
-};
-```
-
-### Vercel Edge Functions
-
-```typescript
-import { init, HttpSamlSigner } from "authhero";
-
-export const config = {
-  runtime: "edge",
-};
-
-export default async function handler(req: Request) {
-  const { app } = init({
-    dataAdapter,
-    samlSigner: new HttpSamlSigner(process.env.SAML_SIGN_URL!),
-  });
-
-  return app.fetch(req);
-}
-```
+If you have to keep signing outside the process, implement [`SamlSigner`](/customization/saml/custom-signers).
 
 ## Direct Package Usage
 
@@ -204,6 +49,7 @@ If you were importing SAML utilities directly, update imports:
 ### Before
 
 <!-- docs-imports-ignore -->
+
 ```typescript
 import { createSamlResponse } from "authhero";
 ```
@@ -213,6 +59,8 @@ import { createSamlResponse } from "authhero";
 ```typescript
 import { createSamlResponse } from "@authhero/saml";
 ```
+
+From `@authhero/saml` 0.9.0, pass `createSamlResponse` both a `signature` (key and certificate) and a signer, or neither. Only one of them now throws; earlier versions returned unsigned XML. This applies even if you have no applications with the `samlp` addon.
 
 ## TypeScript Types
 
@@ -234,8 +82,8 @@ import type { SamlSigner, SAMLResponseJSON } from "@authhero/saml";
 import type { SamlSigner } from "authhero";
 
 class MockSigner implements SamlSigner {
-  async signSAML(xml: string): Promise<string> {
-    return xml; // Return unsigned for tests
+  async signSAML(xmlContent: string): Promise<string> {
+    return xmlContent; // Return unsigned for tests
   }
 }
 
@@ -258,32 +106,16 @@ pnpm install authhero
 npm install authhero
 ```
 
-### "xml-crypto not found" in Edge Environment
+### SAML logins fail with "SAML login is not available"
 
-You're trying to use `LocalSamlSigner` in an edge environment. Use `HttpSamlSigner` instead:
+The tenant log has the reason, "No SAML signer configured". No `samlSigner` was passed to `init()`. See [Removal of HTTP signing](#removal-of-http-signing).
 
-```typescript
-// Don't do this in edge environments
-import { LocalSamlSigner } from "@authhero/saml/local-signer";
+### "Failed to sign SAML locally"
 
-// Do this instead
-import { HttpSamlSigner } from "authhero";
-const signer = new HttpSamlSigner(env.SAML_SIGN_URL);
-```
+`LocalSamlSigner` reports every signing failure this way. The cause is at the end of the message, after `Error:`:
 
-### Bundle Size Still Large
-
-Make sure you're not importing from the wrong entry point:
-
-```typescript
-// ❌ Wrong - includes LocalSamlSigner
-import { HttpSamlSigner } from "@authhero/saml";
-
-// ✅ Correct - no xml-crypto
-import { HttpSamlSigner } from "authhero";
-// or
-import { HttpSamlSigner } from "@authhero/saml/core";
-```
+- A module could not be loaded: install `xml-crypto`, and on Cloudflare Workers set the `nodejs_compat` compatibility flag.
+- Anything else, such as an error about the key: check that the private key and certificate are valid PEM. Installing `xml-crypto` doesn't help here.
 
 ## Getting Help
 
