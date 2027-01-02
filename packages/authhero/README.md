@@ -1,13 +1,15 @@
 # Authhero
 
-Authhero is an open-source authentication library designed as a drop-in replacement for Auth0. It provides a fully functional auth server that you can set up in minutes.
+AuthHero is an open-source OAuth 2.0 and OpenID Connect server that you host yourself. It implements the Auth0 Authentication and Management APIs, so the Auth0 SDKs work with it. It runs on Cloudflare Workers, Node.js, Docker and AWS.
+
+[Website](https://www.authhero.net) · [Documentation](https://docs.authhero.net) · [Coming from Auth0?](https://docs.authhero.net/auth0-comparison/)
 
 ## Getting Started
 
 Set up a new project with Authhero in 5 minutes or less:
 
 ```bash
-npx create authhero
+npx create-authhero my-auth
 ```
 
 Alternatively, you can install the npm packages into an existing project and integrate Authhero with your existing setup.
@@ -48,7 +50,7 @@ The login pages load the widget from `/widget/*` and `/widget/client.js` (`/u/wi
 
 ## Data Adapters
 
-Authhero uses data adapters to handle persistence. The default adapter is `@authhero/kysely`, which connects to any SQL database using Kysely. Future versions will migrate to Drizzle as the default data adapter. You can also create custom adapters, such as DynamoDB + Elasticsearch.
+Authhero uses data adapters to handle persistence. New projects use [`@authhero/drizzle`](https://www.npmjs.com/package/@authhero/drizzle), which runs on SQLite and Cloudflare D1. Use [`@authhero/kysely-adapter`](https://www.npmjs.com/package/@authhero/kysely-adapter) for MySQL on PlanetScale and [`@authhero/aws-adapter`](https://www.npmjs.com/package/@authhero/aws-adapter) for DynamoDB. You can also [write your own](https://docs.authhero.net/customization/adapter-interfaces/).
 
 ## Hooks
 
@@ -171,4 +173,5 @@ Contributions are welcome! Feel free to open issues and submit pull requests to 
 
 ## License
 
-Authhero is open-source and available under the MIT License.
+Dual-licensed under AGPL-3.0-only or a commercial license. See
+[LICENSING.md](https://github.com/sesamyab/authhero/blob/main/LICENSING.md).

@@ -1,15 +1,26 @@
 {
   "name": "@authhero/saml",
+  "description": "SAML 2.0 support for AuthHero",
+  "keywords": [
+    "authhero",
+    "auth",
+    "saml",
+    "sso"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/saml"
   },
   "version": "0.8.6",
   "files": [

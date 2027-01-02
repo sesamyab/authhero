@@ -117,14 +117,14 @@ export default {
   //                Google Workspace into connections that have directory
   //                provisioning. It only does something when a sync is due, and
   //                needs the ISSUER variable.
-  //                See https://authhero.net/features/directory-sync.
+  //                See https://docs.authhero.net/features/directory-sync.
   //   0 3 * * *    retention. Several AuthHero tables (codes, outbox_events,
   //                expired sessions) accumulate rows that normal traffic never
   //                deletes, so without this a deployment grows without bound.
   //                `runRetention` sweeps every prunable table in one call and
   //                picks up tables added in future AuthHero versions with no
   //                change here.
-  //                See https://authhero.net/deployment/data-retention.
+  //                See https://docs.authhero.net/deployment/data-retention.
   async scheduled(
     event: ScheduledEvent,
     env: Env,

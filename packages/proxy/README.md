@@ -279,7 +279,7 @@ createProxyApp({ data: upstream, resolver });
 both the management API and `createApplySyncEvents`, then seed existing hosts
 with `backfillProxyHostsToKv`. The KV namespace must live in the **same
 Cloudflare account** as the proxy Worker. See the full publish → seed → use guide
-in the docs: [Proxy → Shape 3b](https://www.authhero.net/customization/proxy/#shape-3b-—-split-db-kv-published-read-replica-recommended-over-plain-shape-3).
+in the docs: [Proxy → Shape 3b](https://docs.authhero.net/customization/proxy/#shape-3b-—-split-db-kv-published-read-replica-recommended-over-plain-shape-3).
 
 ## Host cache
 
@@ -346,4 +346,5 @@ Database-backed adapters live in the AuthHero adapter packages: `@authhero/kysel
 
 ## License
 
-MIT
+Dual-licensed under AGPL-3.0-only or a commercial license. See
+[LICENSING.md](https://github.com/sesamyab/authhero/blob/main/LICENSING.md).

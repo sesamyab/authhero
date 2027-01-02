@@ -8,9 +8,10 @@ AuthHero is a monorepo containing multiple packages and applications that work t
 
 ## Documentation
 
-- Full documentation: https://authhero.net
-- Getting started: https://authhero.net/getting-started
-- Architecture: https://authhero.net/architecture
+- Website: https://www.authhero.net
+- Full documentation: https://docs.authhero.net
+- Getting started: https://docs.authhero.net/getting-started
+- Architecture: https://docs.authhero.net/architecture
 
 ## Repository Structure
 

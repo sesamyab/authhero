@@ -1,15 +1,28 @@
 {
   "name": "@authhero/proxy",
+  "description": "Multi-tenant reverse proxy for custom domains, built on Hono",
+  "keywords": [
+    "authhero",
+    "reverse-proxy",
+    "multi-tenant",
+    "custom-domains",
+    "hono",
+    "cloudflare-workers"
+  ],
+  "homepage": "https://www.authhero.net",
+  "bugs": {
+    "url": "https://github.com/sesamyab/authhero/issues"
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "homepage": "https://authhero.net",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sesamyab/authhero"
+    "url": "https://github.com/sesamyab/authhero",
+    "directory": "packages/proxy"
   },
   "version": "0.11.38",
   "files": [

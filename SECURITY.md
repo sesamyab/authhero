@@ -27,6 +27,6 @@ Please do not open a public issue, discussion or pull request for a security pro
 
 Report it privately through GitHub's private vulnerability reporting:
 
-**https://github.com/markusahlstrand/authhero/security/advisories/new**
+**https://github.com/sesamyab/authhero/security/advisories/new**
 
 Include what you need to reproduce the problem: the affected package and version, the steps or a proof of concept, and the impact you expect. We will confirm receipt, keep you informed while we investigate, and coordinate a fix and disclosure with you.

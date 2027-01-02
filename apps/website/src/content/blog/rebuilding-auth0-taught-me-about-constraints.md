@@ -78,4 +78,4 @@ That boundary, it turns out, was the product all along.
 
 ---
 
-AuthHero is an open-source, Auth0-compatible authentication server. It's MIT-licensed and [on GitHub](https://github.com/authhero). If you're fighting your auth provider's model the way we fought ours, it might be worth a look.
+AuthHero is an open-source, Auth0-compatible authentication server. It's licensed under AGPL-3.0 and [on GitHub](https://github.com/sesamyab/authhero). If you're fighting your auth provider's model the way we fought ours, it might be worth a look.

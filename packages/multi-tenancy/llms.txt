@@ -173,9 +173,9 @@ interface MultiTenancyConfig {
 
 ## Documentation
 
-- [Architecture](https://authhero.net/packages/multi-tenancy/architecture)
-- [Database Isolation](https://authhero.net/packages/multi-tenancy/database-isolation)
-- [API Reference](https://authhero.net/packages/multi-tenancy/api-reference)
+- [Architecture](https://docs.authhero.net/customization/multi-tenancy/architecture)
+- [Database Isolation](https://docs.authhero.net/customization/multi-tenancy/database-isolation)
+- [API Reference](https://docs.authhero.net/customization/multi-tenancy/api-reference)
 
 ## Key Files
 
@@ -189,4 +189,5 @@ interface MultiTenancyConfig {
 
 ## License
 
-MIT License
+Dual-licensed under AGPL-3.0-only or a commercial license. See
+[LICENSING.md](https://github.com/sesamyab/authhero/blob/main/LICENSING.md).

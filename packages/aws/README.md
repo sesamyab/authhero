@@ -123,4 +123,5 @@ Create a DynamoDB table with the following configuration:
 
 ## License
 
-MIT
+Dual-licensed under AGPL-3.0-only or a commercial license. See
+[LICENSING.md](https://github.com/sesamyab/authhero/blob/main/LICENSING.md).

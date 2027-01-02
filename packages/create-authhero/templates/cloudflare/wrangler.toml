@@ -28,11 +28,11 @@ compatibility_flags = ["nodejs_compat"]
 #                a trailing slash) to [vars]. Keep this expression in step with
 #                DIRECTORY_SYNC_CRON in src/index.ts. Remove it if you don't use
 #                directory sync.
-#                https://authhero.net/features/directory-sync
+#                https://docs.authhero.net/features/directory-sync
 #   0 3 * * *    Retention. Prunes expired `codes`, processed `outbox_events`
 #                and expired sessions. Without it those tables grow without
 #                bound. Adjust the schedule to taste.
-#                https://authhero.net/deployment/data-retention
+#                https://docs.authhero.net/deployment/data-retention
 [triggers]
 crons = ["*/5 * * * *", "0 3 * * *"]
 

@@ -156,8 +156,8 @@ export default {
   // and synced centrally — call `runRetention({ dataAdapter, tenantId })` and
   // `runDirectorySync({ config, env, tenantId })` against each tenant's own
   // database. That cross-tenant driver is not wired here yet; see
-  // https://authhero.net/deployment/data-retention and
-  // https://authhero.net/features/directory-sync.
+  // https://docs.authhero.net/deployment/data-retention and
+  // https://docs.authhero.net/features/directory-sync.
   async scheduled(
     event: ScheduledEvent,
     env: Env,
