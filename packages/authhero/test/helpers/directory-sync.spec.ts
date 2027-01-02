@@ -117,6 +117,25 @@ describe("directory sync", () => {
     throw new Error("the sync does not finish");
   }
 
+  /** Leaves a mapping whose user doesn't exist. */
+  async function removeUserButNotMapping(server: TestServer, name: string) {
+    const { users, scimExternalIds } = server.env.data;
+    const mapping = await scimExternalIds?.getByUserId(
+      TENANT,
+      CONNECTION,
+      userId(name),
+    );
+    if (!scimExternalIds || !mapping) throw new Error(`no mapping of ${name}`);
+    await users.remove(TENANT, userId(name));
+    const { external_id, user_id, status } = mapping;
+    await scimExternalIds.create(TENANT, {
+      connection_id: CONNECTION,
+      external_id,
+      user_id,
+      status,
+    });
+  }
+
   const user = (server: TestServer, name: string) =>
     server.env.data.users.get(TENANT, userId(name));
 
@@ -423,15 +442,7 @@ describe("directory sync", () => {
       google.users = [person("1", "anna")];
       const server = await setup();
       await sync(server);
-      // Removing a user leaves its mapping, and the id can be taken again.
-      await server.env.data.users.remove(TENANT, userId("anna"));
-      expect(
-        await server.env.data.scimExternalIds?.getByExternalId(
-          TENANT,
-          CONNECTION,
-          "1",
-        ),
-      ).toBeTruthy();
+      await removeUserButNotMapping(server, "anna");
       await server.env.data.users.create(TENANT, {
         user_id: userId("anna"),
         email: "anna@acme.example",
@@ -714,6 +725,28 @@ describe("directory sync", () => {
       expect(await user(server, "anna")).toMatchObject({ blocked: true });
     });
 
+    it("creates a user again that was deleted with the account it was linked to", async () => {
+      google.users = [person("1", "anna")];
+      const server = await setup();
+      await sync(server);
+      await server.env.data.users.update(TENANT, userId("anna"), {
+        linked_to: "email|userId",
+      });
+      await server.env.data.transaction((trx) =>
+        trx.users.remove(TENANT, "email|userId"),
+      );
+      expect(await user(server, "anna")).toBeNull();
+
+      await sync(server);
+      const anna = await user(server, "anna");
+      expect(anna).toMatchObject({ email: "anna@acme.example" });
+      expect(anna?.linked_to).toBeUndefined();
+      expect(anna?.blocked).toBeFalsy();
+      expect(
+        await server.env.data.users.get(TENANT, "email|userId"),
+      ).toBeNull();
+    });
+
     it("reports a user who is a secondary account, and still blocks them", async () => {
       google.users = [person("1", "anna", { suspended: true })];
       const server = await setup();
@@ -789,9 +822,9 @@ describe("directory sync", () => {
       ];
       const server = await setup();
       await sync(server);
-      // Anna's user is removed, which leaves her mapping, and her id goes to
-      // a user of another connection.
-      await server.env.data.users.remove(TENANT, userId("anna"));
+      // Anna's user is gone but not her mapping, and her id goes to a user of
+      // another connection.
+      await removeUserButNotMapping(server, "anna");
       await server.env.data.users.create(TENANT, {
         user_id: userId("anna"),
         email: "anna@acme.example",

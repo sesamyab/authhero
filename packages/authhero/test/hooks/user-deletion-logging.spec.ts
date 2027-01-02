@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { getTestServer } from "../helpers/test-server";
 import { testClient } from "hono/testing";
 import { getAdminToken } from "../helpers/token";
-import { Strategy } from "@authhero/adapter-interfaces";
+import { LogTypes, Strategy } from "@authhero/adapter-interfaces";
 
 describe("user deletion - Management API logging", () => {
   it("should log user deletion with both sapi and sdu types", async () => {
@@ -378,7 +378,7 @@ describe("user deletion - Management API logging", () => {
     expect(newSduLogs.length).toBe(0);
   });
 
-  it("should unlink secondary users when primary user is deleted", async () => {
+  it("deletes linked users with the primary and logs one deletion", async () => {
     const { env, managementApp } = await getTestServer();
 
     const client = testClient(managementApp, env);
@@ -487,13 +487,21 @@ describe("user deletion - Management API logging", () => {
     );
     expect(deletedPrimary).toBeNull();
 
-    // Verify the secondary user still exists and is now unlinked (standalone)
-    const unlinkedSecondary = await env.data.users.get(
-      "tenantId",
-      secondaryUser.user_id,
-    );
-    expect(unlinkedSecondary).not.toBeNull();
-    expect(unlinkedSecondary!.linked_to).toBeFalsy();
-    expect(unlinkedSecondary!.email).toBe("secondary@example.com");
+    // The linked user is deleted with it
+    expect(
+      await env.data.users.get("tenantId", secondaryUser.user_id),
+    ).toBeNull();
+
+    // As one deletion, of the primary
+    const { logs } = await env.data.logs.list("tenantId", {
+      page: 0,
+      per_page: 100,
+      include_totals: false,
+    });
+    expect(
+      logs
+        .filter((log) => log.type === LogTypes.SUCCESS_USER_DELETION)
+        .map((log) => log.user_id),
+    ).toEqual([primaryUser.user_id]);
   });
 });

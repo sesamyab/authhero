@@ -24,7 +24,8 @@ import { createUniversalLoginTemplatesAdapter } from "./universalLoginTemplates"
 import { createHooksAdapter } from "./hooks";
 import { createHookCodeAdapter } from "./hook-code";
 import { createThemesAdapter } from "./themes";
-import { DataAdapters } from "@authhero/adapter-interfaces";
+import { DataAdapters, TransactionOptions } from "@authhero/adapter-interfaces";
+import { retryLockConflicts } from "./helpers/retry-lock-conflicts";
 import { createLoginAdapter } from "./loginSessions";
 import { createPromptSettingsAdapter } from "./promptSettings";
 import { createPromptPartialsAdapter } from "./promptPartials";
@@ -162,17 +163,20 @@ export default function createAdapters(
     outbox: createOutboxAdapter(db),
     async transaction<T>(
       fn: (trxAdapters: DataAdapters) => Promise<T>,
+      options?: TransactionOptions,
     ): Promise<T> {
       if (databaseOptions.useTransactions === false) {
         return fn(adapters);
       }
-      return db.transaction().execute(async (trx) => {
-        const trxAdapters = createAdapters(trx, {
-          ...databaseOptions,
-          useTransactions: false,
+      const run = () =>
+        db.transaction().execute(async (trx) => {
+          const trxAdapters = createAdapters(trx, {
+            ...databaseOptions,
+            useTransactions: false,
+          });
+          return fn(trxAdapters);
         });
-        return fn(trxAdapters);
-      });
+      return options?.retryLockConflicts ? retryLockConflicts(run) : run();
     },
   };
   return adapters;

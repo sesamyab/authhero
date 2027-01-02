@@ -260,7 +260,8 @@ When a user is deleted:
    - Has access to user data before deletion
 
 2. **User Deletion**
-   - User record is removed from database
+   - The user and the accounts linked to it are removed from the database
+   - The hooks run once, for the primary user. `event.linked_user_ids` lists the accounts that are deleted with it
 
 3. **Post-User Deletion Hook** (`onExecutePostUserDeletion`)
    - Code-based hook that runs after successful deletion
@@ -272,12 +273,12 @@ When a user is deleted:
 In addition to callbacks supplied in `init({ hooks })`, Actions stored through
 the Management API can bind to these user lifecycle triggers:
 
-| Trigger              | Handler export              | Execution                           |
-| -------------------- | --------------------------- | ----------------------------------- |
-| `pre-user-update`    | `onExecutePreUserUpdate`    | Before the update; can deny         |
-| `post-user-update`   | `onExecutePostUserUpdate`   | After commit; outbox delivery       |
-| `pre-user-deletion`  | `onExecutePreUserDeletion`  | Before unlinking/deleting; can deny |
-| `post-user-deletion` | `onExecutePostUserDeletion` | After commit; outbox delivery       |
+| Trigger              | Handler export              | Execution                     |
+| -------------------- | --------------------------- | ----------------------------- |
+| `pre-user-update`    | `onExecutePreUserUpdate`    | Before the update; can deny   |
+| `post-user-update`   | `onExecutePostUserUpdate`   | After commit; outbox delivery |
+| `pre-user-deletion`  | `onExecutePreUserDeletion`  | Before the delete; can deny   |
+| `post-user-deletion` | `onExecutePostUserDeletion` | After commit; outbox delivery |
 
 Create an Action, then attach it under **Action Triggers** or with
 `PATCH /api/v2/actions/triggers/{triggerId}/bindings`. A code hook created through
@@ -311,7 +312,10 @@ Pre-update `user` is the previous snapshot; post-update `user` reflects that
 write. The post-update snapshot precedes automatic account linking and
 post-update template side effects. Internal bookkeeping and top-level password
 fields are omitted from these payloads; live application context is never sent
-to stored Actions.
+to stored Actions. Deletion events include `linked_user_ids`, the ids of the
+linked accounts that are deleted with the user (empty when there are none).
+Pre-deletion events list the accounts that are linked at that moment,
+post-deletion events the ones read for the deletion, so the two can differ.
 
 Post Actions expose no mutation API and cannot undo an already committed write.
 With the outbox enabled, their events commit atomically with the write and use
@@ -386,7 +390,7 @@ Advanced Customizations for Universal Login) where Auth0 has the screen. The
 others are AuthHero-only:
 
 | Screen (`event.screen.name`)     | Prompt (`event.prompt.name`) | Auth0 name | `/u` page                                | Submit `event.operation`                                                            | Description                                       |
-| -------------------------------- | ---------------------------- | ---------- | ----------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| -------------------------------- | ---------------------------- | ---------- | ---------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
 | `login-id`                       | `login-id`                   | ✅         | `/u/login/identifier`                    | —                                                                                   | Identifier step of identifier-first login         |
 | `login`                          | `login`                      | ✅         | `/u/login`                               | —                                                                                   | Combined identifier and password login            |
 | `login-password`                 | `login-password`             | ✅         | `/u/enter-password`                      | —                                                                                   | Password step after the identifier                |
@@ -1524,6 +1528,7 @@ Validates before user deletion.
   ctx: Context,
   user: User,                // User before deletion
   user_id: string,
+  linked_user_ids: string[], // Accounts linked at this moment
   request: HookRequest,
   tenant: { id: string }
 }
@@ -1554,6 +1559,7 @@ Cleanup after user deletion.
 {
   ctx: Context,
   user_id: string,
+  linked_user_ids: string[], // Linked accounts that were deleted too
   tenant: { id: string },
   request: HookRequest
 }

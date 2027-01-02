@@ -13,6 +13,7 @@ import { Bindings, Variables } from "../types";
 import { serializeAuthCookie, clearAuthCookie } from "../utils/cookies";
 import renderAuthIframe from "../utils/authIframe";
 import { formPostResponse } from "../utils/form-post";
+import { shouldUseFragment } from "../utils/response-mode";
 import { createAuthTokens, createCodeData } from "./common";
 import { resolveConnectionName } from "../helpers/connection";
 
@@ -23,7 +24,7 @@ import {
   userCanAccessOrganization,
 } from "../helpers/scopes-permissions";
 import { getMissingConsentScopes } from "../helpers/consent";
-import { resolvePrimaryUser } from "../helpers/users";
+import { isBlockedLinkedUser, resolvePrimaryUser } from "../helpers/users";
 import { sessionSatisfiesMfa } from "../helpers/session-mfa";
 import {
   sessionImpersonation,
@@ -42,15 +43,6 @@ import {
 // `fragment`. The OIDF check `RejectErrorInUrlQuery` enforces this for error
 // responses too, so we use the same predicate for success and failure paths.
 // An explicit response_mode (query/fragment) on the request always wins.
-function shouldUseFragment(
-  response_type: AuthorizationResponseType,
-  response_mode?: AuthorizationResponseMode,
-): boolean {
-  if (response_mode === AuthorizationResponseMode.QUERY) return false;
-  if (response_mode === AuthorizationResponseMode.FRAGMENT) return true;
-  return response_type !== AuthorizationResponseType.CODE;
-}
-
 interface SilentAuthParams {
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>;
   client: EnrichedClient;
@@ -247,6 +239,9 @@ export async function silentAuth({
   if (!sessionUser) {
     console.error("User not found", session.user_id);
     return handleLoginRequired("User not found");
+  }
+  if (isBlockedLinkedUser(sessionUser)) {
+    return handleLoginRequired("User is blocked");
   }
 
   // Resolve to the cluster *root*, not one hop: a token whose `sub` names a

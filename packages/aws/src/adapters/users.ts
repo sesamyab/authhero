@@ -6,12 +6,14 @@ import {
   ListUsersResponse,
   ListParams,
   parseUserId,
+  unquoteLuceneValue,
   userSchema,
 } from "@authhero/adapter-interfaces";
 import { DynamoDBContext, DynamoDBBaseItem } from "../types";
 import { userKeys, passwordKeys } from "../keys";
 import {
   getItem,
+  isConditionFailure,
   putItem,
   deleteItem,
   queryWithPagination,
@@ -108,6 +110,26 @@ function toUser(item: UserItem, linkedUsers: UserItem[] = []): User {
   });
 
   return userSchema.parse(data);
+}
+
+async function deletePasswords(
+  ctx: DynamoDBContext,
+  tenantId: string,
+  userId: string,
+): Promise<void> {
+  const pk = passwordKeys.pk(tenantId, userId);
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const { items, lastKey } = await queryItems<PasswordItem>(ctx, pk, {
+      skPrefix: passwordKeys.skPrefix(),
+      startKey,
+      consistentRead: true,
+    });
+    for (const { id } of items) {
+      await deleteItem(ctx, pk, passwordKeys.sk(id));
+    }
+    startKey = lastKey;
+  } while (startKey);
 }
 
 export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
@@ -244,6 +266,32 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
       tenantId: string,
       params: ListParams = {},
     ): Promise<ListUsersResponse> {
+      const { q, page = 0, per_page = 50 } = params;
+      if (q?.startsWith("linked_to:")) {
+        // The users linked to one user, as rows of their own.
+        const primaryId = unquoteLuceneValue(q.slice("linked_to:".length));
+        const start = page * per_page;
+        const users: User[] = [];
+        let length = 0;
+        let startKey: Record<string, unknown> | undefined;
+        do {
+          const { items, lastKey } = await queryItems<UserItem>(
+            ctx,
+            userKeys.pk(tenantId),
+            { skPrefix: "USER#", startKey, consistentRead: true },
+          );
+          for (const user of items) {
+            if (!user.linked_to || user.linked_to !== primaryId) continue;
+            if (length >= start && users.length < per_page) {
+              users.push(toUser(user));
+            }
+            length++;
+          }
+          startKey = lastKey;
+        } while (startKey);
+        return { users, start, limit: per_page, length };
+      }
+
       const result = await queryWithPagination<UserItem>(
         ctx,
         userKeys.pk(tenantId),
@@ -303,18 +351,50 @@ export function createUsersAdapter(ctx: DynamoDBContext): UserDataAdapter {
     },
 
     async remove(tenantId: string, userId: string): Promise<boolean> {
-      return deleteItem(ctx, userKeys.pk(tenantId), userKeys.sk(userId));
+      // Accounts linked to the user go with it, and first: if one fails, the
+      // user is still there and deleting it again finishes the job.
+      const pk = userKeys.pk(tenantId);
+      let startKey: Record<string, unknown> | undefined;
+      do {
+        const { items, lastKey } = await queryItems<UserItem>(ctx, pk, {
+          skPrefix: "USER#",
+          startKey,
+          consistentRead: true,
+        });
+        for (const user of items) {
+          if (user.linked_to !== userId) continue;
+          await deletePasswords(ctx, tenantId, user.user_id);
+          await deleteItem(ctx, pk, userKeys.sk(user.user_id));
+        }
+        startKey = lastKey;
+      } while (startKey);
+      await deletePasswords(ctx, tenantId, userId);
+      return deleteItem(ctx, pk, userKeys.sk(userId));
     },
 
     async unlink(
       tenantId: string,
-      _userId: string,
+      userId: string,
       provider: string,
       linkedUserId: string,
     ): Promise<boolean> {
-      // Find and remove the linked user
-      const linkedId = `${provider}|${linkedUserId}`;
-      return deleteItem(ctx, userKeys.pk(tenantId), userKeys.sk(linkedId));
+      // The account stays, as a user of its own.
+      try {
+        return await updateItem(
+          ctx,
+          userKeys.pk(tenantId),
+          userKeys.sk(`${provider}|${linkedUserId}`),
+          { linked_to: null, updated_at: new Date().toISOString() },
+          {
+            expression: "#linkedTo = :primaryId",
+            names: { "#linkedTo": "linked_to" },
+            values: { ":primaryId": userId },
+          },
+        );
+      } catch (error) {
+        if (isConditionFailure(error)) return false;
+        throw error;
+      }
     },
   };
 }

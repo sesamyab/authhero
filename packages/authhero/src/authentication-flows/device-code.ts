@@ -107,7 +107,7 @@ export async function deviceCodeGrant(
       client.tenant.id,
       codeUser,
     );
-    if (user.linked_to || user.blocked)
+    if (user.linked_to || codeUser.blocked || user.blocked)
       return fail("access_denied", "User cannot sign in");
     if (
       !(await store.update(client.tenant.id, hash, code.version, {

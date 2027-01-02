@@ -6,6 +6,7 @@ import {
   coalescedRef,
   FieldMapping,
 } from "../helpers/filter";
+import { ID_CHUNK } from "../helpers/id-chunk";
 import { removeNullProperties } from "../helpers/remove-nulls";
 import { userToIdentity } from "./user-to-identity";
 import { Database } from "../db";
@@ -96,15 +97,17 @@ async function hydrateProfiles(
   const userIds = users.map((u) => u.user_id);
 
   // TODO: execute these in parallel with a join
-  const linkedUsers = !userIds.length
-    ? []
-    : await db
-        .selectFrom("users")
-        .selectAll()
-        .where("users.tenant_id", "=", tenantId)
-        .where("users.linked_to", "in", userIds)
-        .orderBy("created_at", "asc")
-        .execute();
+  const linkedUsers: Selectable<Database["users"]>[] = [];
+  for (let i = 0; i < userIds.length; i += ID_CHUNK) {
+    const linked = await db
+      .selectFrom("users")
+      .selectAll()
+      .where("users.tenant_id", "=", tenantId)
+      .where("users.linked_to", "in", userIds.slice(i, i + ID_CHUNK))
+      .orderBy("created_at", "asc")
+      .execute();
+    for (const user of linked) linkedUsers.push(user);
+  }
 
   return users.map((user) => {
     const linkedUsersForUser = linkedUsers.filter(
@@ -187,10 +190,10 @@ export function list(db: Kysely<Database>) {
         query
           // Checkpoint walks enumerate primary users only — linked accounts
           // are folded into identities by hydrateProfiles, and surfacing them
-          // as top-level rows too would duplicate them. Matches the drizzle
-          // adapter, which excludes linked users unconditionally. The offset
-          // path is left alone: the route's identities.profileData.email
-          // lookup depends on linked rows being returned there.
+          // as top-level rows too would duplicate them. The offset path is
+          // left alone: the login lookups and the route's
+          // identities.profileData.email lookup depend on linked rows being
+          // returned there. Same contract as the drizzle adapter.
           .where("users.linked_to", "is", null)
           .selectAll("users")
           .select([

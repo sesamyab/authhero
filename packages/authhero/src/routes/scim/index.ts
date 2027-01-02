@@ -607,7 +607,10 @@ async function discardCreatedUser(
     await s.data.users.remove(s.tenant_id, user_id);
   } catch {
     try {
-      await s.data.transaction((trx) => trx.users.remove(s.tenant_id, user_id));
+      await s.data.transaction(
+        (trx) => trx.users.remove(s.tenant_id, user_id),
+        { retryLockConflicts: true },
+      );
     } catch (err) {
       console.error(`Removing half-created SCIM user ${user_id} failed:`, err);
     }

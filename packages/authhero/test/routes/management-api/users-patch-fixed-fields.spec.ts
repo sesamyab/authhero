@@ -12,13 +12,6 @@ type Adapter = NonNullable<
 >;
 const ADAPTERS: Adapter[] = ["kysely", "drizzle"];
 
-// The route finds a linked identity through `users.list`, and drizzle leaves
-// linked users out of it, so `connection` cannot pick one there.
-const LISTS_LINKED_USERS: Record<Adapter, boolean> = {
-  kysely: true,
-  drizzle: false,
-};
-
 const TENANT_ID = "tenantId";
 const PRIMARY_ID = "acme|member-42";
 const LINKED_ID = "other|member-42";
@@ -64,8 +57,6 @@ async function setup(adapter: Adapter) {
 }
 
 describe.each(ADAPTERS)("PATCH /users/{user_id} on %s", (adapter) => {
-  const itWithLinked = it.runIf(LISTS_LINKED_USERS[adapter]);
-
   it.each(["acme|someone-else", "member-42", LINKED_ID, ""])(
     "refuses user_id %j and changes nothing",
     async (user_id) => {
@@ -113,7 +104,7 @@ describe.each(ADAPTERS)("PATCH /users/{user_id} on %s", (adapter) => {
 
   // The identity written is not the one the path names; both keep their own id.
   // `blocked` always applies to the primary.
-  itWithLinked.each([
+  it.each([
     [{ name: "Renamed" }, { name: "Renamed" }, { name: "Member" }],
     [{ blocked: true }, { name: "Linked" }, { blocked: true }],
   ])(
@@ -165,9 +156,8 @@ describe.each(ADAPTERS)("PATCH /users/{user_id} on %s", (adapter) => {
     (provider) => expectProviderRefused({ provider }),
   );
 
-  itWithLinked("refuses a third provider for a linked identity", () =>
-    expectProviderRefused({ provider: "third", connection: "other-login" }),
-  );
+  it("refuses a third provider for a linked identity", () =>
+    expectProviderRefused({ provider: "third", connection: "other-login" }));
 
   it("ignores the stored provider", async () => {
     const { patch, getUser } = await setup(adapter);
@@ -183,7 +173,7 @@ describe.each(ADAPTERS)("PATCH /users/{user_id} on %s", (adapter) => {
 
   // "acme" is what a whole record sent back carries, "other" the provider of
   // the identity that is updated.
-  itWithLinked.each(["acme", "other"])(
+  it.each(["acme", "other"])(
     "keeps the providers when connection picks a linked identity, with %s",
     async (provider) => {
       const { patch, getUser } = await setup(adapter);

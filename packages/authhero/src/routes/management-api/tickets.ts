@@ -18,11 +18,21 @@ import {
   notFound,
 } from "../../errors/management-api-error";
 import { nanoid } from "nanoid";
-import { LogTypes, escapeLuceneValue } from "@authhero/adapter-interfaces";
+import {
+  LogTypes,
+  User,
+  escapeLuceneValue,
+} from "@authhero/adapter-interfaces";
+import type { Context } from "hono";
 import { Bindings, Variables } from "../../types";
+import { isHTTPExceptionLike } from "../../errors/is-http-exception-like";
+import { EnrichedClient, getEnrichedClient } from "../../helpers/client";
+import { cimdTenantHint } from "../../helpers/cimd";
+import { resolvePasswordResetTarget } from "../../helpers/password-reset-target";
 import { HTTPException } from "hono/http-exception";
 import { logMessage } from "../../helpers/logging";
 import { isSameIdentifier, normalizeEmail } from "../../utils/email";
+import { isUsernamePasswordProvider } from "../../utils/username-password-provider";
 import { buildTicketUrl } from "../../helpers/self-service-tickets";
 
 import { defineRoute } from "../../utils/define-route";
@@ -63,6 +73,48 @@ const ticketResponseSchema = z.object({
     description: "A URL representing the ticket. Single-use, time-limited.",
   }),
 });
+
+/**
+ * The user whose password the ticket's link can change. With several database
+ * users on one address (an `auth0` and a legacy `auth2` one, for example) that
+ * is the one a password reset through the client finds. `undefined` when there
+ * is none, or no such client: opening the link then says so.
+ */
+async function findPasswordUser(
+  ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
+  tenantId: string,
+  requestedClientId: string | undefined,
+  users: User[],
+): Promise<User | undefined> {
+  // The same default as the link itself.
+  const clientId =
+    requestedClientId ??
+    (await ctx.env.data.clients.list(tenantId)).clients[0]?.client_id;
+  if (!clientId) return undefined;
+
+  let client: EnrichedClient;
+  try {
+    client = await getEnrichedClient(
+      ctx.env,
+      clientId,
+      cimdTenantHint(clientId, tenantId),
+    );
+  } catch (error) {
+    if (isHTTPExceptionLike(error) && error.status < 500) return undefined;
+    throw error;
+  }
+  if (client.tenant.id !== tenantId) return undefined;
+
+  const primariesFirst = [
+    ...users.filter((user) => !user.linked_to),
+    ...users.filter((user) => user.linked_to),
+  ];
+  for (const user of primariesFirst) {
+    if (await resolvePasswordResetTarget(ctx.env, client, user)) return user;
+  }
+  return undefined;
+}
+
 const postEmailVerification = defineRoute({
   route: createRoute({
     tags: ["tickets"],
@@ -192,9 +244,22 @@ const postPasswordChange = defineRoute({
         q,
         per_page: 10,
       });
-      const user = users.find((u) =>
+      // A linked user often has the email of its primary. Only a database user
+      // can have its password changed, so one of those goes first, and a
+      // primary goes before a linked user.
+      const matches = users.filter((u) =>
         isSameIdentifier(u.email, normalizedEmail),
       );
+      const databaseUsers = matches.filter((u) =>
+        isUsernamePasswordProvider(u.provider),
+      );
+      const candidates = databaseUsers.length > 0 ? databaseUsers : matches;
+      const user =
+        (databaseUsers.length > 1
+          ? await findPasswordUser(ctx, tenantId, body.client_id, databaseUsers)
+          : undefined) ??
+        candidates.find((u) => !u.linked_to) ??
+        candidates[0];
       if (!user) {
         throw notFound.user();
       }

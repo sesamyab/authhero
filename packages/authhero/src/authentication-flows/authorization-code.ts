@@ -15,8 +15,13 @@ import {
 import { GrantFlowUserResult } from "src/types/GrantFlowResult";
 import { logMessage, LogParams } from "../helpers/logging";
 import { getEnrichedClient, EnrichedClient } from "../helpers/client";
+import { resolveSignInConnections } from "../helpers/database-connection-scope";
 import { ssrfFetchOptionsFromEnv } from "../utils/ssrf-fetch";
-import { resolvePrimaryUser } from "../helpers/users";
+import {
+  isBlockedLinkedUser,
+  listLinkedUsers,
+  resolvePrimaryUser,
+} from "../helpers/users";
 import {
   impersonationContext,
   loginSessionImpersonation,
@@ -366,6 +371,47 @@ export async function authorizationCodeGrantUser(
     throw new JSONHTTPException(403, { message: "User not found" });
   }
 
+  // Loaded once: the check below, the refresh-token policy for transferred
+  // sessions and auth_time all read it.
+  const session = loginSession.session_id
+    ? await ctx.env.data.sessions.get(client.tenant.id, loginSession.session_id)
+    : null;
+
+  // The code of a sign-in through a linked account names the primary user.
+  // Blocking the linked account ends the session of that sign-in, and the code
+  // ends with it. The login session has the connection that was used, so other
+  // sign-ins don't get this answer. The code of any session that has ended is
+  // refused further down.
+  const { auth_connection } = loginSession;
+  const sessionEnded =
+    !!loginSession.session_id && (!session || !!session.revoked_at);
+  let endedByBlock = false;
+  if (sessionEnded) {
+    const linkedUsers = await listLinkedUsers(
+      ctx.env.data.users,
+      client.tenant.id,
+      user.user_id,
+    );
+    for (const linked of linkedUsers.filter(isBlockedLinkedUser)) {
+      const isSignInConnection = await resolveSignInConnections(
+        ctx.env.data.connections,
+        client.tenant.id,
+        linked,
+      );
+      if (!auth_connection || isSignInConnection(auth_connection)) {
+        endedByBlock = true;
+        break;
+      }
+    }
+  }
+
+  if (isBlockedLinkedUser(codeUser) || endedByBlock) {
+    throw new JSONHTTPException(403, {
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
+  }
+
   // The login session records who acts as this user. Its own user is the one
   // who signed in, so without the record the tokens would claim the target did.
   const recorded = loginSessionImpersonation(loginSession);
@@ -476,11 +522,27 @@ export async function authorizationCodeGrantUser(
 
   await ctx.env.data.codes.used(client.tenant.id, params.code);
 
-  // Loaded once: the refresh-token policy for transferred sessions and
-  // auth_time below both read it.
-  const session = loginSession.session_id
-    ? await ctx.env.data.sessions.get(client.tenant.id, loginSession.session_id)
-    : null;
+  // The sign-in was ended after the code was issued: its session was revoked
+  // or deleted. A session is always stored before the login session names it.
+  if (sessionEnded) {
+    logMessage(ctx, client.tenant.id, {
+      ...(await buildFailedExchangeLogParams(
+        ctx,
+        client.tenant.id,
+        params,
+        code,
+        loginSession,
+      )),
+      type: LogTypes.FAILED_EXCHANGE_AUTHORIZATION_CODE_FOR_ACCESS_TOKEN,
+      description: session
+        ? "Session has been revoked"
+        : "Session no longer exists",
+    });
+    throw new JSONHTTPException(client.auth0_conformant === false ? 400 : 403, {
+      error: "invalid_grant",
+      error_description: "Invalid authorization code",
+    });
+  }
 
   // A session created from a session_transfer_token only yields a refresh
   // token when this client allows it. The login itself still succeeds.

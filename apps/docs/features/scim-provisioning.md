@@ -77,11 +77,11 @@ The response contains the raw `token` **once** — it is stored only as a hash a
 
 A provisioned user gets the `user_id` that a login on the same connection would give them, so their first login finds the provisioned user along with their groups, roles and blocked state. The id is built from the SCIM attribute named by `user_id_attribute`:
 
-| Strategy                    | `user_id`                                | Default `user_id_attribute` |
-| --------------------------- | ---------------------------------------- | --------------------------- |
-| `samlp`                     | `samlp\|{connection name}\|{value}`      | `userName`                  |
-| `oidc`, `okta`, `oauth2`    | `{strategy}\|{connection name}\|{value}` | `externalId`                |
-| Others (`waad`)             | `{strategy}\|{value}`                    | `externalId`                |
+| Strategy                 | `user_id`                                | Default `user_id_attribute` |
+| ------------------------ | ---------------------------------------- | --------------------------- |
+| `samlp`                  | `samlp\|{connection name}\|{value}`      | `userName`                  |
+| `oidc`, `okta`, `oauth2` | `{strategy}\|{connection name}\|{value}` | `externalId`                |
+| Others (`waad`)          | `{strategy}\|{value}`                    | `externalId`                |
 
 These are the ids logins create, as in Auth0 (see [User ID formats](/entities/identity/users#user-id-formats)). A value that itself starts with `{connection name}|` is still prefixed, as at login.
 
@@ -265,7 +265,7 @@ Setting `active: false` (via `PUT` or `PATCH`) **blocks** the AuthHero user and 
 
 A user linked to another account signs in as that account, so the sessions and refresh tokens of those sign-ins belong to it. Deactivating or deleting the linked identity also ends the sign-ins made with it: the account's sessions and refresh tokens that came through the identity's connection are revoked, while its sign-ins through other connections stay.
 
-`DELETE /Users/{id}` is different and irreversible: it revokes the user's sessions and then removes the user record and its `externalId` mapping outright. There is no reactivation after a delete; deactivate with `active: false` if the user may come back.
+`DELETE /Users/{id}` is different and irreversible: it revokes the user's sessions and then removes the user record and its `externalId` mapping outright. Accounts linked to the user are removed with it, while deleting a linked identity leaves the account it is linked to in place. There is no reactivation after a delete; deactivate with `active: false` if the user may come back.
 
 ## Setting up SCIM in the admin UI
 

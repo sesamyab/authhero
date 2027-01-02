@@ -739,8 +739,11 @@ function wrapWithCodecFactory(
       data.authenticationMethods,
       codecFor,
     ),
-    transaction: (fn) =>
-      data.transaction((trx) => fn(wrapWithCodecFactory(trx, codecFor))),
+    transaction: (fn, options) =>
+      data.transaction(
+        (trx) => fn(wrapWithCodecFactory(trx, codecFor)),
+        options,
+      ),
   };
 
   if (data.migrationSources) {

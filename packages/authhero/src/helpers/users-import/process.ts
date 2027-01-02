@@ -3,9 +3,11 @@ import type {
   TenantOperation,
   TenantOperationRow,
   TenantOperationRowOutcome,
+  User,
 } from "@authhero/adapter-interfaces";
 import { escapeLuceneValue } from "@authhero/adapter-interfaces";
 import { isSameIdentifier, withNormalizedEmail } from "../../utils/email";
+import { USERNAME_PASSWORD_PROVIDERS } from "../../utils/username-password-provider";
 import {
   userImportEntrySchema,
   type UserImportEntry,
@@ -121,26 +123,35 @@ function errorOutcome(
   };
 }
 
-/** Look a user up by one indexed field, or null when nothing matches. */
+/**
+ * Look a user up by one indexed field, or null when nothing matches. A linked
+ * user often has the email of its primary; the primary is the one to update.
+ */
 async function findByField(
   data: DataAdapters,
   tenantId: string,
   field: "email" | "username" | "phone_number",
   value: string,
 ): Promise<string | null> {
-  const result = await data.users.list(tenantId, {
-    // escapeLuceneValue escapes backslashes as well as quotes, and returns the
-    // value already quoted. Escaping only quotes is not enough: a value ending
-    // in a backslash leaves an even number of them, the closing quote is taken
-    // as literal, and the rest of the value becomes query syntax.
-    q: `${field}:${escapeLuceneValue(value)}`,
-    page: 0,
-    per_page: 10,
-    include_totals: false,
+  // escapeLuceneValue escapes backslashes as well as quotes, and returns the
+  // value already quoted. Escaping only quotes is not enough: a value ending
+  // in a backslash leaves an even number of them, the closing quote is taken
+  // as literal, and the rest of the value becomes query syntax.
+  const q = `${field}:${escapeLuceneValue(value)}`;
+  const page = { page: 0, per_page: 10, include_totals: false };
+  const isSame = (user: User) => isSameIdentifier(user[field], value);
+  const { users: found } = await data.users.list(tenantId, { ...page, q });
+  const users = found.filter(isSame);
+  const primary = users.find((user) => !user.linked_to);
+  if (primary || found.length < page.per_page) {
+    return (primary ?? users[0])?.user_id ?? null;
+  }
+  // A full page of linked users: the primary may be on a later one.
+  const primaries = await data.users.list(tenantId, {
+    ...page,
+    q: `-_exists_:linked_to ${q}`,
   });
-  // The database may compare more loosely, and another user must not be updated.
-  const user = result.users.find((u) => isSameIdentifier(u[field], value));
-  return user?.user_id ?? null;
+  return (primaries.users.find(isSame) ?? users[0])?.user_id ?? null;
 }
 
 /**
@@ -530,6 +541,42 @@ async function processChunk(
 }
 
 /**
+ * The account to store an imported password for. A password login reads the
+ * password of the database account with the identifier. That can be one linked
+ * to the matched user: when the user itself is not a database account, or when
+ * the linked one is a legacy account.
+ */
+async function findPasswordUserId(
+  data: DataAdapters,
+  tenantId: string,
+  user: User,
+  entry: UserImportEntry,
+  connection: string,
+): Promise<string> {
+  // Legacy accounts first, as at login.
+  for (const provider of USERNAME_PASSWORD_PROVIDERS) {
+    if (user.provider === provider) return user.user_id;
+    for (const identity of user.identities ?? []) {
+      if (identity.provider !== provider || identity.connection !== connection)
+        continue;
+      const account = await data.users.get(
+        tenantId,
+        `${provider}|${identity.user_id}`,
+      );
+      if (
+        account?.linked_to === user.user_id &&
+        (isSameIdentifier(account.email, entry.email) ||
+          (entry.username !== undefined &&
+            isSameIdentifier(account.username, entry.username)))
+      ) {
+        return account.user_id;
+      }
+    }
+  }
+  return user.user_id;
+}
+
+/**
  * The write half of a row, with its identity already resolved.
  *
  * Split out so the batched chunk path can reuse exactly these branches after
@@ -601,10 +648,17 @@ async function writeRow(
       // Auth0 only sets a password on initial import, never on an upsert of
       // a user who already has one — so an existing credential is left alone.
       if (mapped.value.password) {
-        const current = await data.passwords.get(tenantId, existingId);
+        const passwordUserId = await findPasswordUserId(
+          data,
+          tenantId,
+          user,
+          entry,
+          input.connection,
+        );
+        const current = await data.passwords.get(tenantId, passwordUserId);
         if (!current) {
           await data.passwords.create(tenantId, {
-            user_id: existingId,
+            user_id: passwordUserId,
             is_current: true,
             ...mapped.value.password,
           });

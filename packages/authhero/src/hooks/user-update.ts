@@ -20,6 +20,7 @@ import { builtInUserLinkingEnabled } from "../helpers/user-linking";
 import {
   compareUsersByAge,
   getAllUsersByEmail,
+  isLinkBlocked,
   isLinkableByEmail,
   linkUserTo,
 } from "../helpers/users";
@@ -88,15 +89,18 @@ export function createUserUpdateHooks(
       }
       // Repointing the children and demoting the parent must be atomic: a
       // crash between them is precisely the stranded-secondary state.
-      return data.transaction(async (trxData) => {
-        await linkUserTo({
-          userAdapter: trxData.users,
-          tenant_id,
-          userId: user_id,
-          primaryId: linked_to,
-        });
-        return true;
-      });
+      return data.transaction(
+        async (trxData) => {
+          await linkUserTo({
+            userAdapter: trxData.users,
+            tenant_id,
+            userId: user_id,
+            primaryId: linked_to,
+          });
+          return true;
+        },
+        { retryLockConflicts: true },
+      );
     }
 
     // Fetch the user before it's updated
@@ -222,115 +226,131 @@ export function createUserUpdateHooks(
       updateContext,
     );
 
-    // Wrap the update and potential account linking in a transaction
-    await data.transaction(async (trxData) => {
-      // If we get here, proceed with the update. The outbox event commits in
-      // the same atomic unit as the user row (drizzle appends it to the update
-      // `runAtomic` batch; kysely inserts it in the update transaction) so it
-      // can never be dropped on a crash between the two writes.
-      const updated = await trxData.users.update(tenant_id, user_id, updates, {
-        outboxEvents: updateEvent ? [updateEvent] : undefined,
-      });
-      if (!updated) {
-        throw new JSONHTTPException(404, {
-          message: "User not found",
-        });
-      }
+    // Wrap the update and potential account linking in a transaction. Nothing in
+    // it reaches outside the database, so it can run again after a deadlock.
+    await data.transaction(
+      async (trxData) => {
+        // If we get here, proceed with the update. The outbox event commits in
+        // the same atomic unit as the user row (drizzle appends it to the update
+        // `runAtomic` batch; kysely inserts it in the update transaction) so it
+        // can never be dropped on a crash between the two writes.
+        const updated = await trxData.users.update(
+          tenant_id,
+          user_id,
+          updates,
+          {
+            outboxEvents: updateEvent ? [updateEvent] : undefined,
+          },
+        );
+        if (!updated) {
+          throw new JSONHTTPException(404, {
+            message: "User not found",
+          });
+        }
 
-      // Built-in path: when an email field changed and built-in linking is
-      // enabled, run the same lookup as commitUserHook, but excluding the
-      // current user (they're already in the DB).
-      if (builtInLinkingEnabled && (updates.email || updates.email_verified)) {
-        const updatedUser = await trxData.users.get(tenant_id, user_id);
+        // Built-in path: when an email field changed and built-in linking is
+        // enabled, run the same lookup as commitUserHook, but excluding the
+        // current user (they're already in the DB).
         if (
-          updatedUser &&
-          !updatedUser.linked_to &&
-          updatedUser.email &&
-          updatedUser.email_verified
+          builtInLinkingEnabled &&
+          (updates.email || updates.email_verified)
         ) {
-          const normalizedEmail = normalizeEmail(updatedUser.email);
-          const matchingUsers = await getAllUsersByEmail(
-            trxData.users,
-            tenant_id,
-            normalizedEmail,
-          );
-
-          // Exclude the current user from candidates
-          const otherUsers = matchingUsers.filter(
-            (u) =>
-              u.user_id !== user_id &&
-              isSameIdentifier(u.email, normalizedEmail) &&
-              isLinkableByEmail(u, normalizedEmail),
-          );
-
-          // Pick the OLDEST unlinked primary so duplicate-primary races
-          // converge in a single pass — adapter list ordering can otherwise
-          // return a newer duplicate first and flip the wrong direction.
-          const directPrimaries = otherUsers.filter((u) => !u.linked_to);
-          const primaryCandidate =
-            directPrimaries.length > 0
-              ? [...directPrimaries].sort(compareUsersByAge)[0]
-              : undefined;
-
-          // The account that directory sync provisions stays primary, else
-          // the older one. If the user being updated pre-dates the
-          // candidate, the candidate is the duplicate and gets demoted.
-          // Without this comparison, the "current user is always the
-          // secondary" rule could flip an existing primary into a
-          // secondary of a newer duplicate.
-          const linkWith = async (other: User) => {
-            const choice = await choosePrimary(
-              trxData,
+          const updatedUser = await trxData.users.get(tenant_id, user_id);
+          if (
+            updatedUser &&
+            !updatedUser.linked_to &&
+            updatedUser.email &&
+            updatedUser.email_verified
+          ) {
+            const normalizedEmail = normalizeEmail(updatedUser.email);
+            const matchingUsers = await getAllUsersByEmail(
+              trxData.users,
               tenant_id,
-              updatedUser,
-              other,
+              normalizedEmail,
             );
-            if (!choice) return;
-            await linkUserTo({
-              userAdapter: trxData.users,
-              tenant_id,
-              userId: choice.secondary.user_id,
-              primaryId: choice.primary.user_id,
-            });
-          };
 
-          if (primaryCandidate) {
-            await linkWith(primaryCandidate);
-          } else if (otherUsers.some((u) => u.linked_to)) {
-            // All other matching users are already linked — resolve each
-            // chain to its root and pick the OLDEST root so multiple chains
-            // for the same email converge onto one primary.
-            const roots: typeof otherUsers = [];
-            const seen = new Set<string>();
-            for (const u of otherUsers) {
-              if (!u.linked_to) continue;
-              const visited = new Set<string>([u.user_id]);
-              let current = await trxData.users.get(tenant_id, u.linked_to);
-              while (current && current.linked_to) {
-                if (visited.has(current.user_id)) {
-                  current = null;
-                  break;
+            // Exclude the current user from candidates
+            const otherUsers = matchingUsers.filter(
+              (u) =>
+                u.user_id !== user_id &&
+                isSameIdentifier(u.email, normalizedEmail) &&
+                isLinkableByEmail(u, normalizedEmail),
+            );
+
+            // Pick the OLDEST unlinked primary so duplicate-primary races
+            // converge in a single pass — adapter list ordering can otherwise
+            // return a newer duplicate first and flip the wrong direction.
+            const directPrimaries = otherUsers.filter((u) => !u.linked_to);
+            const primaryCandidate =
+              directPrimaries.length > 0
+                ? [...directPrimaries].sort(compareUsersByAge)[0]
+                : undefined;
+
+            // The account that directory sync provisions stays primary, else
+            // the older one. If the user being updated pre-dates the
+            // candidate, the candidate is the duplicate and gets demoted.
+            // Without this comparison, the "current user is always the
+            // secondary" rule could flip an existing primary into a
+            // secondary of a newer duplicate.
+            const linkWith = async (other: User) => {
+              const choice = await choosePrimary(
+                trxData,
+                tenant_id,
+                updatedUser,
+                other,
+              );
+              if (!choice) return;
+              await linkUserTo({
+                userAdapter: trxData.users,
+                tenant_id,
+                userId: choice.secondary.user_id,
+                primaryId: choice.primary.user_id,
+              });
+            };
+
+            if (primaryCandidate) {
+              await linkWith(primaryCandidate);
+            } else if (otherUsers.some((u) => u.linked_to)) {
+              // All other matching users are already linked — resolve each
+              // chain to its root and pick the OLDEST root so multiple chains
+              // for the same email converge onto one primary.
+              const roots: typeof otherUsers = [];
+              const seen = new Set<string>();
+              for (const u of otherUsers) {
+                if (!u.linked_to) continue;
+                if (await isLinkBlocked(trxData.users, tenant_id, u)) continue;
+                const visited = new Set<string>([u.user_id]);
+                let current = await trxData.users.get(tenant_id, u.linked_to);
+                while (current && current.linked_to) {
+                  if (visited.has(current.user_id)) {
+                    current = null;
+                    break;
+                  }
+                  visited.add(current.user_id);
+                  current = await trxData.users.get(
+                    tenant_id,
+                    current.linked_to,
+                  );
                 }
-                visited.add(current.user_id);
-                current = await trxData.users.get(tenant_id, current.linked_to);
+                if (
+                  current &&
+                  isLinkableByEmail(current, normalizedEmail) &&
+                  current.user_id !== user_id &&
+                  !seen.has(current.user_id)
+                ) {
+                  seen.add(current.user_id);
+                  roots.push(current);
+                }
               }
-              if (
-                current &&
-                isLinkableByEmail(current, normalizedEmail) &&
-                current.user_id !== user_id &&
-                !seen.has(current.user_id)
-              ) {
-                seen.add(current.user_id);
-                roots.push(current);
-              }
+              const resolvedPrimary =
+                roots.length > 0 ? roots.sort(compareUsersByAge)[0] : undefined;
+              if (resolvedPrimary) await linkWith(resolvedPrimary);
             }
-            const resolvedPrimary =
-              roots.length > 0 ? roots.sort(compareUsersByAge)[0] : undefined;
-            if (resolvedPrimary) await linkWith(resolvedPrimary);
           }
         }
-      }
-    });
+      },
+      { retryLockConflicts: true },
+    );
 
     // The update committed. Relay the post-user-update event so the outbox
     // middleware delivers it (WebhookDestination + CodeHookDestination) with

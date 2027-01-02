@@ -26,6 +26,7 @@ interface WebhookInvocation {
     request?: unknown;
     previous_user?: unknown;
     updates?: unknown;
+    linked_user_ids?: unknown;
   };
 }
 
@@ -93,6 +94,9 @@ export class WebhookDestination implements EventDestination {
         }),
         ...(event.details?.updates !== undefined && {
           updates: event.details.updates,
+        }),
+        ...(event.details?.linked_user_ids !== undefined && {
+          linked_user_ids: event.details.linked_user_ids,
         }),
       },
     };

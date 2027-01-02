@@ -49,7 +49,7 @@ import {
 import { getIssuer } from "../variables";
 import { samlCallback } from "../strategies/saml";
 import { postUserLoginHook } from "../hooks/index";
-import { resolvePrimaryUser } from "../helpers/users";
+import { isBlockedLinkedUser, resolvePrimaryUser } from "../helpers/users";
 import {
   isTemplateHook,
   handleCredentialsExchangeTemplateHook,
@@ -1770,6 +1770,15 @@ export async function createFrontChannelAuthResponse(
   const { authParams, client, ticketAuth } = params;
   let { user } = params;
 
+  // A blocked linked account cannot sign in. Checked before the hooks below
+  // resolve it to its primary; `createAuthTokens` checks the resolved user.
+  if (user && isBlockedLinkedUser(user)) {
+    throw new JSONHTTPException(403, {
+      error: "access_denied",
+      error_description: "User is blocked",
+    });
+  }
+
   // The organization of this login, resolved once: the tokens issued here
   // (implicit and hybrid responses) and the post-login Actions both use it,
   // so an Action never sees an organization's roles that the tokens lack.
@@ -1975,6 +1984,19 @@ export async function createFrontChannelAuthResponse(
     if (!session_id) {
       throw new JSONHTTPException(500, {
         message: `Login session in ${currentState} state but has no session_id`,
+      });
+    }
+
+    // The sign-in was ended before this login was finished: its session was
+    // revoked or deleted.
+    const session = await ctx.env.data.sessions.get(
+      client.tenant.id,
+      session_id,
+    );
+    if (!session || session.revoked_at) {
+      throw new JSONHTTPException(400, {
+        error: "access_denied",
+        error_description: "The session has ended. Sign in again.",
       });
     }
 

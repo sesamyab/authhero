@@ -45,7 +45,7 @@ The prepare phase takes unbounded time by design — webhook servers and Cloudfl
 
 The narrow transactional core. Opens one short transaction that contains:
 
-- The entity writes (`users.rawCreate` + `passwords`, or `users.unlink` loops + `users.remove`, or `users.update` + email-linking resolve).
+- The entity writes (`users.rawCreate` + `passwords`, or `users.remove`, or `users.update` + email-linking resolve).
 - Optional outbox event inserts so the write and the enqueue commit atomically.
 
 What is NOT allowed inside this transaction:
@@ -58,7 +58,7 @@ Implementation highlights:
 
 - `hooks/link-users.ts::commitUserHook` opens its own `data.transaction(…)` and calls `trxData.users.rawCreate` rather than `create`. `rawCreate` is the sibling method on `UserDataAdapter` that bypasses the decorator layer so the commit path never re-enters `createUserHooks`.
 - `hooks/user-update.ts::createUserUpdateHooks` wraps its `update` + email-match linking in a txn (lines ~85–130 of that file).
-- `hooks/user-deletion.ts::createUserDeletionHooks` wraps unlink-secondaries + remove-primary in a txn so the user graph is never left half-demolished.
+- `hooks/user-deletion.ts::createUserDeletionHooks` calls `users.remove` in a txn. The adapter removes the user, the accounts linked to it and everything stored for them: all or nothing, except where the database has no transactions (the kysely adapter on D1, and DynamoDB). There, an interrupted deletion can be run again. The DynamoDB adapter removes the users and their passwords only. Logs always stay. Hooks run once, for the primary.
 
 The management-api middleware no longer wraps the whole request in a transaction. Each write path owns its own atomicity so pre-hooks stay outside the commit.
 

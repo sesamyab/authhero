@@ -489,13 +489,10 @@ describe.each(["kysely", "drizzle"] as const)(
           email_verified: true,
         });
 
-        // On drizzle a linked user signs in as itself, so the primary is
-        // not involved.
-        const asPrimary = adapter === "kysely";
-        expect(user).toBe(asPrimary ? "auth0|primary" : USER_ID);
+        expect(user).toBe("auth0|primary");
         expect(await t.get("auth0|primary")).toMatchObject({
           email: EMAIL,
-          email_verified: asPrimary && verified,
+          email_verified: verified,
         });
       },
     );
@@ -666,9 +663,8 @@ describe.each(["kysely", "drizzle"] as const)(
             linked_to: `${provider}|old`,
           });
 
-          // On drizzle a linked user signs in as itself.
           expect(await t.providerLogin(claims, connection)).toBe(
-            adapter === "kysely" ? `${provider}|old` : secondId,
+            `${provider}|old`,
           );
         });
       },

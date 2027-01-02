@@ -8,6 +8,7 @@ import {
 import { LoginSessionState } from "@authhero/adapter-interfaces";
 import { defineRoute } from "../../utils/define-route";
 import { LOGIN_BASE_PATH } from "../../login-path";
+import { closedLoginResponse } from "../../helpers/closed-login";
 const getRoot = defineRoute({
   route: createRoute({
     tags: ["login"],
@@ -56,6 +57,19 @@ const getRoot = defineRoute({
       );
     }
 
+    // The session was ended while the login waited: back to the app, which can
+    // start a new one. createFrontChannelAuthResponse would refuse it as well.
+    const session = loginSession.session_id
+      ? await ctx.env.data.sessions.get(
+          client.tenant.id,
+          loginSession.session_id,
+        )
+      : null;
+    if (loginSession.session_id && (!session || session.revoked_at)) {
+      const closed = closedLoginResponse(ctx, loginSession.authParams);
+      if (closed) return closed;
+    }
+
     await completeLoginSessionContinuation(ctx, client.tenant.id, loginSession);
 
     // Get user from session
@@ -65,11 +79,6 @@ const getRoot = defineRoute({
         `${LOGIN_BASE_PATH}/login/identifier?state=${encodeURIComponent(state)}`,
       );
     }
-
-    const session = await ctx.env.data.sessions.get(
-      client.tenant.id,
-      loginSession.session_id,
-    );
 
     if (!session?.user_id) {
       console.error("No user_id in session during continue");

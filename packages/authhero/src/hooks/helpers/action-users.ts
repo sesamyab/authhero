@@ -322,36 +322,39 @@ export function createActionUsersApi(params: {
     };
 
     const upsert = () =>
-      data.transaction(async (trx) => {
-        const existing = await trx.users.get(tenantId, userId);
-        // Connections can share a strategy, and with it the id prefix.
-        if (
-          existing &&
-          (existing.connection !== connectionName ||
-            existing.provider !== provider)
-        ) {
-          return "other_connection" as const;
-        }
-        // An update that matched no row (deleted in between) recreates it.
-        if (existing && (await merge(trx.users, existing))) {
-          return "updated" as const;
-        }
-        const now = new Date().toISOString();
-        const insert: UserInsert = {
-          ...profile,
-          email_verified: profile.email_verified ?? false,
-          user_id: userId,
-          provider,
-          connection: connectionName,
-          is_social: false,
-          app_metadata: app_metadata ?? {},
-          user_metadata: {},
-          // Never a signup: nothing should treat it as a pending registration.
-          registration_completed_at: now,
-        };
-        await trx.users.rawCreate(tenantId, insert);
-        return "created" as const;
-      });
+      data.transaction(
+        async (trx) => {
+          const existing = await trx.users.get(tenantId, userId);
+          // Connections can share a strategy, and with it the id prefix.
+          if (
+            existing &&
+            (existing.connection !== connectionName ||
+              existing.provider !== provider)
+          ) {
+            return "other_connection" as const;
+          }
+          // An update that matched no row (deleted in between) recreates it.
+          if (existing && (await merge(trx.users, existing))) {
+            return "updated" as const;
+          }
+          const now = new Date().toISOString();
+          const insert: UserInsert = {
+            ...profile,
+            email_verified: profile.email_verified ?? false,
+            user_id: userId,
+            provider,
+            connection: connectionName,
+            is_social: false,
+            app_metadata: app_metadata ?? {},
+            user_metadata: {},
+            // Never a signup: nothing should treat it as a pending registration.
+            registration_completed_at: now,
+          };
+          await trx.users.rawCreate(tenantId, insert);
+          return "created" as const;
+        },
+        { retryLockConflicts: true },
+      );
 
     const isConflict = (err: unknown) =>
       isUniqueConstraintError(err) || isUniqueViolation(err);

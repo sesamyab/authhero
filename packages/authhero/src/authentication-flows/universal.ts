@@ -24,6 +24,7 @@ import {
 } from "../helpers/code-recipient";
 import { RecipientRejectedError } from "../errors/recipient-rejected-error";
 import { LOGIN_BASE_PATH } from "../login-path";
+import { isBlockedLinkedUser } from "../helpers/users";
 
 interface UniversalAuthParams {
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>;
@@ -154,7 +155,7 @@ export async function universalAuth({
       session.user_id,
     );
 
-    if (user?.email === login_hint) {
+    if (user?.email === login_hint && !isBlockedLinkedUser(user)) {
       // Let createFrontChannelAuthResponse handle the session linking and state transitions
       // It will authenticate the login session with the existing session
       const { authStrategy, authConnection } = await recoverSessionAuthStrategy(
@@ -229,7 +230,7 @@ export async function universalAuth({
       session.user_id,
     );
 
-    if (user) {
+    if (user && !isBlockedLinkedUser(user)) {
       const { authStrategy, authConnection } = await recoverSessionAuthStrategy(
         ctx,
         client.tenant.id,

@@ -66,7 +66,9 @@ describe("Google Workspace enforcement", () => {
     params: Parameters<typeof getTestServer>[0] = {},
   ) {
     const server = await getTestServer(params);
-    const { connections } = server.env.data;
+    const { clients, connections } = server.env.data;
+    // No consent screen for `offline_access`; the adapters' defaults differ.
+    await clients.update(TENANT, "clientId", { is_first_party: true });
     await connections.create(TENANT, workspaceConnection(options));
     await connections.create(TENANT, {
       id: "con_google",
@@ -658,14 +660,6 @@ describe("Google Workspace enforcement", () => {
           },
         );
         const result = await googleSignIn(server, personal());
-        if (adapter === "drizzle") {
-          // This adapter doesn't return `linked_to`, so the login is not
-          // resolved to the protected account, but stays its own.
-          expect((await sessions(server)).map((it) => it.user_id)).toEqual([
-            "google-oauth2|2002",
-          ]);
-          return;
-        }
         await expectDenied(server, result);
 
         await enforce(server, []);

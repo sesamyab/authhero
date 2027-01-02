@@ -363,8 +363,18 @@ export type OnExecutePreUserDeletionAPI = {
   token: TokenAPI;
 };
 
+/**
+ * Deleting a user deletes the accounts linked to it. `linked_user_ids` has
+ * their full ids. Prefer it to `user.identities`, which splits ids into
+ * provider and id, and for some older accounts not into their own.
+ */
+export type UserDeletionEvent = HookEvent & {
+  user_id: string;
+  linked_user_ids: string[];
+};
+
 export type OnExecutePreUserDeletion = (
-  event: HookEvent & { user_id: string },
+  event: UserDeletionEvent,
   api: OnExecutePreUserDeletionAPI,
 ) => Promise<void>;
 
@@ -373,7 +383,7 @@ export type OnExecutePostUserDeletionAPI = {
 };
 
 export type OnExecutePostUserDeletion = (
-  event: HookEvent & { user_id: string },
+  event: UserDeletionEvent,
   api: OnExecutePostUserDeletionAPI,
 ) => Promise<void>;
 

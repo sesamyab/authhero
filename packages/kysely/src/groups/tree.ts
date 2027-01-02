@@ -1,4 +1,4 @@
-import { Kysely, MysqlAdapter, sql } from "kysely";
+import { Kysely, sql } from "kysely";
 import { HTTPException } from "hono/http-exception";
 import {
   exceedsGroupMaxDepth,
@@ -7,6 +7,7 @@ import {
   SetGroupParentOptions,
 } from "@authhero/adapter-interfaces";
 import { Database } from "../db";
+import { isMysql } from "../helpers/is-mysql";
 
 /**
  * Group nesting (#1883 phase 2) on Kysely (MySQL in production, SQLite in
@@ -46,10 +47,6 @@ function chunk<T>(values: T[], size: number): T[][] {
     out.push(values.slice(i, i + size));
   }
   return out;
-}
-
-function isMysql(db: Kysely<Database>): boolean {
-  return db.getExecutor().adapter instanceof MysqlAdapter;
 }
 
 /**

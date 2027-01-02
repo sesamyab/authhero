@@ -99,10 +99,13 @@ export function createSessionsAdapter(ctx: DynamoDBContext): SessionsAdapter {
     },
 
     async get(tenantId: string, sessionId: string): Promise<Session | null> {
+      // A login whose session is missing is refused, so a session that was
+      // just stored has to be found.
       const item = await getItem<SessionItem>(
         ctx,
         sessionKeys.pk(tenantId),
         sessionKeys.sk(sessionId),
+        { consistentRead: true },
       );
 
       if (!item) return null;

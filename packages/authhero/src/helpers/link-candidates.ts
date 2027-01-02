@@ -7,6 +7,7 @@ import {
 } from "@authhero/adapter-interfaces";
 import {
   compareUsersByAge,
+  isLinkBlocked,
   isLinkableByEmail,
   resolveClusterRootId,
 } from "./users";
@@ -25,7 +26,8 @@ import { filterTrustedLinkTargets } from "./self-service-connections";
  *  - sort by age (oldest first) so duplicate-primary races converge in a single
  *    pass.
  *
- * Users that are not `isLinkableByEmail` are left out.
+ * Users that are not `isLinkableByEmail` are left out, and a linked user that
+ * is blocked doesn't lead to its primary.
  *
  * Returns `[]` when there is nothing to link to. The first element (if any) is
  * the candidate the built-in "oldest account wins" policy would pick.
@@ -112,6 +114,7 @@ export async function resolveLinkCandidates(params: {
   const seen = new Set<string>();
   for (const u of otherUsers) {
     if (!u.linked_to) continue;
+    if (await isLinkBlocked(userAdapter, tenantId, u)) continue;
     // Walk to the actual root: a single hop can land on a row that is itself a
     // secondary, and offering that as a link candidate deepens the very chain
     // this is meant to collapse (issue #1250).

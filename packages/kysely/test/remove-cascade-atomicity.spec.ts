@@ -151,7 +151,7 @@ async function seeded(
   const noTrx = new Kysely<Database>({
     dialect: new NoTransactionsDialect({ database: sqlite }, beginError),
   });
-  return { data: createAdapters(noTrx, options), regular, groupId };
+  return { data: createAdapters(noTrx, options), regular, groupId, sqlite };
 }
 
 // kysely-d1 setups use `useTransactions: false` or, as the kysely llms.txt
@@ -204,6 +204,81 @@ describe.each([
         take: 10,
       });
       expect(members.members).toEqual([]);
+    });
+
+    it("removes an account that is linked while the user is removed", async () => {
+      const { data, sqlite } = await seeded(async (d) => {
+        for (const id of ["primary", "late", "other"]) {
+          await d.users.create(TENANT, {
+            user_id: `auth0|${id}`,
+            email: `${id}@example.com`,
+            email_verified: true,
+            provider: "auth0",
+            connection: "Username-Password-Authentication",
+            is_social: false,
+          });
+          await d.passwords.create(TENANT, {
+            user_id: `auth0|${id}`,
+            password: "hash",
+            algorithm: "bcrypt",
+          });
+        }
+        return "";
+      }, options);
+      // Another request links it after the linked accounts were read.
+      sqlite.exec(`create trigger link_late after delete on passwords
+        when old.user_id = 'auth0|primary'
+        begin update users set linked_to = 'auth0|primary'
+          where user_id = 'auth0|late'; end`);
+
+      expect(await data.users.remove(TENANT, "auth0|primary")).toBe(true);
+
+      const { users } = await data.users.list(TENANT);
+      expect(users.map((user) => user.user_id)).toEqual(["auth0|other"]);
+      expect(await data.passwords.get(TENANT, "auth0|late")).toBeNull();
+      expect(await data.passwords.get(TENANT, "auth0|other")).not.toBeNull();
+    });
+
+    it("keeps an account that is unlinked while the user is removed", async () => {
+      const { data, sqlite } = await seeded(async (d) => {
+        for (const id of ["primary", "unlinked", "linked"]) {
+          const user_id = `auth0|${id}`;
+          await d.users.create(TENANT, {
+            user_id,
+            email: `${id}@example.com`,
+            email_verified: true,
+            provider: "auth0",
+            connection: "Username-Password-Authentication",
+            is_social: false,
+            ...(id !== "primary" && { linked_to: "auth0|primary" }),
+          });
+          await d.passwords.create(TENANT, {
+            user_id,
+            password: "hash",
+            algorithm: "bcrypt",
+          });
+        }
+        const group = await d.groups!.create(TENANT, { name: "Team" });
+        await d.userGroups!.assign(TENANT, group.id, ["auth0|primary"]);
+        await d.grants!.create(TENANT, {
+          user_id: "auth0|primary",
+          clientID: "client",
+          scope: ["openid"],
+        });
+        return group.id;
+      }, options);
+      // Another request unlinks it after the linked accounts were read, and
+      // before its password is deleted.
+      sqlite.exec(`create trigger unlink_early after delete on grants
+        begin update users set linked_to = null
+          where user_id = 'auth0|unlinked'; end`);
+
+      expect(await data.users.remove(TENANT, "auth0|primary")).toBe(true);
+
+      const { users } = await data.users.list(TENANT);
+      expect(users.map((user) => user.user_id)).toEqual(["auth0|unlinked"]);
+      expect(await data.passwords.get(TENANT, "auth0|unlinked")).not.toBeNull();
+      expect(await data.passwords.get(TENANT, "auth0|linked")).toBeNull();
     });
   },
 );

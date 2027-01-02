@@ -281,7 +281,8 @@ export async function refreshTokenGrant(
 
   // A blocked user cannot refresh tokens. `invalid_grant` is the correct OAuth
   // error for the token endpoint (mirrors the revoked-token responses above).
-  if (user.blocked) {
+  // The same goes for a token of a linked account that is blocked.
+  if (tokenUser.blocked || user.blocked) {
     throw new JSONHTTPException(invalidGrantStatus, {
       error: "invalid_grant",
       error_description: "User is blocked",

@@ -6,6 +6,7 @@ import { ulid } from "../../../src/utils/ulid";
 
 const TENANT = "tenantId";
 const PRIMARY = "email|userId";
+const USER = { userName: "alice@corp.example", externalId: "ext-alice" };
 const DEVICE = {
   last_ip: "",
   initial_ip: "",
@@ -17,8 +18,10 @@ const DEVICE = {
 
 type Server = Awaited<ReturnType<typeof getTestServer>>;
 
-async function setup() {
-  const server = await getTestServer();
+type Adapter = "kysely" | "drizzle";
+
+async function setup(adapter: Adapter = "kysely") {
+  const server = await getTestServer({ adapter });
   const { app, env } = server;
   const connection = await env.data.connections.create(TENANT, {
     name: "corp-saml",
@@ -53,14 +56,12 @@ async function setup() {
     );
 
   // A SCIM-provisioned identity, linked to an existing user.
-  const created = await scim("POST", "/Users", {
-    userName: "alice@corp.example",
-  });
+  const created = await scim("POST", "/Users", USER);
   expect(created.status).toBe(201);
   const { id } = await created.json();
   await env.data.users.update(TENANT, id, { linked_to: PRIMARY });
 
-  return { ...server, scim, identityId: id };
+  return { ...server, scim, connectionId: connection.id, identityId: id };
 }
 
 /** A sign-in of the primary user through `connection`. */
@@ -141,35 +142,79 @@ async function expectSignInsEnded(
   expect(keptSession?.revoked_at).toBeFalsy();
 }
 
-describe("SCIM and the sign-ins of a linked identity", () => {
-  it("deactivating a linked identity also ends the sign-ins made with it", async () => {
-    const server = await setup();
-    const throughIdentity = await signIn(server, "corp-saml");
-    const throughOther = await signIn(server, "email");
+describe(
+  "SCIM and the sign-ins of a linked identity",
+  { timeout: 20_000 },
+  () => {
+    it("deactivating a linked identity also ends the sign-ins made with it", async () => {
+      const server = await setup();
+      const throughIdentity = await signIn(server, "corp-saml");
+      const throughOther = await signIn(server, "email");
 
-    const response = await server.scim(
-      "PATCH",
-      `/Users/${encodeURIComponent(server.identityId)}`,
-      {
-        Operations: [{ op: "replace", path: "active", value: false }],
+      const response = await server.scim(
+        "PATCH",
+        `/Users/${encodeURIComponent(server.identityId)}`,
+        {
+          Operations: [{ op: "replace", path: "active", value: false }],
+        },
+      );
+      expect(response.status).toBe(200);
+
+      await expectSignInsEnded(server, throughIdentity, throughOther);
+    });
+
+    it.each<Adapter>(["kysely", "drizzle"])(
+      "deleting a linked identity deletes only it and also ends the sign-ins made with it (%s)",
+      async (adapter) => {
+        const server = await setup(adapter);
+        const { users, scimExternalIds } = server.env.data;
+        await users.create(TENANT, {
+          user_id: "sms|sibling",
+          email_verified: false,
+          provider: "sms",
+          connection: "sms",
+          is_social: false,
+          linked_to: PRIMARY,
+        });
+        const throughIdentity = await signIn(server, "corp-saml");
+        const throughOther = await signIn(server, "email");
+
+        const response = await server.scim(
+          "DELETE",
+          `/Users/${encodeURIComponent(server.identityId)}`,
+        );
+        expect(response.status).toBe(204);
+
+        expect(await users.get(TENANT, server.identityId)).toBeNull();
+        expect((await users.get(TENANT, PRIMARY))?.identities).toHaveLength(2);
+        expect((await users.get(TENANT, "sms|sibling"))?.linked_to).toBe(
+          PRIMARY,
+        );
+        expect(
+          await scimExternalIds!.getByUserId(
+            TENANT,
+            server.connectionId,
+            server.identityId,
+          ),
+        ).toBeNull();
+        await expectSignInsEnded(server, throughIdentity, throughOther);
       },
     );
-    expect(response.status).toBe(200);
 
-    await expectSignInsEnded(server, throughIdentity, throughOther);
-  });
+    it("lets the client provision a user again that was deleted with its primary", async () => {
+      const server = await setup();
+      await server.env.data.transaction((trx) =>
+        trx.users.remove(TENANT, PRIMARY),
+      );
+      const path = `/Users/${encodeURIComponent(server.identityId)}`;
+      expect((await server.scim("GET", path)).status).toBe(404);
 
-  it("deleting a linked identity also ends the sign-ins made with it", async () => {
-    const server = await setup();
-    const throughIdentity = await signIn(server, "corp-saml");
-    const throughOther = await signIn(server, "email");
-
-    const response = await server.scim(
-      "DELETE",
-      `/Users/${encodeURIComponent(server.identityId)}`,
-    );
-    expect(response.status).toBe(204);
-
-    await expectSignInsEnded(server, throughIdentity, throughOther);
-  });
-});
+      const created = await server.scim("POST", "/Users", USER);
+      expect(created.status).toBe(201);
+      const { id }: { id: string } = await created.json();
+      const user = await server.env.data.users.get(TENANT, id);
+      expect(user).toMatchObject({ user_id: id });
+      expect(user?.linked_to).toBeUndefined();
+    });
+  },
+);

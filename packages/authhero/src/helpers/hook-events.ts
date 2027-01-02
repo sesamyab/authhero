@@ -21,6 +21,8 @@ type HookCtx = Context<{ Bindings: Bindings; Variables: Variables }>;
 interface HookChangeContext {
   previousUser?: User;
   updates?: Partial<User>;
+  /** Of a deletion: the accounts that were linked to the user. */
+  linkedUserIds?: string[];
 }
 
 /**
@@ -104,6 +106,9 @@ function buildHookEvent(
     ...(changes.updates && {
       details: { updates: sanitizeUserUpdates(changes.updates) },
     }),
+    ...(changes.linkedUserIds && {
+      details: { linked_user_ids: changes.linkedUserIds },
+    }),
     timestamp: new Date().toISOString(),
   };
 
@@ -161,6 +166,7 @@ async function dispatchInline(
         previous_user: stripInternalUserFields(changes.previousUser),
       }),
       ...(changes.updates && { updates: sanitizeUserUpdates(changes.updates) }),
+      ...(changes.linkedUserIds && { linked_user_ids: changes.linkedUserIds }),
     });
   }
 

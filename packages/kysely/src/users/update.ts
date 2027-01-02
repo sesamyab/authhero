@@ -10,6 +10,8 @@ import { Database } from "../db";
 import { flattenObject } from "../utils/flatten";
 import { createUserActivityAdapter } from "../userActivity";
 import { insertOutboxEvent } from "../outbox/create";
+import { retryLockConflicts } from "../helpers/retry-lock-conflicts";
+import { lockPrimary } from "./lock-primary";
 
 export function update(db: Kysely<Database>) {
   return async (
@@ -64,6 +66,8 @@ export function update(db: Kysely<Database>) {
     // confirmed to exist — in one transaction, so a missing user never gains
     // an orphaned activity row and a failed activity write rolls both back.
     const execute = async (trx: Kysely<Database>): Promise<boolean> => {
+      if (user.linked_to) await lockPrimary(trx, tenant_id, user.linked_to);
+
       const [result] = await trx
         .updateTable("users")
         .set(sqlUser)
@@ -103,7 +107,7 @@ export function update(db: Kysely<Database>) {
     try {
       return db.isTransaction
         ? await execute(db)
-        : await db.transaction().execute(execute);
+        : await retryLockConflicts(() => db.transaction().execute(execute));
     } catch (err) {
       // The email or username is taken. The same answer as in `create`.
       if (isUniqueViolation(err)) {

@@ -10,6 +10,11 @@ import {
   isUniqueViolation,
 } from "@authhero/adapter-interfaces";
 import { insertOutboxEvent } from "../outbox/create";
+import {
+  isLockConflict,
+  retryLockConflicts,
+} from "../helpers/retry-lock-conflicts";
+import { lockPrimary } from "./lock-primary";
 
 export function create(db: Kysely<Database>) {
   return async (
@@ -48,6 +53,10 @@ export function create(db: Kysely<Database>) {
     };
 
     const execute = async (trx: Kysely<Database>) => {
+      // An import can have a linked account before its primary.
+      if (rest.linked_to && !importMetadata) {
+        await lockPrimary(trx, tenantId, rest.linked_to);
+      }
       await trx.insertInto("users").values(sqlUser).execute();
 
       // Callers that record a login at creation time (e.g. lazy Auth0
@@ -100,12 +109,15 @@ export function create(db: Kysely<Database>) {
       if (db.isTransaction) {
         await execute(db);
       } else {
-        await db.transaction().execute(execute);
+        await retryLockConflicts(() => db.transaction().execute(execute));
       }
     } catch (err: any) {
       if (isUniqueViolation(err)) {
         throw new HTTPException(409, { message: "User already exists" });
       }
+      if (err instanceof HTTPException) throw err;
+      // Whoever opened the transaction has to see it, to run it again.
+      if (db.isTransaction && isLockConflict(err)) throw err;
       throw new HTTPException(500, { message: `${err.code}, ${err.message}` });
     }
 

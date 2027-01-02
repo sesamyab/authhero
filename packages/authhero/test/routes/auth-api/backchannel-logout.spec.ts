@@ -620,9 +620,14 @@ describe("backchannel logout", () => {
       });
     });
 
-    it.each(["kysely", "drizzle"] as const)(
-      "ends the sessions of identities linked to the deleted user (%s)",
-      async (adapter) => {
+    it.each([
+      ["kysely", "before"],
+      ["drizzle", "before"],
+      ["kysely", "during"],
+      ["drizzle", "during"],
+    ] as const)(
+      "ends the sessions of identities linked to the deleted user (%s, linked %s the deletion)",
+      async (adapter, linked) => {
         const server = await getTestServer({ adapter });
         const { loginSession } = await createSessions(server.env.data);
         await registerBackchannel(server.env);
@@ -633,8 +638,20 @@ describe("backchannel logout", () => {
           connection: "email",
           provider: "email",
           is_social: false,
-          linked_to: "email|userId",
+          ...(linked === "before" && { linked_to: "email|userId" }),
         });
+        if (linked === "during") {
+          // Another request links it after the sessions were ended.
+          const { data } = server.env;
+          const transaction = data.transaction;
+          data.transaction = async (fn, options) => {
+            data.transaction = transaction;
+            await data.users.update("tenantId", "email|linkedIdentity", {
+              linked_to: "email|userId",
+            });
+            return transaction(fn, options);
+          };
+        }
         // A session the identity still holds from before it was linked.
         await server.env.data.sessions.create("tenantId", {
           id: "linkedIdentitySession",
@@ -660,7 +677,7 @@ describe("backchannel logout", () => {
           "tenantId",
           "linkedIdentitySession",
         );
-        expect(linkedSession === null || !!linkedSession.revoked_at).toBe(true);
+        expect(linkedSession).toBeNull();
         const sids = fetchMock.mock.calls.map(
           (_, index) => deliveredLogoutToken(index).payload.sid,
         );
@@ -720,66 +737,87 @@ describe("backchannel logout", () => {
       });
     });
 
-    it("ends the current session when it belongs to a linked identity of the deleted account", async () => {
-      const server = await getTestServer();
-      const { loginSession } = await createSessions(server.env.data);
-      await registerBackchannel(server.env);
-      // A post-login action linked the identity this session was created for
-      // to the account after the session existed.
-      await server.env.data.users.create("tenantId", {
-        user_id: "email|secondary",
-        email: "secondary@example.com",
-        email_verified: true,
-        connection: "email",
-        provider: "email",
-        is_social: false,
-        linked_to: "email|userId",
-      });
-      await server.env.data.sessions.create("tenantId", {
-        id: "secondarySession",
-        login_session_id: loginSession.id,
-        user_id: "email|secondary",
-        clients: ["clientId"],
-        expires_at: new Date(Date.now() + 60_000).toISOString(),
-        used_at: new Date().toISOString(),
-        device: {
-          last_ip: "",
-          initial_ip: "",
-          last_user_agent: "",
-          initial_user_agent: "",
-          initial_asn: "",
-          last_asn: "",
-        },
-      });
-
-      const response = await server.u2App.request(
-        `/screen/account-delete?state=${encodeURIComponent(loginSession.id)}`,
-        {
-          method: "POST",
-          headers: {
-            "tenant-id": "tenantId",
-            cookie: "tenantId-auth-token=secondarySession",
-            "content-type": "application/json",
+    it.each(["kysely", "drizzle"] as const)(
+      "deletes the linked identity the current session belongs to with the account (%s)",
+      async (adapter) => {
+        const server = await getTestServer({ adapter });
+        const { loginSession } = await createSessions(server.env.data);
+        // The login session is the user's own, so it is deleted as well.
+        await server.env.data.loginSessions.update(
+          "tenantId",
+          loginSession.id,
+          {
+            user_id: "email|userId",
+            authParams: {
+              ...loginSession.authParams,
+              redirect_uri: "https://app.example.com/",
+            },
           },
-          body: JSON.stringify({ data: { confirmation: "DELETE" } }),
-        },
-        server.env,
-      );
+        );
+        await registerBackchannel(server.env);
+        // A post-login action linked the identity this session was created for
+        // to the account after the session existed.
+        await server.env.data.users.create("tenantId", {
+          user_id: "email|secondary",
+          email: "secondary@example.com",
+          email_verified: true,
+          connection: "email",
+          provider: "email",
+          is_social: false,
+          linked_to: "email|userId",
+        });
+        await server.env.data.sessions.create("tenantId", {
+          id: "secondarySession",
+          login_session_id: loginSession.id,
+          user_id: "email|secondary",
+          clients: ["clientId"],
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+          used_at: new Date().toISOString(),
+          device: {
+            last_ip: "",
+            initial_ip: "",
+            last_user_agent: "",
+            initial_user_agent: "",
+            initial_asn: "",
+            last_asn: "",
+          },
+        });
 
-      expect(response.status).toBe(302);
-      expect(await server.env.data.users.get("tenantId", "email|userId")).toBe(
-        null,
-      );
-      const session = await server.env.data.sessions.get(
-        "tenantId",
-        "secondarySession",
-      );
-      // Gone or revoked: either way it no longer logs anyone in.
-      expect(session === null || !!session.revoked_at).toBe(true);
-      const sids = fetchMock.mock.calls.map(
-        (_, index) => deliveredLogoutToken(index).payload.sid,
-      );
-      expect(sids).toContain("secondarySession");
-    });
+        const response = await server.u2App.request(
+          `/screen/account-delete?state=${encodeURIComponent(loginSession.id)}`,
+          {
+            method: "POST",
+            headers: {
+              "tenant-id": "tenantId",
+              cookie: "tenantId-auth-token=secondarySession",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ data: { confirmation: "DELETE" } }),
+          },
+          server.env,
+        );
+
+        expect(response.status).toBe(200);
+        expect(
+          await server.env.data.users.get("tenantId", "email|userId"),
+        ).toBe(null);
+        expect(await response.json()).toEqual({
+          redirect: "https://app.example.com/",
+        });
+        expect(
+          await server.env.data.loginSessions.get("tenantId", loginSession.id),
+        ).toBeNull();
+        expect(
+          await server.env.data.users.get("tenantId", "email|secondary"),
+        ).toBeNull();
+        expect(
+          await server.env.data.sessions.get("tenantId", "secondarySession"),
+        ).toBeNull();
+        const sids = fetchMock.mock.calls.map(
+          (_, index) => deliveredLogoutToken(index).payload.sid,
+        );
+        expect(sids).toContain("secondarySession");
+      },
+    );
   });
 });

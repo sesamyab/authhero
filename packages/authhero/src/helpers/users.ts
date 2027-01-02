@@ -31,6 +31,10 @@ import {
   resolveDatabaseConnectionScope,
 } from "./database-connection-scope";
 
+/**
+ * One page of the primary users with `email`. Linked users are left out in the
+ * query, so they don't take up places on the page.
+ */
 export async function getUsersByEmail(
   userAdapter: UserDataAdapter,
   tenantId: string,
@@ -40,7 +44,7 @@ export async function getUsersByEmail(
     page: 0,
     per_page: 10,
     include_totals: false,
-    q: `email:${escapeLuceneValue(email)}`,
+    q: `-_exists_:linked_to email:${escapeLuceneValue(email)}`,
   });
 
   return response.users;
@@ -294,8 +298,9 @@ interface GetPrimaryUserByEmailParams {
   /**
    * Account-linking paths pass this to drop users that must never be a link
    * target (see `filterTrustedLinkTargets`). Users that are not
-   * `isLinkableByEmail` are then left out as well. Applied to the primaries, or to
-   * the resolved root when every match is a secondary. When it drops them all,
+   * `isLinkableByEmail` are then left out as well, and so are linked users that
+   * are blocked. Applied to the primaries, or to the resolved root when every
+   * match is a secondary. When it drops them all,
    * no user is returned. Read paths (login lookup, forgot password) leave it
    * unset.
    */
@@ -350,10 +355,20 @@ export async function getPrimaryUserByEmail({
   // Every match is a secondary — resolve the first one's chain to its root so
   // a cluster that is corrupt (deeper than one hop) still yields the canonical
   // account rather than a mid-chain row.
+  let linked = users[0];
+  if (filterCandidates) {
+    linked = undefined;
+    for (const user of users) {
+      if (await isLinkBlocked(userAdapter, tenant_id, user)) continue;
+      linked = user;
+      break;
+    }
+  }
+  if (!linked?.linked_to) return undefined;
   const rootId = await resolveClusterRootId(
     userAdapter,
     tenant_id,
-    users[0]!.linked_to!,
+    linked.linked_to,
   );
   const primaryAccount = await userAdapter.get(tenant_id, rootId);
 
@@ -509,6 +524,68 @@ export async function resolvePrimaryUser(
   );
   const primary = await userAdapter.get(tenant_id, rootId);
   return primary ?? user;
+}
+
+/** The accounts linked to this user, in every page. */
+export async function listLinkedUsers(
+  userAdapter: UserDataAdapter,
+  tenant_id: string,
+  user_id: string,
+): Promise<User[]> {
+  const per_page = 100;
+  const linked: User[] = [];
+  for (let page = 0; ; page++) {
+    const { users } = await userAdapter.list(tenant_id, {
+      page,
+      per_page,
+      q: `linked_to:${escapeLuceneValue(user_id)}`,
+    });
+    // Adapters that ignore `q` return every user; keep only the linked ones.
+    for (const user of users) {
+      if (user.linked_to === user_id) linked.push(user);
+    }
+    if (users.length < per_page) return linked;
+  }
+}
+
+/** The stored ids of the accounts linked to this user. */
+export async function listLinkedUserIds(
+  userAdapter: UserDataAdapter,
+  tenant_id: string,
+  user_id: string,
+): Promise<string[]> {
+  const linked = await listLinkedUsers(userAdapter, tenant_id, user_id);
+  return linked.map((user) => user.user_id);
+}
+
+/**
+ * Whether this is a linked account that is blocked. It cannot sign in, and its
+ * sessions, refresh tokens and codes end, also when its primary isn't blocked.
+ */
+export function isBlockedLinkedUser(user: User): boolean {
+  return !!user.linked_to && !!user.blocked;
+}
+
+/**
+ * Whether automatic linking must not go from `user` to its primary: `user`, or
+ * a linked user on the way there, is blocked, and the primary isn't. A login
+ * that ends at a blocked primary is refused, so the address has to keep leading
+ * there.
+ */
+export async function isLinkBlocked(
+  userAdapter: UserDataAdapter,
+  tenant_id: string,
+  user: User,
+): Promise<boolean> {
+  const visited = new Set<string>();
+  let linkBlocked = false;
+  let current: User | null = user;
+  while (current?.linked_to && !visited.has(current.user_id)) {
+    if (isBlockedLinkedUser(current)) linkBlocked = true;
+    visited.add(current.user_id);
+    current = await userAdapter.get(tenant_id, current.linked_to);
+  }
+  return linkBlocked && !current?.blocked;
 }
 
 interface LinkUserToParams {

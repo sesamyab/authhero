@@ -260,13 +260,18 @@ export const getValidateSignupEmailWebhook =
 export function preUserDeletionWebhook(
   ctx: Context<{ Bindings: Bindings; Variables: Variables }>,
 ) {
-  return async (tenant_id: string, user: User): Promise<User> => {
+  return async (
+    tenant_id: string,
+    user: User,
+    linked_user_ids: string[],
+  ): Promise<User> => {
     const { hooks } = await getExecutorData(ctx).hooks.list(tenant_id);
     const filtered = hooks.filter((h) => h.trigger_id === "pre-user-deletion");
 
     await invokeHooks(ctx, filtered, {
       tenant_id,
       user,
+      linked_user_ids,
       trigger_id: "pre-user-deletion",
     });
 

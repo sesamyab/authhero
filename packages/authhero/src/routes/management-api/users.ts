@@ -510,7 +510,7 @@ const deleteByUser_id = defineRoute({
 
     // Approve the deletion (pre-deletion hooks may cancel it) before ending
     // anything, then end the sessions and refresh tokens of the user and its
-    // linked identities (which the deletion leaves standalone) — notifying
+    // linked identities (which are deleted with it) — notifying
     // the sessions' clients through back-channel logout — while the user row
     // still exists, so a failed cleanup leaves the delete retryable.
     const commitDeletion = await prepareUserDeletion(
@@ -522,8 +522,9 @@ const deleteByUser_id = defineRoute({
     if (!commitDeletion) {
       return ctx.body(null, 204);
     }
-    await revokeAccountSessions(ctx, tenantId, user_id);
-    const result = await commitDeletion();
+    const result = await commitDeletion(
+      await revokeAccountSessions(ctx, tenantId, user_id),
+    );
 
     if (!result) {
       return ctx.body(null, 204);

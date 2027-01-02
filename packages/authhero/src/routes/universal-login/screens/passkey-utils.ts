@@ -19,6 +19,7 @@ import {
 } from "../../../state-machines/login-session";
 import type { Bindings, Variables } from "../../../types";
 import type { WebAuthnCeremony, ScreenContext } from "./types";
+import { isBlockedLinkedUser } from "../../../helpers/users";
 
 export const PASSKEY_TYPES = [
   "passkey",
@@ -449,6 +450,15 @@ export async function verifyPasskeyAuthentication(
         description: "User not found for passkey",
       });
       return { success: false, error: "User not found" };
+    }
+
+    if (isBlockedLinkedUser(user)) {
+      logMessage(ctx, client.tenant.id, {
+        type: LogTypes.FAILED_LOGIN,
+        description: "User is blocked",
+        userId: user.user_id,
+      });
+      return { success: false, error: "User is blocked" };
     }
 
     // Resolve to primary user if linked

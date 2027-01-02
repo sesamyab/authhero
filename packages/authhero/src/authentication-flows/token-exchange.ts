@@ -13,7 +13,7 @@ import {
   type JwtPayload,
 } from "../utils/jwt";
 import { getIssuer } from "../variables";
-import { resolvePrimaryUser } from "../helpers/users";
+import { isBlockedLinkedUser, resolvePrimaryUser } from "../helpers/users";
 import {
   checkWorkspacePolicy,
   WORKSPACE_SIGN_IN_REQUIRED,
@@ -195,6 +195,14 @@ export async function tokenExchangeGrant(
   }
 
   ctx.set("user_id", user.user_id);
+
+  if (isBlockedLinkedUser(tokenUser)) {
+    failLog("User is blocked");
+    throw new JSONHTTPException(invalidGrantStatus, {
+      error: "invalid_grant",
+      error_description: "User is blocked",
+    });
+  }
 
   // The exchanged token has no session of its own, so the subject token's has
   // to show that the user signed in as their domain requires.
