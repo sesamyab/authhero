@@ -1,4 +1,9 @@
-import { ListParams, Log } from "@authhero/adapter-interfaces";
+import {
+  ListParams,
+  Log,
+  LogCategory,
+  logTypeCategories,
+} from "@authhero/adapter-interfaces";
 import { fieldConditions, FieldFilter, parseLogQuery } from "../log-filter";
 import { AnalyticsEngineLogsAdapterConfig } from "./types";
 import {
@@ -43,6 +48,18 @@ function mapFilterKeyToBlob(key: string): string | null {
   return Object.hasOwn(mapping, key) ? (mapping[key] ?? null) : null;
 }
 
+/** The log types `success:true` and `success:false` stand for, as SQL. */
+function outcomeTypes(value: string): string | undefined {
+  const category: LogCategory | undefined =
+    value === "true" ? "success" : value === "false" ? "failure" : undefined;
+  if (!category) return undefined;
+
+  return Object.entries(logTypeCategories)
+    .filter(([, typeCategory]) => typeCategory === category)
+    .map(([type]) => escapeSQLString(type))
+    .join(", ");
+}
+
 /**
  * Build WHERE clause conditions from filters
  */
@@ -51,19 +68,17 @@ function buildWhereConditions(filters: Map<string, FieldFilter>): string[] {
 
   for (const [key, { values, excluded }] of filters) {
     if (key === "success") {
-      // The outcome is the first letter of the log type.
-      const prefix = (value: string) =>
-        value === "true" ? "s%" : value === "false" ? "f%" : undefined;
+      // Repeated values are alternatives, as for any other field.
       const matching = values.flatMap((value) => {
-        const pattern = prefix(value);
-        return pattern ? [`blob3 LIKE '${pattern}'`] : [];
+        const types = outcomeTypes(value);
+        return types ? [`blob3 IN (${types})`] : [];
       });
       if (matching.length > 0) {
         conditions.push(`(${matching.join(" OR ")})`);
       }
       for (const value of excluded) {
-        const pattern = prefix(value);
-        if (pattern) conditions.push(`blob3 NOT LIKE '${pattern}'`);
+        const types = outcomeTypes(value);
+        if (types) conditions.push(`blob3 NOT IN (${types})`);
       }
       continue;
     }

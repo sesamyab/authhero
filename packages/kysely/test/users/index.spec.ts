@@ -161,6 +161,7 @@ describe("users", () => {
       "tenant_id:t2 OR tenant_id:t1",
       "-_exists_:linked_to tenant_id:t2 OR tenant_id:t1",
       "tenant_id:t2 email:t1@example.com OR name:nobody",
+      '"" OR :""',
     ])("matches nothing when no OR group is left for %j", async (q) => {
       const data = await seed();
 

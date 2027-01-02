@@ -607,6 +607,17 @@ describe("sanitizeLuceneQuery", () => {
     );
   });
 
+  it.each(['"" OR :""', ':"" OR :', ":> OR AND", "tenant_id:x OR -:"])(
+    "counts no clause without a field or a value as an OR part: %j",
+    (q) => {
+      expect(sanitizeLuceneQuery(q, allowed)).toBe(MATCH_NOTHING_TOKEN);
+    },
+  );
+
+  it("keeps an OR part with an empty value for a named field", () => {
+    expect(sanitizeLuceneQuery('name:"" OR :""', allowed)).toBe('name:""');
+  });
+
   it("keeps unsupported syntax of a dropped OR part", () => {
     expect(
       sanitizeLuceneQuery("tenant_id:other (x) OR name:bar", allowed),

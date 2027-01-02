@@ -286,9 +286,12 @@ export function sanitizeLuceneQuery(
   const kept = groups.filter(
     (group) =>
       group.every(isAllowedToken) &&
-      // `AND` and `""` add no condition, so they are no disjunct on their own.
+      // `AND` and a clause with neither a field nor a value (`""`, `:""`) add
+      // no condition, so they are no disjunct on their own.
       group.some(
-        (token) => token !== "AND" && unquoteLuceneValue(token) !== "",
+        (token) =>
+          token !== "AND" &&
+          unquoteLuceneValue(token.replace(/^-?:(?:[<>]=?)?/, "")) !== "",
       ),
   );
   return (
